@@ -11,21 +11,25 @@ export async function pasteInto(t: Terminal): Promise<void> {
   try {
     text = await navigator.clipboard.readText()
   } catch {
-    text = window.prompt('Paste into the terminal:') ?? null
+    /* not allowed here, or the Paste bubble was dismissed */
   }
+  // Some browsers give back nothing instead of refusing: offer a box to paste into then too
+  if (!text) text = window.prompt('Paste into the terminal:') ?? null
   // t.paste: as a paste (bracketed when the program asks for it, line breaks as Enter), through onData
   if (text) t.paste(text)
   t.focus()
 }
 
 /**
- * Ctrl+Shift+V pastes on Windows and Linux, as in other terminals. Plain Ctrl+V is kept for the terminal
- * (it's a key of its own there). On a Mac, ⌘V already pastes.
+ * Ctrl+V and Ctrl+Shift+V paste on Windows and Linux (as in VS Code's terminal and Windows Terminal), so the
+ * key people reach for works. On a Mac, ⌘V already pastes and Ctrl+V stays a terminal key.
  */
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+
 export function pasteKeys(t: Terminal) {
   t.attachCustomKeyEventHandler((e) => {
     // false: xterm leaves it alone, so the browser pastes into xterm's text box (and xterm takes the paste)
-    if (e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && e.code === 'KeyV') return false
+    if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyV' && !isMac) return false
     return true
   })
 }
