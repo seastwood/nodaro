@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { settings } from '../../lib/settings'
+import { pasteInto, pasteKeys } from '../../lib/termPaste'
 
 /**
  * One terminal tab: xterm on screen, a WebSocket to the server's terminal
@@ -23,7 +24,7 @@ export interface TermHandle {
   ready: boolean
 }
 
-const KEYS: { label: string; send?: string; ctrl?: true }[] = [
+const KEYS: { label: string; send?: string; ctrl?: true; paste?: true }[] = [
   { label: 'Esc', send: '\x1b' },
   { label: 'Tab', send: '\t' },
   { label: 'Ctrl', ctrl: true },
@@ -33,6 +34,7 @@ const KEYS: { label: string; send?: string; ctrl?: true }[] = [
   { label: '↓', send: '\x1b[B' },
   { label: '→', send: '\x1b[C' },
   { label: '⏎', send: '\r' },
+  { label: 'Paste', paste: true },
 ]
 
 export function TermSession({
@@ -94,6 +96,7 @@ export function TermSession({
     const f = new FitAddon()
     t.loadAddon(f)
     t.open(box.current)
+    pasteKeys(t)
     try {
       f.fit()
     } catch {
@@ -261,6 +264,7 @@ export function TermSession({
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => {
                 if (k.ctrl) return setCtrl(!ctrl)
+                if (k.paste) return term.current && void pasteInto(term.current)
                 send(k.send!)
               }}
             >

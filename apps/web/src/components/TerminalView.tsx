@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { api } from '../lib/api'
 import { settings } from '../lib/settings'
+import { pasteInto, pasteKeys } from '../lib/termPaste'
 
 /**
  * A terminal on the server (server: terminal.ts), full screen: the
@@ -18,7 +19,7 @@ const wsUrl = (path: string) => settings.get().serverUrl.replace(/\/$/, '').repl
 
 type Phase = { kind: 'password'; error: string | null } | { kind: 'connecting' } | { kind: 'open'; user: string | null } | { kind: 'ended'; error: string | null }
 
-const KEYS: { label: string; send?: string; ctrl?: true }[] = [
+const KEYS: { label: string; send?: string; ctrl?: true; paste?: true }[] = [
   { label: 'Esc', send: '\x1b' },
   { label: 'Tab', send: '\t' },
   { label: 'Ctrl', ctrl: true },
@@ -27,6 +28,7 @@ const KEYS: { label: string; send?: string; ctrl?: true }[] = [
   { label: '↑', send: '\x1b[A' },
   { label: '↓', send: '\x1b[B' },
   { label: '→', send: '\x1b[C' },
+  { label: 'Paste', paste: true },
 ]
 
 export function TerminalView({ onClose }: { onClose: () => void }) {
@@ -59,6 +61,7 @@ export function TerminalView({ onClose }: { onClose: () => void }) {
       const fit = new FitAddon()
       t.loadAddon(fit)
       t.open(box.current)
+      pasteKeys(t)
       fit.fit()
       term.current = t
       const s = new WebSocket(wsUrl(`/terminal?ticket=${encodeURIComponent(ticket)}&cols=${t.cols}&rows=${t.rows}`))
@@ -149,6 +152,7 @@ export function TerminalView({ onClose }: { onClose: () => void }) {
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => {
                 if (k.ctrl) return setCtrl(!ctrl)
+                if (k.paste) return term.current && void pasteInto(term.current)
                 send(k.send!)
                 term.current?.focus()
               }}
