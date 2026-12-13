@@ -10301,15 +10301,39 @@ body:has(.phone-nav.min:not(.away)) .toast {
   bottom: calc(var(--nav-b) + 64px);
 }
 
-/* Wider screens: the note's toolbar and the Workspace's bar sat higher than the sidebar's and the
-   list's heads (8px and 6px from the top, against 14px and 12px). Those two now start 12px down too,
-   so all four bars' buttons line up in one row, clear of the window's top edge. */
+/* Wider screens: every column's top bar (folders, notes list, note toolbar, docked chat, workspace
+   docked beside the notes) is the same height with equal padding above and below, so their buttons
+   share one centre line. They used to differ (56/48/59px tall, buttons centred at 31/29/31px).
+   The bars with a line under them draw it as an inset shadow, so the line doesn't push their
+   content up by half a pixel against the bars without one. */
 @media (min-width: 700px) {
+  :root {
+    --col-head-h: 58px;
+  }
+  .sidebar-head,
+  .list-head,
   .editor-toolbar,
+  .ask-dock .ask-chat-head,
   .ws-overlay.ws-docked:is(.ws-at-left, .ws-at-right) > .ws-top {
-    padding-top: 12px;
-    padding-bottom: 8px;
-    min-height: 53px;
+    box-sizing: border-box;
+    height: var(--col-head-h);
+    min-height: var(--col-head-h);
+    padding-top: 10px;
+    padding-bottom: 10px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .editor-toolbar,
+  .ask-dock .ask-chat-head,
+  .ws-overlay.ws-docked:is(.ws-at-left, .ws-at-right) > .ws-top {
+    border-bottom: 0;
+  }
+  .editor-toolbar,
+  .ask-dock .ask-chat-head {
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
+  .ws-overlay.ws-docked:is(.ws-at-left, .ws-at-right) > .ws-top {
+    box-shadow: inset 0 -1px 0 var(--ws-line);
   }
 }
 
