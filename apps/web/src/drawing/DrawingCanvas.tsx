@@ -85,6 +85,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   const wrapRef = useRef<HTMLDivElement>(null)
   const baseRef = useRef<HTMLCanvasElement>(null)
   const liveRef = useRef<HTMLCanvasElement>(null)
+  /** covers the whole drawing and takes the pen, mouse and finger (the canvases only cover what's on screen) */
+  const inputRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [storedHeight, setHeight] = useState(() => getDrawingHeight(doc, drawingId))
   const height = overlay ? DRAWING_WIDTH * overlay.aspect : storedHeight
@@ -117,6 +119,49 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
 
   const strokes = getStrokes(doc, drawingId)
   const scale = width / DRAWING_WIDTH
+  const cssHeight = height * scale
+
+  // The canvases only cover the part of the drawing near the screen (CSS px
+  // from its top). A canvas as tall as a long handwriting section is more
+  // than iPad Safari allows (about 16.7M pixels each, and a total for the
+  // page), and it then shows nothing at all: the writing vanished.
+  const [win, setWin] = useState({ top: 0, h: 0 })
+  const winRef = useRef(win)
+  winRef.current = win
+  const fitWindow = () => {
+    const el = wrapRef.current
+    if (!el) return
+    const total = cssHeight
+    let next: { top: number; h: number }
+    if (overlay || total <= 0) next = { top: 0, h: Math.max(0, total) }
+    else {
+      const r = el.getBoundingClientRect()
+      const vh = window.innerHeight || 800
+      const visTop = Math.min(total, Math.max(0, -r.top))
+      const visBottom = Math.min(total, Math.max(0, vh - r.top))
+      const cur = winRef.current
+      if (cur.h && visTop >= cur.top && visBottom <= cur.top + cur.h && cur.top + cur.h <= total) return
+      // a screen's height either side, so scrolling a little doesn't redraw
+      const top = Math.floor(Math.max(0, visTop - vh))
+      const bottom = Math.ceil(Math.min(total, visBottom + vh))
+      next = { top, h: Math.max(0, bottom - top) }
+    }
+    const cur = winRef.current
+    if (next.top !== cur.top || next.h !== cur.h) {
+      winRef.current = next
+      setWin(next)
+    }
+  }
+  useLayoutEffect(() => fitWindow())
+  useEffect(() => {
+    const onScroll = () => fitWindow()
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll, { capture: true })
+      window.removeEventListener('resize', onScroll)
+    }
+  })
 
   // Keep ink in the undo history.
   useEffect(() => {
@@ -152,10 +197,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
 
   const prepare = (canvas: HTMLCanvasElement | null) => {
-    if (!canvas || !width) return null
+    const { top, h: winH } = winRef.current
+    if (!canvas || !width || !winH) return null
     const dpr = window.devicePixelRatio || 1
     const w = Math.round(width * dpr)
-    const h = Math.round(height * scale * dpr)
+    const h = Math.round(winH * dpr)
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
@@ -163,7 +209,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const ctx = canvas.getContext('2d')!
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0)
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, -top * dpr)
     return ctx
   }
 
@@ -215,7 +261,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
       mo.disconnect()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [strokes, width, height])
+  }, [strokes, width, height, win.top, win.h])
 
   // Clear lasso selection when switching tools.
   useEffect(() => {
@@ -235,10 +281,12 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
 
   const gesture = useRef<Gesture | null>(null)
   const activePointer = useRef<number | null>(null)
+  /** what's drawing now: a Pencil stroke isn't cancelled or scrolled away by a resting palm */
+  const activeType = useRef<string | null>(null)
 
   const toLocal = (e: { clientX: number; clientY: number }) => {
     // the on-screen size, so this is right when the drawing is zoomed (picture viewer) too
-    const r = liveRef.current!.getBoundingClientRect()
+    const r = inputRef.current!.getBoundingClientRect()
     const s = r.width / DRAWING_WIDTH || scale
     return { x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s }
   }
@@ -256,12 +304,15 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   // let fingers scroll otherwise. In an open drawing with finger drawing on,
   // two fingers scroll the note (and cancel the stroke the first one began).
   useEffect(() => {
-    const el = liveRef.current!
+    const el = inputRef.current!
     let lastMid: number | null = null
     const onTouch = (e: TouchEvent) => {
       if (!editable) return
-      const t = e.touches[0] as Touch & { touchType?: string }
-      if (t?.touchType === 'stylus') return e.preventDefault()
+      // The Pencil is writing (or touching): a palm resting on the screen must
+      // neither scroll the note nor count as a two-finger scroll that cancels
+      // the stroke – that made writing slide away and vanish.
+      const stylus = Array.from(e.touches).some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus')
+      if (stylus || activeType.current === 'pen') return e.preventDefault()
       if (!settings.get().fingerDrawing || !openRef.current) return // fingers scroll normally
       e.preventDefault()
       if (e.touches.length >= 2) {
@@ -298,9 +349,10 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const id = activePointer.current
     if (id === null) return
     activePointer.current = null
+    penDone()
     gesture.current = null
     try {
-      liveRef.current?.releasePointerCapture(id)
+      inputRef.current?.releasePointerCapture(id)
     } catch {
       /* already released */
     }
@@ -403,10 +455,27 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     if (hit) playFrom(hit)
   }
 
+  // While the Pencil is down, a palm anywhere on the page doesn't scroll it
+  // (the note would slide away under the pen).
+  const palmGuard = useRef((e: TouchEvent) => {
+    if (e.cancelable) e.preventDefault()
+  }).current
+  const penDown = () => document.addEventListener('touchmove', palmGuard, { passive: false })
+  const penDone = () => {
+    activeType.current = null
+    document.removeEventListener('touchmove', palmGuard)
+  }
+  useEffect(() => penDone, [])
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (replay.get().attachmentId) return // replaying: taps play, they don't write
     if (e.pointerType === 'pen' && !inkUi.get().pencilSeen) inkUi.set({ pencilSeen: true })
-    if (activePointer.current !== null || !canDraw(e)) return
+    if (!canDraw(e)) return
+    if (activePointer.current !== null) {
+      // the Pencil wins over a finger (or palm) that got there first
+      if (e.pointerType === 'pen' && activeType.current !== 'pen') cancelGesture()
+      else return
+    }
     e.preventDefault()
     // The first touch on a drawing that isn't open only opens it: a tap
     // leaves no dot (and never erases or selects), but writing straight away
@@ -414,7 +483,9 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const opening = inkUi.get().activeDrawing !== drawingId
     inkUi.set({ activeDrawing: drawingId, palette: null })
     activePointer.current = e.pointerId
-    liveRef.current!.setPointerCapture(e.pointerId)
+    activeType.current = e.pointerType
+    if (e.pointerType === 'pen') penDown()
+    inputRef.current!.setPointerCapture(e.pointerId)
     const { x, y } = toLocal(e)
     const t = toolState.get()
     undoManager?.stopCapturing()
@@ -422,7 +493,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const isInk = !(t.tool === 'eraser' || t.tool === 'lasso' || (e.pointerType === 'pen' && e.button === 5))
     if (opening && !isInk) {
       activePointer.current = null
-      liveRef.current!.releasePointerCapture(e.pointerId)
+      penDone()
+      inputRef.current!.releasePointerCapture(e.pointerId)
       return
     }
 
@@ -534,6 +606,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     if (e.pointerId !== activePointer.current) return
     stopHold()
     activePointer.current = null
+    penDone()
     const g = gesture.current
     gesture.current = null
     if (!g) return
@@ -738,7 +811,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
 
   const replaying = useReplay((r) => Boolean(r.attachmentId))
-  const cssHeight = height * scale
+  const layer = { width: '100%', top: win.top, height: win.h, bottom: 'auto' }
   // fingers draw only in an open drawing (and only with "draw with finger"); otherwise they scroll
   const touchAction = settings.get().fingerDrawing && open ? 'none' : 'pan-y pinch-zoom'
 
@@ -751,11 +824,12 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
       className={`drawing-canvas${overlay ? ' overlay' : ''}${overlay && open ? ' open' : ''}${replaying ? ' replay' : ''}`}
       style={overlay ? undefined : { height: cssHeight || 200 }}
     >
-      <canvas ref={baseRef} className="ink-layer" style={{ width: '100%', height: cssHeight }} />
-      <canvas
-        ref={liveRef}
+      <canvas ref={baseRef} className="ink-layer" style={layer} />
+      <canvas ref={liveRef} className="ink-layer" style={layer} />
+      <div
+        ref={inputRef}
         className={`ink-layer ink-input tool-${tool}`}
-        style={{ width: '100%', height: cssHeight, touchAction }}
+        style={{ touchAction }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={finish}
