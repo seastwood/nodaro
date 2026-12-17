@@ -233,6 +233,16 @@ export class Projects {
     }
   }
 
+  /** The other computer a project is on, by name ("MacBook"), or null: the server. */
+  machineName(p: { machineId?: string | null }): string | null {
+    if (!p.machineId) return null
+    try {
+      return this.ctx.machines?.get(p.machineId).name ?? 'the other computer'
+    } catch {
+      return 'the other computer'
+    }
+  }
+
   /** machine ids that have projects */
   machinesInUse(): Set<string> {
     return new Set(this.list().flatMap((p) => (p.machineId ? [p.machineId] : [])))

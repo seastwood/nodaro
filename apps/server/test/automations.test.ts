@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Automations, DEFAULT_PROMPT, aboutTodos, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, takeUsage } from '../src/automations'
+import { Automations, DEFAULT_PROMPT, aboutTodos, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { OTHER_MACHINE } from '../src/userSsh'
 import { recentMemory } from '../src/projects'
 
 function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>) {
@@ -307,6 +308,26 @@ exit 4
     expect(out).not.toContain('- Entry 1 ')
     expect(out.split('left out: read_note has them all)\n\n')[1].startsWith('- Entry')).toBe(true)
     expect(recentMemory('short', 1000)).toBe('short')
+  })
+
+  it('tells a run that failed for want of a Claude sign-in, with the fix for a Mac', () => {
+    expect(signInProblem('Not logged in · Please run /login')).toBe(true)
+    expect(signInProblem('Invalid API key · Please run /login')).toBe(true)
+    expect(signInProblem('✓ Done: 1 to-do.')).toBe(false)
+    const mac = signInHelp('MacBook')
+    expect(mac).toContain('Sign in to Claude')
+    expect(mac.split('\n').pop()).toContain('MacBook isn’t signed in')
+    expect(signInHelp(null)).toContain('on the server')
+  })
+
+  it('on another computer, uses a saved Claude token (a Mac’s Keychain is shut over SSH)', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-home-'))
+    const show = () => spawnSync('bash', ['-c', `${OTHER_MACHINE}printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN"`], { env: { PATH: process.env.PATH, HOME: home }, encoding: 'utf8' }).stdout
+    expect(show()).toBe('')
+    fs.mkdirSync(path.join(home, '.config/reconnotes'), { recursive: true })
+    fs.writeFileSync(path.join(home, '.config/reconnotes/claude-token'), 'sk-ant-oat01-abc\n')
+    expect(show()).toBe('sk-ant-oat01-abc')
+    fs.rmSync(home, { recursive: true, force: true })
   })
 
   it('names the terminal tab each automation runs in', () => {

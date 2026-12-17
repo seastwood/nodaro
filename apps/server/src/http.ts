@@ -43,6 +43,7 @@ import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
 import { MachineError, Machines } from './machines'
 import { GithubLoginFlow } from './githubLogin'
+import { ClaudeSignIn } from './claudeSignIn'
 import { checkWorkspace } from './workspaceCheck'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
@@ -139,6 +140,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const machines: Machines = new Machines({ store, dataDir: config.dataDir, localPort: config.port, localHost, inUse: () => projects.machinesInUse() })
   const projects: Projects = new Projects({ store, sync, keys: agentKeys, ssh: userSsh, machines, mcpUrl: `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${config.port}/mcp` })
   machines.start()
+  // Claude signed in on the server and each computer, and signing it in from the app (claudeSignIn.ts)
+  const claudeSignIn = new ClaudeSignIn((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
   // your own AI for Claude Code: Ollama (0.14+) speaks the API Claude Code uses, so Claude Code runs on your models
   const engines = (): Engine[] =>
     ai.agents
@@ -146,7 +149,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       .filter((a) => a.enabled && a.kind === 'ollama' && a.model)
       // the address as the terminal's user reaches it: a Docker-only name means this machine
       .map((a) => ({ id: a.id, name: a.name, model: a.model, apiUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, ''), baseUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/\/(host\.docker\.internal|gateway\.docker\.internal)(?=[:/]|$)/, '//127.0.0.1') }))
-  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, onChange: () => jobs.poke() })
+  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, onChange: () => jobs.poke(), signedOut: (where) => claudeSignIn.signedOut(where) })
   automations.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
@@ -255,7 +258,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       user: terminal.user,
       tmux: await projects.hasTmux(),
       engines: engines().map((e) => ({ id: e.id, name: e.name, model: e.model, command: `${engineEnv(e)}claude --model ${sh(e.model)}` })),
-      machines: machines.view().machines.map((m) => ({ id: m.id, name: m.name, host: m.host, user: m.user, ready: Boolean(m.hostKey), online: m.status.online, error: m.status.error })),
+      machines: machines.view().machines.map((m) => ({ id: m.id, name: m.name, host: m.host, user: m.user, ready: Boolean(m.hostKey), online: m.status.online, error: m.status.error, claude: m.hostKey ? claudeSignIn.status(m.id) : null })),
+      claude: claudeSignIn.status('server'),
       ...(await projects.suggestions()),
     })
   })
@@ -267,7 +271,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // --- machines: other computers projects can be on (machines.ts), behind the terminal's unlock too
   route('GET', '/api/machines', (req, res) => {
     unlocked(req)
-    json(res, 200, machines.view())
+    const v = machines.view()
+    json(res, 200, { ...v, machines: v.machines.map((m) => ({ ...m, claude: m.hostKey ? claudeSignIn.status(m.id) : null })) })
   })
   route('POST', '/api/machines', async (req, res) => {
     unlocked(req)
@@ -295,7 +300,45 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // log in and see what's there (tmux, git, claude, gh) and whether the notes tunnel is open
   route('POST', `/api/machines/${ID}/check`, async (req, res, [id]) => {
     unlocked(req)
-    json(res, 200, await machines.check(id))
+    const r = await machines.check(id)
+    json(res, 200, { ...r, claude: await claudeSignIn.check(id).catch(() => null) })
+  })
+  // --- Claude on the server ("server") or a computer: signed in? Sign it in (claude setup-token, run there) or install it (claudeSignIn.ts)
+  const WHERE = '(server|[a-z0-9]{8,64})'
+  const where = (w: string) => (w === 'server' ? w : machines.get(w).id)
+  route('GET', `/api/claude/${WHERE}`, (req, res, [w]) => {
+    unlocked(req)
+    json(res, 200, { claude: claudeSignIn.status(where(w)), login: claudeSignIn.login(w) })
+  })
+  route('POST', `/api/claude/${WHERE}/check`, async (req, res, [w]) => {
+    unlocked(req)
+    json(res, 200, { claude: await claudeSignIn.check(where(w)), login: claudeSignIn.login(w) })
+  })
+  route('POST', `/api/claude/${WHERE}/install`, async (req, res, [w]) => {
+    unlocked(req)
+    try {
+      json(res, 200, { claude: await claudeSignIn.install(where(w)) })
+    } catch (e) {
+      throw new HttpError(502, (e as Error).message)
+    }
+  })
+  route('POST', `/api/claude/${WHERE}/login`, async (req, res, [w]) => {
+    unlocked(req)
+    json(res, 200, { login: await claudeSignIn.start(where(w)) })
+  })
+  route('POST', `/api/claude/${WHERE}/login/code`, async (req, res, [w]) => {
+    unlocked(req)
+    const b = await readJson<{ code?: string }>(req)
+    try {
+      json(res, 200, { login: await claudeSignIn.code(where(w), String(b.code ?? '')), claude: claudeSignIn.status(w) })
+    } catch (e) {
+      throw new HttpError(409, (e as Error).message)
+    }
+  })
+  route('DELETE', `/api/claude/${WHERE}/login`, (req, res, [w]) => {
+    unlocked(req)
+    claudeSignIn.cancel(w)
+    json(res, 200, { login: claudeSignIn.login(w) })
   })
   route('POST', '/api/projects', async (req, res) => {
     unlocked(req)
@@ -1809,6 +1852,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     models3d.sculta.stop()
     userSsh.close()
     machines.close()
+    claudeSignIn.close()
     server.closeAllConnections()
     secure?.closeAllConnections()
   }

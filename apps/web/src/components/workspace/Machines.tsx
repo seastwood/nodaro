@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Copy, Laptop, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { wapi } from '../../lib/workspaceApi'
+import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 
 /**
  * Computers (server: machines.ts)
@@ -11,7 +12,8 @@ import { wapi } from '../../lib/workspaceApi'
  *   1. its address and your user name there;
  *   2. let Reconnotes in: one line for ~/.ssh/authorized_keys (Remote Login on);
  *   3. confirm it's really that computer: its fingerprint, pinned from then on.
- * Then "Check" logs in and says what's there (tmux, git, claude, gh).
+ * Then "Check" logs in and says what's there (tmux, git, claude, gh), and
+ * whether Claude is signed in there for Reconnotes (Install / Sign in, in place).
  */
 
 export interface MachineInfo {
@@ -22,6 +24,7 @@ export interface MachineInfo {
   user: string
   fingerprint: string | null
   status: { online: boolean | null; error: string | null; tunnel: boolean; tunnelError: string | null; at: number | null }
+  claude?: ClaudeHere | null
 }
 interface View {
   machines: MachineInfo[]
@@ -197,10 +200,10 @@ function MachineRow({ m, pub, onChanged }: { m: MachineInfo; pub: View['publicKe
           {Object.entries(check.tools)
             .map(([t, ok]) => `${t} ${ok ? '✓' : '✗ missing'}`)
             .join(' · ')}
-          {check.tools.claude === false && ' · install Claude Code on it for Claude to work there'}
           {check.tools.tmux === false && ' · install tmux (brew install tmux) so terminal tabs keep running'}
         </p>
       )}
+      {ready && m.status.online !== false && <ClaudeSetup where={m.id} name={m.name} claude={m.claude ?? null} onChanged={onChanged} />}
       {editing && (
         <form
           className="ws-machine-add"

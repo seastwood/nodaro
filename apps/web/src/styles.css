@@ -11422,3 +11422,59 @@ body.col-dragging * {
 .ws-dir-machine.off {
   color: #ff9b97;
 }
+
+/* Claude on a computer: not installed / not signed in for Reconnotes, and signing it in (ClaudeSignIn.tsx) */
+.ws-notice.ws-claude-warn {
+  background: #2e2716;
+  align-items: flex-start;
+}
+.ws-notice.ws-claude-warn > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--accent);
+}
+.ws-claude {
+  margin: 6px 0;
+}
+.ws-claude p,
+.ws-claude-line {
+  margin: 4px 0;
+}
+.ws-claude button,
+.ws-claude-warn button,
+.ws-claude-steps a.button,
+.ws-claude-line button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+.ws-claude-steps {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.ws-claude-steps li {
+  margin: 8px 0;
+}
+.ws-claude-code {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  max-width: 460px;
+}
+.ws-claude-code input {
+  flex: 1;
+  min-width: 0;
+}
+.ws-claude-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #7fd18b;
+}
+.ws-claude .primary,
+.ws-claude-warn .primary {
+  background: var(--accent);
+  color: #1c1c1e;
+  font-weight: 600;
+}

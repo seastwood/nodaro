@@ -46,6 +46,14 @@ export interface ExecResult {
   stderr: string
 }
 
+/** A command running in a terminal of its own (UserSsh.pty). */
+export interface PtyChannel {
+  onData(fn: (text: string) => void): void
+  onClose(fn: () => void): void
+  write(text: string): void
+  close(): void
+}
+
 export interface DirEntry {
   name: string
   dir: boolean
@@ -71,13 +79,18 @@ export interface SshTarget {
  * Before each command on another computer: bash there (a Mac's login shell is zsh) doesn't read zsh's
  * PATH, so Homebrew's and ~/.local/bin (claude) are added; and macOS has no `timeout` (git push and
  * pull use it): coreutils' gtimeout if it's there, or else the command without a time limit.
+ * Claude Code on a Mac keeps its sign-in in the Keychain, which a login over SSH usually can't open
+ * ("Not logged in · Please run /login"): a token from `claude setup-token` saved in CLAUDE_TOKEN_FILE is used instead.
  */
-export const OTHER_MACHINE = `export PATH="$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"; command -v timeout >/dev/null || { timeout() { if command -v gtimeout >/dev/null; then gtimeout "$@"; else shift; "$@"; fi; }; export -f timeout; }; `
+export const CLAUDE_TOKEN_FILE = '~/.config/reconnotes/claude-token'
+/** That token, when it's there (the file wins over an older one already in the environment, e.g. tmux's). */
+export const CLAUDE_TOKEN_ENV = `[ -s "$HOME/.config/reconnotes/claude-token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \\n\\r' < "$HOME/.config/reconnotes/claude-token")"; `
+export const OTHER_MACHINE = `export PATH="$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"; command -v timeout >/dev/null || { timeout() { if command -v gtimeout >/dev/null; then gtimeout "$@"; else shift; "$@"; fi; }; export -f timeout; }; ${CLAUDE_TOKEN_ENV}`
 
 /** The server itself, as terminal-setup left it. */
 export function serverTarget(config: Pick<Config, 'dataDir' | 'terminalUser' | 'terminalHost' | 'terminalPort'>): SshTarget {
   const p = terminalPaths(config.dataDir)
-  return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server' }
+  return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server', prefix: CLAUDE_TOKEN_ENV }
 }
 
 export class UserSsh {
@@ -233,6 +246,35 @@ export class UserSsh {
         else stream.end()
       })
     }))
+  }
+
+  /**
+   * Run a command in a terminal of its own (a pty), to talk to it: what it prints comes in as data (stdout and
+   * stderr together, as on a screen), and what's written goes to it as typed. Holds one of the connection's channels until it ends.
+   */
+  async pty(command: string, size: { cols: number; rows: number } = { cols: 200, rows: 50 }): Promise<PtyChannel> {
+    const { client } = await this.connect()
+    this.touch()
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    void this.channel(() => held)
+    return new Promise((resolve, reject) =>
+      client.exec(`bash -lc ${sh(this.prefix + command)}`, { pty: { term: 'xterm-256color', ...size } }, (err, stream) => {
+        if (err) return (release(), reject(err))
+        stream.on('close', () => (release(), this.touch()))
+        resolve({
+          onData: (fn) => {
+            const out = new StringDecoder('utf8')
+            const errs = new StringDecoder('utf8')
+            stream.on('data', (d: Buffer) => fn(out.write(d)))
+            stream.stderr.on('data', (d: Buffer) => fn(errs.write(d)))
+          },
+          onClose: (fn) => stream.on('close', () => fn()),
+          write: (s) => void stream.write(s),
+          close: () => stream.close(),
+        })
+      }),
+    )
   }
 
   /** The user's home folder. */

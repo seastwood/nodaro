@@ -14,6 +14,7 @@ import { DiffTab, GitPanel } from './GitPanel'
 import { NotesPanel } from './NotesPanel'
 import { AutomationsPanel } from './AutomationsPanel'
 import { Machines } from './Machines'
+import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import { takeWatch, type WatchRequest } from '../../lib/terminal'
 import { useRunningAutomations } from '../../lib/jobs'
 import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
@@ -96,7 +97,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   useEdgeSwipeClose(!hidden && !docked, onClose)
   const ws = useWorkspace()
   const [projects, setProjects] = useState<Project[] | null>(null)
-  const [info, setInfo] = useState<{ home: string; dirs: string[]; tmux: boolean; user: string | null; engines: Engine[]; machines: MachineBrief[] } | null>(null)
+  const [info, setInfo] = useState<{ home: string; dirs: string[]; tmux: boolean; user: string | null; engines: Engine[]; machines: MachineBrief[]; claude: ClaudeHere | null } | null>(null)
   const [machinesOpen, setMachinesOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [current, setCurrent] = useState<string | null>(() => localStorage.getItem(LAST))
@@ -169,9 +170,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
 
   const load = async () => {
     try {
-      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[] }>('GET', '/api/projects')
+      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[]; claude?: ClaudeHere | null }>('GET', '/api/projects')
       setProjects(r.projects)
-      setInfo({ home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [] })
+      setInfo({ home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [], claude: r.claude ?? null })
       setError(null)
       if (!r.projects.some((p) => p.id === current)) setCurrent(r.projects[0]?.id ?? null)
       if (!r.projects.length) setNewOpen(true)
@@ -628,6 +629,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           </button>
         </div>
       )}
+      {project && info && !newOpen && !machinesOpen && <ProjectClaude key={project.machineId ?? 'server'} project={project} info={info} onChanged={() => void load()} />}
       {phone && runBars}
       {error && <p className="ws-empty">❌ {error}</p>}
       {showSetup && (
@@ -902,6 +904,14 @@ interface MachineBrief {
   ready: boolean
   online: boolean | null
   error: string | null
+  claude?: ClaudeHere | null
+}
+
+/** Claude can't run where this project is (not installed, or not signed in for Reconnotes): say so, with the fix in place */
+function ProjectClaude({ project, info, onChanged }: { project: Project; info: { machines: MachineBrief[]; claude: ClaudeHere | null }; onChanged: () => void }) {
+  const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
+  if (project.machineId && (!m || !m.ready || m.online === false)) return null
+  return <ClaudeSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} claude={m ? (m.claude ?? null) : info.claude} onChanged={onChanged} />
 }
 
 /** where the project's code is: its folder, and the computer's name (and "offline") when it's not on the server */

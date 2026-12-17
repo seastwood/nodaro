@@ -121,6 +121,21 @@ export function didNothing(output: string): boolean {
   return !/^→ /m.test(output) && /^✓ (success)?\s*$/m.test(output.trim().split('\n').slice(-1)[0] ?? '')
 }
 
+/** Claude Code couldn't start for want of a sign-in ("Not logged in · Please run /login", "Invalid API key", an expired token). */
+export function signInProblem(output: string): boolean {
+  return /please run \/login|not logged in|invalid api key|oauth token (has )?expired|authentication_error/i.test(output)
+}
+
+/** What to do about it: the Workspace has a button that signs Claude in there (claudeSignIn.ts). */
+export function signInHelp(machine: string | null): string {
+  if (!machine) return '✗ Claude Code isn’t signed in on the server: in the Workspace, tap “Sign in to Claude” (on the warning, or ⋯ › Computers), then Start now again.'
+  return [
+    `Why: on a Mac, Claude keeps its sign-in in the Keychain, which an SSH login can’t open, so it works when you sit at the Mac but not from Reconnotes.`,
+    `Fix it once: in the Workspace, tap “Sign in to Claude” (on the warning, or ⋯ › Computers › ${machine}). Reconnotes makes a long-lived sign-in there and keeps it for its runs and terminal tabs.`,
+    `✗ Claude Code on ${machine} isn’t signed in over SSH: tap “Sign in to Claude” in the Workspace, then Start now again.`,
+  ].join('\n')
+}
+
 /**
  * The steps spelled out, for a run on your own model: small models (qwen3:8b) call list_tasks, do the
  * work and answer in the terminal, but skip claim_task and complete_task, so the to-do never changes.
@@ -454,6 +469,8 @@ export class Automations {
       engines?: () => Engine[]
       /** an automation started or finished (the jobs list shows what's running) */
       onChange?: () => void
+      /** a run found Claude not signed in there ("server" or a machine's id): the Workspace says so at once */
+      signedOut?: (where: string) => void
       /** your model with room for Claude Code's instructions (tests replace it) */
       engineContext?: (e: Engine) => Promise<{ engine: Engine; note: string | null }>
     },
@@ -896,6 +913,16 @@ export class Automations {
     if (run.output.length > MAX_OUTPUT) run.output = '…' + run.output.slice(-MAX_OUTPUT)
     for (const t of run.tasks ?? []) Object.assign(t, this.taskState(t.ref))
     if (engine && run.ok) await this.finishForIt(a, run, chosen?.model ?? engine.model)
+    else {
+      // Claude never took them (couldn't start, couldn't reach the notes, or stopped early): say so instead of leaving them silently ready
+      const left = (run.tasks ?? []).filter((t) => t.status === 'ready')
+      if (left.length) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
+    }
+    if (!engine && signInProblem(run.output)) {
+      run.ok = false
+      run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
+      this.ctx.signedOut?.(p.machineId ?? 'server')
+    }
     this.running.delete(id)
     this.ctx.onChange?.()
     this.ctx.store.setSetting(RUNS, [run, ...(this.ctx.store.getSetting<AutomationRun[]>(RUNS) ?? [])].slice(0, MAX_RUNS))
