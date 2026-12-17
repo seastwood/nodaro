@@ -65,10 +65,29 @@ export interface RunningAutomation {
   detail?: string | null
 }
 
+/** A workspace project's AI work: to-dos waiting for AI (Ready for AI), being worked on now, and automations running. */
+export interface ProjectWork {
+  projectId: string
+  name: string
+  folderId: string | null
+  ready: number
+  working: number
+  running: number
+}
+
+/** "AI working · 2 waiting", or '' when there's nothing. */
+export function workLabel(w: ProjectWork | undefined): string {
+  if (!w) return ''
+  const busy = w.running > 0 || w.working > 0
+  return [busy && 'AI working', w.ready > 0 && `${w.ready} waiting`].filter(Boolean).join(' · ')
+}
+
 interface JobsState {
   jobs: Job[]
   /** automations running now (servers from before this don't send it) */
   automations?: RunningAutomation[]
+  /** each workspace project's AI work (servers from before this don't send it) */
+  projectWork?: ProjectWork[]
   paused: boolean
   counts: { queued: number; paused: number; running: number }
   kinds: Record<string, string>
@@ -90,6 +109,9 @@ export const useJobs = <S,>(select: (s: JobsState) => S) => useStore(jobsStore, 
 const NONE: RunningAutomation[] = []
 /** The automations running now (kept live with the jobs). */
 export const useRunningAutomations = () => useJobs((s) => s.automations ?? NONE)
+const NO_WORK: ProjectWork[] = []
+/** Each project's AI work (kept live with the jobs). */
+export const useProjectWork = () => useJobs((s) => s.projectWork ?? NO_WORK)
 
 export const FINISHED: JobStatus[] = ['done', 'failed', 'cancelled']
 export const isFinished = (j: Job) => FINISHED.includes(j.status)

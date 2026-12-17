@@ -209,6 +209,24 @@ interface Ctx {
   machines?: { sshFor(id: string): UserSsh; mcpUrl(id: string): string; get(id: string): { name: string } }
 }
 
+/** Where an automation's screen goes on a computer without tmux, for its terminal tab to follow (a shell word: $HOME is expanded there). */
+export const runLog = (session: string) => `"$HOME/.cache/reconnotes/runs/"${sh(`${session}.log`)}`
+
+/**
+ * Without tmux, a tab named after an automation shows its run instead of an empty shell: what it showed so far,
+ * then live until it ends (or Ctrl-C), then a shell. A Mac has no tmux until `brew install tmux`.
+ */
+export function followRun(session: string): string {
+  const log = runLog(session)
+  return [
+    `if [ -f ${log} ]; then`,
+    `  echo '(tmux isn’t installed here, so this shows the run’s output. For a full live terminal, tap Install tmux in the Workspace (or run brew install tmux on a Mac, sudo apt install tmux on Linux).)'; echo`,
+    `  if [ -f ${log}.done ]; then cat ${log}; echo; echo '— Finished (it ran by itself).'`,
+    `  else tail -n +1 -f ${log} & t=$!; trap 'kill $t 2>/dev/null' INT; while [ ! -f ${log}.done ] && kill -0 $t 2>/dev/null; do sleep 1; done; sleep 1; kill $t 2>/dev/null; trap - INT; echo; echo '— Finished (it ran by itself).'; fi`,
+    'fi; ',
+  ].join('\n')
+}
+
 export class Projects {
   constructor(private ctx: Ctx) {}
 
@@ -758,7 +776,7 @@ export class Projects {
     const p = this.get(id)
     const l = slug(String(label ?? '')) || '1'
     const name = this.prefix(p) + l
-    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)} \\; set-option -q mouse on; else exec "\${SHELL:-bash}" -l; fi`)}`
+    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)} \\; set-option -q mouse on; else ${followRun(name)}exec "\${SHELL:-bash}" -l; fi`)}`
     return { command, name, machineId: p.machineId ?? null }
   }
 

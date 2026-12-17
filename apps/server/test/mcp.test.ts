@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, updateFolder, updateNote } from '@reconnotes/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
+import { AgentKeys } from '../src/agentKeys'
+import { Automations } from '../src/automations'
 
 const TOKEN = 'test-token-0123456789abcdef'
 let app: App
@@ -260,9 +262,18 @@ describe('tasks for AI', () => {
     expect(items().aitask0000001.aiNote).toBe('Found it: a missing handler')
   })
 
+  it('counts each project’s to-dos waiting for AI and being worked on, for its badges', () => {
+    const keys = new AgentKeys(app.store)
+    const key = keys.add('Project key', { folders: [F.site], tasks: true }).key
+    const projects = [{ id: 'proj1', name: 'Site', folderId: F.site, keyId: key.id }]
+    const a = new Automations({ store: app.store, sync: app.sync, keys, projects: { list: () => projects } } as never)
+    // one claimed above (working), one still ready
+    expect(a.projectWork()).toEqual([{ projectId: 'proj1', name: 'Site', folderId: F.site, ready: 1, working: 1, running: 0 }])
+  })
+
   it('finishing ticks the item and writes the summary under it, with a result note', async () => {
     expect((await tool(other, 'complete_task', { task: 'notemcptasks0001:aitask0000001', summary: 'nope' })).isError).toBe(true)
-    const done = await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitask0000001', summary: 'Added the click handler.', details: '## What changed\n\n- `login.ts`: handler added' })
+    const done = await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitask0000001', summary: 'Added the click handler.', details: '## What changed\n\n- `login.ts`: handler added\n- Tag a note **#ai-context** to tell any AI' })
     expect(text(done)).toContain('Done')
     const it = items().aitask0000001
     expect(it).toMatchObject({ aiStatus: 'done', checked: true })
@@ -274,6 +285,9 @@ describe('tasks for AI', () => {
     const results = listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === resultNote.folderId)!
     expect(results).toMatchObject({ name: 'AI results', parentId: F.site })
     expect(text(await tool(worker, 'read_note', { note: resultNote.id }))).toContain('login.ts')
+    // explaining the tag doesn't make the result a context note (sent to every session after it)
+    expect(resultNote.tags).not.toContain('ai-context')
+    expect(text(await tool(worker, 'read_note', { note: resultNote.id }))).toContain('#\u2060ai-context')
     // the note as it was before is in its history
     const versions = (await api('GET', '/api/notes/notemcptasks0001/versions')).body
     expect(JSON.stringify(versions)).toContain('Before Claude Code wrote in it')
@@ -418,6 +432,14 @@ describe('context, richer claims, writing and what changed', () => {
     const all = (await rpc((await api('POST', '/api/agent-keys', { name: 'All', all: true })).body.token, 'initialize', {})).body.result.instructions as string
     expect(all).toContain('I am Sam. Answer briefly.')
     expect(all).not.toContain('briefly. #ai-context') // the tag itself says nothing to the app
+    // past ~4,000 characters the rest are named only, so every session doesn't start with all of them
+    await addNote('notemcpctxbig001', F.work, 'Long context', [para('x'.repeat(5_000))])
+    await tag('notemcpctxbig001', ['ai-context'])
+    const capped = (await rpc(worker, 'initialize', {})).body.result.instructions as string
+    expect(capped).not.toContain('x'.repeat(100))
+    expect(capped).toMatch(/- Long context \(id: notemcpctxbig001\) – for “[^”]+”/)
+    expect(text(await tool(worker, 'get_context', { folder: 'Work' }))).toContain('x'.repeat(100))
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, 'notemcpctxbig001', { tags: [] }))
     const ctx = text(await tool(worker, 'get_context', { folder: 'Website' }))
     expect(ctx.indexOf('github.com/sam/site')).toBeLessThan(ctx.indexOf('British spelling'))
     expect(text(await tool(worker, 'get_context', { folder: 'Work' }))).not.toContain('British')

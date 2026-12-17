@@ -11124,6 +11124,7 @@ body.col-dragging * {
   gap: 6px;
 }
 .tk-lasttime {
+  font-size: 13px;
   flex: 1;
   min-width: 0;
 }
@@ -11139,15 +11140,22 @@ body.col-dragging * {
   gap: 6px;
   font-size: 14px;
 }
-/* the day being logged: tap it to pick an earlier one (the native date picker, laid invisibly over it) */
+.tk-day-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* "Earlier day": the native date picker, laid invisibly over it */
 .tk-daypick {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  margin-left: -6px;
-  border-radius: 6px;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--muted);
   cursor: pointer;
 }
 .tk-daypick:hover,
@@ -11223,10 +11231,62 @@ body.col-dragging * {
   flex-direction: column;
   gap: 8px;
 }
-.tk-session {
+.tk-card button.tk-session {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 4px;
+  width: 100%;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.tk-card button.tk-session:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.1));
+}
+/* the goal / notes: under the name (open), a line under it (folded) */
+.tk-card button.tk-goal {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  white-space: pre-wrap;
+}
+.tk-goal svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.tk-about textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  font: inherit;
+  font-size: 16px; /* iOS: no zoom on focus */
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: inherit;
+}
+.tk-goal-line {
+  font-size: 13px;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tk-chip {
   font-size: 13px;
@@ -11252,7 +11312,6 @@ body.col-dragging * {
   padding: 3px 6px;
 }
 .tk-graph-val {
-  margin-left: auto;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -11260,10 +11319,42 @@ body.col-dragging * {
   font-weight: normal;
   color: var(--muted);
 }
-.tk-chart {
+.tk-chart-box {
   width: 100%;
-  height: 84px;
+}
+.tk-chart {
+  display: block;
   touch-action: pan-y;
+}
+/* the second line (reps beside weight): its own scale, dashed */
+.tk-chart path.tk-line2 {
+  stroke: var(--muted);
+}
+.tk-chart circle.tk-dot2 {
+  fill: var(--muted);
+  stroke: none;
+}
+.tk-chart circle.tk-dot2.sel {
+  fill: var(--text, currentColor);
+}
+.tk-also {
+  font-weight: 500;
+}
+.tk-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 5px;
+}
+.tk-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px solid var(--accent);
+}
+.tk-legend i.k2 {
+  border-top: 2px dashed var(--muted);
 }
 .tk-chart path {
   stroke: var(--accent);
@@ -11295,6 +11386,24 @@ body.col-dragging * {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.tk-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tk-list-head select {
+  flex: none;
+}
+.tk-scroll.tk-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(320px, 45vh);
+}
+.tk-picks .tk-more {
+  align-self: center;
 }
 .tk-fields p {
   margin: 0;
@@ -11477,4 +11586,29 @@ body.col-dragging * {
   background: var(--accent);
   color: #1c1c1e;
   font-weight: 600;
+}
+
+/* a workspace project's notes folder: AI working (spinner) and to-dos waiting for AI (Sidebar.tsx ProjectWorkBadge) */
+.project-work {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  font-variant-numeric: tabular-nums;
+}
+.project-work.busy {
+  color: var(--accent-text);
+  background: rgba(232, 182, 76, 0.16);
+}
+.project-work.watch {
+  cursor: pointer;
+}
+.project-work.busy .spin + svg {
+  margin-left: 3px;
 }

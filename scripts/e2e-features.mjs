@@ -73,6 +73,7 @@ try {
   p.on('pageerror', (e) => errors.push(e.message))
   await p.addInitScript(([port, token]) => {
     localStorage.setItem('reconnotes.tourSeen', '1')
+    localStorage.setItem('reconnotes.workspaceShown', JSON.stringify({ v: false })) // not docked over the notes being tested
     localStorage.setItem('reconnotes.settings', JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, token }))
   }, [PORT, TOKEN])
   await p.goto(`http://127.0.0.1:${PORT}/`)

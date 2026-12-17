@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, Laptop, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { wapi } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
+import { TmuxSetup } from './TmuxSetup'
 
 /**
  * Computers (server: machines.ts)
@@ -200,9 +201,9 @@ function MachineRow({ m, pub, onChanged }: { m: MachineInfo; pub: View['publicKe
           {Object.entries(check.tools)
             .map(([t, ok]) => `${t} ${ok ? '✓' : '✗ missing'}`)
             .join(' · ')}
-          {check.tools.tmux === false && ' · install tmux (brew install tmux) so terminal tabs keep running'}
         </p>
       )}
+      {check?.tools.tmux === false && <TmuxSetup where={m.id} name={m.name} />}
       {ready && m.status.online !== false && <ClaudeSetup where={m.id} name={m.name} claude={m.claude ?? null} onChanged={onChanged} />}
       {editing && (
         <form

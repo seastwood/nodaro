@@ -48,11 +48,20 @@ export interface TrackerSet {
 /** How a session becomes one point of the graph. */
 export type GraphHow = 'top' | 'total' | 'avg'
 
+export interface TrackerGraph {
+  field: string | null
+  how: GraphHow
+  /** a second field drawn beside it (reps beside weight); null: none */
+  also: string | null
+}
+
 export interface TrackerData {
   id: string
   name: string
+  /** what it's for, the goal ("3 sets of 8–10 reps"), how to do it… */
+  description: string
   fields: TrackerField[]
-  graph: { field: string | null; how: GraphHow }
+  graph: TrackerGraph
   createdAt: number
   trashedAt: number | null
 }
@@ -66,6 +75,7 @@ export interface Session {
 
 export const MAX_FIELDS = 8
 const MAX_TEXT = 500
+export const MAX_DESCRIPTION = 2000
 
 export function getTrackers(ws: Y.Doc): Y.Map<Y.Map<unknown>> {
   return ws.getMap<Y.Map<unknown>>('trackers')
@@ -88,16 +98,14 @@ export function readFields(raw: unknown): TrackerField[] {
 }
 
 export function readTracker(m: Y.Map<unknown>): TrackerData {
-  const g = (m.get('graph') ?? {}) as { field?: unknown; how?: unknown }
   const fields = readFields(m.get('fields'))
+  const d = m.get('description')
   return {
     id: m.get('id') as string,
     name: (m.get('name') as string) ?? '',
+    description: typeof d === 'string' ? d : '',
     fields,
-    graph: {
-      field: typeof g.field === 'string' && fields.some((f) => f.id === g.field) ? g.field : defaultGraphField(fields),
-      how: g.how === 'total' || g.how === 'avg' ? g.how : 'top',
-    },
+    graph: readGraph(m.get('graph'), fields),
     createdAt: (m.get('createdAt') as number) ?? 0,
     trashedAt: (m.get('trashedAt') as number | null) ?? null,
   }
@@ -107,6 +115,26 @@ export function readTracker(m: Y.Map<unknown>): TrackerData {
 export function defaultGraphField(fields: TrackerField[]): string | null {
   return (fields.find((f) => f.kind === 'number') ?? fields.find((f) => f.kind === 'time'))?.id ?? null
 }
+
+/** The field drawn beside it unless chosen otherwise: the next number or time field (reps, beside weight). */
+export function defaultAlsoField(fields: TrackerField[], field: string | null): string | null {
+  return fields.find((f) => f.id !== field && (f.kind === 'number' || f.kind === 'time'))?.id ?? null
+}
+
+/** A tracker's graph settings, checked against its fields (`also` missing: the default; '' or gone: none). */
+export function readGraph(raw: unknown, fields: TrackerField[]): TrackerGraph {
+  const g = (raw ?? {}) as { field?: unknown; how?: unknown; also?: unknown }
+  const field = typeof g.field === 'string' && fields.some((f) => f.id === g.field) ? g.field : defaultGraphField(fields)
+  const ok = (id: unknown) => typeof id === 'string' && id !== field && fields.some((f) => f.id === id && (f.kind === 'number' || f.kind === 'time'))
+  return {
+    field,
+    how: g.how === 'total' || g.how === 'avg' ? g.how : 'top',
+    also: g.also === undefined ? defaultAlsoField(fields, field) : ok(g.also) ? (g.also as string) : null,
+  }
+}
+
+/** For storing: `also` as chosen ('' for "none", so the default doesn't come back). */
+export const graphToStore = (g: TrackerGraph) => ({ field: g.field, how: g.how, also: g.also ?? '' })
 
 export function listTrackers(ws: Y.Doc): TrackerData[] {
   const out: TrackerData[] = []
@@ -137,12 +165,13 @@ export const FIELD_CHOICES: Omit<TrackerField, 'id'>[] = [
 
 export const withIds = (fields: Omit<TrackerField, 'id'>[]): TrackerField[] => fields.map((f) => ({ ...f, id: newId() }))
 
-export function createTracker(ws: Y.Doc, opts: { name: string; fields: TrackerField[]; id?: string; now?: number }): string {
+export function createTracker(ws: Y.Doc, opts: { name: string; fields: TrackerField[]; description?: string; id?: string; now?: number }): string {
   const id = opts.id ?? newId()
   ws.transact(() => {
     const m = new Y.Map<unknown>()
     m.set('id', id)
     m.set('name', opts.name.trim().slice(0, 120))
+    if (opts.description?.trim()) m.set('description', opts.description.trim().slice(0, MAX_DESCRIPTION))
     m.set('fields', opts.fields.slice(0, MAX_FIELDS))
     m.set('graph', { field: defaultGraphField(opts.fields), how: 'top' })
     m.set('createdAt', opts.now ?? Date.now())
@@ -154,13 +183,14 @@ export function createTracker(ws: Y.Doc, opts: { name: string; fields: TrackerFi
   return id
 }
 
-export function updateTracker(ws: Y.Doc, id: string, patch: Partial<Pick<TrackerData, 'name' | 'fields' | 'graph' | 'trashedAt'>>) {
+export function updateTracker(ws: Y.Doc, id: string, patch: Partial<Pick<TrackerData, 'name' | 'description' | 'fields' | 'graph' | 'trashedAt'>>) {
   const m = getTrackers(ws).get(id)
   if (!m) return
   ws.transact(() => {
     if (patch.name !== undefined) m.set('name', patch.name.slice(0, 120))
+    if (patch.description !== undefined) m.set('description', patch.description.trim().slice(0, MAX_DESCRIPTION))
     if (patch.fields !== undefined) m.set('fields', patch.fields.slice(0, MAX_FIELDS))
-    if (patch.graph !== undefined) m.set('graph', patch.graph)
+    if (patch.graph !== undefined) m.set('graph', graphToStore(patch.graph))
     if (patch.trashedAt !== undefined) m.set('trashedAt', patch.trashedAt)
   })
 }
@@ -282,6 +312,36 @@ export function series(all: Session[], field: TrackerField, how: GraphHow): { da
   return out
 }
 
+export interface GraphPoint {
+  day: string
+  value: number
+  /** the second field's value that session (`also`): with "best", from the same set as the best value */
+  also: number | null
+}
+
+/** The graph with its second line: one point per session that logged the main field, oldest first. */
+export function graphPoints(all: Session[], fields: TrackerField[], graph: TrackerGraph): GraphPoint[] {
+  const field = fields.find((f) => f.id === graph.field)
+  if (!field) return []
+  const also = fields.find((f) => f.id === graph.also) ?? null
+  const out: GraphPoint[] = []
+  for (let i = all.length - 1; i >= 0; i--) {
+    const s = all[i]
+    const value = sessionValue(s, field, graph.how)
+    if (value === null) continue
+    let a: number | null = null
+    if (also) {
+      if (graph.how === 'top' && (field.kind === 'number' || field.kind === 'time')) {
+        // the best set's own reps (130 lb × 5), the most of them when the best weight was lifted more than once
+        for (const x of s.sets)
+          if (x.v[field.id] === value && typeof x.v[also.id] === 'number' && (a === null || (x.v[also.id] as number) > a)) a = x.v[also.id] as number
+      } else a = sessionValue(s, also, graph.how)
+    }
+    out.push({ day: s.day, value, also: a })
+  }
+  return out
+}
+
 /**
  * What was typed in a box, as a value: numbers ("135", "7.5", "1,5"), times
  * ("1:30" is 1 min 30 s, "1:02:03", "45" alone is 45 minutes, "90s", "1h 20m")
@@ -364,6 +424,7 @@ export function sessionDayLabel(day: string, today = dayKey(Date.now())): string
 /** A tracker as Markdown lines (for search, AI and exports): its newest sessions first. */
 export function trackerMarkdown(t: TrackerData, all: Session[], maxSessions = 20): string[] {
   const out = [`📈 **Tracker: ${t.name || 'Untitled'}** (${t.fields.map((f) => f.name + (f.unit ? ` (${f.unit})` : '')).join(', ')})`]
+  if (t.description.trim()) out.push(`- Goal / notes: ${t.description.trim().replace(/\s*\n\s*/g, ' / ')}`)
   for (const s of all.slice(0, maxSessions)) {
     const sets = s.sets.map((x) => setText(x, t.fields)).filter(Boolean)
     out.push(`- ${s.day}${s.done ? ' ✓' : ''}: ${sets.join('; ') || 'done'}`)
@@ -417,10 +478,15 @@ export function importTrackers(ws: Y.Doc, raw: unknown): number {
       let touched = false
       if (!m) {
         const fields = readFields(o.fields)
-        createTracker(ws, { id: o.id, name: typeof o.name === 'string' ? o.name : 'Tracker', fields, now: typeof o.createdAt === 'number' ? o.createdAt : Date.now() })
+        createTracker(ws, {
+          id: o.id,
+          name: typeof o.name === 'string' ? o.name : 'Tracker',
+          description: typeof o.description === 'string' ? o.description : '',
+          fields,
+          now: typeof o.createdAt === 'number' ? o.createdAt : Date.now(),
+        })
         m = getTrackers(ws).get(o.id)!
-        const g = (o.graph ?? {}) as { field?: unknown; how?: unknown }
-        if (typeof g.field === 'string' && fields.some((f) => f.id === g.field)) m.set('graph', { field: g.field, how: g.how === 'total' || g.how === 'avg' ? g.how : 'top' })
+        if (o.graph && typeof o.graph === 'object') m.set('graph', graphToStore(readGraph(o.graph, fields)))
         if (typeof o.trashedAt === 'number') m.set('trashedAt', o.trashedAt)
         touched = true
       }

@@ -1,0 +1,153 @@
+import { useEffect, useState } from 'react'
+import { Check, Download, Loader2, RefreshCw, TerminalSquare, X } from 'lucide-react'
+import { wapi } from '../../lib/workspaceApi'
+
+/**
+ * tmux where a project is (server: tmuxSetup.ts)
+ * ==============================================
+ *
+ * Without tmux on the project's computer (a Mac doesn't come with it), you can't
+ * watch a run live and terminal tabs stop when the app closes. This says so and
+ * fixes it in place: Install tmux (the server does it, via Homebrew), or, when
+ * it needs your password there, a terminal tab on that computer with the
+ * command typed in, then Check again.
+ */
+
+interface TmuxHere {
+  installed: boolean
+  os: string
+  canInstall: boolean
+  command: string | null
+  error: string | null
+}
+
+/** what's known per computer this page session (one look each, not one per project switch) */
+const known = new Map<string, TmuxHere>()
+const laterKey = (where: string) => `rn-tmux-later-${where}`
+
+/**
+ * `where`: "server" or a computer's id. `onTerminal`: types a command into a terminal tab on that computer
+ * (the Workspace's project there); without it the command is shown to copy. `banner`: the Workspace's warning
+ * (with Not now); otherwise a line in Computers.
+ */
+export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; name: string; banner?: boolean; onTerminal?: (command: string) => void }) {
+  const [here, setHere] = useState<TmuxHere | null>(known.get(where) ?? null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
+  const [typed, setTyped] = useState(false)
+  const [later, setLater] = useState(() => Boolean(banner && localStorage.getItem(laterKey(where))))
+
+  const look = (what: string | null) => {
+    if (what) setBusy(what)
+    setError(null)
+    return wapi<{ tmux: TmuxHere }>('POST', `/api/tmux/${where}/check`)
+      .then(
+        (r) => {
+          const was = known.get(where)
+          known.set(where, r.tmux)
+          setHere(r.tmux)
+          if (r.tmux.installed && was && !was.installed) setDone(true)
+          if (what && !r.tmux.installed) setError('tmux still isn’t there. Did the command finish?')
+        },
+        (e: Error) => what && setError(e.message),
+      )
+      .finally(() => what && setBusy(null))
+  }
+  useEffect(() => {
+    setHere(known.get(where) ?? null)
+    if (!known.has(where) && !later) void look(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [where])
+
+  const install = () => {
+    setBusy('install')
+    setError(null)
+    wapi<{ tmux: TmuxHere }>('POST', `/api/tmux/${where}/install`)
+      .then(
+        (r) => (known.set(where, r.tmux), setHere(r.tmux), setDone(true)),
+        (e: Error) => setError(e.message),
+      )
+      .finally(() => setBusy(null))
+  }
+  const inTerminal = () => {
+    if (!here?.command || !onTerminal) return
+    onTerminal(here.command)
+    setTyped(true)
+  }
+
+  if (done)
+    return (
+      <div className={banner ? 'ws-notice ws-claude-warn' : 'ws-claude'}>
+        <p className="ws-claude-ok">
+          <Check size={14} /> tmux is installed on {name}. Runs started from now on can be watched live (Watch), and terminal tabs keep running when you close the app.
+        </p>
+        {banner && (
+          <button className="icon" onClick={() => setDone(false)} aria-label="Close">
+            <X size={15} />
+          </button>
+        )}
+      </div>
+    )
+  if (!here || here.installed || later) return null
+
+  const mac = here.os === 'mac'
+  const noBrew = mac && !here.canInstall
+  return (
+    <div className={banner ? 'ws-notice ws-claude-warn' : 'ws-claude'}>
+      {banner && <TerminalSquare size={16} />}
+      <div>
+        <p>
+          tmux isn’t installed on {name}, so you can’t watch Automations and Ready for AI runs live there (Watch shows only their output), and terminal tabs stop when you close the
+          app.{' '}
+          {here.canInstall && (
+            <button className="primary" disabled={!!busy} onClick={install}>
+              {busy === 'install' ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {busy === 'install' ? 'Installing (a minute or two)…' : 'Install tmux'}
+            </button>
+          )}
+        </p>
+        {!here.canInstall && here.command && (
+          <>
+            <p className="hint">
+              {noBrew
+                ? 'Your Mac has no Homebrew yet (the usual way to add tools like tmux). Installing it asks for your Mac password once, then tmux is installed with it:'
+                : 'Installing it needs your password there:'}
+            </p>
+            {onTerminal ? (
+              <p>
+                <button className="primary" disabled={!!busy} onClick={inTerminal}>
+                  <TerminalSquare size={14} /> Open a terminal on {name} to install it
+                </button>{' '}
+                {typed && <span className="hint">Enter your password there when it asks (it doesn’t show as you type), wait for it to finish, then </span>}
+                <button disabled={!!busy} onClick={() => void look('check')}>
+                  {busy === 'check' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Check again
+                </button>
+              </p>
+            ) : (
+              <p>
+                <code className="ws-machine-cmd">{here.command}</code>{' '}
+                <span className="hint">in Terminal there (or open a project on {name} and use the banner there), then </span>
+                <button disabled={!!busy} onClick={() => void look('check')}>
+                  {busy === 'check' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Check again
+                </button>
+              </p>
+            )}
+          </>
+        )}
+        {here.error && <p className="hint">{here.error}</p>}
+        {error && <p className="status">❌ {error}</p>}
+      </div>
+      {banner && (
+        <button
+          className="text"
+          onClick={() => {
+            localStorage.setItem(laterKey(where), String(Date.now()))
+            setLater(true)
+          }}
+        >
+          Not now
+        </button>
+      )}
+    </div>
+  )
+}

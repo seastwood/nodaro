@@ -1313,9 +1313,13 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
 // ---------------------------------------------------------------------------
 // The protocol
 
+/** How much of the #ai-context notes' text goes in what an app is told as it connects (~1,000 tokens). */
+const INSTRUCTIONS_CONTEXT = 4_000
+
 async function instructions(ctx: Ctx, key: AgentKeyRow): Promise<string> {
   const home = (await homeAiTools(ctx, key)).map((t) => t.name).filter((n) => n !== 'home_ai_result')
-  const context = allContext(ctx.sync, viewFor(ctx.sync, key))
+  // every session of every app starts with these: the first few in full, the rest named
+  const context = allContext(ctx.sync, viewFor(ctx.sync, key), INSTRUCTIONS_CONTEXT)
   // the server's version: asked of GitHub at most hourly, and never holding up the connection long
   const update = ctx.updates ? await Promise.race([ctx.updates.status().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 1500))]) : null
   const version = updateLine(update ?? ctx.updates?.cached() ?? null)

@@ -133,6 +133,13 @@ export function flatLines(md: string): string {
  * `details`: a longer write-up, as a result note in the "AI results" folder inside the task's folder, linked from the item.
  * `guard` is checked before anything is written and again as the outcome goes in.
  */
+/**
+ * An AI's write-up that mentions #ai-context (explaining the feature) would make its note a context note:
+ * sent, in full, to every AI session after that. A word joiner after the # keeps it looking the same
+ * without being a tag. Only the user tags a note as context.
+ */
+export const notContext = (md: string) => md.replace(/#(?=ai-context(?![\p{L}\p{N}_-]))/giu, '#\u2060')
+
 export async function writeOutcome(
   ctx: Ctx,
   note: NoteData,
@@ -150,7 +157,7 @@ export async function writeOutcome(
     `Before ${o.by} wrote in it`,
   )
   let link: { id: string; title: string } | undefined
-  const details = o.details?.trim()
+  const details = o.details && notContext(o.details).trim()
   if (details) {
     const title = `Result: ${item}`.slice(0, 120)
     let id = ''
@@ -188,7 +195,7 @@ export async function writeOutcome(
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – reconnotes"), so every answer says so
-    t.el.push(resultBlocks(`${mark} *${o.by}:* ${o.words}`, link))
+    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link))
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(

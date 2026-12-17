@@ -25,6 +25,9 @@ import {
   trackerBlocksFromMarkdown,
   getContent,
   noteToMarkdown,
+  graphPoints,
+  readTracker,
+  getTrackers,
 } from '../src'
 
 const lift = () => withIds(PRESETS.find((p) => p.key === 'lift')!.fields)
@@ -163,5 +166,43 @@ describe('trackers in a backup', () => {
     const none: typeof blocks = []
     expect(trackerBlocksFromMarkdown(md, () => null, none)).toBe(md)
     expect(none).toEqual([])
+  })
+
+  it('graphs reps beside weight: the best set\'s own reps', () => {
+    const ws = new Y.Doc()
+    const fields = lift()
+    const [w, r] = fields
+    const id = createTracker(ws, { name: 'Lat pull downs', fields })
+    const t = readTracker(getTrackers(ws).get(id)!)
+    expect(t.graph).toEqual({ field: w.id, how: 'top', also: r.id })
+    addSet(ws, id, { [w.id]: 125, [r.id]: 8 }, { day: '2026-12-14', now: 1 })
+    addSet(ws, id, { [w.id]: 130, [r.id]: 5 }, { day: '2026-12-14', now: 2 })
+    addSet(ws, id, { [w.id]: 130, [r.id]: 6 }, { day: '2026-12-14', now: 3 })
+    addSet(ws, id, { [w.id]: 135 }, { day: '2026-12-16', now: 4 })
+    const all = sessions(trackerSets(ws, id), trackerDone(ws, id))
+    expect(graphPoints(all, fields, t.graph)).toEqual([
+      { day: '2026-12-14', value: 130, also: 6 },
+      { day: '2026-12-16', value: 135, also: null },
+    ])
+    expect(graphPoints(all, fields, { ...t.graph, how: 'total' })[0]).toEqual({ day: '2026-12-14', value: 385, also: 19 })
+    // "only" sticks (stored as ''), and survives an export and import
+    updateTracker(ws, id, { graph: { ...t.graph, also: null } })
+    expect(readTracker(getTrackers(ws).get(id)!).graph.also).toBeNull()
+    const back = new Y.Doc()
+    importTrackers(back, JSON.parse(JSON.stringify(exportTrackers(ws))))
+    expect(readTracker(getTrackers(back).get(id)!).graph.also).toBeNull()
+  })
+
+  it('keeps a goal / notes with the tracker', () => {
+    const ws = new Y.Doc()
+    const id = createTracker(ws, { name: 'Squat', fields: lift() })
+    expect(readTracker(getTrackers(ws).get(id)!).description).toBe('')
+    updateTracker(ws, id, { description: '  3 sets of 8–10 reps\nseat at 4 ' })
+    const t = readTracker(getTrackers(ws).get(id)!)
+    expect(t.description).toBe('3 sets of 8–10 reps\nseat at 4')
+    expect(trackerMarkdown(t, [])[1]).toBe('- Goal / notes: 3 sets of 8–10 reps / seat at 4')
+    const back = new Y.Doc()
+    importTrackers(back, JSON.parse(JSON.stringify(exportTrackers(ws))))
+    expect(readTracker(getTrackers(back).get(id)!).description).toBe('3 sets of 8–10 reps\nseat at 4')
   })
 })

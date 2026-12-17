@@ -202,7 +202,10 @@ export class UserSsh {
   private touch() {
     if (this.idle) clearTimeout(this.idle)
     if (this.keepOpen) return
-    this.idle = setTimeout(() => this.close(), IDLE_MS)
+    // idle means nothing running on it: a long command (an automation's run, a terminal tab) keeps it open.
+    // Closing it under one cut that run off: the server thought it ended while Claude went on working, and
+    // the next run started for the project killed it mid-work (its tokens wasted)
+    this.idle = setTimeout(() => (this.open > 0 ? this.touch() : this.close()), IDLE_MS)
     this.idle.unref?.()
   }
 

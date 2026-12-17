@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, MoreHorizontal, Pencil, Plus, RotateCcw, Scissors, Search, Trash2, TrendingUp, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, Copy, MoreHorizontal, NotebookPen, Pencil, Plus, RotateCcw, Scissors, Search, Trash2, TrendingUp, X } from 'lucide-react'
 import {
   FIELD_CHOICES,
   PRESETS,
@@ -11,11 +11,12 @@ import {
   deleteSet,
   formatValue,
   getTrackers,
+  graphPoints,
+  MAX_DESCRIPTION,
   listTrackers,
   newId,
   parseValue,
   readTracker,
-  series,
   sessionDayLabel,
   sessionSummary,
   sessions,
@@ -28,6 +29,7 @@ import {
   withIds,
   type FieldKind,
   type GraphHow,
+  type GraphPoint,
   type Session,
   type TrackerData,
   type TrackerField,
@@ -92,11 +94,27 @@ export const TrackerNode = Node.create({
 
 /** A tracker block where the cursor is: it asks for a new tracker or one you have. */
 export function insertTracker(editor: Editor) {
+  // no .focus(): the editor takes focus a frame later, which would pull the cursor out of the name box
+  // (Choose's) and into the empty line below the tracker
   editor
     .chain()
-    .focus()
     .insertContent([{ type: 'tracker', attrs: { trackerId: null, name: '' } }, { type: 'paragraph' }])
     .run()
+}
+
+/** The cursor at the start of the line just below the tracker at `pos` (one is added if a block that isn't text follows). */
+function cursorBelow(editor: Editor, pos: number | undefined) {
+  if (typeof pos !== 'number') return
+  // after React has drawn the tracker and the name box has let go of the focus
+  requestAnimationFrame(() => {
+    const node = editor.state.doc.nodeAt(pos)
+    if (!node || node.type.name !== 'tracker') return
+    const after = pos + node.nodeSize
+    const next = editor.state.doc.resolve(after).nodeAfter
+    const chain = editor.chain()
+    if (!next || !next.isTextblock) chain.insertContentAt(after, { type: 'paragraph' })
+    chain.setTextSelection(after + 1).scrollIntoView().focus().run()
+  })
 }
 
 // --- the workspace's trackers, for React ---------------------------------------
@@ -144,6 +162,40 @@ function useToday() {
 const numeric = (f: TrackerField) => f.kind === 'number' || f.kind === 'time'
 const HOW_LABEL: Record<GraphHow, string> = { top: 'Best', total: 'Total', avg: 'Average' }
 
+/**
+ * `tap` for a button that folds or reshapes the tracker (Done, fold, pick a day…). On a phone the
+ * browser follows a touch with a mouse click. `tap` acts on pointerup, before that; once the card has
+ * shrunk, the click lands on the note's text now under the finger and focuses it: up comes the
+ * keyboard. So this acts on the touch's end instead, and cancels the click there (while the button
+ * is still on the page to cancel it). A box still being typed in is left first, so it saves.
+ */
+let calmTouchAt = 0
+function calm(action: () => void) {
+  const go = () => {
+    const a = document.activeElement
+    if (a instanceof HTMLElement && (a.isContentEditable || a.closest('.tk-card'))) a.blur()
+    action()
+  }
+  return {
+    onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+    onTouchEnd: (e: React.TouchEvent) => {
+      if (!e.cancelable) return // a scroll
+      e.preventDefault()
+      const t = e.changedTouches[0]
+      const r = e.currentTarget.getBoundingClientRect()
+      if (!t || t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return
+      calmTouchAt = Date.now()
+      go()
+    },
+    onClick: (e: React.MouseEvent) => {
+      e.stopPropagation()
+      if (Date.now() - calmTouchAt < 800) return
+      go()
+    },
+  }
+}
+
 // --- the block -----------------------------------------------------------------
 
 function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: ReactNodeViewProps) {
@@ -166,7 +218,11 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
         <div className="tk-card">
           {editable ? (
             <Choose
-              pick={(id, name) => updateAttributes({ trackerId: id, name })}
+              pick={(id, name, byKey) => {
+                updateAttributes({ trackerId: id, name })
+                // Enter in the name box: keep typing on the line below the tracker (a tap leaves the keyboard down)
+                if (byKey) cursorBelow(editor, getPos())
+              }}
               cancel={() => deleteNode()}
             />
           ) : (
@@ -281,25 +337,33 @@ function Tracker({ live, today, editable, noteTools }: { live: Live; today: stri
   const latest = all.find((s) => s.day !== today) ?? null
   const [open, setOpenState] = useState(() => openState.get(t.id) ?? Boolean(todays && todays.sets.length && !todays.done))
   const setOpen = (v: boolean) => (openState.set(t.id, v), setOpenState(v), v || setPicked(null))
-  const [panel, setPanel] = useState<'menu' | 'fields' | null>(t.fields.length ? null : 'fields')
+  const [panel, setPanel] = useState<'menu' | 'fields' | 'about' | null>(t.fields.length ? null : 'fields')
   const graphField = t.fields.find((f) => f.id === t.graph.field) ?? null
-  const points = graphField ? series(all, graphField, t.graph.how) : []
+  const points = graphField ? graphPoints(all, t.fields, t.graph) : []
   const head = todays && (todays.sets.length || todays.done) ? todays : latest
+  const cardRef = useRef<HTMLDivElement>(null)
 
   if (!open)
     return (
-      <button className="tk-card tk-closed" {...tap(() => setOpen(true))} aria-expanded={false}>
+      <button className="tk-card tk-closed" {...calm(() => setOpen(true))} aria-expanded={false}>
         <ChevronRight size={16} className="tk-chev" />
         <span className="tk-closed-text">
           <span className="tk-name">
             {t.name || 'Untitled tracker'}
             {todays?.done && <Check size={14} className="tk-done-mark" aria-label="Done today" />}
           </span>
+          {t.description.trim() && <span className="tk-goal-line">{t.description.trim().split('\n')[0]}</span>}
           <span className="tk-last">{head ? `${sessionDayLabel(head.day, today)} · ${sessionSummary(head, t.fields, t.graph.field) || 'no sets'}` : 'Not logged yet – tap to start'}</span>
         </span>
         {points.length > 1 && <Spark points={points} />}
       </button>
     )
+
+  // an earlier day: logged in the top section (with + Set), which is scrolled into view
+  const pickDay = (d: string | null) => {
+    setPicked(d && d < today ? d : null)
+    if (d) requestAnimationFrame(() => cardRef.current?.querySelector('.tk-today')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  }
 
   const newSet = () => {
     // a copy of the last set today, or of the matching set last time (so only what changed needs typing)
@@ -318,9 +382,9 @@ function Tracker({ live, today, editable, noteTools }: { live: Live; today: stri
   }
 
   return (
-    <div className="tk-card tk-open">
+    <div className="tk-card tk-open" ref={cardRef}>
       <div className="tk-head">
-        <button className="tk-icon" aria-label="Fold" title="Fold" {...tap(() => setOpen(false))}>
+        <button className="tk-icon" aria-label="Fold" title="Fold" {...calm(() => setOpen(false))}>
           <ChevronDown size={16} />
         </button>
         <NameInput value={t.name} onSave={(name) => updateTracker(ws, t.id, { name })} />
@@ -329,8 +393,9 @@ function Tracker({ live, today, editable, noteTools }: { live: Live; today: stri
         </button>
       </div>
 
-      {panel === 'menu' && <Menu t={t} noteTools={noteTools} editFields={() => setPanel('fields')} close={() => setPanel(null)} />}
+      {panel === 'menu' && <Menu t={t} noteTools={noteTools} editFields={() => setPanel('fields')} editAbout={() => setPanel('about')} close={() => setPanel(null)} />}
       {panel === 'fields' && <Fields t={t} done={() => setPanel(null)} />}
+      {(panel === 'about' || (t.description.trim() && panel !== 'fields')) && <About t={t} start={panel === 'about'} done={() => setPanel(null)} />}
 
       {graphField && points.length > 0 && <Graph t={t} field={graphField} points={points} />}
 
@@ -339,39 +404,40 @@ function Tracker({ live, today, editable, noteTools }: { live: Live; today: stri
           <div className="tk-today">
             <div className="tk-day">
               <span>
-                <label className="tk-daypick" title="Log another day (one you forgot)">
-                  <strong>{sessionDayLabel(day, today)}</strong>
-                  <ChevronDown size={13} aria-hidden />
-                  <input
-                    type="date"
-                    aria-label="Day to log"
-                    value={day}
-                    max={today}
-                    onChange={(e) => setPicked(/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value < today ? e.target.value : null)}
-                  />
-                </label>
+                <strong>{day === today ? 'Today' : sessionDayLabel(day, today)}</strong>
                 {current?.done && <span className="tk-muted"> · done ✓</span>}
               </span>
-              {day !== today && (
-                <button className="tk-link" {...tap(() => setPicked(null))}>
-                  Back to today
-                </button>
-              )}
+              <span className="tk-day-tools">
+                {day !== today && (
+                  <button className="tk-link" {...calm(() => pickDay(null))}>
+                    Back to today
+                  </button>
+                )}
+                {/* the phone's own date picker, laid invisibly over the button (opens on a tap everywhere) */}
+                <label className="tk-daypick" title="Log a day you forgot">
+                  <CalendarDays size={14} aria-hidden /> {day === today ? 'Earlier day' : 'Other day'}
+                  <input type="date" aria-label="Log an earlier day" value={day} max={today} onChange={(e) => pickDay(/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) ? e.target.value : null)} />
+                </label>
+              </span>
             </div>
+            {last && (
+              <span className="tk-muted tk-lasttime">
+                {day === today ? 'Last time' : 'Before that'} ({sessionDayLabel(last.day, today)}): {sessionSummary(last, t.fields, t.graph.field) || 'done'}
+              </span>
+            )}
             {current && current.sets.length > 0 && <SetGrid fields={t.fields} sets={current.sets} hints={last?.sets ?? []} trackerId={t.id} />}
             <div className="tk-tools">
               <button className="tk-primary" {...tap(newSet)}>
                 <Plus size={15} /> Set
               </button>
               {current && current.sets.length > 0 && !current.done && (
-                <button {...tap(markDone)}>
-                  <Check size={15} /> Done
+                <button {...calm(markDone)}>
+                  <Check size={15} /> {day === today ? 'Done' : 'Done with this day'}
                 </button>
               )}
-              {!current?.sets.length && !current?.done && last && <span className="tk-muted tk-lasttime">{day === today ? 'Last time' : 'Before that'}: {sessionSummary(last, t.fields, t.graph.field)}</span>}
             </div>
           </div>
-          {earlier.length > 0 && <History fields={t.fields} earlier={earlier} today={today} trackerId={t.id} graphField={t.graph.field} />}
+          {earlier.length > 0 && <History fields={t.fields} earlier={earlier} today={today} graphField={t.graph.field} pick={pickDay} />}
         </>
       )}
       {!editable && noteTools === null && <span className="tk-muted tk-readonly">This note is read only; logging still works (the history isn’t part of the note).</span>}
@@ -489,36 +555,30 @@ function Cell({ kind, value, hint, label, save, next }: { kind: FieldKind; value
   )
 }
 
-/** Earlier sessions, newest first, in a short scrolling area; tap one to change it. */
-function History({ fields, earlier, today, trackerId, graphField }: { fields: TrackerField[]; earlier: Session[]; today: string; trackerId: string; graphField: string | null }) {
-  const [editing, setEditing] = useState<string | null>(null)
+/** Earlier sessions, newest first, in a short scrolling area; tap one to change it or add sets to it (up top). */
+function History({ fields, earlier, today, graphField, pick }: { fields: TrackerField[]; earlier: Session[]; today: string; graphField: string | null; pick: (day: string) => void }) {
+  const [shown, setShown] = useState(PAGE)
   return (
-    <div className="tk-scroll" aria-label="Earlier sessions">
-      {earlier.map((s, i) => (
-        <div key={s.day} className="tk-session">
-          <div className="tk-day">
+    <div className="tk-scroll" aria-label="Earlier sessions" onScroll={(e) => nearEnd(e.currentTarget) && shown < earlier.length && setShown((n) => n + PAGE)}>
+      {earlier.slice(0, shown).map((s) => (
+        <button key={s.day} className="tk-session" title="Change these sets or add one" {...calm(() => pick(s.day))}>
+          <span className="tk-day">
             <span>
               <strong>{sessionDayLabel(s.day, today)}</strong>
               <span className="tk-muted"> · {sessionSummary(s, fields, graphField) || 'no sets'}</span>
             </span>
-            <button className={`tk-icon${editing === s.day ? ' on' : ''}`} aria-label={editing === s.day ? 'Stop changing' : `Change ${s.day}`} title={editing === s.day ? 'Done' : 'Change these sets'} {...tap(() => setEditing((d) => (d === s.day ? null : s.day)))}>
-              {editing === s.day ? <Check size={14} /> : <Pencil size={14} />}
-            </button>
-          </div>
-          {editing === s.day ? (
-            <SetGrid fields={fields} sets={s.sets} hints={earlier[i + 1]?.sets ?? []} trackerId={trackerId} />
-          ) : (
-            s.sets.length > 0 && (
-              <div className="tk-chips">
-                {s.sets.map((x) => (
-                  <span key={x.id} className="tk-chip">
-                    {setText(x, fields) || '–'}
-                  </span>
-                ))}
-              </div>
-            )
+            {s.day < today && <Pencil size={14} className="tk-muted" aria-label={`Change ${s.day}`} />}
+          </span>
+          {s.sets.length > 1 && (
+            <span className="tk-chips">
+              {s.sets.map((x) => (
+                <span key={x.id} className="tk-chip">
+                  {setText(x, fields) || '–'}
+                </span>
+              ))}
+            </span>
           )}
-        </div>
+        </button>
       ))}
     </div>
   )
@@ -549,28 +609,67 @@ function Spark({ points }: { points: { value: number }[] }) {
   )
 }
 
-function Graph({ t, field, points }: { t: TrackerData; field: TrackerField; points: { day: string; value: number }[] }) {
+/** A value of a field with its unit: "130 lb", "32:10", "5 reps". */
+function fmtField(f: TrackerField, v: number, nameless = false) {
+  if (f.kind === 'time') return formatValue('time', v)
+  const n = formatValue('number', v)
+  if (f.unit) return `${n} ${f.unit}`
+  return nameless || !f.name ? n : `${n} ${f.name.toLowerCase()}`
+}
+
+/** Its width on screen, so the graph is drawn at its real size (dots stay round). */
+function useWidth(ref: React.RefObject<HTMLElement | null>, fallback: number) {
+  const [w, setW] = useState(fallback)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => el.clientWidth && setW(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return w
+}
+
+function Graph({ t, field, points }: { t: TrackerData; field: TrackerField; points: GraphPoint[] }) {
   const [sel, setSel] = useState<number | null>(null)
-  const pts = points.slice(-40)
-  const W = 320
-  const H = 84
-  const { d, x, y, lo, hi } = path(pts, W, H, 8)
-  const fmt = (v: number) => (field.kind === 'time' ? formatValue('time', v) : formatValue('number', v)) + (field.unit && field.kind !== 'time' ? ` ${field.unit}` : '')
+  const boxRef = useRef<HTMLDivElement>(null)
+  const W = useWidth(boxRef, 320)
+  const H = 96
+  const pts = points.slice(-Math.max(8, Math.floor(W / 14)))
+  const main = path(pts, W, H, 8)
+  const alsoField = t.fields.find((f) => f.id === t.graph.also) ?? null
+  // the second line, on its own scale (reps and pounds don't share one); its sessions without a value are skipped
+  const alsoPts = alsoField ? pts.map((p, i) => ({ i, value: p.also })).filter((p): p is { i: number; value: number } => p.value !== null) : []
+  const second = alsoPts.length ? path(alsoPts, W, H, 8) : null
+  const alsoD = second ? alsoPts.map((p, k) => `${k ? 'L' : 'M'}${main.x(p.i).toFixed(1)},${second.y(p.value).toFixed(1)}`).join('') : ''
   const shown = sel !== null ? pts[sel] : pts.at(-1)!
   const graphable = t.fields.filter((f) => numeric(f) || f.kind === 'check')
+  const others = t.fields.filter((f) => numeric(f) && f.id !== field.id)
   const hows: GraphHow[] = field.kind === 'check' ? [] : ['top', 'total', 'avg']
+  const set = (patch: Partial<TrackerData['graph']>) => updateTracker(workspaceDoc, t.id, { graph: { ...t.graph, ...patch } })
+  const joint = alsoField && !alsoField.unit && alsoField.kind === 'number' && t.graph.how === 'top' ? ' × ' : ' · '
   return (
     <div className="tk-graph">
       <div className="tk-graph-head">
-        <select value={field.id} aria-label="Graph which field" onChange={(e) => updateTracker(workspaceDoc, t.id, { graph: { ...t.graph, field: e.target.value } })}>
+        <select value={field.id} aria-label="Graph which field" onChange={(e) => set({ field: e.target.value, also: t.graph.also === e.target.value ? null : t.graph.also })}>
           {graphable.map((f) => (
             <option key={f.id} value={f.id}>
               {f.name || 'Field'}
             </option>
           ))}
         </select>
+        {others.length > 0 && field.kind !== 'check' && (
+          <select value={alsoField?.id ?? ''} aria-label="And beside it" onChange={(e) => set({ also: e.target.value || null })}>
+            <option value="">only</option>
+            {others.map((f) => (
+              <option key={f.id} value={f.id}>
+                + {f.name || 'Field'}
+              </option>
+            ))}
+          </select>
+        )}
         {hows.length > 0 && (
-          <select value={t.graph.how} aria-label="Per session" onChange={(e) => updateTracker(workspaceDoc, t.id, { graph: { ...t.graph, how: e.target.value as GraphHow } })}>
+          <select value={t.graph.how} aria-label="Per session" onChange={(e) => set({ how: e.target.value as GraphHow })}>
             {hows.map((h) => (
               <option key={h} value={h}>
                 {HOW_LABEL[h]} per session
@@ -578,34 +677,122 @@ function Graph({ t, field, points }: { t: TrackerData; field: TrackerField; poin
             ))}
           </select>
         )}
-        <span className="tk-graph-val">
-          {fmt(shown.value)} <small>{sessionDayLabel(shown.day)}</small>
-        </span>
       </div>
-      <svg className="tk-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" onPointerLeave={() => setSel(null)}>
-        {pts.length > 1 && <path d={d} fill="none" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />}
-        {pts.map((p, i) => (
-          <circle key={p.day} cx={x(i)} cy={y(p.value)} r={i === sel ? 4.5 : 3} className={i === sel ? 'sel' : ''} onPointerEnter={() => setSel(i)} onPointerDown={() => setSel(i)} />
-        ))}
-      </svg>
+      <div className="tk-graph-val">
+        {fmtField(field, shown.value)}
+        {alsoField && shown.also !== null && (
+          <span className="tk-also">
+            {joint}
+            {fmtField(alsoField, shown.also)}
+          </span>
+        )}{' '}
+        <small>{sessionDayLabel(shown.day)}</small>
+      </div>
+      <div ref={boxRef} className="tk-chart-box">
+        <svg className="tk-chart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} onPointerLeave={() => setSel(null)}>
+          {alsoD && alsoPts.length > 1 && <path className="tk-line2" d={alsoD} fill="none" strokeWidth="1.6" strokeDasharray="4 3" strokeLinejoin="round" strokeLinecap="round" />}
+          {second && alsoPts.map((p) => <circle key={`a${p.i}`} className={`tk-dot2${p.i === sel ? ' sel' : ''}`} cx={main.x(p.i)} cy={second.y(p.value)} r={p.i === sel ? 3.5 : 2.2} />)}
+          {pts.length > 1 && <path d={main.d} fill="none" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+          {pts.map((p, i) => (
+            <circle key={p.day} cx={main.x(i)} cy={main.y(p.value)} r={i === sel ? 4.5 : 3} className={i === sel ? 'sel' : ''} />
+          ))}
+          {/* wide, invisible targets: a finger finds a session easily */}
+          {pts.map((p, i) => (
+            <rect
+              key={`h${p.day}`}
+              x={main.x(i) - W / pts.length / 2}
+              y={0}
+              width={W / pts.length}
+              height={H}
+              fill="transparent"
+              onPointerEnter={() => setSel(i)}
+              onPointerDown={() => setSel(i)}
+            />
+          ))}
+        </svg>
+      </div>
       <div className="tk-graph-foot tk-muted">
         <span>{sessionDayLabel(pts[0].day)}</span>
-        <span>
-          {fmt(lo)} – {fmt(hi)} · {points.length} session{points.length === 1 ? '' : 's'}
-        </span>
+        {alsoField ? (
+          <span className="tk-legend">
+            <i className="k1" /> {field.name} {fmtField(field, main.lo, true)}–{fmtField(field, main.hi)}
+            {second && (
+              <>
+                {' '}
+                <i className="k2" /> {alsoField.name} {fmtField(alsoField, second.lo, true)}–{fmtField(alsoField, second.hi, true)}
+              </>
+            )}
+          </span>
+        ) : (
+          <span>
+            {fmtField(field, main.lo, true)} – {fmtField(field, main.hi)} · {points.length} session{points.length === 1 ? '' : 's'}
+          </span>
+        )}
       </div>
+    </div>
+  )
+}
+
+/** What the tracker is for: the goal ("3 sets of 8–10 reps"), how to do it… Shown under its name. */
+function About({ t, start, done }: { t: TrackerData; start: boolean; done: () => void }) {
+  const [v, setV] = useState(t.description)
+  const [editing, setEditing] = useState(start)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => setV(t.description), [t.description])
+  useEffect(() => {
+    if (start) setEditing(true)
+  }, [start])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [v, editing])
+  useEffect(() => {
+    // opened from the menu or by tapping the goal: the cursor goes straight in, at the end
+    const el = ref.current
+    if (editing && el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
+  }, [editing])
+  const save = () => {
+    if (v.trim() !== t.description.trim()) updateTracker(workspaceDoc, t.id, { description: v })
+    setEditing(false)
+    done()
+  }
+  if (!editing)
+    return (
+      <button className="tk-goal" title="Change the goal / notes" {...tap(() => setEditing(true))}>
+        <NotebookPen size={14} aria-hidden />
+        <span>{t.description.trim()}</span>
+      </button>
+    )
+  return (
+    <div className="tk-about">
+      <textarea
+        ref={ref}
+        rows={2}
+        value={v}
+        maxLength={MAX_DESCRIPTION}
+        placeholder="Goal or notes – e.g. 3 sets of 8–10 reps, seat at 4, rest 90 s"
+        aria-label="Goal or notes"
+        onChange={(e) => setV(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === 'Escape' && (setV(t.description), e.currentTarget.blur())}
+      />
     </div>
   )
 }
 
 // --- menu and fields -----------------------------------------------------------------
 
-function Menu({ t, noteTools, editFields, close }: { t: TrackerData; noteTools: NoteTools | null; editFields: () => void; close: () => void }) {
+function Menu({ t, noteTools, editFields, editAbout, close }: { t: TrackerData; noteTools: NoteTools | null; editFields: () => void; editAbout: () => void; close: () => void }) {
   const run = (f: () => void) => () => (f(), close())
   return (
     <div className="tk-menu">
       <button {...tap(editFields)}>
         <Pencil size={14} /> Fields
+      </button>
+      <button title="What it's for: the goal (3 sets of 8–10 reps), how to do it…" {...tap(editAbout)}>
+        <NotebookPen size={14} /> {t.description.trim() ? 'Goal / notes' : 'Add goal / notes'}
       </button>
       {noteTools && (
         <>
@@ -705,26 +892,56 @@ function FieldText({ value, placeholder, label, small, onSave }: { value: string
 
 // --- new or existing ---------------------------------------------------------------
 
+type Mine = { t: TrackerData; live: Live }
+type ChooseSort = 'recent' | 'name' | 'most' | 'new'
+const SORTS: Record<ChooseSort, { label: string; by: (a: Mine, b: Mine) => number }> = {
+  recent: { label: 'Last logged', by: (a, b) => b.live.lastT - a.live.lastT || a.t.name.localeCompare(b.t.name) },
+  name: { label: 'Name A–Z', by: (a, b) => a.t.name.localeCompare(b.t.name, undefined, { numeric: true, sensitivity: 'base' }) },
+  most: { label: 'Most logged', by: (a, b) => b.live.all.length - a.live.all.length || b.live.lastT - a.live.lastT },
+  new: { label: 'Newest', by: (a, b) => b.t.createdAt - a.t.createdAt },
+}
+const SORT_KEY = 'rn-tracker-sort'
+/** how many rows a long list draws at a time */
+const PAGE = 25
+const nearEnd = (el: HTMLElement) => el.scrollTop + el.clientHeight >= el.scrollHeight - 80
+
 /** A new tracker (name and kind of fields) or one you already have (searched by name). */
-function Choose({ pick, cancel }: { pick: (id: string, name: string) => void; cancel: () => void }) {
+function Choose({ pick, cancel }: { pick: (id: string, name: string, byKey?: boolean) => void; cancel: () => void }) {
   const ver = useTrackersVersion()
   const [q, setQ] = useState('')
   const [preset, setPreset] = useState(PRESETS[0].key)
+  const [sort, setSortState] = useState<ChooseSort>(() => {
+    const v = localStorage.getItem(SORT_KEY)
+    return v && v in SORTS ? (v as ChooseSort) : 'recent'
+  })
+  const setSort = (v: ChooseSort) => (localStorage.setItem(SORT_KEY, v), setSortState(v), setShown(PAGE))
+  const [shown, setShown] = useState(PAGE)
+  const inputRef = useRef<HTMLInputElement>(null)
+  // the cursor goes in the name box, also when something (the editor, a toolbar) takes focus just after it appears
+  useEffect(() => {
+    let n = 0
+    const f = () => {
+      if (document.activeElement !== inputRef.current) inputRef.current?.focus({ preventScroll: true })
+      if (++n < 3) r = requestAnimationFrame(f)
+    }
+    let r = requestAnimationFrame(f)
+    return () => cancelAnimationFrame(r)
+  }, [])
   const mine = useMemo(() => {
     const out = listTrackers(workspaceDoc)
       .filter((t) => !t.trashedAt)
       .map((t) => ({ t, live: readLive(t.id)! }))
-    return out.sort((a, b) => b.live.lastT - a.live.lastT || a.t.name.localeCompare(b.t.name))
-  }, [ver])
+    return out.sort(SORTS[sort].by)
+  }, [ver, sort])
   const found = q.trim() ? mine.filter(({ t }) => t.name.toLowerCase().includes(q.trim().toLowerCase())) : mine
   const exact = mine.find(({ t }) => t.name.trim().toLowerCase() === q.trim().toLowerCase())
-  const make = () => {
+  const make = (byKey = false) => {
     const name = q.trim()
     if (!name) return
     const fields = withIds(PRESETS.find((p) => p.key === preset)!.fields)
     const id = createTracker(workspaceDoc, { name, fields })
     openState.set(id, true)
-    pick(id, name)
+    pick(id, name, byKey)
   }
   return (
     <div className="tk-choose">
@@ -740,6 +957,7 @@ function Choose({ pick, cancel }: { pick: (id: string, name: string) => void; ca
       <div className="tk-search">
         <Search size={15} />
         <input
+          ref={inputRef}
           autoFocus
           value={q}
           placeholder={mine.length ? 'Find one, or name a new one' : 'Name it (e.g. Bench press, Sleep, Reading)'}
@@ -748,8 +966,8 @@ function Choose({ pick, cancel }: { pick: (id: string, name: string) => void; ca
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return
             e.preventDefault()
-            if (exact) pick(exact.t.id, exact.t.name)
-            else make()
+            if (exact) pick(exact.t.id, exact.t.name, true)
+            else make(true)
           }}
         />
       </div>
@@ -765,7 +983,7 @@ function Choose({ pick, cancel }: { pick: (id: string, name: string) => void; ca
           </div>
           <span className="tk-muted">You can change the fields any time.</span>
           <div className="tk-tools">
-            <button className="tk-primary" {...tap(make)}>
+            <button className="tk-primary" {...tap(() => make())}>
               <Plus size={14} /> Make “{q.trim()}”
             </button>
           </div>
@@ -773,16 +991,35 @@ function Choose({ pick, cancel }: { pick: (id: string, name: string) => void; ca
       )}
       {found.length > 0 && (
         <div className="tk-list">
-          {!q.trim() && <span className="tk-muted">Your trackers – the same one can be in several notes, with one history:</span>}
-          {found.slice(0, 30).map(({ t, live }) => {
-            const last = live.all[0]
-            return (
-              <button key={t.id} className="tk-pick" {...tap(() => pick(t.id, t.name))}>
-                <span className="tk-name">{t.name || 'Untitled'}</span>
-                <span className="tk-muted">{last ? `${sessionDayLabel(last.day)} · ${sessionSummary(last, t.fields, t.graph.field) || 'done'}` : 'not logged yet'}</span>
+          <div className="tk-list-head">
+            <span className="tk-muted">{q.trim() ? `${found.length} found` : `Your ${mine.length} tracker${mine.length === 1 ? '' : 's'} – one can be in several notes, with one history`}</span>
+            {mine.length > 1 && (
+              <select value={sort} aria-label="Sort trackers" onChange={(e) => setSort(e.target.value as ChooseSort)}>
+                {Object.entries(SORTS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          {/* a scrolling area that shows more as it nears its end, so a long list isn't all drawn at once */}
+          <div className="tk-scroll tk-picks" onScroll={(e) => nearEnd(e.currentTarget) && shown < found.length && setShown((n) => n + PAGE)}>
+            {found.slice(0, shown).map(({ t, live }) => {
+              const last = live.all[0]
+              return (
+                <button key={t.id} className="tk-pick" {...tap(() => pick(t.id, t.name))}>
+                  <span className="tk-name">{t.name || 'Untitled'}</span>
+                  <span className="tk-muted">{last ? `${sessionDayLabel(last.day)} · ${sessionSummary(last, t.fields, t.graph.field) || 'done'}` : 'not logged yet'}</span>
+                </button>
+              )
+            })}
+            {shown < found.length && (
+              <button className="tk-link tk-more" {...tap(() => setShown((n) => n + PAGE))}>
+                Show more ({found.length - shown})
               </button>
-            )
-          })}
+            )}
+          </div>
         </div>
       )}
     </div>

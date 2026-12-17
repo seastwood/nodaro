@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+
+function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string }> {
+  return new Promise((resolve) => {
+    const c = spawn(cmd, args, { env })
+    let stdout = ''
+    c.stdout.on('data', (d) => (stdout += d))
+    c.on('close', (code) => resolve({ code, stdout }))
+  })
+}
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Automations, DEFAULT_PROMPT, aboutTodos, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { ADOPTED, Automations, DEFAULT_PROMPT, aboutTodos, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { recentMemory } from '../src/projects'
 
@@ -287,6 +296,62 @@ exit 4
     expect(limitsFrom(used.limits, 1)).toEqual({ at: 1, status: 'allowed', windows: [{ name: 'five_hour', utilization: 0.25, resetsAt: 1796958600, status: 'allowed' }] })
     fs.rmSync(dir, { recursive: true, force: true })
   })
+
+  // the server restarted mid-run (its ssh to the run died; Claude didn't): the next run picks it up instead of starting over
+  for (const withTmux of [false, true]) {
+    it.skipIf(withTmux && !hasTmux)(`picks up a run still going from before a restart${withTmux ? ' (tmux)' : ' (no tmux)'}`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-pickup-'))
+      const bin = path.join(dir, 'bin')
+      const sys = path.join(dir, 'sys')
+      fs.mkdirSync(bin)
+      fs.mkdirSync(sys)
+      // the system's commands, without tmux unless wanted
+      for (const d of ['/usr/bin', '/bin'])
+        for (const f of fs.readdirSync(d)) if ((withTmux || f !== 'tmux') && !fs.existsSync(path.join(sys, f))) fs.symlinkSync(path.join(d, f), path.join(sys, f))
+      fs.writeFileSync(
+        path.join(bin, 'claude'),
+        `#!/bin/bash
+echo x >> ${dir}/started
+echo '{"type":"system","subtype":"init","model":"opus","claude_code_version":"9.0"}'
+while [ ! -f ${dir}/release ]; do sleep 0.2; done
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to-do.","num_turns":1}'
+`,
+        { mode: 0o755 },
+      )
+      // node by itself (its folder may be /usr/bin, which has tmux: the "no tmux" run would use it and leave it running)
+      fs.symlinkSync(process.execPath, path.join(bin, 'node'))
+      const env = { PATH: `${bin}:${sys}`, HOME: dir, TMUX_TMPDIR: dir }
+      const script = (adoptOnly = false) => runScript({ dir, command: claudeCommand('go', 'notes'), session: 'rn-site-auto-x', pull: false, title: 'Work', adoptOnly })
+      const started = () => (fs.existsSync(path.join(dir, 'started')) ? fs.readFileSync(path.join(dir, 'started'), 'utf8').split('\n').filter(Boolean).length : 0)
+      const until = async (ok: () => boolean) => {
+        for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 100))
+      }
+      try {
+        // the first run, whose server goes away
+        const first = spawn('bash', ['-c', script()], { env, stdio: 'ignore' })
+        await until(() => started() === 1)
+        first.kill('SIGKILL')
+        await new Promise((r) => setTimeout(r, 300))
+        // after the restart: picked up, not started again
+        const again = spawnAsync('bash', ['-c', script()], env)
+        await new Promise((r) => setTimeout(r, 1500))
+        expect(started()).toBe(1)
+        fs.writeFileSync(path.join(dir, 'release'), '')
+        const r = await again
+        expect(r.stdout).toContain(ADOPTED)
+        expect(r.stdout).toContain('✓ Done: 1 to-do.')
+        expect(r.code).toBe(0)
+        expect(started()).toBe(1)
+        // looking for one with none going: nothing is started
+        const look = spawnSync('bash', ['-c', script(true)], { env, encoding: 'utf8' })
+        expect(look.stdout).not.toContain(ADOPTED)
+        expect(started()).toBe(1)
+      } finally {
+        if (withTmux) spawnSync('tmux', ['kill-server'], { env })
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    }, 20_000)
+  }
 
   it('runs on the Claude model chosen', () => {
     expect(claudeCommand('x', 'notes', null, 'sonnet')).toBe(`claude --model 'sonnet' -p 'x' --allowedTools 'mcp__reconnotes'`)

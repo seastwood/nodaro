@@ -36,6 +36,8 @@ export interface ContextNote {
   /** shown as: "everything" or the folder's path */
   scope: string
   text: string
+  /** past the size it was given: named only (get_context reads it) */
+  left?: boolean
 }
 
 /** A folder and the folders it's inside, nearest first (only those the app may see). */
@@ -61,7 +63,7 @@ function contextText(sync: SyncEngine, n: NoteData): string {
 }
 
 /** Every context note the app may read, everywhere first, then by folder. */
-export function allContext(sync: SyncEngine, v: ContextView): ContextNote[] {
+export function allContext(sync: SyncEngine, v: ContextView, max = MAX_TOTAL): ContextNote[] {
   const out: ContextNote[] = []
   for (const n of v.meta.values()) {
     if (!n.tags.includes(CONTEXT_TAG) || !v.canRead(n)) continue
@@ -69,7 +71,7 @@ export function allContext(sync: SyncEngine, v: ContextView): ContextNote[] {
     out.push({ note: n, folderId, scope: folderId ? (v.folders.get(folderId)?.path ?? '') : 'everything', text: '' })
   }
   out.sort((a, b) => Number(Boolean(a.folderId)) - Number(Boolean(b.folderId)) || a.scope.localeCompare(b.scope) || a.note.title.localeCompare(b.note.title))
-  return fill(sync, out)
+  return fill(sync, out, max)
 }
 
 /** The context notes for work in this folder: everywhere's, then each enclosing folder's, the nearest last. */
@@ -84,13 +86,18 @@ export function contextFor(sync: SyncEngine, v: ContextView, folderId: string | 
   )
 }
 
-function fill(sync: SyncEngine, list: ContextNote[]): ContextNote[] {
+/** Their text, up to max characters in all; the notes past that are named only (with max below MAX_TOTAL), or left out. */
+function fill(sync: SyncEngine, list: ContextNote[], max = MAX_TOTAL): ContextNote[] {
   let total = 0
   const out: ContextNote[] = []
   for (const c of list) {
     const text = c.text || contextText(sync, c.note)
     if (!text) continue
-    if (total + text.length > MAX_TOTAL) break
+    if (total + text.length > max) {
+      if (max >= MAX_TOTAL) break
+      out.push({ ...c, text: '', left: true })
+      continue
+    }
     total += text.length
     out.push({ ...c, text })
   }
@@ -99,7 +106,11 @@ function fill(sync: SyncEngine, list: ContextNote[]): ContextNote[] {
 
 /** Context notes as Markdown for an app to read. */
 export function contextMarkdown(list: ContextNote[]): string {
-  return list.map((c) => `### ${c.note.title || 'Untitled'} (id: ${c.note.id}) – for ${c.scope === 'everything' ? 'everything' : `“${c.scope}”`}\n\n${c.text}`).join('\n\n')
+  const scope = (c: ContextNote) => (c.scope === 'everything' ? 'everything' : `“${c.scope}”`)
+  const full = list.filter((c) => !c.left).map((c) => `### ${c.note.title || 'Untitled'} (id: ${c.note.id}) – for ${scope(c)}\n\n${c.text}`)
+  const named = list.filter((c) => c.left).map((c) => `- ${c.note.title || 'Untitled'} (id: ${c.note.id}) – for ${scope(c)}`)
+  if (named.length) full.push(`More of them, not repeated here (get_context with the folder reads them; a claimed task's brief has its folder's):\n${named.join('\n')}`)
+  return full.join('\n\n')
 }
 
 /** The headings above a block in its note, outermost first ("Plans › This week"). */

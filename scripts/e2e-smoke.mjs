@@ -35,7 +35,11 @@ async function device(name, viewport) {
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name} console: ${m.text()}`))
   await page.goto(URL)
-  await page.evaluate(([u, t]) => localStorage.setItem('reconnotes.settings', JSON.stringify({ serverUrl: u, token: t })), [URL.slice(0, -1), TOKEN])
+  await page.evaluate(([u, t]) => {
+    localStorage.setItem('reconnotes.settings', JSON.stringify({ serverUrl: u, token: t }))
+    // big screens open the workspace on first use, docked along the bottom: it would cover the note being tested
+    localStorage.setItem('reconnotes.workspaceShown', JSON.stringify({ v: false }))
+  }, [URL.slice(0, -1), TOKEN])
   await page.reload()
   await page.waitForSelector('.app')
   return { ctx, page }

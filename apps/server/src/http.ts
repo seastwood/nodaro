@@ -44,6 +44,7 @@ import { ProjectError, Projects } from './projects'
 import { MachineError, Machines } from './machines'
 import { GithubLoginFlow } from './githubLogin'
 import { ClaudeSignIn } from './claudeSignIn'
+import { TmuxSetup } from './tmuxSetup'
 import { checkWorkspace } from './workspaceCheck'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
@@ -142,6 +143,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   machines.start()
   // Claude signed in on the server and each computer, and signing it in from the app (claudeSignIn.ts)
   const claudeSignIn = new ClaudeSignIn((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
+  // tmux where a project is, so runs can be watched live: installing it from the app (tmuxSetup.ts)
+  const tmuxSetup = new TmuxSetup((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
   // your own AI for Claude Code: Ollama (0.14+) speaks the API Claude Code uses, so Claude Code runs on your models
   const engines = (): Engine[] =>
     ai.agents
@@ -339,6 +342,23 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     unlocked(req)
     claudeSignIn.cancel(w)
     json(res, 200, { login: claudeSignIn.login(w) })
+  })
+  // --- tmux on the server or a computer: there? Install it (tmuxSetup.ts)
+  route('POST', `/api/tmux/${WHERE}/check`, async (req, res, [w]) => {
+    unlocked(req)
+    try {
+      json(res, 200, { tmux: await tmuxSetup.check(where(w), true) })
+    } catch (e) {
+      throw new HttpError(502, (e as Error).message)
+    }
+  })
+  route('POST', `/api/tmux/${WHERE}/install`, async (req, res, [w]) => {
+    unlocked(req)
+    try {
+      json(res, 200, { tmux: await tmuxSetup.install(where(w)) })
+    } catch (e) {
+      throw new HttpError(502, (e as Error).message)
+    }
   })
   route('POST', '/api/projects', async (req, res) => {
     unlocked(req)
@@ -1037,7 +1057,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const c = callers.get(req)
     return c?.kind === 'device' ? (devices.list().find((d) => d.id === c.id)?.name ?? 'Device') : null
   }
-  const jobsPayload = () => ({ jobs: jobs.list(), paused: jobs.queuePaused, version: jobs.version, counts: jobs.counts(), kinds: JOB_KINDS, automations: automations.runningNow() })
+  const jobsPayload = () => ({ jobs: jobs.list(), paused: jobs.queuePaused, version: jobs.version, counts: jobs.counts(), kinds: JOB_KINDS, automations: automations.runningNow(), projectWork: automations.projectWork() })
   const jobOr404 = (id: string) => {
     const j = jobs.get(id)
     if (!j) throw new HttpError(404, 'job not found')

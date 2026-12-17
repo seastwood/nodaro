@@ -15,8 +15,9 @@ import { NotesPanel } from './NotesPanel'
 import { AutomationsPanel } from './AutomationsPanel'
 import { Machines } from './Machines'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
+import { TmuxSetup } from './TmuxSetup'
 import { takeWatch, type WatchRequest } from '../../lib/terminal'
-import { useRunningAutomations } from '../../lib/jobs'
+import { useProjectWork, useRunningAutomations, workLabel } from '../../lib/jobs'
 import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
 
 const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab })))
@@ -219,6 +220,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   }, [watch, token, projects, current])
 
   const runningAutos = useRunningAutomations()
+  const work = useProjectWork()
   /** Open the terminal of the project's run for this to-do (or the one running). False: none is running. */
   const showRunning = (projectId: string, task?: string): boolean => {
     const here = runningAutos.filter((a) => a.projectId === projectId)
@@ -570,11 +572,14 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       <div className="ws-top">
         <select className="ws-project" value={current ?? ''} onChange={(e) => (e.target.value === '__new' ? (setEditing(null), setNewOpen(true)) : setCurrent(e.target.value))} aria-label="Project">
           {!projects?.length && <option value="">No projects yet</option>}
-          {projects?.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
+          {projects?.map((p) => {
+            const w = workLabel(work.find((x) => x.projectId === p.id))
+            return (
+              <option key={p.id} value={p.id}>
+                {w ? `${p.name} · ${w}` : p.name}
+              </option>
+            )
+          })}
           <option value="__new">New project…</option>
         </select>
         {project && <ProjectWhere project={project} info={info} />}
@@ -630,6 +635,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
         </div>
       )}
       {project && info && !newOpen && !machinesOpen && <ProjectClaude key={project.machineId ?? 'server'} project={project} info={info} onChanged={() => void load()} />}
+      {project && info && !newOpen && !machinesOpen && <ProjectTmux key={project.machineId ?? 'server'} project={project} info={info} onTerminal={(c) => runInTerm('install-tmux', c)} />}
       {phone && runBars}
       {error && <p className="ws-empty">❌ {error}</p>}
       {showSetup && (
@@ -912,6 +918,13 @@ function ProjectClaude({ project, info, onChanged }: { project: Project; info: {
   const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
   if (project.machineId && (!m || !m.ready || m.online === false)) return null
   return <ClaudeSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} claude={m ? (m.claude ?? null) : info.claude} onChanged={onChanged} />
+}
+
+/** No tmux where this project is (a Mac): runs can't be watched live there. Say so, with Install tmux in place */
+function ProjectTmux({ project, info, onTerminal }: { project: Project; info: { machines: MachineBrief[] }; onTerminal: (command: string) => void }) {
+  const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
+  if (project.machineId && (!m || !m.ready || m.online === false)) return null
+  return <TmuxSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} onTerminal={onTerminal} />
 }
 
 /** where the project's code is: its folder, and the computer's name (and "offline") when it's not on the server */

@@ -7,7 +7,7 @@ import type { Projects } from './projects'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { viewFor } from './mcp'
-import { PULL } from './projects'
+import { PULL, runLog } from './projects'
 import { sh, type UserSsh } from './userSsh'
 import { log } from './log'
 import { writeOutcome } from './aiTaskWrite'
@@ -237,6 +237,10 @@ const LIMITS = 'claudeLimits'
 const USAGE_MARK = '@@usage '
 /** the run script's stderr lines saying where it is ("step|detail"), for the server (not shown) */
 const STATE_MARK = '@@state '
+/** in a run's output: it was still going from before the server restarted, and was followed to its end */
+export const ADOPTED = '↻ This run was still going from before Reconnotes restarted: picked up where it was.'
+/** looking for such a run (Automations.pickUp) found none */
+const NOTHING_TO_ADOPT = '@@nothing-to-pick-up'
 const MAX_RUNS = 60
 const MAX_OUTPUT = 12_000
 const RUN_TIMEOUT = 30 * 60_000
@@ -384,7 +388,7 @@ rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usag
  * Code's steps are shown as they happen where node is there to format them. Without tmux: just run.
  * Prints what it showed; exits as Claude did.
  */
-export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string } }): string {
+export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string }; adoptOnly?: boolean }): string {
   const pre = o.preload
   const inner = [
     'd="$1"',
@@ -432,21 +436,52 @@ export function runScript(o: { dir: string; command: string; session: string; pu
     'last=',
     `printf '%s' ${sh(inner)} > "$d/run.sh"`,
     `printf '%s' ${sh(FORMATTER)} > "$d/fmt.js"`,
+    // A run still going from before the server restarted (the server forgot it, Claude didn't stop): it's picked up and
+    // followed to its end, never killed and started over. With adoptOnly, nothing new is started when there's none.
     'if command -v tmux >/dev/null 2>&1; then',
-    `  tmux kill-session -t ${exact} 2>/dev/null`,
-    `  tmux new-session -d -s ${s} -c ${sh(o.dir)} -x 200 -y 50 "bash $d/run.sh $d tmux"`,
-    // scrolling scrolls its history (see Projects.terminalCommand)
-    `  tmux set-option -q -t ${exact} mouse on 2>/dev/null`,
+    `  old=$(tmux show-environment -t ${exact} RN_RUN 2>/dev/null | sed -n 's/^RN_RUN=//p')`,
+    `  if [ -n "$old" ] && [ -f "$old/run.sh" ] && [ ! -f "$old/code" ] && tmux has-session -t ${exact} 2>/dev/null; then`,
+    `    rm -rf "$d"; d=$old; echo ${sh(ADOPTED)}`,
+    ...(o.adoptOnly
+      ? [`  else rm -rf "$d"; echo ${sh(NOTHING_TO_ADOPT)}; exit 0`]
+      : [
+          '  else',
+          `    tmux kill-session -t ${exact} 2>/dev/null`,
+          `    tmux new-session -d -s ${s} -c ${sh(o.dir)} -x 200 -y 50 "bash $d/run.sh $d tmux"`,
+          `    tmux set-environment -t ${exact} RN_RUN "$d" 2>/dev/null`,
+          // scrolling scrolls its history (see Projects.terminalCommand)
+          `    tmux set-option -q -t ${exact} mouse on 2>/dev/null`,
+        ]),
+    '  fi',
     `  while [ ! -f "$d/code" ] && tmux has-session -t ${exact} 2>/dev/null; do ${report}; sleep 2; done`,
     'else',
-    '  bash "$d/run.sh" "$d" >/dev/null & pid=$!',
+    // no tmux (a Mac has none until `brew install tmux`): what it shows goes to a log its terminal tab follows (see Projects.terminalCommand)
+    `  log=${runLog(o.session)}; mkdir -p "$(dirname "$log")"`,
+    '  old=$(cat "$log.run" 2>/dev/null); pid=$(cat "$log.pid" 2>/dev/null)',
+    '  if [ -n "$old" ] && [ -f "$old/run.sh" ] && [ ! -f "$log.done" ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then',
+    `    rm -rf "$d"; d=$old; echo ${sh(ADOPTED)}`,
+    ...(o.adoptOnly
+      ? [`  else rm -rf "$d"; echo ${sh(NOTHING_TO_ADOPT)}; exit 0`]
+      : ['  else', '    rm -f "$log.done"; : > "$log"', '    bash "$d/run.sh" "$d" >"$log" 2>&1 & pid=$!', '    echo "$d" > "$log.run"; echo "$pid" > "$log.pid"']),
+    '  fi',
     `  while kill -0 "$pid" 2>/dev/null; do ${report}; sleep 2; done`,
+    '  touch "$log.done"',
     'fi',
     'cat "$d/out" 2>/dev/null',
     `[ -f "$d/usage.json" ] && printf '\\n${USAGE_MARK}%s\\n' "$(tr -d '\\n' < "$d/usage.json")"`,
     `[ -f "$d/code" ] || echo 'It was stopped before it finished (its terminal was closed).'`,
     'c=$(cat "$d/code" 2>/dev/null || echo 1); rm -rf "$d"; exit "$c"',
   ].join('\n')
+}
+
+/** A project's AI work, for its badges in the app: to-dos waiting (Ready for AI), being worked on, and automations running. */
+export interface ProjectWork {
+  projectId: string
+  name: string
+  folderId: string | null
+  ready: number
+  working: number
+  running: number
 }
 
 export class Automations {
@@ -482,6 +517,7 @@ export class Automations {
   }
 
   start() {
+    if (!this.timer) setTimeout(() => void this.pickUp().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 5_000).unref?.()
     this.timer ??= setInterval(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 60_000)
     this.timer.unref?.()
   }
@@ -603,6 +639,45 @@ export class Automations {
     }
     // the run is told to do them in this order
     return byPriority(out).map(({ priority: _p, ...t }) => t)
+  }
+
+  private workCache: { at: number; v: ProjectWork[] } | null = null
+
+  /**
+   * Per project: its to-dos waiting for AI (Ready for AI and free to start, as a run would take them) and those an AI
+   * is working on now (an automation, or a Claude session you started). For the app's project badges; looked at most
+   * every 5 s, as the jobs list (which carries it) is sent often.
+   */
+  projectWork(): ProjectWork[] {
+    const runs = (id: string) => this.list().filter((a) => a.running && a.projectId === id).length
+    if (this.workCache && Date.now() - this.workCache.at < 5_000) return this.workCache.v.map((w) => ({ ...w, running: runs(w.projectId) }))
+    const v: ProjectWork[] = []
+    let graph: TaskGraph | null = null
+    for (const p of this.ctx.projects.list()) {
+      const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
+      if (!key) continue
+      try {
+        const view = viewFor(this.ctx.sync, key)
+        graph ??= TaskGraph.build(this.ctx.sync)
+        let ready = 0
+        let working = 0
+        for (const n of view.meta.values()) {
+          if (!view.canRead(n)) continue
+          const doc = this.ctx.sync.getDoc(noteDocName(n.id))
+          if (!doc) continue
+          for (const t of findAiTasks(doc)) {
+            if (t.for) continue
+            if (t.status === 'working' && !t.stale) working++
+            else if ((t.status === 'ready' || t.stale) && !graph.blocked(`${n.id}:${t.id}`)) ready++
+          }
+        }
+        v.push({ projectId: p.id, name: p.name, folderId: p.folderId, ready, working, running: 0 })
+      } catch {
+        // a project whose key or folder is gone: nothing to show
+      }
+    }
+    this.workCache = { at: Date.now(), v }
+    return v.map((w) => ({ ...w, running: runs(w.projectId) }))
   }
 
   /** A timed run about the to-dos with none Ready for AI: it isn't started (no tokens spent on "nothing is ready"). */
@@ -832,7 +907,20 @@ export class Automations {
   }
 
   /** Run it now (or because it's due). */
-  async run(id: string, why = 'run by hand', tasks: RunTask[] = []): Promise<AutomationRun> {
+  /**
+   * After a restart: runs still going from before (the server forgot them; Claude didn't stop) are picked up, so they
+   * show as running, aren't started over (that would kill them), and end with their output and notification as usual.
+   */
+  async pickUp(): Promise<void> {
+    if (!this.ctx.ready()) return
+    // all at once: each holds its automation (as running) from the start, so nothing starts it over meanwhile
+    const looks = this.list()
+      .filter((a) => !a.running && !this.agentGone(a))
+      .map((a) => this.run(a.id, 'still going from before Reconnotes restarted', [], { adoptOnly: true }).catch(() => {}))
+    await Promise.all(looks)
+  }
+
+  async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean } = {}): Promise<AutomationRun> {
     const a = this.get(id)
     if (this.running.has(id)) throw new AutomationError(409, 'It’s running already.')
     const p = this.ctx.projects.get(a.projectId)
@@ -852,15 +940,23 @@ export class Automations {
       ...(tasks.length ? { tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) } : {}),
     }
     this.running.set(id, run)
-    this.ctx.onChange?.()
-    this.save(this.list().map((x) => (x.id === id ? { ...x, lastRun: run.at } : x)))
-    log.info(`automation “${a.name}” (${p.name}): ${why}`)
+    if (!opts.adoptOnly) {
+      this.ctx.onChange?.()
+      this.save(this.list().map((x) => (x.id === id ? { ...x, lastRun: run.at } : x)))
+      log.info(`automation “${a.name}” (${p.name}): ${why}`)
+    }
+    /** nothing to pick up (adoptOnly): forgotten, as if never started */
+    const nothing = () => {
+      this.running.delete(id)
+      this.ctx.onChange?.()
+      return run
+    }
     // in a terminal tab of its own (tmux), to watch live or read afterwards from the Workspace
     const session = this.ctx.projects.sessionName?.(p.id, sessionLabel(a.name)) ?? sessionLabel(a.name)
     let engine = chosen
     let engineNote: string | null = null
     try {
-      if (chosen) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
+      if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
       const r = await this.sshOf(p).exec(
         runScript({
@@ -870,6 +966,7 @@ export class Automations {
           pull: a.pull,
           title: `${a.name} – ${why}${engine ? ` · on ${engine.model}` : ''}`,
           ...(engine ? { preload: { url: engine.baseUrl, model: engine.model } } : {}),
+          ...(opts.adoptOnly ? { adoptOnly: true } : {}),
         }),
         {
           timeoutMs: RUN_TIMEOUT,
@@ -881,6 +978,16 @@ export class Automations {
           },
         },
       )
+      if (r.stdout.includes(NOTHING_TO_ADOPT)) return nothing()
+      if (r.stdout.includes(ADOPTED)) {
+        if (opts.adoptOnly) {
+          log.info(`automation “${a.name}” (${p.name}): ${why}`)
+          this.ctx.onChange?.()
+        }
+        // what this run was started for wasn't given to the run picked up: those still ready start a run once it ends
+        for (const t of run.tasks ?? []) this.seen.get(a.projectId)?.delete(t.ref)
+        delete run.tasks
+      }
       r.stderr = r.stderr
         .split('\n')
         .filter((l) => !l.startsWith(STATE_MARK))
@@ -896,6 +1003,8 @@ export class Automations {
         run.output += `\n\n✗ ${chosen?.model ?? engine.model} ended without using a tool or saying anything, so nothing was done. Run it again, or choose a bigger model, such as ${TOOL_MODELS}.`
       }
     } catch (e) {
+      // (the computer is offline, say: nothing was there to pick up, as far as we know)
+      if (opts.adoptOnly) return nothing()
       run.ok = false
       run.output = (e as Error).message
       // (timed out: it stops too)

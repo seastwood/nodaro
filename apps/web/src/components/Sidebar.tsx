@@ -34,6 +34,7 @@ import {
   PenOff,
   Pin,
   Bot,
+  ListTodo,
 } from 'lucide-react'
 import {
   buildTree,
@@ -52,7 +53,7 @@ import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
 import { moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
-import { useJobs, useRunningAutomations } from '../lib/jobs'
+import { type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
 import { isSyncConfigured } from '../lib/settings'
 import { openWorkspace, watchAutomation, workspaceHidden } from '../lib/terminal'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
@@ -205,6 +206,13 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     if (aiApps.some((a) => !a.revokedAt)) for (const f of ws.folders) m.set(f.id, aiAccessTo(f.id, ws.folders, aiApps))
     return m
   }, [ws.folders, aiApps])
+  // workspace projects' AI work, on their notes folders: running, and how many to-dos wait for AI
+  const projectWork = useProjectWork()
+  const workByFolder = useMemo(() => {
+    const m = new Map<string, (typeof projectWork)[number]>()
+    for (const w of projectWork) if (w.folderId && (w.ready || w.working || w.running)) m.set(w.folderId, w)
+    return m
+  }, [projectWork])
   const offlineFolders = useOffline((s) => s.folders)
   const offlineProgress = useOffline((s) => s.progress)
   const menuAnchor = useRef<HTMLElement | null>(null)
@@ -403,6 +411,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 <Bot size={13} />
               </span>
             )}
+            {workByFolder.has(f.id) && <ProjectWorkBadge w={workByFolder.get(f.id)!} />}
             {f.noSearch && (
               <span className="folder-flag" title="Left out of search">
                 <SearchX size={13} />
@@ -823,6 +832,44 @@ function JobsRow({ active, onClick }: { active: boolean; onClick: () => void }) 
         )
       )}
     </div>
+  )
+}
+
+/**
+ * On a workspace project's notes folder: a spinner while an AI works for it (an automation, or a Claude session on a
+ * to-do), and how many to-dos wait for AI. Tapped while one runs: its terminal in the Workspace.
+ */
+function ProjectWorkBadge({ w }: { w: ProjectWork }) {
+  const busy = w.running > 0 || w.working > 0
+  const title = `${w.name}: ${[
+    w.running > 0 && `${w.running} automation${w.running === 1 ? '' : 's'} running`,
+    w.working > 0 && `AI working on ${w.working} to-do${w.working === 1 ? '' : 's'}`,
+    w.ready > 0 && `${w.ready} to-do${w.ready === 1 ? '' : 's'} waiting for AI`,
+  ]
+    .filter(Boolean)
+    .join(' · ')}`
+  return (
+    <span
+      className={`project-work${busy ? ' busy' : ''}${w.running > 0 ? ' watch' : ''}`}
+      title={busy ? `${title}. Tap to watch it.` : title}
+      aria-label={`${w.name}: ${workLabel(w)}`}
+      onClick={
+        w.running > 0
+          ? (e) => {
+              e.stopPropagation()
+              watchAutomation({ name: w.name, projectId: w.projectId })
+            }
+          : undefined
+      }
+    >
+      {busy && <Loader2 size={12} className="spin" />}
+      {w.ready > 0 && (
+        <>
+          <ListTodo size={12} />
+          {w.ready}
+        </>
+      )}
+    </span>
   )
 }
 
