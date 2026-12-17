@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Server, utils } from 'ssh2'
-import { Machines, cleanHost, cleanUser, fingerprint } from '../src/machines'
+import { Machines, cleanHost, cleanUser, defaultName, fingerprint } from '../src/machines'
 import { Projects } from '../src/projects'
 import { SshError } from '../src/userSsh'
 import { keyBlob } from '../src/terminal'
@@ -104,6 +104,21 @@ describe('machines: projects on another computer', () => {
     for (const bad of ['-oProxyCommand=x', 'a b', 'x;rm', '', '$(id)']) expect(() => cleanHost(bad), bad).toThrow()
     expect(cleanUser('seth')).toBe('seth')
     for (const bad of ['-l', 'a b', '', 'x;y']) expect(() => cleanUser(bad), bad).toThrow()
+  })
+
+  it('names a computer by its address without cutting an IP to “192”, and can rename it', () => {
+    expect(defaultName('macbook.local')).toBe('macbook')
+    expect(defaultName('192.168.1.203')).toBe('192.168.1.203')
+    expect(defaultName('fd00::2')).toBe('fd00::2')
+    const a = machines.add({ host: '192.168.1.203', user: 'seth' })
+    const b = machines.add({ name: 'Mini', host: 'mini.local', user: 'seth' })
+    expect(a.name).toBe('192.168.1.203')
+    expect(machines.update(a.id, { name: ' MacBook ' }).name).toBe('MacBook')
+    expect(machines.get(a.id).name).toBe('MacBook')
+    expect(() => machines.update(a.id, { name: 'mini' })).toThrow(/already/)
+    expect(machines.update(a.id, { name: 'macbook' }).name).toBe('macbook') // its own name in another case
+    machines.remove(a.id)
+    machines.remove(b.id)
   })
 
   it('makes a key only Reconnotes has, with a line to paste on the machine', () => {

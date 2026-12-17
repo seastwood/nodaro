@@ -136,6 +136,7 @@ function MachineRow({ m, pub, onChanged }: { m: MachineInfo; pub: View['publicKe
   const [copied, setCopied] = useState(false)
   const [editing, setEditing] = useState(false)
   const [host, setHost] = useState(m.host)
+  const [name, setName] = useState(m.name)
   const run = <T,>(what: string, p: Promise<T>, then?: (r: T) => void) => {
     setBusy(what)
     setError(null)
@@ -202,16 +203,29 @@ function MachineRow({ m, pub, onChanged }: { m: MachineInfo; pub: View['publicKe
       )}
       {editing && (
         <form
-          className="row"
+          className="ws-machine-add"
           onSubmit={(e) => {
             e.preventDefault()
-            run('edit', wapi('PATCH', `/api/machines/${m.id}`, { host: host.trim() }), () => (setEditing(false), onChanged()))
+            run('edit', wapi('PATCH', `/api/machines/${m.id}`, { name: name.trim(), host: host.trim() }), () => (setEditing(false), onChanged()))
           }}
         >
-          <input value={host} onChange={(e) => setHost(e.target.value)} aria-label="Address" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-          <button className="primary" type="submit" disabled={!!busy}>
-            Save
-          </button>
+          <label>
+            Name
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="MacBook" />
+          </label>
+          <label>
+            Address
+            <input value={host} onChange={(e) => setHost(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} required />
+          </label>
+          {host.trim() !== m.host && <p className="hint">A new address asks you to confirm its fingerprint again.</p>}
+          <div className="row">
+            <button className="primary" type="submit" disabled={!!busy || !name.trim() || !host.trim()}>
+              Save
+            </button>
+            <button type="button" className="text" onClick={() => (setEditing(false), setName(m.name), setHost(m.host))}>
+              Cancel
+            </button>
+          </div>
         </form>
       )}
       {error && <p className="status">❌ {error}</p>}
@@ -221,8 +235,8 @@ function MachineRow({ m, pub, onChanged }: { m: MachineInfo; pub: View['publicKe
             {busy === 'check' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Check
           </button>
         )}
-        <button className="text" onClick={() => setEditing(!editing)}>
-          Change address
+        <button className="text" onClick={() => (setEditing(!editing), setName(m.name), setHost(m.host))}>
+          Rename / change address
         </button>
         <button
           className="text"

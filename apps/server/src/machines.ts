@@ -69,6 +69,12 @@ export function fingerprint(blob: Buffer): string {
   return `SHA256:${crypto.createHash('sha256').update(blob).digest('base64').replace(/=+$/, '')}`
 }
 
+/** The name a computer gets when none is given: macbook.local → macbook; an IP address stays whole (not "192"). */
+export function defaultName(host: string): string {
+  if (/^[\d.]+$/.test(host) || host.includes(':')) return host
+  return host.split('.')[0] || host
+}
+
 /** A host name or address, without anything sh or ssh would read as more. */
 export function cleanHost(s: unknown): string {
   const h = String(s ?? '').trim()
@@ -155,8 +161,8 @@ export class Machines {
     const user = cleanUser(o.user)
     const port = Number(o.port ?? 22) || 22
     if (port < 1 || port > 65535) throw new MachineError(400, 'The SSH port is a number from 1 to 65535 (usually 22).')
-    const name = String(o.name ?? '').trim().slice(0, 60) || host.split('.')[0]
-    if (this.list().some((m) => m.name.toLowerCase() === name.toLowerCase())) throw new MachineError(409, `There’s a machine called “${name}” already.`)
+    const name = String(o.name ?? '').trim().slice(0, 60) || defaultName(host)
+    this.nameFree(name)
     const m: Machine = { id: crypto.randomBytes(8).toString('hex'), name, host, port, user, hostKey: null, tunnelPort: TUNNEL_PORT, createdAt: Date.now() }
     this.key()
     this.save([...this.list(), m])
@@ -166,7 +172,10 @@ export class Machines {
   update(id: string, o: { name?: unknown; host?: unknown; port?: unknown; user?: unknown; tunnelPort?: unknown }): Machine {
     const m = this.get(id)
     const next: Machine = { ...m }
-    if (o.name !== undefined) next.name = String(o.name).trim().slice(0, 60) || m.name
+    if (o.name !== undefined) {
+      next.name = String(o.name).trim().slice(0, 60) || m.name
+      this.nameFree(next.name, id)
+    }
     // a different computer: its host key is asked for again
     if (o.host !== undefined && cleanHost(o.host) !== m.host) ((next.host = cleanHost(o.host)), (next.hostKey = null))
     if (o.port !== undefined) next.port = Number(o.port) || 22
@@ -179,6 +188,11 @@ export class Machines {
     this.save(this.list().map((x) => (x.id === id ? next : x)))
     this.drop(id)
     return next
+  }
+
+  /** no two computers with the same name (any case) */
+  private nameFree(name: string, except?: string) {
+    if (this.list().some((m) => m.id !== except && m.name.toLowerCase() === name.toLowerCase())) throw new MachineError(409, `There’s a machine called “${name}” already.`)
   }
 
   remove(id: string) {
