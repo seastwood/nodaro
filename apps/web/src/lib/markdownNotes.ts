@@ -11,6 +11,8 @@ import { AudioNode, FileNode, ImageNode } from '../editor/nodes'
 import { DueDate } from '../editor/dueDate'
 import { NoteLink } from '../editor/noteLink'
 import { Model3dNode } from '../editor/model3d'
+import { FlashcardsNode } from '../editor/flashcards'
+import { TrackerNode } from '../editor/tracker'
 import { markdownToHtml } from './ai'
 import { sync } from './sync'
 
@@ -36,6 +38,8 @@ const makeExtensions = () => [
   AudioNode,
   FileNode,
   Model3dNode,
+  FlashcardsNode,
+  TrackerNode,
 ]
 let extensions: ReturnType<typeof makeExtensions> | null = null
 let schema: ReturnType<typeof getSchema> | null = null

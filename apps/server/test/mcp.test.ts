@@ -345,6 +345,30 @@ describe('tasks for AI', () => {
     expect(items().aitask0000004.aiStatus).toBe('working')
     expect(text(await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitask0000004', summary: 'Drew a small blue round logo.' }))).toContain('Done')
   })
+
+  it('a question about a to-do (before deciding) is answered under it, and it comes back undecided', async () => {
+    // as the app's "Ask about this" box does: a ❔ Question line, Ready for AI with aiAsk
+    await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {
+      const list = getContent(doc).toArray().find((c) => c instanceof Y.XmlElement && c.nodeName === 'taskList') as Y.XmlElement
+      const item = todo('Decide: move the database to Postgres?', { id: 'aitask0000005', status: 'ready' })
+      item.setAttribute('aiAsk', '1')
+      item.setAttribute('aiFrom', 'notemcptasks0001:aitask0000001')
+      item.push([para('❔ Question: What would break?')])
+      list.push([item])
+    })
+    expect(text(await tool(worker, 'list_tasks'))).toContain('answer only')
+    const brief = text(await tool(worker, 'claim_task', { task: 'notemcptasks0001:aitask0000005' }))
+    expect(brief).toContain('question about this to-do before deciding')
+    expect(brief).toContain('❔ Question: What would break?')
+    expect(text(await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitask0000005', summary: 'Backups and copy-data assume SQLite.' }))).toContain('back with the user')
+    const it = items().aitask0000005
+    expect(it.checked).toBe(false)
+    expect(it.aiStatus).toBeUndefined()
+    expect(it.aiAsk).toBeUndefined()
+    expect(it.aiFrom).toBe('notemcptasks0001:aitask0000001')
+    expect(it.text).toMatch(/💡 <italic>[^<]+:<\/italic> Backups and copy-data assume SQLite\./)
+    expect(text(await tool(worker, 'list_tasks'))).not.toContain('Postgres')
+  })
 })
 
 describe('context, richer claims, writing and what changed', () => {

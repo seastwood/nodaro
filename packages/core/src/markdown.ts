@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { getContent, getTranscripts } from './schema'
 import { dueMarkdown } from './due'
+import { readCards } from './flashcards'
 
 /**
  * Convert a note's rich text to Markdown. Used for human-readable backups,
@@ -14,7 +15,9 @@ export function noteToMarkdown(
     /** replaces the whole image line (used to splice real images into AI input) */
     imagePlaceholder?: (id: string) => string
     /** replaces the whole recording / file line (keeps them through AI compile) */
-    attachmentPlaceholder?: (kind: 'audio' | 'file' | 'model3d', id: string, name: string) => string
+    attachmentPlaceholder?: (kind: 'audio' | 'file' | 'model3d' | 'flashcards' | 'tracker', id: string, name: string) => string
+    /** a tracker's history as lines (trackers live in the workspace, not the note) */
+    trackerLines?: (trackerId: string) => string[] | null
     /** add the text recognised in pictures and recordings (for AI input) */
     attachmentText?: boolean
     /** after each to-do handed to AI: its task id and status (for AI apps) */
@@ -165,6 +168,32 @@ export function noteToMarkdown(
         if (png && !opts.imagePlaceholder) out.push(`![${title}](${opts.attachmentUrl ? opts.attachmentUrl(png) : `attachment:${png}`})`)
         else if (png && opts.imagePlaceholder) out.push(opts.imagePlaceholder(png))
         if (script) out.push('```sculta\n' + script + '\n```')
+        break
+      }
+      case 'flashcards': {
+        // a flash card deck: its cards as lines (front :: back), which import back as cards
+        const title = (el.getAttribute('title') as string) || 'Flash cards'
+        const cards = readCards(el.getAttribute('cards'))
+        // AI edits and compiling: a marker that becomes this very block again (its progress kept)
+        if (opts.attachmentPlaceholder && el.getAttribute('deckId')) {
+          out.push(opts.attachmentPlaceholder('flashcards', el.getAttribute('deckId') as string, title))
+          break
+        }
+        out.push(`${indent}🃏 **Flash cards: ${title}** (${cards.length} card${cards.length === 1 ? '' : 's'})`)
+        for (const c of cards) out.push(`${indent}- ${c.front.replace(/\s*\n\s*/g, ' ')} :: ${c.back.replace(/\s*\n\s*/g, ' ')}`)
+        break
+      }
+      case 'tracker': {
+        // a tracker: its history lives in the workspace, so only its name is in the note
+        const id = el.getAttribute('trackerId') as string | undefined
+        const name = (el.getAttribute('name') as string) || 'Tracker'
+        if (opts.attachmentPlaceholder && id) {
+          out.push(opts.attachmentPlaceholder('tracker', id, name))
+          break
+        }
+        const lines = id ? opts.trackerLines?.(id) : null
+        if (lines?.length) for (const l of lines) out.push(indent + l)
+        else out.push(`${indent}📈 **Tracker: ${name}**`)
         break
       }
       case 'video': {

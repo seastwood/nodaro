@@ -24,6 +24,7 @@ startJobs()
 pinToViewport()
 stopSidewaysScroll()
 keepCaretAboveKeyboard()
+keepStorage()
 
 /**
  * Moving the cursor in a field (e.g. dragging on the space bar) makes iOS
@@ -156,6 +157,21 @@ function keepCaretAboveKeyboard() {
   })
   vv?.addEventListener('resize', () => soon(80))
   document.addEventListener('selectionchange', () => soon())
+}
+
+/**
+ * The notes live in this browser's storage first (and only, with no server). Browsers may clear a
+ * site's storage when space runs low, and Safari clears it for sites unused for a few weeks unless
+ * they're on the Home Screen: ask for it to be kept. (Granted quietly when it's installed or used
+ * a lot; asking again later is harmless.)
+ */
+function keepStorage() {
+  const s = navigator.storage
+  if (!s?.persist) return
+  void s
+    .persisted()
+    .then((yes) => (yes ? true : s.persist()))
+    .catch(() => false)
 }
 
 // Offline support: cache the app shell so it opens with no connection.

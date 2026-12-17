@@ -7,6 +7,8 @@ import { apiUrl, authHeaders } from '../lib/settings'
 import { canIndentAt, indentAt } from './indent'
 import { useEffect, useRef, useState } from 'react'
 import { insertModel3d } from './model3d'
+import { insertFlashcards } from './flashcards'
+import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
@@ -72,7 +74,7 @@ import {
   LockOpen,
   CircleCheck,
   RotateCcw,
-  Tag, Box, Archive } from 'lucide-react'
+  Tag, Box, Archive, Layers, TrendingUp } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { getNotes, readNote, updateNote } from '@reconnotes/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -539,6 +541,8 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Redo', icon: Redo2, disabled: !canRedo, run: () => um?.redo() },
               { label: 'Camera', icon: Camera, run: () => cameraRef.current?.click() },
               { label: '3D model', icon: Box, run: () => insertModel3d(editor) },
+              { label: 'Flash cards', icon: Layers, run: () => insertFlashcards(editor) },
+              { label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) },
             ].map((b) => (
               <button
                 key={b.label}

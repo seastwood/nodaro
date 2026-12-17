@@ -185,6 +185,36 @@ export interface Backend {
   transcribeTimed?(audio: Buffer, mime: string, filename: string, prompt?: string, language?: string): Promise<TimedTranscript>
   /** Text → vectors that capture meaning (embedding models, e.g. nomic-embed-text), for search by meaning. */
   embed?(texts: string[]): Promise<number[][]>
+  /**
+   * Tool calling: the model picks one of `tools` for the request, or none (null: answer it in text).
+   * Only where the model can call tools (Ollama: "tools" in its capabilities; Claude): absent or
+   * `undefined` back means it can't, and the app's word rules decide instead.
+   */
+  pickTool?(prompt: string, tools: ToolSpec[]): Promise<ToolPick | null | undefined>
+}
+
+/** A tool the AI may choose (JSON Schema for its arguments). */
+export interface ToolSpec {
+  name: string
+  description: string
+  parameters: { type: 'object'; properties: Record<string, { type: string; description: string }>; required: string[] }
+}
+export interface ToolPick {
+  name: string
+  args: Record<string, unknown>
+}
+/** A tool call as the model gave it: one of the tools offered, with its arguments as an object. */
+export function toolPickOf(name: unknown, args: unknown, tools: ToolSpec[]): ToolPick | null {
+  if (typeof name !== 'string' || !tools.some((t) => t.name === name)) return null
+  let a = args
+  if (typeof a === 'string') {
+    try {
+      a = JSON.parse(a)
+    } catch {
+      return null
+    }
+  }
+  return { name, args: a && typeof a === 'object' && !Array.isArray(a) ? (a as Record<string, unknown>) : {} }
 }
 
 /** Model names that are embedding models (search by meaning) rather than chat models. */
@@ -254,6 +284,24 @@ class AnthropicBackend implements Backend {
       .join('')
       .trim()
   }
+
+  async pickTool(prompt: string, tools: ToolSpec[]): Promise<ToolPick | null> {
+    const limit = this.agent.monthlyLimitUsd ?? 0
+    if (limit > 0 && spentThisMonth(this.agent.id) >= limit) return null
+    const msg = await this.client.messages.create(
+      {
+        model: this.agent.model,
+        max_tokens: 400,
+        messages: [{ role: 'user', content: prompt }],
+        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
+        tool_choice: { type: 'auto' },
+      },
+      { signal: jobSignal() },
+    )
+    recordSpend(this.agent.id, claudeCost(msg.model || this.agent.model, msg.usage))
+    const call = msg.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
+    return call ? toolPickOf(call.name, call.input, tools) : null
+  }
 }
 
 /** A model answered, but with nothing usable. `details` says what it did. */
@@ -310,6 +358,8 @@ export async function warmOllama(agent: AgentConfig): Promise<boolean> {
 /** What Ollama says about a model (cached per server + model). */
 interface OllamaModelInfo {
   thinking: boolean
+  /** it can call tools (Ollama lists "tools" in its capabilities) */
+  tools?: boolean
   /** the model's own context window, if Ollama reports it */
   contextLength: number | null
 }
@@ -715,7 +765,7 @@ class OllamaBackend implements Backend {
         const caps = (body.capabilities as string[] | undefined) ?? []
         const modelInfo = (body.model_info ?? {}) as Record<string, unknown>
         const ctxKey = Object.keys(modelInfo).find((k) => k.endsWith('.context_length'))
-        return { thinking: caps.includes('thinking'), contextLength: ctxKey ? Number(modelInfo[ctxKey]) || null : null }
+        return { thinking: caps.includes('thinking'), tools: caps.includes('tools'), contextLength: ctxKey ? Number(modelInfo[ctxKey]) || null : null }
       })
       .catch(() => ({ thinking: false, contextLength: null }))
     ollamaInfo.set(key, { at: Date.now(), info })
@@ -841,6 +891,28 @@ class OllamaBackend implements Backend {
         'no-vision',
       )
     throw new EmptyReplyError(tried.join('; '))
+  }
+
+  async pickTool(prompt: string, tools: ToolSpec[]): Promise<ToolPick | null | undefined> {
+    const info = await this.info()
+    if (!info.tools) return undefined
+    // the context it's loaded with already (another size would load it again), else a small one
+    const key = `${trimSlash(this.agent.baseUrl)}|${this.agent.model}`
+    const last = lastCtx.get(key)
+    const ctx = this.fixedCtx ?? (last && Date.now() - last.at < 30 * 60_000 ? last.ctx : 8192)
+    lastCtx.set(key, { ctx, at: Date.now() })
+    await makeRoomOnGpu(this.agent, ctx)
+    await ensureFits(this.agent, ctx)
+    const body = await this.post('/api/chat', {
+      ...(info.thinking ? { think: false } : {}),
+      options: { num_predict: 400, num_ctx: ctx, ...SAMPLING },
+      keep_alive: KEEP_ALIVE,
+      messages: [{ role: 'user', content: prompt }],
+      tools: tools.map((t) => ({ type: 'function', function: t })),
+    })
+    const calls = ((body.message ?? {}) as { tool_calls?: { function?: { name?: unknown; arguments?: unknown } }[] }).tool_calls ?? []
+    const f = calls[0]?.function
+    return f ? toolPickOf(f.name, f.arguments, tools) : null
   }
 
   private thinkingSummary(tokens: number): string {

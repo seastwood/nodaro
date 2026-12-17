@@ -29,7 +29,7 @@ export interface NoteBundle {
   missing: number
 }
 
-const EXT: Record<string, string> = {
+export const EXT: Record<string, string> = {
   'image/png': '.png',
   'image/jpeg': '.jpg',
   'image/gif': '.gif',
@@ -49,7 +49,7 @@ export const safeFileName = (s: string, fallback = 'Note') =>
   s.split('\n')[0].replace(/[\\/:*?"<>|#[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback
 
 /** A drawing as a PNG on white (2× for sharpness). */
-async function drawingPng(doc: Y.Doc, drawingId: string): Promise<Blob | null> {
+export async function drawingPng(doc: Y.Doc, drawingId: string): Promise<Blob | null> {
   if (!getStrokes(doc, drawingId).length) return null
   const svg = inkSvg(doc, drawingId)
   if (!svg) return null

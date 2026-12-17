@@ -10078,10 +10078,13 @@ body.row-resizing .ws-side-resizer {
   border-color: var(--line);
 }
 .ai-chat.reply:not(.opened) .ai-chat-box,
-.ai-chat.reply.opened .ai-chat-open {
+.ai-chat.reply.opened .ai-chat-open,
+.ai-chat.ask:not(.opened) .ai-chat-box,
+.ai-chat.ask.opened .ai-chat-open {
   display: none;
 }
-.ai-chat.reply.opened .ai-chat-box {
+.ai-chat.reply.opened .ai-chat-box,
+.ai-chat.ask.opened .ai-chat-box {
   animation: ai-chat-in 0.18s ease-out;
 }
 @keyframes ai-chat-in {
@@ -10667,4 +10670,680 @@ body.col-dragging * {
   border-radius: 6px;
   pointer-events: none;
   transition: left 0.08s, top 0.08s, width 0.08s, height 0.08s;
+}
+
+/* Flash card decks (editor/flashcards.tsx) */
+.fc-block {
+  margin: 10px 0;
+}
+.fc-deck {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.fc-title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text, inherit);
+  padding: 2px 0;
+  outline: none;
+}
+.fc-count {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.fc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fc-deck button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.fc-deck button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fc-deck button.fc-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1d1a12;
+}
+.fc-deck button.on:not(.fc-primary) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+}
+.fc-deck button.fc-icon {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.fc-muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.fc-error {
+  margin: 0;
+  color: #c0392b;
+  font-size: 13px;
+}
+.fc-deck textarea,
+.fc-deck input:not(.fc-title),
+.fc-deck select {
+  font: inherit;
+  font-size: 16px; /* no zoom on iPhone */
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text, inherit);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.fc-deck textarea {
+  resize: vertical;
+  field-sizing: content;
+  min-height: 38px;
+}
+/* studying */
+.fc-study {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fc-progress {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+}
+.fc-deck button.fc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 190px;
+  padding: 28px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  text-align: center;
+  user-select: text;
+}
+.fc-deck button.fc-card.flipped {
+  background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+}
+.fc-side {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.fc-text {
+  font-size: 21px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fc-hint {
+  position: absolute;
+  bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fc-answer {
+  display: flex;
+  gap: 8px;
+}
+.fc-deck .fc-answer button {
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.fc-deck .fc-answer .fc-wrong {
+  border-color: #d9534f;
+  color: #c0392b;
+}
+.fc-deck .fc-answer .fc-right {
+  background: #2e9e5b;
+  border-color: #2e9e5b;
+  color: #fff;
+}
+.fc-finished p {
+  margin: 0;
+}
+/* the cards, to write and change */
+.fc-list,
+.fc-import,
+.fc-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fc-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fc-row {
+  display: grid;
+  grid-template-columns: 22px 1fr 1fr auto;
+  gap: 6px;
+  align-items: start;
+}
+.fc-n {
+  padding-top: 9px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+.fc-new {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  align-items: start;
+}
+.fc-seg {
+  display: flex;
+  gap: 0;
+}
+.fc-deck .fc-seg button {
+  flex: 1;
+  border-radius: 0;
+}
+.fc-deck .fc-seg button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.fc-deck .fc-seg button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.fc-deck .fc-seg button + button {
+  border-left: none;
+}
+.fc-import code {
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  /* phones: front over back */
+  .fc-row {
+    grid-template-columns: 1fr auto;
+  }
+  .fc-row .fc-n {
+    display: none;
+  }
+  .fc-row textarea:nth-of-type(2) {
+    grid-column: 1;
+  }
+  .fc-row .fc-icon {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .fc-row {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .fc-new {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Trackers (editor/tracker.tsx) */
+.tk-block {
+  margin: 8px 0;
+}
+.tk-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+}
+.tk-card button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tk-card button.tk-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1d1a12;
+  font-weight: 600;
+}
+.tk-card button.on:not(.tk-primary) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+}
+.tk-card button.tk-icon {
+  min-height: 34px;
+  min-width: 34px;
+  padding: 4px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.tk-card button.tk-danger {
+  color: #c0392b;
+}
+.tk-card input,
+.tk-card select {
+  font: inherit;
+  font-size: 16px; /* no zoom on iPhone */
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text, inherit);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.tk-muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* folded: one tappable row */
+.tk-card.tk-closed {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  min-height: 54px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 15px;
+}
+.tk-chev {
+  flex: none;
+  color: var(--muted);
+}
+.tk-closed-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tk-name {
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-last {
+  color: var(--muted);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-done-mark {
+  color: #2e9e5b;
+}
+.tk-spark {
+  flex: none;
+}
+.tk-spark path {
+  stroke: var(--accent);
+}
+.tk-spark circle {
+  fill: var(--accent);
+}
+.tk-spark.down path,
+.tk-spark.down circle {
+  stroke: var(--muted);
+  fill: var(--muted);
+}
+.tk-spark.down path {
+  fill: none;
+}
+/* open */
+.tk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.tk-card input.tk-title {
+  flex: 1;
+  border: none;
+  background: none;
+  font-weight: 600;
+  padding: 4px 0;
+  color: var(--text, inherit);
+  outline: none;
+}
+.tk-tools,
+.tk-chips,
+.tk-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tk-lasttime {
+  flex: 1;
+  min-width: 0;
+}
+.tk-today {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tk-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+}
+.tk-grid {
+  display: grid;
+  gap: 4px 5px;
+  align-items: center;
+}
+.tk-col {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-n {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.tk-card input.tk-cell {
+  width: 100%;
+  text-align: center;
+  padding: 8px 4px;
+  font-variant-numeric: tabular-nums;
+}
+.tk-card input.tk-cell::placeholder {
+  color: var(--muted);
+  opacity: 0.5;
+}
+.tk-card button.tk-check {
+  min-height: 40px;
+  padding: 0;
+  color: transparent;
+}
+.tk-card button.tk-check.on {
+  color: #1d1a12;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+/* earlier sessions: a short scrolling area, so the block never grows without end */
+.tk-scroll {
+  max-height: min(260px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tk-session {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tk-chip {
+  font-size: 13px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+/* the bigger graph */
+.tk-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tk-graph-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tk-card .tk-graph-head select {
+  font-size: 14px;
+  padding: 3px 6px;
+}
+.tk-graph-val {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tk-graph-val small {
+  font-weight: normal;
+  color: var(--muted);
+}
+.tk-chart {
+  width: 100%;
+  height: 84px;
+  touch-action: pan-y;
+}
+.tk-chart path {
+  stroke: var(--accent);
+}
+.tk-chart circle {
+  fill: var(--paper);
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.tk-chart circle.sel {
+  fill: var(--accent);
+}
+.tk-graph-foot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+/* menu, fields, choosing */
+.tk-menu {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.tk-fields,
+.tk-choose,
+.tk-new,
+.tk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tk-fields p {
+  margin: 0;
+}
+.tk-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5em auto auto;
+  gap: 5px;
+  align-items: center;
+}
+.tk-card button.tk-add {
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.tk-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.tk-search input {
+  flex: 1;
+}
+.tk-card button.tk-pick {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  padding: 8px 10px;
+}
+.tk-card.tk-gone {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.tk-gone .tk-muted {
+  flex: 1;
+  min-width: 10em;
+}
+.tk-readonly {
+  font-size: 12px;
+}
+
+/* Computers a project can be on (workspace/Machines.tsx) */
+.ws-machines {
+  max-width: 560px;
+}
+.ws-machine,
+.ws-machine-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.ws-machine-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ws-machine-addr {
+  color: var(--ws-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ws-machine-state {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ws-soft);
+}
+.ws-machine-state.on {
+  background: rgba(46, 160, 67, 0.2);
+  color: #7ee08f;
+}
+.ws-machine-state.off {
+  background: rgba(218, 54, 51, 0.2);
+  color: #ff9b97;
+}
+.ws-machine-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ws-machine-steps li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ws-machine-cmd {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.ws-machine-tools {
+  flex-wrap: wrap;
+}
+.ws-machines .row button,
+.ws-machine-steps button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ws-dir-machine {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 6px;
+  font-weight: 600;
+}
+.ws-dir-machine.off {
+  color: #ff9b97;
 }

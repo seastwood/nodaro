@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest'
+import * as Y from 'yjs'
+import { answer, BOX_DAYS, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards } from '../src'
+
+const pairs = (text: string) => parseCards(text).map((c) => [c.front, c.back])
+
+describe('parseCards', () => {
+  it('reads Anki plain-text exports', () => {
+    expect(pairs('#separator:tab\n#html:true\nHund\tdog\n<b>Katze</b>\tcat<br>feline\n')).toEqual([
+      ['Hund', 'dog'],
+      ['Katze', 'cat\nfeline'],
+    ])
+  })
+  it('reads Quizlet exports (tabs)', () => {
+    expect(pairs('mitochondria\tpowerhouse of the cell\nribosome\tmakes proteins')).toEqual([
+      ['mitochondria', 'powerhouse of the cell'],
+      ['ribosome', 'makes proteins'],
+    ])
+  })
+  it('reads CSV with a header and quotes', () => {
+    expect(pairs('front,back\n"Paris, France",capital\nH2O,water')).toEqual([
+      ['Paris, France', 'capital'],
+      ['H2O', 'water'],
+    ])
+  })
+  it('reads separators in lines', () => {
+    expect(pairs('a :: b\nc | d\ne — f\ng - h\nTerm: meaning here')).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+      ['e', 'f'],
+      ['g', 'h'],
+      ['Term', 'meaning here'],
+    ])
+  })
+  it('reads Q/A', () => {
+    expect(pairs('Q: What is 2+2?\nA: 4\n\nQ: Capital of Italy?\nA: Rome\nthe eternal city')).toEqual([
+      ['What is 2+2?', '4'],
+      ['Capital of Italy?', 'Rome\nthe eternal city'],
+    ])
+  })
+  it('reads Markdown headings and nested lists', () => {
+    expect(pairs('### Front one\nBack one\n### Front two\nBack two')).toEqual([
+      ['Front one', 'Back one'],
+      ['Front two', 'Back two'],
+    ])
+    expect(pairs('- Ohm\n  - unit of resistance\n- **Volt**: unit of potential')).toEqual([
+      ['Ohm', 'unit of resistance'],
+      ['Volt', 'unit of potential'],
+    ])
+  })
+  it('round-trips through TSV', () => {
+    const cards = parseCards('a\tline one\nb\t"say ""hi"""')
+    expect(pairs(cardsToTsv(cards))).toEqual(pairs(cardsToTsv(parseCards(cardsToTsv(cards)))))
+    expect(pairs(cardsToTsv([{ id: 'x', front: 'q', back: 'two\nlines' }]))).toEqual([['q', 'two\nlines']])
+  })
+})
+
+describe('cardsFromAi', () => {
+  it('reads JSON, fenced or bare', () => {
+    expect(cardsFromAi('Here you go:\n```json\n[{"front":"a","back":"b"}]\n```').map((c) => c.front)).toEqual(['a'])
+    expect(cardsFromAi('<think>hmm</think>{"cards":[{"question":"q","answer":"x"}]}').map((c) => c.back)).toEqual(['x'])
+  })
+  it('falls back to text forms', () => {
+    expect(cardsFromAi('1. Sun :: a star\n2. Moon :: a satellite').length).toBe(2)
+  })
+})
+
+describe('study', () => {
+  it('moves cards up a box when right and back when wrong', () => {
+    const now = new Date(2026, 0, 1, 20).getTime()
+    const c = answer({ id: '1', front: 'a', back: 'b' }, true, now)
+    expect(c.box).toBe(1)
+    expect(c.due! - now).toBeLessThan(BOX_DAYS[1] * 86_400_000)
+    expect(c.due!).toBeGreaterThan(now)
+    expect(answer(c, false, now)).toMatchObject({ box: 0, due: undefined })
+  })
+  it('reads broken attributes safely', () => {
+    expect(readCards('nope')).toEqual([])
+    expect(readCards('[{"front":"a"},null,{"x":1}]').length).toBe(1)
+  })
+})
+
+describe('a deck in a note', () => {
+  const doc = () => {
+    const d = new Y.Doc()
+    const el = new Y.XmlElement('flashcards')
+    el.setAttribute('deckId', 'deck1')
+    el.setAttribute('title', 'German')
+    el.setAttribute('cards', JSON.stringify([{ id: '1', front: 'Hund', back: 'dog' }]))
+    getContent(d).insert(0, [el])
+    return d
+  }
+  it('is Markdown that imports back as cards', () => {
+    const md = noteToMarkdown(doc())
+    expect(md).toContain('Flash cards: German')
+    expect(pairs(md.split('\n').slice(1).join('\n'))).toEqual([['Hund', 'dog']])
+  })
+  it('is a marker when compiling', () => {
+    expect(noteToMarkdown(doc(), { attachmentPlaceholder: (k, id) => `<${k}:${id}>` }).trim()).toBe('<flashcards:deck1>')
+  })
+  it('is found by search', () => {
+    expect(extractNote(doc()).text).toContain('Hund dog')
+  })
+})

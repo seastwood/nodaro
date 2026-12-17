@@ -18,7 +18,7 @@ import { ChatModel3d, type ChatModel } from './ChatModel3d'
 import { SaveAsNoteDialog } from './SaveAsNoteDialog'
 import { useNoteReadOnly } from '../lib/readOnly'
 import { api } from '../lib/api'
-import { asksFor3dModel, FROM_NOTES } from '@reconnotes/core'
+import { asksFor3dModel, chatCommand, FROM_NOTES } from '@reconnotes/core'
 import { showToast } from '../lib/toast'
 import { lastMaker } from '../lib/makers'
 import type { TurnToSave } from '../lib/askToNote'
@@ -304,6 +304,8 @@ function AskChat({
   const live = chatId
     ? jobs
         .filter((j) => isChatJob(j) && !j.replacedBy && (j.id === chatId || j.input.thread === chatId))
+        // a question the AI handed to the 3D builder: its model job shows in its place
+        .filter((j) => !handedTo(j))
         .filter((j) => !saved.some((t) => t.question === j.input.question && t.at >= j.createdAt))
         .sort((a, b) => a.createdAt - b.createdAt)
         // a stopped question shows as stopped – until it's asked again
@@ -332,6 +334,11 @@ function AskChat({
   const busy = live.some((j) => !isFinished(j))
   const [error, setError] = useState<string | null>(null)
 
+  // a question handed to the 3D builder: that job is followed like one asked for here
+  const handed = jobs.map(handedTo).filter((id): id is string => Boolean(id) && !jobs.some((j) => j.id === id)).join(',')
+  useEffect(() => {
+    if (handed) handed.split(',').forEach(trackJob)
+  }, [handed])
   // while they're on screen, no "finished" toast for them
   const liveIds = live.map((j) => j.id).join(',')
   useEffect(() => {
@@ -374,7 +381,10 @@ function AskChat({
     ]
     // "make a 3D model of a phone stand": made (Sculta builds what your AI writes) and shown here in the chat,
     // rather than answered – added to a note only if you want it
-    if (as !== 'edit' && asksFor3dModel(question)) {
+    // typed commands decide for themselves: "/3d a hook" is made; "/ask …" is answered, whatever it says
+    // (the server picks other requests' tools: a 3D model or a to-do, where the AI can call tools)
+    const command = chatCommand(question)
+    if (as !== 'edit' && command?.command !== 'ask' && (asksFor3dModel(question) || (command?.command === '3d' && command.rest))) {
       try {
         // the notes it's about: this note, or those the chat's answers came from
         const fromChat = turns.flatMap((t) => t.sources)
@@ -388,7 +398,7 @@ function AskChat({
               ? { search: true, folders: scope.folders, unlocked: access.unlockedIds }
               : null
         const r = await api<{ jobId: string }>('POST', '/api/models3d/add', {
-          request: question,
+          request: command?.command === '3d' ? command.rest : question,
           maker: lastMaker(),
           ...(about ? { about } : {}),
           chat: { ...scope, question, ...(chatId ? { thread: chatId, history: turns } : {}) },
@@ -595,6 +605,9 @@ function AskChat({
               each source takes you to the spot it came from.
             </p>
             <p className="hint">Your chats are kept here – come back to them any time.</p>
+            <p className="hint">
+              It can act on what you ask, too: <code>/3d</code> a phone stand makes a 3D model{target.noteId ? <>, <code>/todo</code> order bearings adds a to-do here</> : null}, and <code>/ask</code> just answers.
+            </p>
                         </>
             )}
           </div>
@@ -728,6 +741,8 @@ function AskChat({
 }
 
 /** a job that is a turn of a chat: a question, or a 3D model made in it */
+/** the job a chat question was handed to (the AI chose to make a 3D model of it) */
+const handedTo = (j: Job) => (j.status === 'done' && typeof j.result?.handedTo === 'string' ? j.result.handedTo : null)
 const isChatJob = (j: Job) => j.kind === 'ask' || (j.kind === 'model3d' && j.input.chat === true)
 
 /** what each chat window answers from (by its key): 'notes' or 'general' */

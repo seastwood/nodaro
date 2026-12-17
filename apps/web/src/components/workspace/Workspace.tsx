@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, ListChecks, Loader2, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
@@ -13,6 +13,7 @@ import { FileTree } from './FileTree'
 import { DiffTab, GitPanel } from './GitPanel'
 import { NotesPanel } from './NotesPanel'
 import { AutomationsPanel } from './AutomationsPanel'
+import { Machines } from './Machines'
 import { takeWatch, type WatchRequest } from '../../lib/terminal'
 import { useRunningAutomations } from '../../lib/jobs'
 import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
@@ -95,7 +96,8 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   useEdgeSwipeClose(!hidden && !docked, onClose)
   const ws = useWorkspace()
   const [projects, setProjects] = useState<Project[] | null>(null)
-  const [info, setInfo] = useState<{ home: string; dirs: string[]; tmux: boolean; user: string | null; engines: Engine[] } | null>(null)
+  const [info, setInfo] = useState<{ home: string; dirs: string[]; tmux: boolean; user: string | null; engines: Engine[]; machines: MachineBrief[] } | null>(null)
+  const [machinesOpen, setMachinesOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [current, setCurrent] = useState<string | null>(() => localStorage.getItem(LAST))
   const [tabsBy, setTabsBy] = useState<Record<string, Tab[]>>(() => savedTabs().tabsBy)
@@ -165,9 +167,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
 
   const load = async () => {
     try {
-      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[] }>('GET', '/api/projects')
+      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[] }>('GET', '/api/projects')
       setProjects(r.projects)
-      setInfo({ home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [] })
+      setInfo({ home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [] })
       setError(null)
       if (!r.projects.some((p) => p.id === current)) setCurrent(r.projects[0]?.id ?? null)
       if (!r.projects.length) setNewOpen(true)
@@ -572,7 +574,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           ))}
           <option value="__new">New project…</option>
         </select>
-        {project && <span className="ws-dir" title={project.dir}>{project.dir.replace(info?.home ?? '\0', '~')}</span>}
+        {project && <ProjectWhere project={project} info={info} />}
         <span className="ws-grow" />
         {!phone && runChips}
         {project && (
@@ -587,6 +589,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                 </button>
                 <button onClick={() => setNewOpen(true)}>
                   <Plus size={15} /> New project…
+                </button>
+                <button onClick={() => (setNewOpen(false), setMachinesOpen(true))}>
+                  <Laptop size={15} /> Computers…
                 </button>
                 <button onClick={() => (setShowSetup(true), void loadCheck())}>
                   <ListChecks size={15} /> Setup checklist
@@ -628,9 +633,15 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           </div>
         </div>
       )}
-      {newOpen && info && (
+      {machinesOpen && (
+        <div className="ws-scroll">
+          <Machines onChanged={() => void load()} onDone={() => setMachinesOpen(false)} />
+        </div>
+      )}
+      {newOpen && info && !machinesOpen && (
         <NewProject
           info={info}
+          onComputers={() => setMachinesOpen(true)}
           folders={ws.folders.filter((f) => !f.trashedAt)}
           onCancel={projects?.length ? () => setNewOpen(false) : onClose}
           onMade={(p, messages) => {
@@ -641,7 +652,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           }}
         />
       )}
-      {!newOpen && !showSetup && project && (
+      {!newOpen && !showSetup && !machinesOpen && project && (
         <div className="ws-body">
           {(!phone || view !== 'tabs') && (
             <aside className="ws-side">
@@ -875,17 +886,64 @@ function Unlock({ className, docked, place, topEnd, extras }: { className: strin
   )
 }
 
+interface MachineBrief {
+  id: string
+  name: string
+  host: string
+  user: string
+  ready: boolean
+  online: boolean | null
+  error: string | null
+}
+
+/** where the project's code is: its folder, and the computer's name (and "offline") when it's not on the server */
+function ProjectWhere({ project, info }: { project: Project; info: { home: string; machines: MachineBrief[] } | null }) {
+  const m = project.machineId ? info?.machines.find((x) => x.id === project.machineId) : null
+  const dir = m ? project.dir.replace(/^\/(Users|home)\/[^/]+/, '~') : project.dir.replace(info?.home ?? '\0', '~')
+  return (
+    <span className="ws-dir" title={m ? `${m.name}: ${project.dir}${m.online === false ? ` – offline${m.error ? `: ${m.error}` : ''}` : ''}` : project.dir}>
+      {m && (
+        <span className={`ws-dir-machine${m.online === false ? ' off' : ''}`}>
+          <Laptop size={12} /> {m.name}
+          {m.online === false ? ' (offline)' : ''}
+        </span>
+      )}
+      {dir}
+    </span>
+  )
+}
+
 function NewProject({
   info,
   folders,
   onCancel,
   onMade,
+  onComputers,
 }: {
-  info: { home: string; dirs: string[] }
+  info: { home: string; dirs: string[]; machines: MachineBrief[] }
   folders: { id: string; name: string; parentId: string | null }[]
   onCancel: () => void
   onMade: (p: Project, messages: string[]) => void
+  onComputers: () => void
 }) {
+  const [machineId, setMachineId] = useState('')
+  const [there, setThere] = useState<{ home: string; dirs: string[] } | null>(null)
+  const [thereError, setThereError] = useState<string | null>(null)
+  useEffect(() => {
+    setThere(null)
+    setThereError(null)
+    if (!machineId) return
+    let live = true
+    wapi<{ home: string; dirs: string[] }>('GET', `/api/machines/${machineId}/suggestions`).then(
+      (r) => live && setThere(r),
+      (e: Error) => live && setThereError(e.message),
+    )
+    return () => {
+      live = false
+    }
+  }, [machineId])
+  const where = machineId ? (there ?? { home: '', dirs: [] }) : info
+  const machine = info.machines.find((m) => m.id === machineId)
   const [clone, setClone] = useState('')
   const [name, setName] = useState('')
   const [dir, setDir] = useState('')
@@ -901,13 +959,35 @@ function NewProject({
         e.preventDefault()
         setBusy(true)
         setError(null)
-        wapi<{ project: Project; messages: string[] }>('POST', '/api/projects', { clone: clone.trim() || undefined, name: name.trim() || undefined, dir: dir.trim() || undefined, folderId: folderId || null })
+        wapi<{ project: Project; messages: string[] }>('POST', '/api/projects', { clone: clone.trim() || undefined, name: name.trim() || undefined, dir: dir.trim() || undefined, folderId: folderId || null, machineId: machineId || null })
           .then((r) => onMade(r.project, r.messages), (err: Error) => setError(err.message))
           .finally(() => setBusy(false))
       }}
     >
       <h3>New project</h3>
-      <p className="hint">Code in a folder on your server, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos.</p>
+      <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos.</p>
+      <label>
+        On
+        <select
+          value={machineId}
+          onChange={(e) => {
+            if (e.target.value === '__add') return onComputers()
+            setMachineId(e.target.value)
+          }}
+        >
+          <option value="">This server</option>
+          {info.machines
+            .filter((m) => m.ready)
+            .map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.online === false ? ' (offline)' : ''}
+              </option>
+            ))}
+          <option value="__add">{info.machines.length ? 'Computers…' : 'Another computer (your MacBook)…'}</option>
+        </select>
+      </label>
+      {thereError && <p className="status">❌ {thereError}</p>}
       <label>
         Clone from GitHub (optional)
         <input value={clone} onChange={(e) => setClone(e.target.value)} placeholder="owner/repository, or a git address" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -917,11 +997,11 @@ function NewProject({
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={guess || 'My project'} />
       </label>
       <label>
-        Folder on the server
+        {machine ? `Folder on ${machine.name}` : 'Folder on the server'}
         <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={`~/projects/${slug || 'name'}`} list="ws-dirs" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         <datalist id="ws-dirs">
-          {info.dirs.map((d) => (
-            <option key={d} value={d.replace(info.home, '~')} />
+          {where.dirs.map((d) => (
+            <option key={d} value={where.home ? d.replace(where.home, '~') : d} />
           ))}
         </datalist>
       </label>

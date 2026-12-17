@@ -13,6 +13,8 @@ export interface Project {
   id: string
   name: string
   dir: string
+  /** on another computer (Machines.tsx); none: on the server */
+  machineId?: string | null
   folderId: string | null
   memoryNoteId: string | null
   keyId: string | null

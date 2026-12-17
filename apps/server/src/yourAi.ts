@@ -259,14 +259,17 @@ export class YourAi {
   }
 
   /** Queue a to-do for your AI (once: a second call finds the job already waiting). `keyId`: the AI app that passed it on. */
-  queue(noteId: string, t: Pick<AiTask, 'id' | 'text'>, keyId: string | null = null) {
-    return this.jobs.submit({
+  queue(noteId: string, t: Pick<AiTask, 'id' | 'text'> & { priority?: AiTask['priority'] }, keyId: string | null = null) {
+    const job = this.jobs.submit({
       kind: 'ai-task',
       title: t.text.slice(0, 120) || 'A to-do',
       noteId,
       input: { noteId, aiId: t.id, ...(keyId ? { keyId } : {}) },
       dedupeKey: `ai-task:${noteId}:${t.id}`,
     })
+    // forced: ahead of everything else waiting for your AI
+    if (t.priority === 'force' && job.status === 'queued') return this.jobs.runNext(job.id) ?? job
+    return job
   }
 
   /** Notes in a password-protected folder are left alone. */

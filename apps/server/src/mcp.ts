@@ -2,7 +2,9 @@ import type http from 'node:http'
 import fs from 'node:fs'
 import * as Y from 'yjs'
 import {
+  trackerLinesFor,
   AI_ATTRS,
+  ASK_PREFIX,
   AI_STATUS_LABELS,
   WORKSPACE_DOC,
   YOUR_AI,
@@ -321,7 +323,7 @@ const LIST_TASKS = {
   name: 'list_tasks',
   title: 'List tasks for AI',
   description:
-    'To-do items the user handed to AI ("Ready for AI"), across the notes this app may see. By default the ones you can start now (and any you are working on), high priority first; a to-do that comes after others that aren’t finished waits ("blocked" shows those, and what they wait for). Each has a task id, its note and folder. claim_task gives the whole picture of one.',
+    'To-do items the user handed to AI ("Ready for AI"), across the notes this app may see. By default the ones you can start now (and any you are working on), force and high priority first; a to-do that comes after others that aren’t finished waits ("blocked" shows those, and what they wait for). Each has a task id, its note and folder. claim_task gives the whole picture of one.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -395,7 +397,7 @@ const TASK_TOOLS = [
         under: { ...TASK_REF, description: 'A task this is a step of: it goes nested inside it.' },
         note: { type: 'string', description: 'Or: the note (id or title) to add it to, at the end.' },
         after: { type: 'array', items: TASK_REF, description: 'Tasks that must be finished before this one can start.' },
-        priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+        priority: { type: 'string', enum: ['force', 'high', 'normal', 'low'] },
         ready: { type: 'boolean', default: true, description: 'Ready for AI (true) or a plain to-do for the user (false).' },
       },
       required: ['text'],
@@ -413,7 +415,7 @@ const TASK_TOOLS = [
       properties: {
         task: TASK_REF,
         after: { type: 'array', items: { type: 'string' }, description: 'Task ids (or exact to-do text in the same note) it comes after.' },
-        priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+        priority: { type: 'string', enum: ['force', 'high', 'normal', 'low'] },
       },
       required: ['task'],
       additionalProperties: false,
@@ -596,6 +598,9 @@ function taskState(t: AiTask): string {
   return 'ready'
 }
 
+/** Heads the brief of a to-do the user only asks about (aiAsk): answer, don't do the work. */
+const ASK_NOTE = `**The user has a question about this to-do before deciding on it** (their latest ${ASK_PREFIX} line under it). Don't do the work, and don't change any files: answer the question – look things up in the code or notes as needed – with complete_task (the answer as summary, a longer write-up in details). The to-do then goes back to the user, not ticked, to decide.`
+
 /** A task given by its id ("noteId:aiId"), in a note this app may see. */
 function taskRef(v: View, ref: unknown): { note: NoteData; aiId: string } {
   const m = /^([a-z0-9]{8,64}):([a-z0-9]{6,64})$/.exec(String(ref ?? '').trim())
@@ -654,6 +659,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const ordered = want === 'open' || want === 'ready' || want === 'blocked' ? byPriority(found) : found
       const rows = ordered.slice(0, limit).map(({ t, n, blockers }) => {
         const extra = [
+          t.ask ? 'a question about it: answer only, don’t do it' : '',
           t.priority ? `${t.priority} priority` : '',
           blockers.length ? `waits for ${blockers.map((b) => itemName(v, b)).join('; ')}` : '',
           t.after.length && !blockers.length ? 'what it came after is done' : '',
@@ -681,7 +687,8 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         const blockers = graph.blockers(ref)
         if (blockers.length) throw new ToolError(`This task comes after to-dos that aren’t finished: ${blockers.map((b) => itemName(v, b)).join('; ')}. Do those first, or pick another (list_tasks).`)
         setAiAttrs(t.el, { status: 'working', by: ctx.agentName?.(key.id, ref) ?? key.name, key: key.id, at: now, lease: now + LEASE_MS, note: null, seen: messagesOf(t.el).length })
-        return [`- [ ] ${t.text}`, ...t.details.map((d) => `  ${d}`)].join('\n')
+        const item = [`- [ ] ${t.text}`, ...t.details.map((d) => `  ${d}`)].join('\n')
+        return t.ask ? `${ASK_NOTE}\n\n${item}` : item
       })
       if (typeof r !== 'string') return [{ type: 'text', text: `You already have this task (claim renewed).${newMessages(r.again)}` }]
       const doc = ctx.sync.getDoc(noteDocName(note.id))
@@ -728,7 +735,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             text: `Not ${status === 'done' ? 'completed' : status === 'dropped' ? 'dropped' : 'asked'} yet: the user wrote to you under this to-do while you worked.${newMessages(unread)}\n\nTake ${unread.length === 1 ? 'it' : 'them'} into account (do what ${unread.length === 1 ? 'it asks' : 'they ask'}, or say in your summary why not), then call ${name} again.`,
           },
         ]
-      const { link } = await writeOutcome(ctx, note, aiId, {
+      const { link, asked } = await writeOutcome(ctx, note, aiId, {
         status,
         words,
         details,
@@ -743,7 +750,9 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         {
           type: 'text',
           text:
-            status === 'done'
+            asked && status !== 'question'
+              ? `${status === 'done' ? 'Answered' : 'Dropped'} – your ${status === 'done' ? 'answer' : 'reason'} is under the item, and it’s back with the user to decide (not ticked).`
+              : status === 'done'
               ? `Done – the item is ticked, with your summary under it${link ? ` and a link to the result note “${link.title}” (id: ${link.id})` : ''}.${freed(ctx, v, `${note.id}:${aiId}`)}`
               : status === 'dropped'
                 ? 'Dropped – your reason is under the item.'
@@ -854,8 +863,8 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
 
 const priorityArg = (x: unknown): Priority | null => {
   if (x === undefined || x === null || x === '' || x === 'normal') return null
-  if (x === 'high' || x === 'low') return x
-  throw new ToolError('Priority is high, normal or low.')
+  if (x === 'force' || x === 'high' || x === 'low') return x
+  throw new ToolError('Priority is force, high, normal or low.')
 }
 
 /**
@@ -1276,6 +1285,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
       const attName = (id: string) => ctx.store.getAttachment(id)?.name || ''
       let md = noteToMarkdown(doc, {
         attachmentText: true,
+        trackerLines: trackerLinesFor(ctx.sync.getDoc(WORKSPACE_DOC)),
         aiTasks: (item) => {
           const t = readAiTask(item)
           if (t) return `  ⟨AI task ${n.id}:${t.id} · ${taskState(t)}${t.priority ? ` · ${t.priority} priority` : ''}${t.after.length ? ` · after ${t.after.map((r) => fullRef(r, n.id)).join(', ')}` : ''}⟩`

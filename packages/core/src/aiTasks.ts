@@ -38,13 +38,27 @@ export const AI_ATTRS = {
   for: 'aiFor',
   /** the to-dos it waits for, space-separated: "aiId" in the same note, "noteId:aiId" in another (see taskRefs) */
   after: 'aiAfter',
-  /** 'high' or 'low' (none: normal) */
+  /** 'force', 'high' or 'low' (none: normal). Force: ahead of everything, and started right away */
   priority: 'aiPri',
   /** the to-do an agent was doing when it found this one ("noteId:aiId") */
   from: 'aiFrom',
   /** how many of your 💬 Message lines under it the agent working on it has been shown (see messagesFor) */
   seen: 'aiSeen',
+  /** a question about it, not the work: the AI answers under it and it goes back to you undecided (see ASK_PREFIX) */
+  ask: 'aiAsk',
 } as const
+
+/**
+ * Asking about a to-do before deciding
+ * ------------------------------------
+ *
+ * A to-do an AI filed for you ("Decide: should…") has a box to ask about it. Your question goes under it as a
+ * ❔ Question line and it's Ready for AI with `aiAsk` set: the agent that claims it answers (complete_task),
+ * the answer goes under it as a 💡 line, and it's back with you – not ticked, not handed to AI – to ask more,
+ * hand to AI, or do yourself.
+ */
+export const ASK_PREFIX = '❔ Question:'
+export const ANSWER_MARK = '💡'
 
 /** The line a message to the agent starts with, written under its to-do from the box in the note. */
 export const MESSAGE_PREFIX = '💬 Message:'
@@ -78,10 +92,10 @@ export function takeNewMessages(el: Y.XmlElement): string[] {
  * any to-do can be one (the user's own, too). The links live on the items, so they
  * sync and merge like the rest of the note.
  */
-export const PRIORITIES = ['high', 'low'] as const
+export const PRIORITIES = ['force', 'high', 'low'] as const
 export type Priority = (typeof PRIORITIES)[number]
-/** high first, then normal, then low */
-export const priorityRank = (p: Priority | null) => (p === 'high' ? 0 : p === 'low' ? 2 : 1)
+/** force first, then high, normal, low */
+export const priorityRank = (p: Priority | null) => (p === 'force' ? -1 : p === 'high' ? 0 : p === 'low' ? 2 : 1)
 
 /** "aiId" or "noteId:aiId" → "noteId:aiId" (a bare id is in `noteId`'s note). */
 export function fullRef(ref: string, noteId: string): string {
@@ -179,6 +193,8 @@ export interface AiTask {
   priority: Priority | null
   /** found while doing this one ("noteId:aiId") */
   from: string | null
+  /** only a question about it: answer, don't do it (see ASK_PREFIX) */
+  ask: boolean
 }
 
 const isStatus = (s: unknown): s is AiStatus => typeof s === 'string' && (AI_STATUSES as readonly string[]).includes(s)
@@ -246,6 +262,7 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     after: parseAfter(el.getAttribute(AI_ATTRS.after)),
     priority: readPriority(el.getAttribute(AI_ATTRS.priority)),
     from: (el.getAttribute(AI_ATTRS.from) as string | undefined) || null,
+    ask: Boolean(el.getAttribute(AI_ATTRS.ask)),
   }
 }
 

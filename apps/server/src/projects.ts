@@ -9,7 +9,7 @@ import { refreshMeta } from './aiTaskWrite'
 import { markdownToNodes } from './importNotes'
 import { contextFor, contextMarkdown } from './mcpContext'
 import { viewFor } from './mcp'
-import { sh, type UserSsh } from './userSsh'
+import { OTHER_MACHINE, sh, type UserSsh } from './userSsh'
 import { identityOf } from './githubLogin'
 
 /**
@@ -36,8 +36,10 @@ import { identityOf } from './githubLogin'
 export interface Project {
   id: string
   name: string
-  /** the code: an absolute path on the server */
+  /** the code: an absolute path on the server (or on its machine) */
   dir: string
+  /** on another computer (machines.ts); none: on the server */
+  machineId?: string | null
   /** the notes */
   folderId: string | null
   /** where Claude keeps what it learned */
@@ -203,6 +205,8 @@ interface Ctx {
   ssh: UserSsh
   /** where Claude on this machine reaches the server's MCP */
   mcpUrl: string
+  /** other computers projects can be on (machines.ts) */
+  machines?: { sshFor(id: string): UserSsh; mcpUrl(id: string): string; get(id: string): { name: string } }
 }
 
 export class Projects {
@@ -218,6 +222,22 @@ export class Projects {
     return p
   }
 
+  /** Where a project's code is: its machine's connection, or the server's. */
+  sshOf(p: { machineId?: string | null } | null | undefined): UserSsh {
+    if (!p?.machineId) return this.ctx.ssh
+    if (!this.ctx.machines) throw new ProjectError(409, 'This project is on another machine, and machines aren’t available here.')
+    try {
+      return this.ctx.machines.sshFor(p.machineId)
+    } catch (e) {
+      throw new ProjectError(404, (e as Error).message)
+    }
+  }
+
+  /** machine ids that have projects */
+  machinesInUse(): Set<string> {
+    return new Set(this.list().flatMap((p) => (p.machineId ? [p.machineId] : [])))
+  }
+
   private save(list: Project[]) {
     this.ctx.store.setSetting(SETTING, list)
   }
@@ -229,10 +249,11 @@ export class Projects {
   }
 
   /** Folders in ~/projects, to offer when making a project. */
-  async suggestions(): Promise<{ home: string; dirs: string[] }> {
-    const home = await this.ctx.ssh.homeDir()
-    const taken = new Set(this.list().map((p) => p.dir))
-    const dirs = await this.ctx.ssh.list(`${home}/projects`).catch(() => [])
+  async suggestions(machineId: string | null = null): Promise<{ home: string; dirs: string[] }> {
+    const ssh = this.sshOf({ machineId })
+    const home = await ssh.homeDir()
+    const taken = new Set(this.list().filter((p) => (p.machineId ?? null) === machineId).map((p) => p.dir))
+    const dirs = await ssh.list(`${home}/projects`).catch(() => [])
     return {
       home,
       dirs: dirs
@@ -244,20 +265,23 @@ export class Projects {
   }
 
   /** A new project: its code (a folder there, made, or cloned from GitHub) and its notes (a folder, made if not given). */
-  async create(o: { name?: string; dir?: string; clone?: string; folderId?: string | null }): Promise<{ project: Project; messages: string[] }> {
+  async create(o: { name?: string; dir?: string; clone?: string; folderId?: string | null; machineId?: string | null }): Promise<{ project: Project; messages: string[] }> {
     const messages: string[] = []
+    const machineId = o.machineId ? String(o.machineId) : null
+    if (machineId) this.ctx.machines?.get(machineId)
+    const p = { machineId }
     const clone = String(o.clone ?? '').trim()
     const fromRepo = clone ? (clone.replace(/\.git$/, '').split(/[/:]/).pop() ?? '') : ''
     const name = String(o.name ?? '').trim().slice(0, 80) || fromRepo || path.posix.basename(String(o.dir ?? '')) || ''
     if (!name) throw new ProjectError(400, 'Give the project a name, a folder or a repository to clone.')
-    const home = await this.ctx.ssh.homeDir()
+    const home = await this.sshOf(p).homeDir()
     let dir = String(o.dir ?? '').trim() || `~/projects/${slug(name)}`
     if (dir.startsWith('~/')) dir = `${home}/${dir.slice(2)}`
     else if (!dir.startsWith('/')) dir = `${home}/${dir}`
     dir = path.posix.normalize(dir).replace(/\/+$/, '')
-    if (this.list().some((p) => p.dir === dir)) throw new ProjectError(409, `${dir} is already a project.`)
+    if (this.list().some((x) => x.dir === dir && (x.machineId ?? null) === machineId)) throw new ProjectError(409, `${dir} is already a project.`)
 
-    const there = await this.ctx.ssh.stat(dir)
+    const there = await this.sshOf(p).stat(dir)
     if (clone) {
       if (there) throw new ProjectError(409, `${dir} already exists: leave out the repository to use the folder as it is.`)
       // owner/name from GitHub (with gh, signed in) or a git address – checked, and after `--` so it's never an option
@@ -267,11 +291,11 @@ export class Projects {
         src.kind === 'github'
           ? `mkdir -p ${sh(path.posix.dirname(dir))} && (command -v gh >/dev/null && gh repo clone ${sh(src.repo)} ${sh(dir)} || git clone -- ${sh(`https://github.com/${src.repo}.git`)} ${sh(dir)})`
           : `mkdir -p ${sh(path.posix.dirname(dir))} && git clone -- ${sh(src.url)} ${sh(dir)}`
-      const r = await this.ctx.ssh.exec(cmd, { timeoutMs: 10 * 60_000 })
+      const r = await this.sshOf(p).exec(cmd, { timeoutMs: 10 * 60_000 })
       if (r.code !== 0) throw new ProjectError(400, `Couldn’t clone ${clone}: ${(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ')}`)
       messages.push(`Cloned ${clone} into ${dir}.`)
     } else if (!there) {
-      const r = await this.ctx.ssh.exec(`mkdir -p ${sh(dir)}`)
+      const r = await this.sshOf(p).exec(`mkdir -p ${sh(dir)}`)
       if (r.code !== 0) throw new ProjectError(400, `Couldn’t make ${dir}: ${r.stderr.trim()}`)
       messages.push(`Made the folder ${dir}.`)
     } else if (!there.dir) throw new ProjectError(400, `${dir} is a file, not a folder.`)
@@ -287,7 +311,7 @@ export class Projects {
       messages.push(`Made the notes folder “${PROJECTS_FOLDER} › ${name}”.`)
     }
     const memoryNoteId = await this.makeMemory(name, folderId)
-    const project: Project = { id: crypto.randomBytes(8).toString('hex'), name, dir, folderId, memoryNoteId, keyId: null, createdAt: Date.now(), madeFolder }
+    const project: Project = { id: crypto.randomBytes(8).toString('hex'), name, dir, ...(machineId ? { machineId } : {}), folderId, memoryNoteId, keyId: null, createdAt: Date.now(), madeFolder }
     this.save([...this.list(), project])
     messages.push(...(await this.connectClaude(project.id)))
     return { project: this.get(project.id), messages }
@@ -356,24 +380,26 @@ export class Projects {
     const { key, token } = this.ctx.keys.add(`Claude – ${p.name}`, { all: false, folders: p.folderId ? [p.folderId] : [], tasks: true, write: true })
     this.patch(id, { keyId: key.id })
     const keyFile = `$HOME/.config/reconnotes/${p.id}.key`
-    const w = await this.ctx.ssh.exec(`umask 077 && mkdir -p "$HOME/.config/reconnotes" && cat > "${keyFile}"`, { input: token })
+    // on another machine Claude reaches the notes through the tunnel in its SSH connection (machines.ts)
+    const mcpUrl = p.machineId && this.ctx.machines ? this.ctx.machines.mcpUrl(p.machineId) : this.ctx.mcpUrl
+    const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/reconnotes" && cat > "${keyFile}"`, { input: token })
     if (w.code !== 0) return [`Couldn’t save Claude’s key: ${w.stderr.trim()}`]
 
     // the hook: what to know, as each session starts
-    const hook = `curl -fsS -H "Authorization: Bearer $(cat "${keyFile}")" ${this.ctx.mcpUrl}/context`
+    const hook = `curl -fsS -H "Authorization: Bearer $(cat "${keyFile}")" ${mcpUrl}/context`
     const settingsFile = inside(p.dir, '.claude/settings.local.json')
-    const existing = (await this.ctx.ssh.read(settingsFile, 1024 * 1024).catch(() => Buffer.from(''))).toString('utf8')
-    await this.ctx.ssh.exec(`mkdir -p ${sh(inside(p.dir, '.claude'))}`)
-    await this.ctx.ssh.write(settingsFile, Buffer.from(withHook(existing, hook)))
+    const existing = (await this.sshOf(p).read(settingsFile, 1024 * 1024).catch(() => Buffer.from(''))).toString('utf8')
+    await this.sshOf(p).exec(`mkdir -p ${sh(inside(p.dir, '.claude'))}`)
+    await this.sshOf(p).write(settingsFile, Buffer.from(withHook(existing, hook)))
     // never committed: git is told to leave it out (this clone only, nothing in .gitignore changes)
-    await this.ctx.ssh.exec(
+    await this.sshOf(p).exec(
       `cd ${sh(p.dir)} && git rev-parse --git-dir >/dev/null 2>&1 && ! git check-ignore -q .claude/settings.local.json && echo .claude/settings.local.json >> "$(git rev-parse --git-path info/exclude)"; true`,
     )
     out.push('Claude gets your context notes, the project’s memory and its to-dos as each session starts.')
 
     // Reconnotes as an MCP server, for this folder only
-    const mcp = await this.ctx.ssh.exec(
-      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local reconnotes ${sh(`${this.ctx.mcpUrl}`)} --header "Authorization: Bearer $(cat "${keyFile}")"`,
+    const mcp = await this.sshOf(p).exec(
+      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local reconnotes ${sh(mcpUrl)} --header "Authorization: Bearer $(cat "${keyFile}")"`,
       { timeoutMs: 60_000 },
     )
     if (mcp.code === 42) out.push('Claude Code isn’t installed for this user yet: install it in a terminal tab (curl -fsSL https://claude.ai/install.sh | bash), then “Connect Claude” again.')
@@ -429,14 +455,14 @@ export class Projects {
 
   async files(id: string, rel: string) {
     const p = this.get(id)
-    const list = await this.ctx.ssh.list(inside(p.dir, rel))
+    const list = await this.sshOf(p).list(inside(p.dir, rel))
     return list.filter((e) => e.name !== '.git').sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
   }
 
   /** Every file's path (git's, or all but .git), for finding one by name. */
   async allFiles(id: string): Promise<string[]> {
     const p = this.get(id)
-    const r = await this.ctx.ssh.exec(
+    const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} && (git ls-files -co --exclude-standard 2>/dev/null || find . -type f -not -path './.git/*' -not -path '*/node_modules/*' | sed 's|^\\./||') | head -n ${MAX_FILES}`,
     )
     return r.stdout.split('\n').filter(Boolean)
@@ -445,11 +471,11 @@ export class Projects {
   async read(id: string, rel: string): Promise<{ path: string; content: string | null; binary: boolean; size: number; mtime: number; tooBig: boolean }> {
     const p = this.get(id)
     const file = inside(p.dir, rel)
-    const st = await this.ctx.ssh.stat(file)
+    const st = await this.sshOf(p).stat(file)
     if (!st) throw new ProjectError(404, 'That file doesn’t exist.')
     if (st.dir) throw new ProjectError(400, 'That’s a folder.')
     if (st.size > MAX_FILE) return { path: rel, content: null, binary: false, size: st.size, mtime: st.mtime, tooBig: true }
-    const data = await this.ctx.ssh.read(file, MAX_FILE)
+    const data = await this.sshOf(p).read(file, MAX_FILE)
     const binary = data.subarray(0, 8000).includes(0)
     return { path: rel, content: binary ? null : data.toString('utf8'), binary, size: st.size, mtime: st.mtime, tooBig: false }
   }
@@ -459,12 +485,12 @@ export class Projects {
     const p = this.get(id)
     const file = inside(p.dir, rel)
     if (file === p.dir) throw new ProjectError(400, 'Say which file.')
-    const st = await this.ctx.ssh.stat(file)
+    const st = await this.sshOf(p).stat(file)
     if (st?.dir) throw new ProjectError(400, 'That’s a folder.')
     if (st && mtime !== null && Math.abs(st.mtime - mtime) >= 1000) throw new ProjectError(409, 'The file changed on the server since you opened it (Claude, or a terminal?). Reload it first – your text is still here to copy.')
-    if (!st) await this.ctx.ssh.exec(`mkdir -p ${sh(path.posix.dirname(file))}`)
-    await this.ctx.ssh.write(file, Buffer.from(content, 'utf8'))
-    return { mtime: (await this.ctx.ssh.stat(file))?.mtime ?? Date.now() }
+    if (!st) await this.sshOf(p).exec(`mkdir -p ${sh(path.posix.dirname(file))}`)
+    await this.sshOf(p).write(file, Buffer.from(content, 'utf8'))
+    return { mtime: (await this.sshOf(p).stat(file))?.mtime ?? Date.now() }
   }
 
   // ---- git -------------------------------------------------------------------
@@ -472,7 +498,7 @@ export class Projects {
   async git(id: string): Promise<GitStatus> {
     const p = this.get(id)
     const none: GitStatus = { git: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], remote: null, web: null, pr: null, log: [], branches: [], defaultBranch: null, github: null, identity: false }
-    const r = await this.ctx.ssh.exec(
+    const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} || exit 3; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo NOGIT; exit 0; }; ` +
         `printf '@@status\\n'; git status --porcelain=v1 -b -z; printf '\\n@@remote\\n'; git remote get-url origin 2>/dev/null; ` +
         `printf '@@branches\\n'; git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null; ` +
@@ -520,7 +546,7 @@ export class Projects {
     const p = this.get(id)
     const msg = message.trim()
     if (!msg) throw new ProjectError(400, 'Say what the commit is: write a message.')
-    const r = await this.ctx.ssh.exec(
+    const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} || exit 3; git config user.email >/dev/null || exit 4; git add -A && { git diff --cached --quiet && exit 5; git commit -q -F - && git log -1 --format='%h %s'; }`,
       { input: msg, timeoutMs: 60_000 },
     )
@@ -533,12 +559,12 @@ export class Projects {
   }
 
   /** Who commits, for every project of this user (git config --global user.name / user.email). */
-  async setIdentity(name: string, email: string): Promise<string> {
+  async setIdentity(name: string, email: string, p: { machineId?: string | null } | null = null): Promise<string> {
     const n = name.trim()
     const e = email.trim()
     if (!n || /[\n<>]/.test(n)) throw new ProjectError(400, 'Write your name.')
     if (!/^[^\s@<>]+@[^\s@<>]+$/.test(e)) throw new ProjectError(400, 'That isn’t an email address.')
-    const r = await this.ctx.ssh.exec(`git config --global user.name ${sh(n)} && git config --global user.email ${sh(e)}`, { timeoutMs: 15_000 })
+    const r = await this.sshOf(p).exec(`git config --global user.name ${sh(n)} && git config --global user.email ${sh(e)}`, { timeoutMs: 15_000 })
     if (r.code !== 0) throw new ProjectError(409, `Couldn’t save it: ${(r.stdout + r.stderr).trim().slice(0, 300) || 'git failed'}`)
     return `Commits are now by ${n} <${e}>.`
   }
@@ -551,8 +577,8 @@ export class Projects {
   async push(id: string, opts: { noreply?: boolean } = {}): Promise<string> {
     const p = this.get(id)
     let note = ''
-    if (opts.noreply) note = await this.useNoreply(p.dir)
-    const r = await this.ctx.ssh.exec(`cd ${sh(p.dir)} || exit 3; ${PUSH}`, { timeoutMs: 120_000 })
+    if (opts.noreply) note = await this.useNoreply(p)
+    const r = await this.sshOf(p).exec(`cd ${sh(p.dir)} || exit 3; ${PUSH}`, { timeoutMs: 120_000 })
     if (r.code === 3) throw new ProjectError(404, `${p.dir} doesn’t exist any more.`)
     const said = (r.stdout + r.stderr).trim()
     if (r.code !== 0) {
@@ -570,15 +596,16 @@ export class Projects {
   }
 
   /** git's identity → the GitHub no-reply address (for every project), and the commits not pushed yet re-signed with it. */
-  private async useNoreply(dir: string): Promise<string> {
-    const u = await this.ctx.ssh.exec(`gh api user --jq '"\\(.id)\\t\\(.login)\\t\\(.name // "")"' 2>&1`, { timeoutMs: 30_000 })
+  private async useNoreply(p: Project): Promise<string> {
+    const dir = p.dir
+    const u = await this.sshOf(p).exec(`gh api user --jq '"\\(.id)\\t\\(.login)\\t\\(.name // "")"' 2>&1`, { timeoutMs: 30_000 })
     const [uid, login, name] = u.stdout.trim().split('\t')
     const id = identityOf({ id: Number(uid), login, name })
     if (u.code !== 0 || !id || !/^\d+$/.test(uid ?? '')) throw new ProjectError(401, 'Couldn’t ask GitHub for your no-reply address: Connect GitHub (in this panel) first.')
-    await this.setIdentity(id.name, id.email)
+    await this.setIdentity(id.name, id.email, p)
     // a project-only identity would win over the global one: switch that too
     const local = `if git config --local user.email >/dev/null; then git config --local user.name ${sh(id.name)} && git config --local user.email ${sh(id.email)}; fi`
-    const r = await this.ctx.ssh.exec(`cd ${sh(dir)} || exit 3; ${local}; ${REAUTHOR}`, { timeoutMs: 120_000 })
+    const r = await this.sshOf(p).exec(`cd ${sh(dir)} || exit 3; ${local}; ${REAUTHOR}`, { timeoutMs: 120_000 })
     if (r.code === 6) return `Commits are now by ${id.name} <${id.email}>.`
     if (r.code !== 0) throw new ProjectError(409, `Couldn’t re-sign the commits: ${(r.stdout + r.stderr).trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'git failed'}`)
     return `Commits are now by ${id.name} <${id.email}>, and the ones not pushed yet use it.`
@@ -589,7 +616,7 @@ export class Projects {
     const p = this.get(id)
     const b = name.trim()
     if (!b || b.startsWith('-')) throw new ProjectError(400, 'That isn’t a branch name.')
-    const r = await this.ctx.ssh.exec(
+    const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} || exit 3; git check-ref-format --branch ${sh(b)} >/dev/null 2>&1 || exit 4; git switch ${create ? '-c ' : ''}${sh(b)} 2>&1`,
       { timeoutMs: 60_000 },
     )
@@ -603,7 +630,7 @@ export class Projects {
   async diff(id: string, rel: string): Promise<string> {
     const p = this.get(id)
     const f = path.posix.normalize('/' + rel).slice(1)
-    const r = await this.ctx.ssh.exec(
+    const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} && if git ls-files --error-unmatch -- ${sh(f)} >/dev/null 2>&1; then git diff HEAD --no-color -- ${sh(f)}; else git diff --no-color --no-index -- /dev/null ${sh(f)}; fi; true`,
     )
     return r.stdout.length > MAX_DIFF ? r.stdout.slice(0, MAX_DIFF) + '\n…(the rest of the diff was left out)\n' : r.stdout
@@ -617,7 +644,7 @@ export class Projects {
 
   async sessions(id: string): Promise<{ name: string; label: string; windows: number; attached: boolean; created: number }[]> {
     const p = this.get(id)
-    const r = await this.ctx.ssh.exec(`command -v tmux >/dev/null || exit 42; tmux list-sessions -F '#{session_name}|#{session_windows}|#{session_attached}|#{session_created}' 2>/dev/null; true`)
+    const r = await this.sshOf(p).exec(`command -v tmux >/dev/null || exit 42; tmux list-sessions -F '#{session_name}|#{session_windows}|#{session_attached}|#{session_created}' 2>/dev/null; true`)
     if (r.code === 42) return []
     return r.stdout
       .split('\n')
@@ -627,8 +654,8 @@ export class Projects {
       .sort((a, b) => a.created - b.created)
   }
 
-  async hasTmux(): Promise<boolean> {
-    return (await this.ctx.ssh.exec('command -v tmux >/dev/null')).code === 0
+  async hasTmux(machineId: string | null = null): Promise<boolean> {
+    return (await this.sshOf({ machineId }).exec('command -v tmux >/dev/null')).code === 0
   }
 
   /** The full tmux session name of a tab's label in this project (as terminalCommand names it). */
@@ -639,7 +666,7 @@ export class Projects {
   /** Get what's new from the project's remote: only a fast-forward (never a merge), and never asking for a password. */
   async pull(id: string): Promise<string> {
     const p = this.get(id)
-    const r = await this.ctx.ssh.exec(`cd ${sh(p.dir)} || exit 3; ${PULL}`, { timeoutMs: 90_000 })
+    const r = await this.sshOf(p).exec(`cd ${sh(p.dir)} || exit 3; ${PULL}`, { timeoutMs: 90_000 })
     if (r.code === 3) throw new ProjectError(404, `${p.dir} doesn’t exist any more.`)
     const said = (r.stdout + r.stderr).trim()
     if (r.code !== 0) throw new ProjectError(409, said.includes('no tracking') || said.includes('no upstream') ? 'This branch isn’t linked to a remote branch, so there’s nothing to get.' : `Couldn’t get the latest: ${said.split('\n').slice(-3).join(' ').slice(0, 400) || 'git failed'}`)
@@ -651,18 +678,18 @@ export class Projects {
    * tmux's mouse mode is on so scrolling scrolls its history (without it, tmux's screen has no scrollback and the
    * terminal turns a scroll into arrow keys, typed into the shell).
    */
-  terminalCommand(id: string, label: unknown): { command: string; name: string } {
+  terminalCommand(id: string, label: unknown): { command: string; name: string; machineId: string | null } {
     const p = this.get(id)
     const l = slug(String(label ?? '')) || '1'
     const name = this.prefix(p) + l
-    const command = `bash -lc ${sh(`cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)} \\; set-option -q mouse on; else exec "\${SHELL:-bash}" -l; fi`)}`
-    return { command, name }
+    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)} \\; set-option -q mouse on; else exec "\${SHELL:-bash}" -l; fi`)}`
+    return { command, name, machineId: p.machineId ?? null }
   }
 
   async killSession(id: string, name: string) {
     const p = this.get(id)
     if (!name.startsWith(this.prefix(p))) throw new ProjectError(400, 'Not one of this project’s sessions.')
-    await this.ctx.ssh.exec(`tmux kill-session -t ${sh(name)} 2>/dev/null; true`)
+    await this.sshOf(p).exec(`tmux kill-session -t ${sh(name)} 2>/dev/null; true`)
   }
 }
 

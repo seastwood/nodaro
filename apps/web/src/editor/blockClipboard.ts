@@ -271,6 +271,7 @@ function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
         n.attrs = { ...n.attrs, drawingId: ids.get(d) }
       }
       if (n.type === 'dueDate' && n.attrs.id) n.attrs = { ...n.attrs, id: newId() }
+      if (n.type === 'flashcards' && n.attrs.deckId) n.attrs = { ...n.attrs, deckId: newId() }
     }
     ;(n.content as (typeof n)[] | undefined)?.forEach(remap)
   }

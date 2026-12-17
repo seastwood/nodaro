@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createFolder, createNote, extractNote, listFolders, moveNote, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@reconnotes/core'
+import { ANSWER_MARK, WORKSPACE_DOC, createFolder, createNote, extractNote, listFolders, moveNote, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@reconnotes/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -138,7 +138,7 @@ export async function writeOutcome(
   note: NoteData,
   aiId: string,
   o: { status: Extract<AiStatus, 'done' | 'dropped' | 'question'>; words: string; details?: string; by: string; key: string; guard: (t: AiTask) => void },
-): Promise<{ item: string; link?: { id: string; title: string } }> {
+): Promise<{ item: string; link?: { id: string; title: string }; asked: boolean }> {
   const item = await changeTask(
     ctx,
     note.id,
@@ -175,23 +175,30 @@ export async function writeOutcome(
     await refreshMeta(ctx, id)
     link = { id, title }
   }
-  const mark = o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
+  let asked = false
   await changeTask(ctx, note.id, aiId, (t) => {
     o.guard(t)
-    setAiAttrs(t.el, { status: o.status, at: Date.now(), lease: null, note: null, by: o.by, key: o.key })
-    if (o.status === 'done') t.el.setAttribute('checked', true as unknown as string)
+    asked = t.ask
+    if (t.ask && o.status !== 'question') {
+      // only a question about it (ASK_PREFIX): the answer goes under it, and it's back with the user, undecided
+      setAiAttrs(t.el, { status: null, ask: null, at: null, lease: null, note: null, key: null, seen: null, by: o.by })
+    } else {
+      setAiAttrs(t.el, { status: o.status, at: Date.now(), lease: null, note: null, by: o.by, key: o.key })
+      if (o.status === 'done') t.el.setAttribute('checked', true as unknown as string)
+    }
+    const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – reconnotes"), so every answer says so
     t.el.push(resultBlocks(`${mark} *${o.by}:* ${o.words}`, link))
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(
     {
-      title: o.status === 'done' ? `Done: ${item}` : o.status === 'dropped' ? `Dropped: ${item}` : `${o.by} has a question`,
+      title: asked && o.status === 'done' ? `${o.by} answered: ${item}` : o.status === 'done' ? `Done: ${item}` : o.status === 'dropped' ? `Dropped: ${item}` : `${o.by} has a question`,
       message: (o.status === 'question' ? `${item}: ${o.words}` : o.words).slice(0, 400),
       link: `reconnotes://open?note=${note.id}`,
       failed: false,
     },
     note.id,
   )
-  return { item, link }
+  return { item, link, asked }
 }

@@ -6,9 +6,9 @@ import { extraInstructions, isRedo, jobSignal, withExtra } from './jobs'
 import type { Store } from './store'
 import { fixHeard, Vocabulary } from './vocabulary'
 import { reportProgress } from './jobs'
-import { DRAWING_WIDTH, drawingToSvg, extractTags, linesToMarkdown, segmentLines, unionBounds, type Stroke } from '@reconnotes/core'
+import { DRAWING_WIDTH, drawingToSvg, extractTags, linesToMarkdown, segmentLines, unionBounds, type Stroke, cardsFromAi, type Flashcard } from '@reconnotes/core'
 import type { Config } from './config'
-import { EmptyReplyError, NoTextError, describeError, freeOllamaGpu, readingMode, rememberSpeechNeedsRoom, speechNeedsRoom, speechUsed, streaming, tracing, type AgentConfig, type AgentRegistry, type AiTask, type Backend, type Part } from './agents'
+import { EmptyReplyError, NoTextError, describeError, freeOllamaGpu, readingMode, rememberSpeechNeedsRoom, speechNeedsRoom, speechUsed, streaming, tracing, type AgentConfig, type AgentRegistry, type AiTask, type Backend, type Part, type ToolPick, type ToolSpec } from './agents'
 import { log } from './log'
 import { fitForAi, pictureLines, type PictureLine } from './images'
 import { cleanOcrLine, cleanOcrText, cleanTranscript, collapseRepeats, unwrapModelOutput } from './text'
@@ -175,7 +175,7 @@ Output only that text, with no preamble.`
 const COMPILE_RULES = `- Use ONLY what is in the note. Never add meetings, tasks, to-dos, dates, names, numbers or ideas that are not in it – if the note is short, the document is short.
 - Keep all of its information: every fact, number, name, task and idea.
 - Organise it with headings, bullet lists, checklists ("- [ ]" / "- [x]") and tables only where the note's own content fits them; only things written as tasks in the note become checklist items. Fix spelling and obvious grammar slips.
-- Lines like ⟦DRAWING:…⟧ and ⟦IMAGE:…⟧ are the original handwritten sections and pictures, ⟦AUDIO:…⟧ / ⟦FILE:…⟧ are recordings and files, and ⟦MODEL3D:…⟧ are 3D models. Copy each of these lines exactly, on its own line, where it belongs (a drawing or picture just before the text that came from it). Don't write links or image tags for them yourself.
+- Lines like ⟦DRAWING:…⟧ and ⟦IMAGE:…⟧ are the original handwritten sections and pictures, ⟦AUDIO:…⟧ / ⟦FILE:…⟧ are recordings and files, ⟦MODEL3D:…⟧ are 3D models, ⟦FLASHCARDS:…⟧ are flash card decks and ⟦TRACKER:…⟧ are trackers. Copy each of these lines exactly, on its own line, where it belongs (a drawing or picture just before the text that came from it). Don't write links or image tags for them yourself.
 - Keep every #tag (such as #work), every link to another note (such as [[Shopping list]]) and every due date (such as !2026-10-14) exactly as written, next to the text they belong to.
 - Do not add commentary, a preamble or a closing remark. Output only the Markdown document.`
 
@@ -301,6 +301,30 @@ ${markdown.slice(0, 6000)}
     ].slice(0, 3)
     log.info(`suggested a title via "${agent.name}": "${title}" ${tags.map((t) => '#' + t).join(' ')}`)
     return { title, tags, agent: agent.name }
+  }
+
+  /**
+   * Flash cards (web: editor/flashcards.tsx): about a topic, or from notes' text (`source`), or both
+   * (a topic picks what to make cards of in the notes). `avoid`: fronts the deck has already.
+   */
+  async makeFlashcards(opts: { topic?: string; source?: string; count: number; avoid?: string[] }): Promise<{ cards: Flashcard[]; agent: string }> {
+    const { topic, source, count } = opts
+    const avoid = (opts.avoid ?? []).slice(0, 200)
+    const prompt = `Make ${count} flash cards for studying${topic ? ` ${source ? 'this, from the notes below' : 'this topic'}: ${topic}` : ' the notes below'}.
+
+- Front: one clear question, term or prompt. Back: the answer, short (a word to two sentences).
+- One fact per card. Cover the most important points first; no near-duplicates.${source ? '\n- Use only what the notes say; don\'t invent facts that aren\'t in them.' : ''}${avoid.length ? `\n- The deck already has these; make different cards:\n${avoid.map((f) => `  - ${f.slice(0, 120)}`).join('\n')}` : ''}
+
+Answer with only a JSON array, nothing else:
+[{"front": "…", "back": "…"}]${source ? `\n\nThe notes:\n<<<\n${source.slice(0, 60_000)}\n>>>` : ''}`
+    const { result, agent } = await this.agents.run('compile', async (backend) => {
+      const raw = await backend.generate([{ text: withExtra(prompt) }], Math.min(8192, 120 * count + 400))
+      const cards = cardsFromAi(unwrapModelOutput(raw))
+      if (!cards.length) throw new Error("Your AI's answer had no cards in it – try again, or another model.")
+      return cards
+    })
+    log.info(`made ${result.length} flash cards via "${agent.name}"${topic ? ` about "${topic.slice(0, 60)}"` : ''}`)
+    return { cards: result.slice(0, count), agent: agent.name }
   }
 
   /**
@@ -568,6 +592,22 @@ ${partNotes.join('\n\n')}
     })
     log.info(`answered a question via "${agent.name}" (${prompt.length} chars of notes → ${result.length})`)
     return { text: result, agent: agent.name }
+  }
+
+  /**
+   * Which tool a chat message asks for, chosen by the "Ask your notes" AI itself (tool calling).
+   * null: none (answer it), or the AI can't call tools – the app's word rules decide then.
+   * Never throws: a failed pick just means the question is answered as usual.
+   */
+  async pickTool(prompt: string, tools: ToolSpec[]): Promise<(ToolPick & { agent: string }) | null> {
+    try {
+      const { result, agent } = await this.agents.run(this.agents.available('ask') ? 'ask' : 'compile', async (backend) => (backend.pickTool ? ((await backend.pickTool(prompt, tools)) ?? null) : null))
+      if (result) log.info(`"${agent.name}" chose the tool ${result.name} for a chat message`)
+      return result ? { ...result, agent: agent.name } : null
+    } catch (e) {
+      log.info(`choosing a tool failed (answered as usual): ${(e as Error).message}`)
+      return null
+    }
   }
 
   /** A long note's overview, written ahead in the background (see overview.ts): no thinking, a short answer. */
@@ -1091,10 +1131,10 @@ export function dropInvented(markdown: string, source: string): { markdown: stri
   return { markdown: out.join('\n'), dropped }
 }
 
-const MARKER = /[ \t]*⟦(?:AUDIO|FILE|IMAGE|DRAWING|MODEL3D):[a-z0-9]+⟧[ \t]*/g
+const MARKER = /[ \t]*⟦(?:AUDIO|FILE|IMAGE|DRAWING|MODEL3D|FLASHCARDS|TRACKER):[a-z0-9]+⟧[ \t]*/g
 
 /** The line that stands for a recording or file in compile input and output. */
-export const compileMarker = (kind: 'audio' | 'file' | 'image' | 'drawing' | 'model3d', id: string) => `⟦${kind.toUpperCase()}:${id}⟧`
+export const compileMarker = (kind: 'audio' | 'file' | 'image' | 'drawing' | 'model3d' | 'flashcards' | 'tracker', id: string) => `⟦${kind.toUpperCase()}:${id}⟧`
 
 /**
  * Make sure a compiled document still has the note's recordings, files and

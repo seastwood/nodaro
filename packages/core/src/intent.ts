@@ -43,3 +43,29 @@ export function asksFor3dModel(text: string): boolean {
 /** A request that's to be made from the user's notes ("based on the game manual", "for this competition", "from my notes"). */
 export const FROM_NOTES =
   /\b(?:based on|according to|following|from|using|per|in|for|with)\s+(?:th(?:is|ese|e)|my|our)\b|\b(?:th(?:is|ese|e)|my|our)\s+(?:notes?|manual|rules?|rulebook|document|doc|pdf|specs?|specifications?|requirements|game|competition|challenge|contest|match|event|plans?)\b|\b(?:game|team)\s+manual\b|\b(?:above|described|mentioned)\b/i
+
+/**
+ * A command typed at the start of a chat message, which picks the route itself – for when the
+ * AI can't choose tools (a small model) or chose wrong: "/3d a phone stand", "/todo call Sam",
+ * "/ask make a 3D model checklist" (answer it, don't act on it).
+ */
+export function chatCommand(text: string): { command: '3d' | 'todo' | 'ask'; rest: string } | null {
+  const m = /^\s*\/(3d|todo|ask)\b[\s:]*([\s\S]*)$/i.exec(text)
+  if (!m) return null
+  return { command: m[1].toLowerCase() as '3d' | 'todo' | 'ask', rest: m[2].trim() }
+}
+
+/** "please…", "can you…", "could you…": asking for something to be done, though it ends with "?" */
+const POLITE = /^\s*(?:please\b|(?:can|could|would|will)\s+you\b)/i
+
+/**
+ * Reads like asking for something to be done ("make…", "add a to-do…", "can you design…"), not a
+ * question about the notes ("what's due?", "how tall can the robot be?"). Only these are offered to
+ * the AI to pick a tool for: a question goes straight to the answer, with no extra request.
+ */
+export function readsLikeRequest(text: string): boolean {
+  const t = text.trim()
+  if (!t) return false
+  if (POLITE.test(t)) return true
+  return !HOW_TO.test(t) && !/\?\s*$/.test(t)
+}

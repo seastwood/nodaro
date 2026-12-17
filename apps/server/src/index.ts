@@ -10,6 +10,7 @@ import { VERSION } from './http'
 import { log } from './log'
 import { tesseractAvailable } from './printReader'
 import { setupTerminal } from './terminalSetup'
+import { copyData } from './copyData'
 
 const HELP = `Reconnotes server ${VERSION}
 
@@ -21,6 +22,10 @@ Commands:
   decrypt     Decrypt an encrypted offsite backup: decrypt <file or folder>
               (the passphrase from RECON_BACKUP_PASSPHRASE)
   reindex     Rebuild the search index and exit
+  copy-data <folder>
+              Copy the whole server (database, attachments, settings,
+              certificates) to a folder – another disk, a NAS – ready to
+              run there: safe while the server runs; run again to top it up
   gen-token   Print a new random access token
   https-setup Make a certificate so devices can use https:// (also on a
               WireGuard / private address): https-setup [address or name …]
@@ -74,6 +79,16 @@ Next:
    Mac: open it in Keychain Access, double-click it › Trust › Always Trust.
 3. In Reconnotes › Settings, change the server address to https://${ip}:${config.httpsPort}
 ${r.newCa ? '' : '\nDevices that already trust the authority need nothing new.'}`)
+    return
+  }
+
+  if (cmd === 'copy-data') {
+    const target = process.argv[3]
+    if (!target) throw new Error('Usage: reconnotes-server copy-data <folder>   (e.g. /mnt/nas/reconnotes-data)')
+    const config = loadConfig({ ...process.env, RECON_DATA_DIR: process.env.RECON_DATA_DIR || serviceDataDir() })
+    const r = await copyData(config.dataDir, target, { backupDir: config.backupDir })
+    console.log(`Copied ${config.dataDir} → ${r.dir}: ${r.files} file(s), ${(r.bytes / 1e6).toFixed(1)} MB${r.skipped ? ` (${r.skipped} already there)` : ''}.
+To run from it: set RECON_DATA_DIR=${r.dir} (or copy it to the new machine's data folder) and start the server.`)
     return
   }
 

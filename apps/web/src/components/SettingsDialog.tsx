@@ -306,7 +306,12 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
               </section>
             </>
           ) : (
-            needsServer('Backups and export are made by your server')
+            // on its own, export and import still work (from this device): the backup is a zip in iCloud Drive
+            <section>
+              <h3>Export &amp; import</h3>
+              <ExportImportSection />
+              <p className="hint">Automatic nightly backups, offsite copies and sharing folders with others need a server.</p>
+            </section>
           ))}
       </div>
     </div>

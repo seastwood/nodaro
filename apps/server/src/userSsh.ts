@@ -22,6 +22,21 @@ const MAX_OUTPUT = 4 * 1024 * 1024
 /** SSH servers allow about 10 channels on one connection (MaxSessions): stay well under, and queue the rest */
 const MAX_CHANNELS = 6
 
+/** Another machine couldn't be reached or logged in to (offline, asleep, its key not added…). */
+export class SshError extends Error {
+  readonly status = 503
+}
+
+/** What went wrong reaching another machine, said plainly. */
+export function sshProblem(where: string, e: Error): string {
+  const m = e.message
+  if (/ECONNREFUSED/.test(m)) return `${where} refused the SSH connection: switch on Remote Login (on a Mac: System Settings › General › Sharing).`
+  if (/EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EHOSTDOWN|ENOTFOUND|EAI_AGAIN|Timed out/i.test(m)) return `${where} is offline: it can’t be reached (asleep, or away from this network?).`
+  if (/authentication/i.test(m)) return `${where} turned down Reconnotes’ key: add its line to ~/.ssh/authorized_keys there (Workspace: ⋯ › Computers).`
+  if (/host.*(verif|key)|Handshake failed/i.test(m)) return `${where} answered with a different host key than the one you confirmed. If you reinstalled it, remove the machine and add it again; otherwise something is in the way.`
+  return `${where}: ${m}`
+}
+
 /** A word for sh, safely quoted. */
 export const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
@@ -36,6 +51,33 @@ export interface DirEntry {
   dir: boolean
   size: number
   mtime: number
+}
+
+/** Where a UserSsh logs in: a host, as whom, with which key, and the host key it must have. */
+export interface SshTarget {
+  host: string
+  port: number
+  username: string
+  privateKey: Buffer
+  /** the pinned host key's blob (null: nothing pinned, so nothing is trusted) */
+  hostKey: Buffer | null
+  /** what to call it in messages ("the server", "MacBook") */
+  label?: string
+  /** run before each command (OTHER_MACHINE) */
+  prefix?: string
+}
+
+/**
+ * Before each command on another computer: bash there (a Mac's login shell is zsh) doesn't read zsh's
+ * PATH, so Homebrew's and ~/.local/bin (claude) are added; and macOS has no `timeout` (git push and
+ * pull use it): coreutils' gtimeout if it's there, or else the command without a time limit.
+ */
+export const OTHER_MACHINE = `export PATH="$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"; command -v timeout >/dev/null || { timeout() { if command -v gtimeout >/dev/null; then gtimeout "$@"; else shift; "$@"; fi; }; export -f timeout; }; `
+
+/** The server itself, as terminal-setup left it. */
+export function serverTarget(config: Pick<Config, 'dataDir' | 'terminalUser' | 'terminalHost' | 'terminalPort'>): SshTarget {
+  const p = terminalPaths(config.dataDir)
+  return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server' }
 }
 
 export class UserSsh {
@@ -57,12 +99,37 @@ export class UserSsh {
     }
   }
 
-  constructor(private config: Pick<Config, 'dataDir' | 'terminalUser' | 'terminalHost' | 'terminalPort'>) {}
+  private target: () => SshTarget
+
+  /** The server itself (the terminal's user), or another machine (machines.ts). */
+  constructor(where: Pick<Config, 'dataDir' | 'terminalUser' | 'terminalHost' | 'terminalPort'> | (() => SshTarget)) {
+    this.target = typeof where === 'function' ? where : () => serverTarget(where)
+  }
+
+  /** called with the connection each time one is made (machines.ts opens its notes tunnel on it) */
+  onConnect: ((client: Client) => void) | null = null
+  /** don't close it when idle (a machine's notes tunnel lives on it) */
+  keepOpen = false
+  /** after a failed login, fail at once for this long with the same error (a machine that's offline) */
+  failFastMs = 0
+  /** told when a login fails */
+  onFail: ((e: Error) => void) | null = null
+  private lastFail: { at: number; error: Error } | null = null
+
+  private prefix = ''
 
   private connect(): Promise<{ client: Client; sftp: SFTPWrapper }> {
     if (this.conn) return this.conn
-    const p = terminalPaths(this.config.dataDir)
-    const pinned = keyBlob(fs.readFileSync(p.hostKey, 'utf8'))
+    if (this.failFastMs && this.lastFail && Date.now() - this.lastFail.at < this.failFastMs) return Promise.reject(this.lastFail.error)
+    let t: SshTarget
+    try {
+      t = this.target()
+    } catch (e) {
+      return Promise.reject(e)
+    }
+    this.prefix = t.prefix ?? ''
+    const pinned = t.hostKey
+    const where = t.label ?? 'the server'
     const attempt: Promise<{ client: Client; sftp: SFTPWrapper }> = new Promise((resolve, reject) => {
       const client = new Client()
       let settled = false
@@ -73,7 +140,7 @@ export class UserSsh {
       const drop = () => {
         if (this.conn === attempt) this.conn = null
       }
-      const timer = setTimeout(() => (fail(new Error('The server couldn’t log in over SSH in time.')), client.end()), 20_000)
+      const timer = setTimeout(() => (fail(where === 'the server' ? new Error('The server couldn’t log in over SSH in time.') : new SshError(`${where} is offline: it didn’t answer over SSH in time (asleep, or away from this network?).`)), client.end()), 20_000)
       client
         .on('ready', () =>
           client.sftp((err, sftp) => {
@@ -85,16 +152,21 @@ export class UserSsh {
             }
             settled = true
             resolve({ client, sftp })
+            try {
+              this.onConnect?.(client)
+            } catch {
+              /* its own business */
+            }
           }),
         )
-        .on('error', (e) => (clearTimeout(timer), drop(), fail(e)))
+        .on('error', (e) => (clearTimeout(timer), drop(), fail(where === 'the server' ? e : new SshError(sshProblem(where, e)))))
         // closed before it was ready (no error said why): fail, never hang
-        .on('close', () => (clearTimeout(timer), drop(), fail(new Error('The SSH connection closed.'))))
+        .on('close', () => (clearTimeout(timer), drop(), fail(where === 'the server' ? new Error('The SSH connection closed.') : new SshError(`${where} closed the SSH connection.`))))
         .connect({
-          host: this.config.terminalHost,
-          port: this.config.terminalPort,
-          username: this.config.terminalUser!,
-          privateKey: fs.readFileSync(p.key),
+          host: t.host,
+          port: t.port,
+          username: t.username,
+          privateKey: t.privateKey,
           readyTimeout: 10_000,
           keepaliveInterval: 30_000,
           algorithms: { serverHostKey: ['ssh-ed25519'] },
@@ -103,14 +175,20 @@ export class UserSsh {
     })
     this.conn = attempt
     // a failed attempt isn't kept: the next call tries again
-    attempt.catch(() => {
-      if (this.conn === attempt) this.conn = null
-    })
+    attempt.then(
+      () => (this.lastFail = null),
+      (e: Error) => {
+        if (this.conn === attempt) this.conn = null
+        this.lastFail = { at: Date.now(), error: e }
+        this.onFail?.(e)
+      },
+    )
     return this.conn
   }
 
   private touch() {
     if (this.idle) clearTimeout(this.idle)
+    if (this.keepOpen) return
     this.idle = setTimeout(() => this.close(), IDLE_MS)
     this.idle.unref?.()
   }
@@ -126,7 +204,7 @@ export class UserSsh {
     const { client } = await this.connect()
     this.touch()
     return this.channel(() => new Promise<ExecResult>((resolve, reject) => {
-      client.exec(`bash -lc ${sh(command)}`, (err, stream) => {
+      client.exec(`bash -lc ${sh(this.prefix + command)}`, (err, stream) => {
         if (err) return reject(err)
         const out: Buffer[] = []
         const errs: Buffer[] = []
@@ -161,7 +239,7 @@ export class UserSsh {
   async homeDir(): Promise<string> {
     if (this.home) return this.home
     const r = await this.exec('printf %s "$HOME"')
-    this.home = r.stdout.trim() || `/home/${this.config.terminalUser}`
+    this.home = r.stdout.trim() || `/home/${this.target().username}`
     return this.home
   }
 

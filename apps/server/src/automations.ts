@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
-import { findAiTasks, noteDocName } from '@reconnotes/core'
-import { TaskGraph } from './taskGraph'
+import { findAiTasks, noteDocName, type Priority } from '@reconnotes/core'
+import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
 import type { Notifier } from './notify'
 import type { Projects } from './projects'
@@ -232,6 +232,12 @@ const MAX_RUNNING = 2
 export const DEFAULT_PROMPT =
   'Work on the to-dos marked Ready for AI in this project’s Reconnotes notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.'
 
+/**
+ * Its prompt is about the to-dos (like DEFAULT_PROMPT): on a timer it only starts when some are Ready for AI.
+ * Looking costs nothing (the server reads the notes itself); starting Claude to find nothing costs tokens.
+ */
+export const aboutTodos = (prompt: string) => /\b(list_tasks|claim_task|complete_task)\b|ready for ai/i.test(prompt)
+
 export class AutomationError extends Error {
   constructor(
     readonly status: number,
@@ -453,6 +459,11 @@ export class Automations {
     },
   ) {}
 
+  /** where a project's runs happen: its machine, or the server */
+  private sshOf(p: { machineId?: string | null }): UserSsh {
+    return this.ctx.projects.sshOf?.(p) ?? this.ctx.ssh
+  }
+
   start() {
     this.timer ??= setInterval(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 60_000)
     this.timer.unref?.()
@@ -564,16 +575,27 @@ export class Automations {
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     if (!key) return []
     const v = viewFor(this.ctx.sync, key)
-    const out: RunTask[] = []
+    const out: (RunTask & { priority: Priority | null })[] = []
     // one that comes after unfinished to-dos isn't work yet: nothing to start for
     const graph = TaskGraph.build(this.ctx.sync)
     for (const n of v.meta.values()) {
       if (!v.canRead(n)) continue
       const doc = this.ctx.sync.getDoc(noteDocName(n.id))
       if (!doc) continue
-      for (const t of findAiTasks(doc)) if ((t.status === 'ready' || t.stale) && !t.for && !graph.blocked(`${n.id}:${t.id}`)) out.push({ ref: `${n.id}:${t.id}`, text: t.text })
+      for (const t of findAiTasks(doc)) if ((t.status === 'ready' || t.stale) && !t.for && !graph.blocked(`${n.id}:${t.id}`)) out.push({ ref: `${n.id}:${t.id}`, text: t.text, priority: t.priority })
     }
-    return out
+    // the run is told to do them in this order
+    return byPriority(out).map(({ priority: _p, ...t }) => t)
+  }
+
+  /** A timed run about the to-dos with none Ready for AI: it isn't started (no tokens spent on "nothing is ready"). */
+  private nothingToDo(a: Automation): boolean {
+    if (!aboutTodos(a.prompt)) return false
+    try {
+      return this.readyItems(a.projectId).length === 0
+    } catch {
+      return true
+    }
   }
 
   /** Every minute (or now, when asked from a to-do's menu): start what's due. Returns the names of the automations started. */
@@ -605,7 +627,7 @@ export class Automations {
         }
       }
       if (this.running.has(a.id)) continue
-      if (!why && a.everyMinutes && (!a.lastRun || now - a.lastRun >= a.everyMinutes * 60_000)) {
+      if (!why && a.everyMinutes && (!a.lastRun || now - a.lastRun >= a.everyMinutes * 60_000) && !this.nothingToDo(a)) {
         why = `every ${a.everyMinutes} minutes`
         fresh = []
       }
@@ -796,7 +818,7 @@ export class Automations {
     try {
       if (chosen) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
-      const r = await this.ctx.ssh.exec(
+      const r = await this.sshOf(p).exec(
         runScript({
           dir: p.dir,
           command: claudeCommand(engine ? a.prompt + localSteps(run.tasks ?? []) : a.prompt, a.permission, engine, a.model ?? ''),
@@ -833,7 +855,7 @@ export class Automations {
       run.ok = false
       run.output = (e as Error).message
       // (timed out: it stops too)
-      await this.ctx.ssh.exec(`tmux kill-session -t ${sh(`=${session}`)} 2>/dev/null; true`).catch(() => {})
+      await this.sshOf(p).exec(`tmux kill-session -t ${sh(`=${session}`)} 2>/dev/null; true`).catch(() => {})
     }
     run.ended = Date.now()
     delete run.step

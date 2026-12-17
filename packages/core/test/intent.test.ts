@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asksFor3dModel, FROM_NOTES } from '../src'
+import { asksFor3dModel, chatCommand, FROM_NOTES, readsLikeRequest } from '../src'
 
 describe('asksFor3dModel', () => {
   it.each([
@@ -39,4 +39,26 @@ describe('FROM_NOTES', () => {
     expect(FROM_NOTES.test('build a 3D model of competitive robot based on the game manual')).toBe(true)
     expect(FROM_NOTES.test('make a 3D model of a phone stand')).toBe(false)
   })
+})
+
+describe('chatCommand', () => {
+  it('reads a command at the start', () => {
+    expect(chatCommand('/3d a phone stand')).toEqual({ command: '3d', rest: 'a phone stand' })
+    expect(chatCommand('  /TODO: call Sam')).toEqual({ command: 'todo', rest: 'call Sam' })
+    expect(chatCommand('/ask make a 3D model checklist')).toEqual({ command: 'ask', rest: 'make a 3D model checklist' })
+  })
+  it('is none elsewhere', () => {
+    expect(chatCommand('make a 3D model /3d')).toBeNull()
+    expect(chatCommand('/3dprint')).toBeNull()
+    expect(chatCommand('/todos')).toBeNull()
+  })
+})
+
+describe('readsLikeRequest', () => {
+  it.each(['make a phone stand I can print', 'Add a to-do to order bearings', 'Can you design a bracket for the motor?', 'please remind me to call Sam', 'I need a hook for my desk'])('yes: %s', (q) =>
+    expect(readsLikeRequest(q)).toBe(true),
+  )
+  it.each(['What is due this week?', 'how tall can the robot be', 'Is it allowed to use two motors', 'Which notes mention the budget?', 'the robot is 18 inches?', ''])('no: %s', (q) =>
+    expect(readsLikeRequest(q)).toBe(false),
+  )
 })

@@ -200,6 +200,16 @@ npm run dev:web                # http://localhost:5173
 Open the app, go to **Settings**, enter `http://<your-machine>:8787` and the token, then press
 **Save & connect**. Without a server, everything works and stays on that device.
 
+### Using it without a server
+
+The app works fully on its own: notes, folders, handwriting, trackers and flash cards are stored on
+the device and work offline. To back them up, or to move them to another device, use **Settings ›
+Sharing & backups › Export everything** and save the zip to iCloud Drive (or any cloud drive) from
+the share sheet. **Import** on the other device restores everything as it was, and importing the same
+backup twice doesn't make copies. To move to a server later, connect to it and import the latest zip:
+it syncs up from there. A server adds sync between devices, automatic backups, sharing, the AI
+features and the Workspace.
+
 ## Running the server on Linux
 
 Step-by-step setup guides (installing, connecting devices, HTTPS with a private certificate or

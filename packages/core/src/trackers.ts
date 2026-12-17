@@ -1,0 +1,470 @@
+import * as Y from 'yjs'
+import { newId } from './ids'
+import { dayKey } from './putAway'
+
+/**
+ * Trackers (web: editor/tracker.tsx)
+ * ==================================
+ *
+ * A tracker keeps a history of anything you log again and again: sets at the
+ * gym (weight × reps), a run (time, miles, heart rate), hours of sleep, a ✓
+ * for brushing teeth. You pick its fields.
+ *
+ * A tracker is stored once, in the workspace document (`trackers` map), so it
+ * syncs and works offline like the folder list. A note only holds a `tracker`
+ * block that shows it (its `trackerId`), so the same tracker can sit in
+ * "Monday" and "Thursday" with one shared history. Removing the block from a
+ * note never deletes the history; deleting is done in the tracker's menu
+ * (and can be undone: it's only marked trashed).
+ *
+ * Each tracker is a Y.Map: plain fields (name, fields, graph…) plus two
+ * nested maps, `sets` (set id → one logged line) and `done` (day → when it
+ * was marked done). Every set is its own key, so sets added on two devices
+ * merge instead of one list overwriting the other.
+ */
+
+export type FieldKind = 'number' | 'time' | 'check' | 'text'
+
+export interface TrackerField {
+  id: string
+  name: string
+  /** lb, kg, mi, bpm… (shown after the value) */
+  unit?: string
+  kind: FieldKind
+}
+
+export type TrackerValue = number | string | boolean
+
+export interface TrackerSet {
+  id: string
+  /** the day it was logged, local time: YYYY-MM-DD */
+  day: string
+  /** when it was added (ms): orders the sets of a day */
+  t: number
+  /** field id → value (time in seconds) */
+  v: Record<string, TrackerValue>
+}
+
+/** How a session becomes one point of the graph. */
+export type GraphHow = 'top' | 'total' | 'avg'
+
+export interface TrackerData {
+  id: string
+  name: string
+  fields: TrackerField[]
+  graph: { field: string | null; how: GraphHow }
+  createdAt: number
+  trashedAt: number | null
+}
+
+export interface Session {
+  day: string
+  sets: TrackerSet[]
+  /** marked done that day */
+  done: boolean
+}
+
+export const MAX_FIELDS = 8
+const MAX_TEXT = 500
+
+export function getTrackers(ws: Y.Doc): Y.Map<Y.Map<unknown>> {
+  return ws.getMap<Y.Map<unknown>>('trackers')
+}
+
+const asKind = (k: unknown): FieldKind => (k === 'time' || k === 'check' || k === 'text' ? k : 'number')
+
+export function readFields(raw: unknown): TrackerField[] {
+  if (!Array.isArray(raw)) return []
+  const out: TrackerField[] = []
+  for (const f of raw) {
+    if (!f || typeof f !== 'object') continue
+    const o = f as Record<string, unknown>
+    if (typeof o.id !== 'string' || !o.id) continue
+    const field: TrackerField = { id: o.id, name: typeof o.name === 'string' ? o.name : '', kind: asKind(o.kind) }
+    if (typeof o.unit === 'string' && o.unit) field.unit = o.unit
+    out.push(field)
+  }
+  return out.slice(0, MAX_FIELDS)
+}
+
+export function readTracker(m: Y.Map<unknown>): TrackerData {
+  const g = (m.get('graph') ?? {}) as { field?: unknown; how?: unknown }
+  const fields = readFields(m.get('fields'))
+  return {
+    id: m.get('id') as string,
+    name: (m.get('name') as string) ?? '',
+    fields,
+    graph: {
+      field: typeof g.field === 'string' && fields.some((f) => f.id === g.field) ? g.field : defaultGraphField(fields),
+      how: g.how === 'total' || g.how === 'avg' ? g.how : 'top',
+    },
+    createdAt: (m.get('createdAt') as number) ?? 0,
+    trashedAt: (m.get('trashedAt') as number | null) ?? null,
+  }
+}
+
+/** The field a new tracker graphs: the first number (or time) field. */
+export function defaultGraphField(fields: TrackerField[]): string | null {
+  return (fields.find((f) => f.kind === 'number') ?? fields.find((f) => f.kind === 'time'))?.id ?? null
+}
+
+export function listTrackers(ws: Y.Doc): TrackerData[] {
+  const out: TrackerData[] = []
+  getTrackers(ws).forEach((m) => out.push(readTracker(m)))
+  return out
+}
+
+/** Ready-made sets of fields to start a tracker with. */
+export const PRESETS: { key: string; label: string; fields: Omit<TrackerField, 'id'>[] }[] = [
+  { key: 'lift', label: 'Weight × reps', fields: [{ name: 'Weight', unit: 'lb', kind: 'number' }, { name: 'Reps', kind: 'number' }] },
+  { key: 'cardio', label: 'Time, distance, heart rate', fields: [{ name: 'Time', kind: 'time' }, { name: 'Distance', unit: 'mi', kind: 'number' }, { name: 'Heart rate', unit: 'bpm', kind: 'number' }] },
+  { key: 'amount', label: 'An amount (hours, pages…)', fields: [{ name: 'Amount', kind: 'number' }] },
+  { key: 'habit', label: 'Done ✓', fields: [{ name: 'Done', kind: 'check' }] },
+]
+
+/** Fields you can add with one tap. */
+export const FIELD_CHOICES: Omit<TrackerField, 'id'>[] = [
+  { name: 'Weight', unit: 'lb', kind: 'number' },
+  { name: 'Reps', kind: 'number' },
+  { name: 'Time', kind: 'time' },
+  { name: 'Distance', unit: 'mi', kind: 'number' },
+  { name: 'Heart rate', unit: 'bpm', kind: 'number' },
+  { name: 'Intensity', kind: 'number' },
+  { name: 'Hours', kind: 'number' },
+  { name: 'Done', kind: 'check' },
+  { name: 'Note', kind: 'text' },
+]
+
+export const withIds = (fields: Omit<TrackerField, 'id'>[]): TrackerField[] => fields.map((f) => ({ ...f, id: newId() }))
+
+export function createTracker(ws: Y.Doc, opts: { name: string; fields: TrackerField[]; id?: string; now?: number }): string {
+  const id = opts.id ?? newId()
+  ws.transact(() => {
+    const m = new Y.Map<unknown>()
+    m.set('id', id)
+    m.set('name', opts.name.trim().slice(0, 120))
+    m.set('fields', opts.fields.slice(0, MAX_FIELDS))
+    m.set('graph', { field: defaultGraphField(opts.fields), how: 'top' })
+    m.set('createdAt', opts.now ?? Date.now())
+    m.set('trashedAt', null)
+    m.set('sets', new Y.Map())
+    m.set('done', new Y.Map())
+    getTrackers(ws).set(id, m)
+  })
+  return id
+}
+
+export function updateTracker(ws: Y.Doc, id: string, patch: Partial<Pick<TrackerData, 'name' | 'fields' | 'graph' | 'trashedAt'>>) {
+  const m = getTrackers(ws).get(id)
+  if (!m) return
+  ws.transact(() => {
+    if (patch.name !== undefined) m.set('name', patch.name.slice(0, 120))
+    if (patch.fields !== undefined) m.set('fields', patch.fields.slice(0, MAX_FIELDS))
+    if (patch.graph !== undefined) m.set('graph', patch.graph)
+    if (patch.trashedAt !== undefined) m.set('trashedAt', patch.trashedAt)
+  })
+}
+
+/** A nested map of a tracker, made if a (very old or broken) tracker lacks it. */
+function nested(m: Y.Map<unknown>, key: 'sets' | 'done'): Y.Map<unknown> {
+  let n = m.get(key)
+  if (!(n instanceof Y.Map)) m.set(key, (n = new Y.Map()))
+  return n as Y.Map<unknown>
+}
+
+function readSet(raw: unknown, id: string): TrackerSet | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  if (typeof o.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(o.day)) return null
+  const v: Record<string, TrackerValue> = {}
+  if (o.v && typeof o.v === 'object') {
+    for (const [k, x] of Object.entries(o.v as Record<string, unknown>)) {
+      if (typeof x === 'number' && Number.isFinite(x)) v[k] = x
+      else if (typeof x === 'boolean' || typeof x === 'string') v[k] = x
+    }
+  }
+  return { id, day: o.day, t: typeof o.t === 'number' ? o.t : 0, v }
+}
+
+/** Every set of a tracker, oldest first. */
+export function trackerSets(ws: Y.Doc, id: string): TrackerSet[] {
+  const m = getTrackers(ws).get(id)
+  if (!m) return []
+  const out: TrackerSet[] = []
+  const sets = m.get('sets')
+  if (sets instanceof Y.Map) sets.forEach((raw, sid) => {
+    const s = readSet(raw, sid)
+    if (s) out.push(s)
+  })
+  return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.t - b.t || (a.id < b.id ? -1 : 1)))
+}
+
+/** The days a tracker was marked done. */
+export function trackerDone(ws: Y.Doc, id: string): Set<string> {
+  const m = getTrackers(ws).get(id)
+  const done = m?.get('done')
+  const out = new Set<string>()
+  if (done instanceof Y.Map) done.forEach((_, day) => out.add(day))
+  return out
+}
+
+/** Add a set (today, unless `day` says otherwise); returns its id. */
+export function addSet(ws: Y.Doc, id: string, v: Record<string, TrackerValue>, opts: { day?: string; now?: number } = {}): string | null {
+  const m = getTrackers(ws).get(id)
+  if (!m) return null
+  const sid = newId()
+  const now = opts.now ?? Date.now()
+  ws.transact(() => nested(m, 'sets').set(sid, { day: opts.day ?? dayKey(now), t: now, v: clean(v) }))
+  return sid
+}
+
+export function updateSet(ws: Y.Doc, id: string, setId: string, v: Record<string, TrackerValue>) {
+  const sets = getTrackers(ws).get(id)?.get('sets')
+  if (!(sets instanceof Y.Map)) return
+  const cur = readSet(sets.get(setId), setId)
+  if (!cur) return
+  ws.transact(() => sets.set(setId, { day: cur.day, t: cur.t, v: clean(v) }))
+}
+
+export function deleteSet(ws: Y.Doc, id: string, setId: string) {
+  const sets = getTrackers(ws).get(id)?.get('sets')
+  if (sets instanceof Y.Map) ws.transact(() => sets.delete(setId))
+}
+
+export function setDone(ws: Y.Doc, id: string, day: string, done: boolean, now = Date.now()) {
+  const m = getTrackers(ws).get(id)
+  if (!m) return
+  ws.transact(() => (done ? nested(m, 'done').set(day, now) : nested(m, 'done').delete(day)))
+}
+
+/** Values without the empty ones, text cut to size. */
+function clean(v: Record<string, TrackerValue>): Record<string, TrackerValue> {
+  const out: Record<string, TrackerValue> = {}
+  for (const [k, x] of Object.entries(v)) {
+    if (typeof x === 'number' && Number.isFinite(x)) out[k] = x
+    else if (x === true) out[k] = true
+    else if (typeof x === 'string' && x.trim()) out[k] = x.trim().slice(0, MAX_TEXT)
+  }
+  return out
+}
+
+/** Sets grouped by day, newest day first (a day marked done with no sets counts too). */
+export function sessions(sets: TrackerSet[], done: Set<string> = new Set()): Session[] {
+  const by = new Map<string, TrackerSet[]>()
+  for (const s of sets) (by.get(s.day) ?? by.set(s.day, []).get(s.day)!).push(s)
+  for (const d of done) if (!by.has(d)) by.set(d, [])
+  return [...by.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
+    .map(([day, ss]) => ({ day, sets: [...ss].sort((a, b) => a.t - b.t), done: done.has(day) }))
+}
+
+/** One number for a session: its top, total or average value of a field (null: none logged). */
+export function sessionValue(s: Session, field: TrackerField, how: GraphHow): number | null {
+  if (field.kind === 'check') {
+    const n = s.sets.filter((x) => x.v[field.id] === true).length
+    return n || (s.done && !s.sets.length ? 1 : null)
+  }
+  if (field.kind === 'text') return s.sets.length || null
+  const xs = s.sets.map((x) => x.v[field.id]).filter((x): x is number => typeof x === 'number')
+  if (!xs.length) return null
+  if (how === 'total') return xs.reduce((a, b) => a + b, 0)
+  if (how === 'avg') return xs.reduce((a, b) => a + b, 0) / xs.length
+  return Math.max(...xs)
+}
+
+/** The graph: one point per session that logged the field, oldest first (days without one aren't points). */
+export function series(all: Session[], field: TrackerField, how: GraphHow): { day: string; value: number }[] {
+  const out: { day: string; value: number }[] = []
+  for (let i = all.length - 1; i >= 0; i--) {
+    const v = sessionValue(all[i], field, how)
+    if (v !== null) out.push({ day: all[i].day, value: v })
+  }
+  return out
+}
+
+/**
+ * What was typed in a box, as a value: numbers ("135", "7.5", "1,5"), times
+ * ("1:30" is 1 min 30 s, "1:02:03", "45" alone is 45 minutes, "90s", "1h 20m")
+ * in seconds. null: nothing (or nothing that makes sense).
+ */
+export function parseValue(kind: FieldKind, text: string): TrackerValue | null {
+  const s = text.trim()
+  if (!s) return null
+  if (kind === 'text') return s.slice(0, MAX_TEXT)
+  if (kind === 'check') return /^(1|y|yes|true|x|✓|✔)$/i.test(s) ? true : null
+  if (kind === 'time') {
+    const colon = /^(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(s)
+    if (colon) {
+      const [a, b, c] = [Number(colon[1]), Number(colon[2]), colon[3] === undefined ? null : Number(colon[3])]
+      return c === null ? a * 60 + b : a * 3600 + b * 60 + c
+    }
+    const units = /^(?:(\d+(?:[.,]\d+)?)\s*h(?:ours?|rs?)?)?\s*(?:(\d+(?:[.,]\d+)?)\s*m(?:in(?:utes?|s)?)?)?\s*(?:(\d+(?:[.,]\d+)?)\s*s(?:ec(?:onds?|s)?)?)?$/i.exec(s)
+    if (units && (units[1] || units[2] || units[3])) {
+      const n = (x?: string) => (x ? Number(x.replace(',', '.')) : 0)
+      return Math.round(n(units[1]) * 3600 + n(units[2]) * 60 + n(units[3]))
+    }
+    const mins = Number(s.replace(',', '.'))
+    return Number.isFinite(mins) && mins >= 0 ? Math.round(mins * 60) : null
+  }
+  const n = Number(s.replace(',', '.'))
+  return Number.isFinite(n) ? n : null
+}
+
+/** A value as it's shown and edited: times as m:ss or h:mm:ss, numbers without trailing zeros. */
+export function formatValue(kind: FieldKind, v: TrackerValue | undefined): string {
+  if (v === undefined || v === null || v === false) return ''
+  if (kind === 'check') return v === true ? '✓' : ''
+  if (typeof v !== 'number') return String(v)
+  if (kind === 'time') {
+    const t = Math.round(v)
+    const h = Math.floor(t / 3600)
+    const m = Math.floor((t % 3600) / 60)
+    const sec = String(t % 60).padStart(2, '0')
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+  }
+  return String(Math.round(v * 100) / 100)
+}
+
+/** One set in a few characters: "135 lb × 10", "32:10 · 3.1 mi". */
+export function setText(s: TrackerSet, fields: TrackerField[]): string {
+  const nums = fields.filter((f) => f.kind === 'number' || f.kind === 'time')
+  const parts = nums.filter((f) => s.v[f.id] !== undefined).map((f) => formatValue(f.kind, s.v[f.id]) + (f.unit ? ` ${f.unit}` : ''))
+  const lift = nums.length === 2 && nums[0].unit && !nums[1].unit && nums[1].kind === 'number'
+  const checks = fields.filter((f) => f.kind === 'check' && s.v[f.id] === true).map((f) => `✓ ${f.name}`)
+  const text = fields.filter((f) => f.kind === 'text' && s.v[f.id]).map((f) => String(s.v[f.id]))
+  return [parts.join(lift ? ' × ' : ' · '), ...checks, ...text].filter(Boolean).join(' · ')
+}
+
+/** A session in one line: "3 sets · best 135 lb × 10". */
+export function sessionSummary(s: Session, fields: TrackerField[], graphField: string | null): string {
+  if (!s.sets.length) return s.done ? 'Done' : ''
+  const f = fields.find((x) => x.id === graphField)
+  let best = s.sets[s.sets.length - 1]
+  if (f && (f.kind === 'number' || f.kind === 'time')) {
+    for (const x of s.sets) if (typeof x.v[f.id] === 'number' && (typeof best.v[f.id] !== 'number' || (x.v[f.id] as number) > (best.v[f.id] as number))) best = x
+  }
+  const one = setText(best, fields)
+  if (s.sets.length === 1) return one
+  return `${s.sets.length} sets${one ? ` · best ${one}` : ''}`
+}
+
+/** "Today", "Yesterday", "Mon 12 Dec", or with the year when it isn't this year. */
+export function sessionDayLabel(day: string, today = dayKey(Date.now())): string {
+  if (day === today) return 'Today'
+  const [y, m, d] = day.split('-').map(Number)
+  const date = new Date(y, m - 1, d)
+  const t = today.split('-').map(Number)
+  const yest = new Date(t[0], t[1] - 1, t[2] - 1)
+  if (dayKey(yest.getTime()) === day) return 'Yesterday'
+  const opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }
+  if (y !== t[0]) opts.year = 'numeric'
+  return date.toLocaleDateString(undefined, opts)
+}
+
+/** A tracker as Markdown lines (for search, AI and exports): its newest sessions first. */
+export function trackerMarkdown(t: TrackerData, all: Session[], maxSessions = 20): string[] {
+  const out = [`📈 **Tracker: ${t.name || 'Untitled'}** (${t.fields.map((f) => f.name + (f.unit ? ` (${f.unit})` : '')).join(', ')})`]
+  for (const s of all.slice(0, maxSessions)) {
+    const sets = s.sets.map((x) => setText(x, t.fields)).filter(Boolean)
+    out.push(`- ${s.day}${s.done ? ' ✓' : ''}: ${sets.join('; ') || 'done'}`)
+  }
+  if (all.length > maxSessions) out.push(`- … ${all.length - maxSessions} earlier sessions`)
+  return out
+}
+
+/** For noteToMarkdown's `trackerLines`: a tracker's history from the workspace (null: not there). */
+export function trackerLinesFor(ws: Y.Doc | null | undefined, maxSessions = 20): (id: string) => string[] | null {
+  return (id) => {
+    const m = ws ? getTrackers(ws).get(id) : undefined
+    if (!ws || !m) return null
+    const t = readTracker(m)
+    const lines = trackerMarkdown(t, sessions(trackerSets(ws, id), trackerDone(ws, id)), maxSessions)
+    if (t.trashedAt) lines[0] += ' (deleted)'
+    return lines
+  }
+}
+
+/*
+ * Trackers in a backup
+ * ====================
+ *
+ * A tracker's history lives in the workspace, not in its notes, so "Export everything" also writes
+ * TRACKERS_FILE (every tracker, every set) and marks each tracker block in the Markdown with
+ * `<!-- reconnotes:tracker ID -->`. Importing the zip restores the trackers (merged: sets already
+ * there are kept, missing ones added) and turns each marked section back into a tracker block.
+ */
+export const TRACKERS_FILE = '_reconnotes/trackers.json'
+
+export interface TrackerExport extends TrackerData {
+  sets: TrackerSet[]
+  done: string[]
+}
+
+export function exportTrackers(ws: Y.Doc): TrackerExport[] {
+  return listTrackers(ws).map((t) => ({ ...t, sets: trackerSets(ws, t.id), done: [...trackerDone(ws, t.id)].sort() }))
+}
+
+/** Restores trackers from a backup; returns how many were new or got sets back. */
+export function importTrackers(ws: Y.Doc, raw: unknown): number {
+  if (!Array.isArray(raw)) return 0
+  let changed = 0
+  ws.transact(() => {
+    for (const x of raw) {
+      if (!x || typeof x !== 'object') continue
+      const o = x as Record<string, unknown>
+      if (typeof o.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(o.id)) continue
+      let m = getTrackers(ws).get(o.id)
+      let touched = false
+      if (!m) {
+        const fields = readFields(o.fields)
+        createTracker(ws, { id: o.id, name: typeof o.name === 'string' ? o.name : 'Tracker', fields, now: typeof o.createdAt === 'number' ? o.createdAt : Date.now() })
+        m = getTrackers(ws).get(o.id)!
+        const g = (o.graph ?? {}) as { field?: unknown; how?: unknown }
+        if (typeof g.field === 'string' && fields.some((f) => f.id === g.field)) m.set('graph', { field: g.field, how: g.how === 'total' || g.how === 'avg' ? g.how : 'top' })
+        if (typeof o.trashedAt === 'number') m.set('trashedAt', o.trashedAt)
+        touched = true
+      }
+      const sets = nested(m, 'sets')
+      if (Array.isArray(o.sets))
+        for (const s of o.sets) {
+          const id = s && typeof s === 'object' ? (s as { id?: unknown }).id : null
+          if (typeof id !== 'string' || !id || sets.has(id)) continue
+          const set = readSet(s, id)
+          if (!set) continue
+          sets.set(id, { day: set.day, t: set.t, v: clean(set.v) })
+          touched = true
+        }
+      const done = nested(m, 'done')
+      if (Array.isArray(o.done))
+        for (const d of o.done)
+          if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !done.has(d)) {
+            done.set(d, Date.now())
+            touched = true
+          }
+      if (touched) changed++
+    }
+  })
+  return changed
+}
+
+/** For an export's noteToMarkdown: every session, marked so an import can make the block again. */
+export function trackerLinesForExport(ws: Y.Doc): (id: string) => string[] | null {
+  const lines = trackerLinesFor(ws, Infinity)
+  return (id) => {
+    const l = lines(id)
+    return l ? [`<!-- reconnotes:tracker ${id} -->`, ...l] : null
+  }
+}
+
+/**
+ * In an imported note's Markdown: each marked tracker section (the marker, its "📈 Tracker" line and
+ * its history lines) → `⟦B<n>⟧`, with a tracker block pushed onto `blocks` (only for trackers there now).
+ */
+export function trackerBlocksFromMarkdown(md: string, has: (id: string) => string | null, blocks: { type: string; attrs?: Record<string, unknown> }[]): string {
+  return md.replace(/^[ \t]*<!-- reconnotes:tracker ([A-Za-z0-9_-]{1,64}) -->[ \t]*\r?\n(?:[ \t]*📈[^\n]*(?:\r?\n|$))?(?:[ \t]*- [^\n]*(?:\r?\n|$))*/gm, (all, id: string) => {
+    const name = has(id)
+    if (name === null) return all
+    blocks.push({ type: 'tracker', attrs: { trackerId: id, name } })
+    return `\n⟦B${blocks.length - 1}⟧\n\n`
+  })
+}

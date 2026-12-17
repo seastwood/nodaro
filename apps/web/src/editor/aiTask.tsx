@@ -6,7 +6,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { Archive, ArrowLeft, Bot, CheckSquare, Cpu, CornerDownRight, Eye, ImagePlus, ListOrdered, Play, RotateCcw, Send, Square, X } from 'lucide-react'
-import { AI_ATTRS, FINISHED_FOLDER, MESSAGE_PREFIX, PUT_AWAY_MARK, YOUR_AI, newId, parseAfter, type AiStatus } from '@reconnotes/core'
+import { AI_ATTRS, ASK_PREFIX, FINISHED_FOLDER, MESSAGE_PREFIX, PUT_AWAY_MARK, YOUR_AI, newId, parseAfter, type AiStatus } from '@reconnotes/core'
 import { Popover } from '../components/Popover'
 import { refreshAiApps, useYourAi } from '../lib/aiApps'
 import { api } from '../lib/api'
@@ -83,7 +83,7 @@ function waitsOf(a: Record<string, unknown>, known: Known): Waits {
 
 const label = (a: Record<string, unknown>, now = Date.now(), waits: Waits = { open: [], elsewhere: 0 }): { text: string; cls: string; title: string } => {
   const l = baseLabel(a, now)
-  const pri = a.aiPri === 'high' || a.aiPri === 'low' ? (a.aiPri as string) : ''
+  const pri = a.aiPri === 'force' || a.aiPri === 'high' || a.aiPri === 'low' ? (a.aiPri as string) : ''
   if (l.cls === 'ready' && waits.open.length) {
     const n = waits.open.length
     return {
@@ -102,13 +102,16 @@ const baseLabel = (a: Record<string, unknown>, now = Date.now()): { text: string
   const stale = status === 'working' && typeof a.aiLease === 'number' && a.aiLease < now
   switch (status) {
     case 'ready':
+      if (a.aiAsk) return { text: 'Question for AI', cls: 'ready', title: 'Waiting for an AI to answer your question – it answers under it, and the to-do comes back to you to decide' }
       return a.aiFor === YOUR_AI
         ? { text: 'Ready for your AI', cls: 'ready', title: (a.aiNote as string | null) || 'Your AI on your server answers it in the note in a moment: one reply, no tools or commands' }
         : { text: 'Ready for AI', cls: 'ready', title: 'Waiting for an agent to pick it up: an Automation (on Claude or your own Ollama model) or an AI app' }
     case 'working':
       return stale
         ? { text: 'Ready for AI', cls: 'ready', title: `${by} stopped working on it – it can be picked up again` }
-        : { text: `${by} working`, cls: 'working', title: (a.aiNote as string | null) ?? `${by} is working on it` }
+        : a.aiAsk
+          ? { text: `${by} answering`, cls: 'working', title: (a.aiNote as string | null) ?? `${by} is answering your question` }
+          : { text: `${by} working`, cls: 'working', title: (a.aiNote as string | null) ?? `${by} is working on it` }
     case 'done':
       return { text: `Done · ${by}`, cls: 'done', title: `Done by ${by}` }
     case 'dropped':
@@ -215,6 +218,16 @@ function pills(doc: PMNode): DecorationSet {
             key: `ai-chat:${a.aiId}:${mode}:${by(a)}`,
           }),
         )
+    } else if (first?.isTextblock && askable(a, first.textContent.trim())) {
+      // a decision an AI filed for you: ask about it before deciding
+      decos.push(
+        Decoration.widget(pos + node.nodeSize - 1, () => chatBox(a.aiId as string, 'ask', 'AI'), {
+          side: -1,
+          ignoreSelection: true,
+          stopEvent: () => true,
+          key: `ai-chat:${a.aiId}:ask`,
+        }),
+      )
     }
     return true
   })
@@ -264,7 +277,7 @@ function followRun(b: HTMLElement & { stopFollowing?: () => void }, aiId: string
   }
 }
 
-type ChatMode = 'answer' | 'message' | 'reply'
+type ChatMode = 'answer' | 'message' | 'reply' | 'ask'
 
 /** What the box under an AI's to-do does: answer its question, tell it more while it works, or follow up. */
 function chatMode(a: Record<string, unknown>, cls: string): ChatMode | null {
@@ -308,7 +321,8 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
   const input = document.createElement('textarea')
   input.rows = 1
   input.enterKeyHint = 'send'
-  input.placeholder = mode === 'answer' ? `Answer ${who}…` : mode === 'message' ? `Message ${who} while it works…` : `Follow up with ${who}…`
+  input.placeholder =
+    mode === 'answer' ? `Answer ${who}…` : mode === 'message' ? `Message ${who} while it works…` : mode === 'ask' ? 'Ask a question about this before deciding…' : `Follow up with ${who}…`
   input.setAttribute('aria-label', input.placeholder.replace('…', ''))
   input.value = drafts.get(aiId) ?? ''
   const pic = document.createElement('button')
@@ -320,7 +334,14 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
   const go = document.createElement('button')
   go.type = 'button'
   go.className = 'ai-chat-send'
-  go.title = mode === 'answer' ? 'Send your answer' : mode === 'message' ? `Send – ${who} reads it before it finishes` : 'Send – it becomes a new to-do under this one, Ready for AI'
+  go.title =
+    mode === 'answer'
+      ? 'Send your answer'
+      : mode === 'message'
+        ? `Send – ${who} reads it before it finishes`
+        : mode === 'ask'
+          ? 'Send – an AI answers under it, and it stays yours to decide'
+          : 'Send – it becomes a new to-do under this one, Ready for AI'
   go.setAttribute('aria-label', go.title)
   go.innerHTML = ICON_SEND
   const sync = () => {
@@ -349,7 +370,7 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
   input.addEventListener('blur', () => {
     if (chatFocus === aiId) chatFocus = null
     // a follow-up box left empty folds back to its button
-    if (mode === 'reply' && !input.value.trim())
+    if ((mode === 'reply' || mode === 'ask') && !input.value.trim())
       setTimeout(() => {
         if (document.activeElement !== input && !input.value.trim()) (chatOpened.delete(aiId), row.classList.remove('opened'))
       }, 150)
@@ -391,12 +412,15 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
   go.addEventListener('click', (e) => (e.preventDefault(), submit()))
   box.append(input, pic, go, picker)
 
-  if (mode === 'reply') {
+  if (mode === 'reply' || mode === 'ask') {
     const open = document.createElement('button')
     open.type = 'button'
     open.className = 'ai-chat-open'
-    open.innerHTML = `${ICON_REPLY}<span>Follow up</span>`
-    open.title = `Reply to ${who}: your follow-up becomes a new to-do under this one`
+    open.innerHTML = mode === 'ask' ? `${ICON_ASK}<span>Ask about this</span>` : `${ICON_REPLY}<span>Follow up</span>`
+    open.title =
+      mode === 'ask'
+        ? 'Ask an AI about this before you decide: it answers under it, and the to-do stays yours (not handed to AI)'
+        : `Reply to ${who}: your follow-up becomes a new to-do under this one`
     open.addEventListener('mousedown', (e) => e.preventDefault())
     open.addEventListener('click', (e) => {
       e.preventDefault()
@@ -420,6 +444,7 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
 const svg = (d: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 const ICON_SEND = svg('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>')
 const ICON_IMAGE = svg('<path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/>')
+const ICON_ASK = svg('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>')
 const ICON_REPLY = svg('<path d="M15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>')
 
 function pillPlugin() {
@@ -437,7 +462,7 @@ function pillPlugin() {
  * The lines under an AI's to-do (its ✅ result, ❓ question, 🚫 reason, your 💬 answers) can run long: each shows two
  * lines, and opens in full when you tap it or put the cursor in it (a read-only note: a tap opens and closes it).
  */
-const REPLY = /^(✅|❓|💬|🚫|↩)/
+const REPLY = /^(✅|❓|💬|🚫|↩|❔|💡)/
 const repliesKey = new PluginKey<{ opened: Set<string>; decos: DecorationSet }>('aiReplies')
 
 function replies(doc: PMNode, sel: { from: number; to: number }, opened: Set<string>): DecorationSet {
@@ -608,6 +633,8 @@ const readyAgain = (attrs: Record<string, unknown>) => ({
   aiLease: null,
   aiKey: null,
   aiNote: null,
+  // handed to AI to do (not only asked about)
+  aiAsk: null,
   checked: false,
 })
 
@@ -615,6 +642,17 @@ const readyAgain = (attrs: Record<string, unknown>) => ({
 const questionOf = (editor: Editor, aiId: string) => lastLine(editor, aiId, /^❓\s*/)
 /** The AI's last reply on this item (✅ done, 🚫 dropped). */
 const replyOf = (editor: Editor, aiId: string) => lastLine(editor, aiId, /^(✅|🚫)\s*/)
+
+/** The item's own line. */
+function itemTextOf(editor: Editor, aiId: string): string {
+  let t = ''
+  editor.state.doc.descendants((n) => {
+    if (t) return false
+    if (n.type.name === 'taskItem' && n.attrs.aiId === aiId) t = n.firstChild?.textContent.trim() ?? ''
+    return !t
+  })
+  return t
+}
 
 function lastLine(editor: Editor, aiId: string, re: RegExp): string {
   let q = ''
@@ -644,7 +682,8 @@ function answerItem(editor: Editor, aiId: string, answer: string, pictures: PMNo
   const node = state.doc.nodeAt(found)!
   const para = state.schema.nodes.paragraph.create(null, [state.schema.text('💬 Answer: '), ...lines(state.schema, answer || '(the pictures below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
-  tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs) })
+  // an AI asking back about your question: still only a question
+  tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiAsk: node.attrs.aiAsk ?? null })
   editor.view.dispatch(tr)
 }
 
@@ -662,6 +701,29 @@ function messageItem(editor: Editor, aiId: string, text: string, pictures: PMNod
   const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${MESSAGE_PREFIX} `), ...lines(state.schema, text || '(the pictures below)')])
   editor.view.dispatch(state.tr.insert(found + node.nodeSize - 1, [para, ...pictures]))
 }
+
+/**
+ * Ask about a to-do before deciding on it (one an AI filed for you, "Decide: …"): a ❔ Question line under it, and
+ * it's Ready for AI as a question only (aiAsk). The AI answers under it and hands it back, not ticked (see ASK_PREFIX).
+ */
+function askItem(editor: Editor, aiId: string, question: string, pictures: PMNode[] = []) {
+  const { state } = editor
+  let found = -1
+  state.doc.descendants((n, pos) => {
+    if (found >= 0) return false
+    if (n.type.name === 'taskItem' && n.attrs.aiId === aiId) found = pos
+    return true
+  })
+  if (found < 0) return
+  const node = state.doc.nodeAt(found)!
+  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${ASK_PREFIX} `), ...lines(state.schema, question || '(the pictures below)')])
+  const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
+  tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiAsk: '1', aiFor: node.attrs.aiFor ?? null })
+  editor.view.dispatch(tr)
+}
+
+/** A to-do you can ask an AI about before deciding: one an AI filed for you, or a "Decide: …" one, not handed to AI or ticked. */
+const askable = (a: Record<string, unknown>, text: string) => !a.aiStatus && Boolean(a.aiId) && !a.checked && (Boolean(a.aiFrom) || /^decide\b/i.test(text))
 
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t)
 
@@ -848,7 +910,7 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
       })
       if (!a) return
       if (c.dialog) {
-        const question = c.mode === 'answer' ? questionOf(editor, c.aiId) : c.mode === 'reply' ? replyOf(editor, c.aiId) : ''
+        const question = c.mode === 'answer' ? questionOf(editor, c.aiId) : c.mode === 'reply' ? replyOf(editor, c.aiId) : c.mode === 'ask' ? itemTextOf(editor, c.aiId) : ''
         setAnswering({ aiId: c.aiId, question, by: by(a), mode: c.mode, text: c.text, files: c.files })
       } else void sendChat(editor, c.aiId, c.mode, by(a), c.text)
     }
@@ -880,7 +942,7 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
   const a = attrs as Record<string, unknown>
   const waits = waitsOf(a, knownItems(editor.state.doc))
   const l = label(a, Date.now(), waits)
-  const pri = a.aiPri === 'high' || a.aiPri === 'low' ? (a.aiPri as 'high' | 'low') : null
+  const pri = a.aiPri === 'force' || a.aiPri === 'high' || a.aiPri === 'low' ? (a.aiPri as 'force' | 'high' | 'low') : null
   const status = a.aiStatus as AiStatus
   const close = () => setOpen(null)
   const editable = editor.isEditable
@@ -901,17 +963,31 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
       <Popover anchorRef={anchor} align="left" onClose={close} keepFocus>
         {ordering ? (
           <>
-            <button onClick={() => setOrdering(false)}>
+            <button data-keep-open onClick={() => setOrdering(false)}>
               <ArrowLeft size={16} /> Back
             </button>
-            <div className="menu-label">Priority (agents take high first, low last)</div>
+            <div className="menu-label">Priority (agents take Force first, then High; Low last)</div>
             <div className="ai-order-pri" role="radiogroup" aria-label="Priority">
-              {([['high', 'High'], [null, 'Normal'], ['low', 'Low']] as const).map(([v, name]) => (
-                <button key={name} role="radio" aria-checked={pri === v} className={pri === v ? 'on' : ''} onClick={() => (patchItem(editor, open.aiId, { aiPri: v }), redraw((x) => x + 1))}>
+              {([['force', 'Force'], ['high', 'High'], [null, 'Normal'], ['low', 'Low']] as const).map(([v, name]) => (
+                <button
+                  key={name}
+                  data-keep-open
+                  role="radio"
+                  aria-checked={pri === v}
+                  className={pri === v ? 'on' : ''}
+                  title={v === 'force' ? 'Ahead of everything, and started right away' : undefined}
+                  onClick={() => {
+                    patchItem(editor, open.aiId, { aiPri: v })
+                    redraw((x) => x + 1)
+                    // forced: start an automation for it now (your AI's server puts it first in its queue itself)
+                    if (v === 'force' && pri !== 'force' && a.aiFor !== YOUR_AI && l.cls === 'ready') void startNow()
+                  }}
+                >
                   {name}
                 </button>
               ))}
             </div>
+            {pri === 'force' && waits.open.length > 0 && <div className="menu-label">It still waits for the to-dos it comes after below.</div>}
             <div className="menu-label">Comes after (no agent starts it before these are ticked or done)</div>
             {(() => {
               const choices = orderChoices(editor, open.aiId)
@@ -919,6 +995,7 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
               return choices.map((c) => (
                 <button
                   key={c.pos}
+                  data-keep-open
                   role="menuitemcheckbox"
                   aria-checked={c.chosen}
                   disabled={c.loops && !c.chosen}
@@ -995,7 +1072,7 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
           </button>
         )}
         {editable && status !== 'done' && status !== 'dropped' && (
-          <button onClick={() => setOrdering(true)}>
+          <button data-keep-open onClick={() => setOrdering(true)}>
             <ListOrdered size={16} /> Priority and order…{pri || afterOf(a).length ? <span className="menu-hint">{[pri && `${pri}`, afterOf(a).length && `after ${afterOf(a).length}`].filter(Boolean).join(' · ')}</span> : null}
           </button>
         )}
@@ -1017,6 +1094,9 @@ async function sendChat(editor: Editor, aiId: string, mode: ChatMode, who: strin
   if (mode === 'answer') {
     answerItem(editor, aiId, text, pictures)
     showToast(`Answer sent – the to-do is Ready for AI again, for ${who} to pick up`)
+  } else if (mode === 'ask') {
+    askItem(editor, aiId, text, pictures)
+    showActionToast('Question sent – an AI answers under it, and it stays yours to decide', 'Start now', () => void startNow())
   } else if (mode === 'message') {
     messageItem(editor, aiId, text, pictures)
     showToast(`Sent – ${who} reads it before it finishes`)
@@ -1068,6 +1148,7 @@ function AnswerDialog({
 }) {
   const reply = mode === 'reply'
   const message = mode === 'message'
+  const ask = mode === 'ask'
   const [text, setText] = useState(startText)
   const [pics, setPics] = useState<{ file: File; url: string }[]>(() => startFiles.map((file) => ({ file, url: URL.createObjectURL(file) })))
   const [sending, setSending] = useState(false)
@@ -1082,7 +1163,7 @@ function AnswerDialog({
       <form
         className="dialog ai-answer"
         role="dialog"
-        aria-label={reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by}’s question`}
+        aria-label={ask ? 'Ask about this to-do' : reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by}’s question`}
         onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
         onDragOver={(e) => e.preventDefault()}
@@ -1102,7 +1183,7 @@ function AnswerDialog({
           }
         }}
       >
-        <h2>{reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by} asks`}</h2>
+        <h2>{ask ? 'Ask about this' : reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by} asks`}</h2>
         {question && <p className="ai-answer-q">{question}</p>}
         <textarea
           value={text}
@@ -1117,8 +1198,8 @@ function AnswerDialog({
           }}
           rows={6}
           wrap="soft"
-          placeholder={reply ? 'What should happen next…' : message ? 'Something to add or clarify… (you can paste a picture too)' : 'Your answer… (you can paste a picture too)'}
-          aria-label={reply ? 'Your follow-up' : message ? 'Your message' : 'Your answer'}
+          placeholder={ask ? 'Your question… (you can paste a picture too)' : reply ? 'What should happen next…' : message ? 'Something to add or clarify… (you can paste a picture too)' : 'Your answer… (you can paste a picture too)'}
+          aria-label={ask ? 'Your question' : reply ? 'Your follow-up' : message ? 'Your message' : 'Your answer'}
           autoFocus
         />
         {pics.length > 0 && (
@@ -1156,7 +1237,9 @@ function AnswerDialog({
           />
         </div>
         <p className="hint">
-          {reply
+          {ask
+            ? 'Your question goes under the to-do, and an AI answers it there. The to-do stays yours: ask more, hand it to AI, or tick it when you’ve decided.'
+            : reply
             ? `Your follow-up becomes a new to-do right under this one, Ready for AI, with a line saying what it follows up – so ${by} picks it up knowing what it replied.`
             : message
               ? `Your message goes under the to-do. ${by} is shown it at its next step, and before it can finish.`

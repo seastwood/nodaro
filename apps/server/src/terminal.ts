@@ -8,6 +8,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { Config } from './config'
 import type { Caller } from './devices'
 import { log } from './log'
+import { sshProblem, type SshTarget } from './userSsh'
 
 /**
  * A terminal on the server, in the app
@@ -126,6 +127,8 @@ interface Ticket {
   /** run this (a project's tmux session) instead of a plain login shell */
   command: string | null
   label: string | null
+  /** another machine's (a project there): none, the server itself */
+  target: SshTarget | null
 }
 
 export class Terminal {
@@ -234,14 +237,16 @@ export class Terminal {
   }
 
   /** A ticket to open one session within 30 seconds: with the password, or an unlock. `command`: what to run instead of a login shell. */
-  open(req: http.IncomingMessage, caller: Caller | undefined, cred: { password?: string; unlock?: string }, command: string | null = null, label: string | null = null): string {
+  open(req: http.IncomingMessage, caller: Caller | undefined, cred: { password?: string; unlock?: string }, command: string | null = null, label: string | null = null, target: (() => SshTarget) | null = null): string {
     const who = this.gate(req, caller, cred)
+    // only with a command (a project's tab): a plain shell on another machine isn't offered
+    const there = command && target ? target() : null
     // say so now, while the app can still show it (a refused WebSocket only says it closed)
     if (this.sessions.size >= MAX_SESSIONS) throw new TerminalError(429, `${MAX_SESSIONS} terminal tabs are already open on your devices. Close some (on this device or another one) and try again.`)
     const now = Date.now()
     for (const [t, v] of this.tickets) if (v.at < now - TICKET_MS) this.tickets.delete(t)
     const ticket = crypto.randomBytes(24).toString('base64url')
-    this.tickets.set(ticket, { at: now, ...who, command, label })
+    this.tickets.set(ticket, { at: now, ...who, command, label, target: there })
     return ticket
   }
 
@@ -354,7 +359,8 @@ export class Terminal {
   private run(ws: WebSocket, t: Ticket, cols: number, rows: number) {
     this.sessions.add(ws)
     const entry = this.record({ at: Date.now(), device: t.device, ip: t.ip, ended: null, error: null })
-    log.info(`terminal: opened by ${t.device} (${t.ip}) as ${this.config.terminalUser}${t.label ? ` – ${t.label}` : ''}`)
+    const user = t.target?.username ?? this.config.terminalUser
+    log.info(`terminal: opened by ${t.device} (${t.ip}) as ${user}${t.target ? ` on ${t.target.label ?? t.target.host}` : ''}${t.label ? ` – ${t.label}` : ''}`)
     if (!t.command) this.onOpen?.(t.device)
     const ssh = new Client()
     let shell: ClientChannel | null = null
@@ -372,7 +378,7 @@ export class Terminal {
       ws.close()
       ssh.end()
     }
-    const pinned = keyBlob(this.read(this.paths.hostKey) ?? '')
+    const pinned = t.target ? t.target.hostKey : keyBlob(this.read(this.paths.hostKey) ?? '')
     ssh
       .on('ready', () => {
         const started = (err: Error | undefined, stream: ClientChannel) => {
@@ -385,18 +391,20 @@ export class Terminal {
             if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'exit' }))
             end(null)
           })
-          if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'ready', user: this.config.terminalUser }))
+          if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'ready', user }))
         }
         const pty = { term: 'xterm-256color', cols, rows }
         if (t.command) ssh.exec(t.command, { pty }, started)
         else ssh.shell(pty, started)
       })
-      .on('error', (err) => end(/authentication/i.test(err.message) ? `the server couldn’t log in as ${this.config.terminalUser} – run terminal-setup again` : err.message))
+      .on('error', (err) =>
+        end(t.target ? sshProblem(t.target.label ?? t.target.host, err) : /authentication/i.test(err.message) ? `the server couldn’t log in as ${this.config.terminalUser} – run terminal-setup again` : err.message),
+      )
       .connect({
-        host: this.config.terminalHost,
-        port: this.config.terminalPort,
-        username: this.config.terminalUser!,
-        privateKey: fs.readFileSync(this.paths.key),
+        host: t.target?.host ?? this.config.terminalHost,
+        port: t.target?.port ?? this.config.terminalPort,
+        username: t.target?.username ?? this.config.terminalUser!,
+        privateKey: t.target?.privateKey ?? fs.readFileSync(this.paths.key),
         readyTimeout: 10_000,
         // the key type setup pinned
         algorithms: { serverHostKey: ['ssh-ed25519'] },

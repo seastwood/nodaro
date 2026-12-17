@@ -39,8 +39,9 @@ import { serveShare } from './shareServer'
 import { AgentKeys, KEY_PERMISSIONS } from './agentKeys'
 import { BUILD, UpdateCheck } from './updates'
 import { Terminal, TerminalError } from './terminal'
-import { UserSsh, sh } from './userSsh'
+import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
+import { MachineError, Machines } from './machines'
 import { GithubLoginFlow } from './githubLogin'
 import { checkWorkspace } from './workspaceCheck'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
@@ -134,7 +135,10 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const userSsh = new UserSsh(config)
   const localHost = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host
   const githubLogin = new GithubLoginFlow(userSsh)
-  const projects: Projects = new Projects({ store, sync, keys: agentKeys, ssh: userSsh, mcpUrl: `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${config.port}/mcp` })
+  // other computers projects can be on (machines.ts): logged in to over SSH, with a notes tunnel back here
+  const machines: Machines = new Machines({ store, dataDir: config.dataDir, localPort: config.port, localHost, inUse: () => projects.machinesInUse() })
+  const projects: Projects = new Projects({ store, sync, keys: agentKeys, ssh: userSsh, machines, mcpUrl: `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${config.port}/mcp` })
+  machines.start()
   // your own AI for Claude Code: Ollama (0.14+) speaks the API Claude Code uses, so Claude Code runs on your models
   const engines = (): Engine[] =>
     ai.agents
@@ -218,7 +222,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const b = (await readJson(req)) as { password?: string; unlock?: string; project?: string; session?: string }
     const unlock = String(req.headers['x-terminal-unlock'] ?? b.unlock ?? '')
     const tab = b.project ? projects.terminalCommand(String(b.project), b.session) : null
-    json(res, 200, { ticket: terminal.open(req, callers.get(req), unlock ? { unlock } : { password: String(b.password ?? '') }, tab?.command ?? null, tab?.name ?? null), session: tab?.name ?? null })
+    const target = tab?.machineId ? () => machines.targetFor(tab.machineId!) : null
+    json(res, 200, { ticket: terminal.open(req, callers.get(req), unlock ? { unlock } : { password: String(b.password ?? '') }, tab?.command ?? null, tab?.name ?? null, target), session: tab?.name ?? null })
   })
   route('POST', '/api/terminal/unlock', async (req, res) => {
     const b = await readJson<{ password?: string; remember?: boolean }>(req)
@@ -245,12 +250,60 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', '/api/projects', async (req, res) => {
     unlocked(req)
     await projects.fileOldFolders()
-    json(res, 200, { projects: projects.list(), user: terminal.user, tmux: await projects.hasTmux(), engines: engines().map((e) => ({ id: e.id, name: e.name, model: e.model, command: `${engineEnv(e)}claude --model ${sh(e.model)}` })), ...(await projects.suggestions()) })
+    json(res, 200, {
+      projects: projects.list(),
+      user: terminal.user,
+      tmux: await projects.hasTmux(),
+      engines: engines().map((e) => ({ id: e.id, name: e.name, model: e.model, command: `${engineEnv(e)}claude --model ${sh(e.model)}` })),
+      machines: machines.view().machines.map((m) => ({ id: m.id, name: m.name, host: m.host, user: m.user, ready: Boolean(m.hostKey), online: m.status.online, error: m.status.error })),
+      ...(await projects.suggestions()),
+    })
+  })
+  // folders in ~/projects on another machine, to offer when making a project there
+  route('GET', `/api/machines/${ID}/suggestions`, async (req, res, [id]) => {
+    unlocked(req)
+    json(res, 200, await projects.suggestions(id))
+  })
+  // --- machines: other computers projects can be on (machines.ts), behind the terminal's unlock too
+  route('GET', '/api/machines', (req, res) => {
+    unlocked(req)
+    json(res, 200, machines.view())
+  })
+  route('POST', '/api/machines', async (req, res) => {
+    unlocked(req)
+    json(res, 201, { machine: machines.add(await readJson(req)) })
+  })
+  route('PATCH', `/api/machines/${ID}`, async (req, res, [id]) => {
+    unlocked(req)
+    json(res, 200, { machine: machines.update(id, await readJson(req)) })
+  })
+  route('DELETE', `/api/machines/${ID}`, (req, res, [id]) => {
+    unlocked(req)
+    machines.remove(id)
+    json(res, 200, { ok: true })
+  })
+  // its host key's fingerprint as it answers now, to compare and confirm
+  route('POST', `/api/machines/${ID}/scan`, async (req, res, [id]) => {
+    unlocked(req)
+    json(res, 200, await machines.scan(id))
+  })
+  route('POST', `/api/machines/${ID}/trust`, async (req, res, [id]) => {
+    unlocked(req)
+    const b = await readJson<{ fingerprint?: string }>(req)
+    json(res, 200, { machine: await machines.trust(id, String(b.fingerprint ?? '')) })
+  })
+  // log in and see what's there (tmux, git, claude, gh) and whether the notes tunnel is open
+  route('POST', `/api/machines/${ID}/check`, async (req, res, [id]) => {
+    unlocked(req)
+    json(res, 200, await machines.check(id))
   })
   route('POST', '/api/projects', async (req, res) => {
     unlocked(req)
-    const b = await readJson<{ name?: string; dir?: string; clone?: string; folderId?: string | null }>(req)
-    json(res, 201, await projects.create(b))
+    const b = await readJson<{ name?: string; dir?: string; clone?: string; folderId?: string | null; machineId?: string | null }>(req)
+    const made = await projects.create(b)
+    // a project on a machine: its connection (and notes tunnel) is kept open from now on
+    if (made.project.machineId) void machines.tick()
+    json(res, 201, made)
   })
   route('PATCH', `/api/projects/${ID}`, async (req, res, [id]) => {
     unlocked(req)
@@ -301,7 +354,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     unlocked(req)
     projects.get(id)
     const b = await readJson<{ name?: string; email?: string }>(req)
-    json(res, 200, { said: await projects.setIdentity(String(b.name ?? '').slice(0, 200), String(b.email ?? '').slice(0, 200)) })
+    json(res, 200, { said: await projects.setIdentity(String(b.name ?? '').slice(0, 200), String(b.email ?? '').slice(0, 200), projects.get(id)) })
   })
   // Connect GitHub in the app: a one-time code to enter at github.com/login/device, then gh is signed in as the terminal's user (githubLogin.ts)
   route('GET', '/api/github/login', async (req, res) => {
@@ -815,6 +868,49 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       { kind: action, title, noteId: noteId ?? null, input: action === 'clean' ? { text: markdown } : { noteId }, device: deviceName(req) },
       () => ai.noteAction(action, markdown),
       (r) => ({ result: { text: r.text.slice(0, 1500) }, agent: r.agent }),
+    )
+    json(res, 200, result)
+  })
+
+  /**
+   * Flash cards from your AI (web: editor/flashcards.tsx): about a topic, from a note, or from a
+   * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
+   */
+  route('POST', '/api/ai/flashcards', async (req, res) => {
+    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown }>(req)
+    const topic = String(b.topic ?? '').trim().slice(0, 500)
+    const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
+    const unlocked = Array.isArray(b.unlocked) ? b.unlocked.map(String) : []
+    const meta = sync.noteMeta()
+    let source = ''
+    let from = ''
+    const add = (id: string) => {
+      const doc = sync.getDoc(noteDocName(id))
+      if (!doc) return
+      const md = noteToMarkdown(doc).trim()
+      if (md) source += `\n\n# ${meta.get(id)?.title || 'Untitled'}\n\n${md}`
+    }
+    if (b.noteId) {
+      if (!/^[a-z0-9]{8,64}$/.test(b.noteId) || !meta.has(b.noteId)) throw new HttpError(404, 'note not found')
+      add(b.noteId)
+      from = meta.get(b.noteId)?.title || 'Untitled'
+    } else if (b.folderId) {
+      if (!/^[a-z0-9]{8,64}$/.test(b.folderId)) throw new HttpError(400, 'bad folder')
+      const keep = noteFilter(sync, { folders: [b.folderId], unlocked })
+      const ids = [...meta.entries()].filter(([id]) => keep(id)).sort((x, y) => (y[1].updatedAt ?? 0) - (x[1].updatedAt ?? 0)).map(([id]) => id)
+      for (const id of ids) {
+        if (source.length > 60_000) break
+        add(id)
+      }
+      from = 'a folder'
+    }
+    if ((b.noteId || b.folderId) && !source.trim()) throw new HttpError(400, 'There is no text in those notes to make cards from.')
+    if (!source && !topic) throw new HttpError(400, 'Say what the cards should be about.')
+    const avoid = Array.isArray(b.avoid) ? b.avoid.map((f) => String(f)).filter(Boolean) : []
+    const result = await jobs.run(
+      { kind: 'flashcards', title: topic || from || 'Flash cards', noteId: b.noteId ?? null, input: { topic, noteId: b.noteId, folderId: b.folderId, count }, device: deviceName(req) },
+      () => ai.makeFlashcards({ topic, source: source.trim(), count, avoid }),
+      (r) => ({ result: { cards: r.cards.length }, agent: r.agent }),
     )
     json(res, 200, result)
   })
@@ -1652,7 +1748,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       throw new HttpError(404, 'not found')
     } catch (err) {
       const status =
-        err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError
+        err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError || err instanceof MachineError || err instanceof SshError
           ? err.status
           : err instanceof AgentValidationError
             ? 400
@@ -1702,6 +1798,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     automations.stop()
     models3d.sculta.stop()
     userSsh.close()
+    machines.close()
     server.closeAllConnections()
     secure?.closeAllConnections()
   }

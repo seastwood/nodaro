@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Automations, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, takeUsage } from '../src/automations'
+import { Automations, DEFAULT_PROMPT, aboutTodos, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, takeUsage } from '../src/automations'
 import { recentMemory } from '../src/projects'
 
 function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>) {
@@ -191,7 +191,7 @@ describe('automations', () => {
 
   it('runs on a timer, and not at all when switched off', async () => {
     const { a, commands } = make()
-    const x = a.create({ projectId: 'p1', onReady: false, everyMinutes: 30 })
+    const x = a.create({ projectId: 'p1', prompt: 'Update the dependencies and run the tests', onReady: false, everyMinutes: 30 })
     await a.tick(Date.now())
     await settle()
     expect(commands).toHaveLength(1)
@@ -202,6 +202,24 @@ describe('automations', () => {
     await a.tick(Date.now() + 60 * 60_000)
     await settle()
     expect(commands).toHaveLength(1)
+  })
+
+  it('on a timer, starts a to-do prompt only when something is Ready for AI (no tokens spent on nothing)', async () => {
+    const { a, commands, setReady } = make()
+    a.create({ projectId: 'p1', onReady: false, everyMinutes: 30 })
+    await a.tick(Date.now())
+    await settle()
+    expect(commands).toHaveLength(0)
+    setReady(['n1:t1'])
+    await a.tick(Date.now())
+    await settle()
+    expect(commands).toHaveLength(1)
+  })
+
+  it('tells a to-do prompt from others', () => {
+    expect(aboutTodos(DEFAULT_PROMPT)).toBe(true)
+    expect(aboutTodos('Do the to-dos marked ready for AI')).toBe(true)
+    expect(aboutTodos('Update the dependencies and run the tests')).toBe(false)
   })
 
   it('needs a when, and keeps timers to 5 minutes or more', () => {

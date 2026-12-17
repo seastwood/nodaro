@@ -1,4 +1,5 @@
-import { apiUrl, authHeaders } from './settings'
+import { apiUrl, authHeaders, isSyncConfigured } from './settings'
+import { exactCopyIn, importLocal, readZip, restoreExact } from './importLocal'
 
 export interface ImportOutcome {
   notes: number
@@ -14,8 +15,33 @@ export interface ImportOutcome {
  */
 export async function importFiles(files: File[], folderId: string | null = null): Promise<ImportOutcome> {
   const out: ImportOutcome = { notes: 0, noteIds: [], skipped: [], errors: [] }
+  // no server: Markdown and zips are read here (a backup from iCloud Drive, say); other documents are kept as files
+  if (!isSyncConfigured()) {
+    for (const f of files) {
+      try {
+        const r = await importLocal([f], folderId)
+        out.notes += r.notes
+        out.noteIds.push(...r.noteIds)
+        out.skipped.push(...r.skipped)
+      } catch (e) {
+        out.errors.push(`${f.name}: ${(e as Error).message}`)
+      }
+    }
+    return out
+  }
   for (const f of files) {
     try {
+      // a Reconnotes backup is restored exactly, here (it syncs up from here): what moving from the
+      // app on its own to a server is
+      if (/\.zip$/i.test(f.name) || f.type === 'application/zip') {
+        const entries = await readZip(f).catch(() => null)
+        if (entries && exactCopyIn(entries) !== null) {
+          const ids = await restoreExact(entries)
+          out.notes += ids.length
+          out.noteIds.push(...ids)
+          continue
+        }
+      }
       const res = await fetch(apiUrl(`/api/import${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ''}`), {
         method: 'POST',
         headers: { ...authHeaders(), 'Content-Type': f.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) },
@@ -39,7 +65,7 @@ export function importSummary(r: ImportOutcome): string {
     [
       r.notes ? `✅ Imported ${r.notes} note${r.notes === 1 ? '' : 's'}.` : '',
       r.skipped.length
-        ? `⚠️ Kept as file${r.skipped.length === 1 ? '' : 's'} (couldn’t be read as a note): ${r.skipped.join(', ')}. Installing LibreOffice on your Reconnotes server lets it read older Office files and Pages, Numbers and Keynote.`
+        ? `⚠️ Kept as file${r.skipped.length === 1 ? '' : 's'} (couldn’t be read as a note): ${r.skipped.join(', ')}. ${isSyncConfigured() ? 'Installing LibreOffice on your Reconnotes server lets it read older Office files and Pages, Numbers and Keynote.' : 'Reading documents (Word, PDF…) as notes needs a Reconnotes server; Markdown and zips of it are read on this device.'}`
         : '',
       ...r.errors.map((e) => `❌ ${e}`),
     ]

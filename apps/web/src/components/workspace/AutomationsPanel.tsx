@@ -346,6 +346,7 @@ function Editor({
             ))}
           </select>
         </label>
+        {timer && /\b(list_tasks|claim_task|complete_task)\b|ready for ai/i.test(a.prompt ?? '') && <p className="hint">On the timer it starts only when a to-do is Ready for AI, so a look that finds nothing costs no tokens.</p>}
       </fieldset>
       <label>
         Which AI

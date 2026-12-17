@@ -19,7 +19,7 @@ describe('the task graph on to-dos', () => {
     expect(fullRef('other001:abc123def', 'note0001')).toBe('other001:abc123def')
     expect(storedRef('note0001:abc123def', 'note0001')).toBe('abc123def')
     expect(storedRef('other001:abc123def', 'note0001')).toBe('other001:abc123def')
-    expect([priorityRank('low'), priorityRank(null), priorityRank('high')]).toEqual([2, 1, 0])
+    expect([priorityRank('low'), priorityRank(null), priorityRank('high'), priorityRank('force')]).toEqual([2, 1, 0, -1])
   })
 
   it('finds every to-do with an id – the user’s own ones too – and what it comes after', () => {

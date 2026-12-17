@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { getContent, getTranscripts } from './schema'
+import { readCards } from './flashcards'
 
 /**
  * Block-level node names; a newline is emitted after each so extracted text
@@ -123,6 +124,19 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
         }
         for (const f of new Set(files)) if (typeof f === 'string' && f) attachments.push(f)
         const t = node.getAttribute('title') as string | undefined
+        if (t) cur += (cur ? ' ' : '') + t
+        return
+      }
+      if (name === 'flashcards') {
+        // a flash card deck: found by its title and its cards
+        const t = node.getAttribute('title') as string | undefined
+        const cards = readCards(node.getAttribute('cards'))
+        cur = [cur, t, ...cards.map((c) => `${c.front} ${c.back}`)].filter(Boolean).join(' ')
+        return
+      }
+      if (name === 'tracker') {
+        // a tracker: found by its name
+        const t = node.getAttribute('name') as string | undefined
         if (t) cur += (cur ? ' ' : '') + t
         return
       }

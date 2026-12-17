@@ -35,6 +35,7 @@ import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { Ai, compileMarker, isAiImage, keepCompileExtras, renderDrawingPng, type CompilePart } from './ai'
 import { askGeneral, askNotes, noteContext } from './ask'
+import { addTodo, chooseRoute, handToModel3d } from './askTools'
 import { makeOverview, needsOverview } from './overview'
 import { tidyNote } from './tidy'
 import { recipeFromPhotos } from './photoRecipe'
@@ -90,6 +91,7 @@ export const JOB_KINDS: Record<string, string> = {
   'mcp-ai': 'An AI app asked your AI',
   overview: 'Overview of a long note (for Ask)',
   model3d: '3D model',
+  flashcards: 'Flash cards',
 }
 
 type Parent = Y.XmlFragment | Y.XmlElement
@@ -606,10 +608,24 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
       saveTurn(store, job.id, job.input, { question: String(job.input.question ?? ''), answer: e.answer, sources: [], edit: { job: job.id, changed: e.changed, changes }, at: Date.now() })
       return { result: { answer: e.answer, sources: [], question: String(job.input.question ?? ''), edit: { changed: e.changed, changes }, noteId: e.noteId }, agent: e.agent }
     }
+    // a command ("/3d …", "/todo …") or a request the AI picks a tool for (see askTools.ts): done, not answered
+    const scope = scopeFromInput(job.input)
+    const route = await chooseRoute(ai, question, { noteChat: scope.notes?.length === 1 && !scope.folders?.length, history: historyFromInput(job.input.history) })
+    if (route.kind === 'model3d') {
+      // made by a job of its own in this chat (it keeps the turn); this question only hands it on
+      const handedTo = handToModel3d(jobs, job, route.request, historyFromInput(job.input.history))
+      return { result: { handedTo, question: String(job.input.question ?? '') } }
+    }
+    if (route.kind === 'todo') {
+      const title = await addTodo(store, sync, scope.notes![0], route.text)
+      const answer = `Added the to-do “${route.text}” to the end of “${title}”.`
+      saveTurn(store, job.id, job.input, { question: String(job.input.question ?? ''), answer, sources: [], at: Date.now() })
+      return { result: { answer, sources: [], question: String(job.input.question ?? ''), todo: { noteId: scope.notes![0], text: route.text } }, ...(route.by === 'command' ? {} : { agent: route.by }) }
+    }
     const r: Awaited<ReturnType<typeof askNotes>> & { general?: boolean } =
       job.input.mode === 'general'
-        ? await askGeneral(ai, question, when, historyFromInput(job.input.history), generalAbout(job.input, question))
-        : await askNotes(store, sync, ai, question, sync.meaning, when, scopeFromInput(job.input), historyFromInput(job.input.history))
+        ? await askGeneral(ai, route.question, when, historyFromInput(job.input.history), generalAbout(job.input, route.question))
+        : await askNotes(store, sync, ai, route.question, sync.meaning, when, scope, historyFromInput(job.input.history))
     // kept as a conversation (to read again, or carry on, from "Ask about this note")
     saveTurn(store, job.id, job.input, {
       question: String(job.input.question ?? ''),
@@ -640,6 +656,8 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
         if ((c.nodeName === 'audio' || c.nodeName === 'file' || c.nodeName === 'image') && id) originals.set(compileMarker(c.nodeName, id), c)
         if (c.nodeName === 'drawing' && c.getAttribute('drawingId')) originals.set(compileMarker('drawing', c.getAttribute('drawingId') as string), c)
         if (c.nodeName === 'model3d' && c.getAttribute('modelId')) originals.set(compileMarker('model3d', c.getAttribute('modelId') as string), c)
+        if (c.nodeName === 'flashcards' && c.getAttribute('deckId')) originals.set(compileMarker('flashcards', c.getAttribute('deckId') as string), c)
+        if (c.nodeName === 'tracker' && c.getAttribute('trackerId')) originals.set(compileMarker('tracker', c.getAttribute('trackerId') as string), c)
         if (c.nodeName === 'dueDate' && !dues.has(c.getAttribute('date') as string)) dues.set(c.getAttribute('date') as string, c.getAttributes())
         if (c.nodeName === 'noteLink') links.set(String(c.getAttribute('title') || 'note').trim().toLowerCase(), c.getAttribute('noteId') as string)
         walk(c)
@@ -713,7 +731,7 @@ The owner asks: ${request}
 How:
 - Carry out the request fully, on all of this part. "this" or "it" means this whole part – e.g. "make this a checklist" turns every line of it into a checklist item.${again ? '\n- Your last answer gave the part back unchanged. That is wrong: the request asks for a change – make it this time.' : ''}
 - Change nothing the request doesn't ask about.
-- Keep each line like ⟦IMAGE:…⟧, ⟦DRAWING:…⟧, ⟦AUDIO:…⟧, ⟦FILE:…⟧ or ⟦MODEL3D:…⟧ exactly, on its own line. Keep [[links]], #tags and dates like !2026-10-14 as they are.
+- Keep each line like ⟦IMAGE:…⟧, ⟦DRAWING:…⟧, ⟦AUDIO:…⟧, ⟦FILE:…⟧, ⟦MODEL3D:…⟧, ⟦FLASHCARDS:…⟧ or ⟦TRACKER:…⟧ exactly, on its own line. Keep [[links]], #tags and dates like !2026-10-14 as they are.
 - Markdown: "# " headings, "- " bullets, "1. " numbered lists, | tables |, **bold**, *italic*. Lists you tick: "- [ ] " items ("- [x] " ticked); a checklist of things to buy, pack or bring has a line "<!-- list -->" just before its items.
 - No notes, explanations or code fences.
 
@@ -731,7 +749,7 @@ The owner asks: ${request}
 How:
 - Carry out the request fully. "this", "it" or "the note" means the whole note unless a part is named – e.g. "make this a checklist" turns every line of it into a checklist item.${again ? '\n- Your last answer gave the note back unchanged. That is wrong: the request asks for a change – make it this time.' : ''}
 - Change nothing the request doesn't ask about: other words, lines and headings stay as they are, in the same order.
-- Keep each line like ⟦IMAGE:…⟧, ⟦DRAWING:…⟧, ⟦AUDIO:…⟧, ⟦FILE:…⟧ or ⟦MODEL3D:…⟧ exactly, on its own line – they are pictures, drawings, recordings, files and 3D models. Move or remove one only if asked.
+- Keep each line like ⟦IMAGE:…⟧, ⟦DRAWING:…⟧, ⟦AUDIO:…⟧, ⟦FILE:…⟧, ⟦MODEL3D:…⟧, ⟦FLASHCARDS:…⟧ or ⟦TRACKER:…⟧ exactly, on its own line – they are pictures, drawings, recordings, files, 3D models, flash card decks and trackers. Move or remove one only if asked.
 - Keep [[links]], #tags and dates like !2026-10-14 as they are.
 - Markdown: "# " headings, "- " bullets, "1. " numbered lists, | tables |, **bold**, *italic*.
 - Lists you tick: "- [ ] " items ("- [x] " ticked). To-dos (tasks to do) are just those lines. A checklist of things to buy, pack or bring – a shopping list, ingredients – has a line "<!-- list -->" just before its items. Keep each existing list's kind.
