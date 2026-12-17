@@ -144,6 +144,32 @@ describe('automations', () => {
     expect(a.runs()[0]).toMatchObject({ ok: true, why: '1 to-do marked Ready for AI', output: 'Done: 1 to-do.' })
   })
 
+  it('“Start now” starts a to-do again that a run was started for but left ready (failed, hit a limit)', async () => {
+    const { a, commands, setReady } = make()
+    a.create({ projectId: 'p1', onReady: true })
+    setReady(['n1:t1'])
+    await a.tick()
+    await settle()
+    expect(commands).toHaveLength(1)
+    // still ready: the minute's look leaves it alone…
+    expect(await a.tick()).toEqual([])
+    // …but asking for it starts it again
+    expect(await a.tick(Date.now(), true)).toHaveLength(1)
+    await settle()
+    expect(commands).toHaveLength(2)
+  })
+
+  it('“Run now” says why it can’t start, and gives a to-do automation the ready to-dos', async () => {
+    const { a, setReady } = make([], [{ id: 'ol', name: 'Ollama', model: 'qwen3-coder', baseUrl: 'http://127.0.0.1:11434' }])
+    const claude = a.create({ projectId: 'p1', onReady: true })
+    setReady(['n1:t1'])
+    a.runByHand(claude.id)
+    await settle()
+    expect(a.runs()[0]).toMatchObject({ why: 'run by hand', tasks: [{ ref: 'n1:t1' }] })
+    // it took them: the next look doesn't start another run for them
+    expect(await a.tick()).toEqual([])
+  })
+
   it('says what it started, so “Start now” on a to-do can tell you', async () => {
     let finish = () => {}
     const { a, setReady } = make([], [], new Promise<void>((r) => (finish = r)))

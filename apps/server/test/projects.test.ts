@@ -298,3 +298,75 @@ describe('git in the workspace: history, commit, push and branches (real git, ru
     expect((await projects.git('p1')).log[0].pushed).toBe(true)
   })
 })
+
+describe('moving a project to another computer (two "computers": folders here, run with bash)', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process')
+  const { Projects } = await import('../src/projects')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-move-'))
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' }
+  const bare = path.join(root, 'origin.git')
+  const fake = (home: string) => {
+    fs.mkdirSync(home, { recursive: true })
+    return {
+      homeDir: async () => home,
+      exec: async (command: string, opts: { input?: string } = {}) => {
+        const r = spawnSync('bash', ['-c', command], { input: opts.input ?? '', env: { ...env, HOME: home, PATH: `${root}/bin:${process.env.PATH}` }, encoding: 'utf8' })
+        return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr }
+      },
+      stat: async (f: string) => (fs.existsSync(f) ? { dir: fs.statSync(f).isDirectory(), size: 0, mtime: 0 } : null),
+      read: async (f: string) => fs.readFileSync(f),
+      write: async (f: string, b: Buffer) => fs.writeFileSync(f, b),
+    }
+  }
+  // a stand-in claude, so the real one (if installed) isn't touched
+  fs.mkdirSync(`${root}/bin`)
+  fs.writeFileSync(`${root}/bin/claude`, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const server = fake(path.join(root, 'server'))
+  const mac = fake(path.join(root, 'mac'))
+  const work = path.join(root, 'server/projects/site')
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare], { env })
+  execFileSync('git', ['clone', '-q', bare, work], { env })
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=s@x', ...a], { cwd: work, env, encoding: 'utf8' })
+  fs.writeFileSync(path.join(work, 'a.txt'), '1\n')
+  git('add', '.')
+  git('commit', '-qm', 'one')
+  git('push', '-q', 'origin', 'HEAD')
+  let settings: unknown = [{ id: 'p1', name: 'site', dir: work, folderId: null, memoryNoteId: null, keyId: null, createdAt: 0 }]
+  const store = { getSetting: () => settings, setSetting: (_k: string, v: unknown) => void (settings = v) }
+  const revoked: string[] = []
+  let n = 0
+  const keys = { add: () => ({ key: { id: `k${++n}` }, token: `t${n}` }), revoke: (id: string) => void revoked.push(id) }
+  const machines = { sshFor: (id: string) => (id === 'mac' ? mac : (() => { throw new Error('No such computer.') })()), mcpUrl: () => 'http://127.0.0.1:9/mcp', get: (id: string) => (id === 'mac' ? { name: 'MacBook' } : (() => { throw new Error('No such computer.') })()) }
+  const projects = new Projects({ store, ssh: server, keys, machines, mcpUrl: 'http://x/mcp' } as never)
+
+  it('moves it to the MacBook: same folder under its home, cloned from origin, warning about work left behind, Claude connected there', async () => {
+    fs.writeFileSync(path.join(work, 'b.txt'), 'not committed\n')
+    git('commit', '-qam', 'unpushed', '--allow-empty')
+    const r = await projects.update('p1', { machineId: 'mac' })
+    const there = path.join(root, 'mac/projects/site')
+    expect(r.project).toMatchObject({ machineId: 'mac', dir: there, name: 'site', keyId: 'k1' })
+    expect(fs.readFileSync(path.join(there, 'a.txt'), 'utf8')).toBe('1\n')
+    expect(r.messages.join('\n')).toMatch(/Cloned .*origin\.git into .* on MacBook/)
+    expect(r.messages.join('\n')).toMatch(/1 uncommitted change and 1 unpushed commit/)
+    expect(fs.readFileSync(path.join(there, '.claude/settings.local.json'), 'utf8')).toContain('127.0.0.1:9/mcp/context')
+    expect(fs.existsSync(path.join(root, 'mac/.config/reconnotes/p1.key'))).toBe(true)
+  })
+  it('just renames without touching the code or its key', async () => {
+    const r = await projects.update('p1', { name: 'Site' })
+    expect(r.project).toMatchObject({ name: 'Site', machineId: 'mac' })
+    expect(r.messages.some((m) => /now on/.test(m))).toBe(false)
+  })
+  it('moves it back to the server, where its folder already is, and drops the machine', async () => {
+    const r = await projects.update('p1', { machineId: null })
+    expect(r.project.dir).toBe(work)
+    expect('machineId' in r.project).toBe(false)
+    expect(r.messages.join('\n')).not.toMatch(/Cloned/)
+    expect(revoked.length).toBeGreaterThan(0)
+  })
+  it('refuses a folder that isn’t there with nothing to clone it from, and an unknown computer', async () => {
+    settings = [{ id: 'p2', name: 'loose', dir: path.join(root, 'server/loose'), folderId: null, memoryNoteId: null, keyId: null, createdAt: 0 }]
+    fs.mkdirSync(path.join(root, 'server/loose'))
+    await expect(projects.update('p2', { machineId: 'mac', dir: '~/loose' })).rejects.toThrow(/isn’t on MacBook, and the old copy has no git origin/)
+    await expect(projects.update('p2', { machineId: 'nope' })).rejects.toThrow(/No such computer/)
+  })
+})

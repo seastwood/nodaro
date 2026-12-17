@@ -274,11 +274,7 @@ export class Projects {
     const fromRepo = clone ? (clone.replace(/\.git$/, '').split(/[/:]/).pop() ?? '') : ''
     const name = String(o.name ?? '').trim().slice(0, 80) || fromRepo || path.posix.basename(String(o.dir ?? '')) || ''
     if (!name) throw new ProjectError(400, 'Give the project a name, a folder or a repository to clone.')
-    const home = await this.sshOf(p).homeDir()
-    let dir = String(o.dir ?? '').trim() || `~/projects/${slug(name)}`
-    if (dir.startsWith('~/')) dir = `${home}/${dir.slice(2)}`
-    else if (!dir.startsWith('/')) dir = `${home}/${dir}`
-    dir = path.posix.normalize(dir).replace(/\/+$/, '')
+    const dir = await this.resolveDir(this.sshOf(p), String(o.dir ?? ''), name)
     if (this.list().some((x) => x.dir === dir && (x.machineId ?? null) === machineId)) throw new ProjectError(409, `${dir} is already a project.`)
 
     const there = await this.sshOf(p).stat(dir)
@@ -356,9 +352,79 @@ export class Projects {
     return id
   }
 
-  update(id: string, o: { name?: string; folderId?: string | null }): Project {
+  /** A project's folder as given ("~/x", "x" or "/x") on the computer `ssh` reaches, made absolute. */
+  private async resolveDir(ssh: UserSsh, given: string, name: string): Promise<string> {
+    const home = await ssh.homeDir()
+    let dir = given.trim() || `~/projects/${slug(name)}`
+    if (dir.startsWith('~/')) dir = `${home}/${dir.slice(2)}`
+    else if (!dir.startsWith('/')) dir = `${home}/${dir}`
+    return path.posix.normalize(dir).replace(/\/+$/, '')
+  }
+
+  /**
+   * Change a project: its name, its notes folder, and where its code is (another
+   * computer, another folder). Moving it doesn't copy files: the folder must be
+   * there already, or it's cloned from the old copy's origin. Claude is connected
+   * again where it now is (a new key; the old one is switched off).
+   */
+  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string }): Promise<{ project: Project; messages: string[] }> {
     const p = this.get(id)
-    return this.patch(id, { name: String(o.name ?? p.name).trim().slice(0, 80) || p.name, folderId: o.folderId === undefined ? p.folderId : o.folderId })
+    const messages: string[] = []
+    const name = String(o.name ?? p.name).trim().slice(0, 80) || p.name
+    let folderId = o.folderId === undefined ? p.folderId : o.folderId || null
+    if (folderId && folderId !== p.folderId) {
+      const folders = listFolders(this.ctx.sync.getDoc(WORKSPACE_DOC)!).filter((f) => !f.trashedAt)
+      if (!folders.some((f) => f.id === folderId)) throw new ProjectError(400, 'That notes folder isn’t there any more.')
+    }
+    const machineId = o.machineId === undefined ? (p.machineId ?? null) : o.machineId ? String(o.machineId) : null
+    if (machineId) {
+      try {
+        this.ctx.machines?.get(machineId)
+      } catch (e) {
+        throw new ProjectError(404, (e as Error).message)
+      }
+    }
+    const to = { machineId }
+    const moving = machineId !== (p.machineId ?? null) || (o.dir !== undefined && String(o.dir).trim() !== p.dir)
+    let dir = p.dir
+    if (moving) {
+      const ssh = this.sshOf(to)
+      // the same folder name, under the new computer's home, unless another is given
+      let given = o.dir !== undefined ? String(o.dir).trim() : ''
+      if (!given) {
+        const oldHome = await Promise.resolve()
+          .then(() => this.sshOf(p).homeDir())
+          .catch(() => '')
+        given = oldHome && p.dir.startsWith(`${oldHome}/`) ? `~/${p.dir.slice(oldHome.length + 1)}` : p.dir.replace(/^\/(Users|home)\/[^/]+\//, '~/')
+      }
+      dir = await this.resolveDir(ssh, given, name)
+      if (this.list().some((x) => x.id !== id && x.dir === dir && (x.machineId ?? null) === machineId)) throw new ProjectError(409, `${dir} is already a project.`)
+      const there = await ssh.stat(dir)
+      const where = machineId ? this.ctx.machines!.get(machineId).name : 'the server'
+      // what the old copy knows: where it came from, and work that's only there
+      const old = await Promise.resolve()
+        .then(() => this.sshOf(p).exec(`cd ${sh(p.dir)} 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 || exit 0; printf '@@origin\\n'; git remote get-url origin 2>/dev/null; printf '@@changes\\n'; git status --porcelain 2>/dev/null | wc -l; printf '@@unpushed\\n'; git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0`, { timeoutMs: 20_000 }))
+        .then((r) => r.stdout, () => '')
+      const part = (k: string) => (old.split(`@@${k}\n`)[1] ?? '').split('\n@@')[0].trim()
+      const origin = part('origin').split('\n')[0] || ''
+      if (!there) {
+        if (!origin) throw new ProjectError(400, `${dir} isn’t on ${where}, and the old copy has no git origin to clone it from. Copy the code there first (or choose its folder), then move the project.`)
+        const r = await ssh.exec(`mkdir -p ${sh(path.posix.dirname(dir))} && GIT_TERMINAL_PROMPT=0 git clone -- ${sh(origin)} ${sh(dir)}`, { timeoutMs: 10 * 60_000 })
+        if (r.code !== 0) throw new ProjectError(400, `${dir} isn’t on ${where}, and cloning ${origin} there failed: ${(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ')}`)
+        messages.push(`Cloned ${origin} into ${dir} on ${where}.`)
+      } else if (!there.dir) throw new ProjectError(400, `${dir} on ${where} is a file, not a folder.`)
+      const changes = Number(part('changes')) || 0
+      const unpushed = Number(part('unpushed')) || 0
+      if (changes || unpushed)
+        messages.push(
+          `⚠ The old copy (${p.dir}) has ${[changes ? `${changes} uncommitted change${changes === 1 ? '' : 's'}` : '', unpushed ? `${unpushed} unpushed commit${unpushed === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} that the new one doesn’t have: commit and push them there, then pull here.`,
+        )
+      messages.push(`The project is now on ${where}, in ${dir}. Its files, git, terminal tabs and Automations run there; the old folder is left as it was.`)
+    }
+    this.save(this.list().map((x) => (x.id === id ? (({ machineId: _, ...rest }) => ({ ...rest, name, folderId, dir, ...(machineId ? { machineId } : {}) }))(x) : x)))
+    // Claude's key covers the notes folder, and its config lives in the code's folder: set up again when either moved
+    if (moving || folderId !== p.folderId || name !== p.name) messages.push(...(await this.connectClaude(id)))
+    return { project: this.get(id), messages }
   }
 
   /** Forget a project: its files and notes stay; Claude's key for it is switched off. */

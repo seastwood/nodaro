@@ -271,14 +271,20 @@ function Tracker({ live, today, editable, noteTools }: { live: Live; today: stri
   const { t, all } = live
   const ws = workspaceDoc
   const todays = all.find((s) => s.day === today) ?? null
-  const earlier = all.filter((s) => s.day !== today)
-  const last = earlier[0] ?? null
+  // the day being logged: today, or an earlier one you forgot to log (picked under the graph)
+  const [picked, setPicked] = useState<string | null>(null)
+  const day = picked && picked < today ? picked : today
+  const current = all.find((s) => s.day === day) ?? null
+  const earlier = all.filter((s) => s.day !== day)
+  // the session before the day being logged: its sets are the hints and what + Set copies
+  const last = all.find((s) => s.day < day) ?? null
+  const latest = all.find((s) => s.day !== today) ?? null
   const [open, setOpenState] = useState(() => openState.get(t.id) ?? Boolean(todays && todays.sets.length && !todays.done))
-  const setOpen = (v: boolean) => (openState.set(t.id, v), setOpenState(v))
+  const setOpen = (v: boolean) => (openState.set(t.id, v), setOpenState(v), v || setPicked(null))
   const [panel, setPanel] = useState<'menu' | 'fields' | null>(t.fields.length ? null : 'fields')
   const graphField = t.fields.find((f) => f.id === t.graph.field) ?? null
   const points = graphField ? series(all, graphField, t.graph.how) : []
-  const head = todays && (todays.sets.length || todays.done) ? todays : last
+  const head = todays && (todays.sets.length || todays.done) ? todays : latest
 
   if (!open)
     return (
@@ -297,15 +303,18 @@ function Tracker({ live, today, editable, noteTools }: { live: Live; today: stri
 
   const newSet = () => {
     // a copy of the last set today, or of the matching set last time (so only what changed needs typing)
-    const from = todays?.sets.at(-1) ?? last?.sets[todays?.sets.length ?? 0] ?? last?.sets.at(-1)
+    const from = current?.sets.at(-1) ?? last?.sets[current?.sets.length ?? 0] ?? last?.sets.at(-1)
     const v: Record<string, TrackerValue> = {}
     if (from) for (const f of t.fields) if (f.kind !== 'check' && f.kind !== 'text' && from.v[f.id] !== undefined) v[f.id] = from.v[f.id]
-    addSet(ws, t.id, v, { day: today })
-    if (todays?.done) setDone(ws, t.id, today, false)
+    // an earlier day: after that day's other sets (t orders the sets of a day), not before them
+    const now = day === today ? Date.now() : Math.max(Date.now(), (current?.sets.at(-1)?.t ?? 0) + 1)
+    addSet(ws, t.id, v, { day, now })
+    if (current?.done) setDone(ws, t.id, day, false)
   }
   const markDone = () => {
-    setDone(ws, t.id, today, true)
-    setOpen(false)
+    setDone(ws, t.id, day, true)
+    if (day === today) setOpen(false)
+    else setPicked(null)
   }
 
   return (
@@ -329,20 +338,37 @@ function Tracker({ live, today, editable, noteTools }: { live: Live; today: stri
         <>
           <div className="tk-today">
             <div className="tk-day">
-              <strong>Today</strong>
-              {todays?.done && <span className="tk-muted"> · done ✓</span>}
+              <span>
+                <label className="tk-daypick" title="Log another day (one you forgot)">
+                  <strong>{sessionDayLabel(day, today)}</strong>
+                  <ChevronDown size={13} aria-hidden />
+                  <input
+                    type="date"
+                    aria-label="Day to log"
+                    value={day}
+                    max={today}
+                    onChange={(e) => setPicked(/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value < today ? e.target.value : null)}
+                  />
+                </label>
+                {current?.done && <span className="tk-muted"> · done ✓</span>}
+              </span>
+              {day !== today && (
+                <button className="tk-link" {...tap(() => setPicked(null))}>
+                  Back to today
+                </button>
+              )}
             </div>
-            {todays && todays.sets.length > 0 && <SetGrid fields={t.fields} sets={todays.sets} hints={last?.sets ?? []} trackerId={t.id} />}
+            {current && current.sets.length > 0 && <SetGrid fields={t.fields} sets={current.sets} hints={last?.sets ?? []} trackerId={t.id} />}
             <div className="tk-tools">
               <button className="tk-primary" {...tap(newSet)}>
                 <Plus size={15} /> Set
               </button>
-              {todays && todays.sets.length > 0 && !todays.done && (
+              {current && current.sets.length > 0 && !current.done && (
                 <button {...tap(markDone)}>
                   <Check size={15} /> Done
                 </button>
               )}
-              {!todays?.sets.length && !todays?.done && last && <span className="tk-muted tk-lasttime">Last time: {sessionSummary(last, t.fields, t.graph.field)}</span>}
+              {!current?.sets.length && !current?.done && last && <span className="tk-muted tk-lasttime">{day === today ? 'Last time' : 'Before that'}: {sessionSummary(last, t.fields, t.graph.field)}</span>}
             </div>
           </div>
           {earlier.length > 0 && <History fields={t.fields} earlier={earlier} today={today} trackerId={t.id} graphField={t.graph.field} />}

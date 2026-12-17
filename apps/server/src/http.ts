@@ -307,7 +307,10 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
   route('PATCH', `/api/projects/${ID}`, async (req, res, [id]) => {
     unlocked(req)
-    json(res, 200, { project: projects.update(id, await readJson(req)) })
+    const r = await projects.update(id, await readJson(req))
+    // now on a machine: its connection (and notes tunnel) is kept open from now on
+    if (r.project.machineId) void machines.tick()
+    json(res, 200, r)
   })
   route('DELETE', `/api/projects/${ID}`, (req, res, [id]) => {
     unlocked(req)
@@ -536,8 +539,16 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, { ok: true })
   })
   // a to-do just marked Ready for AI: look now instead of at the next minute. No unlock: it starts only what would start by itself a moment later.
-  route('POST', '/api/automations/check', async (_req, res) => {
-    const started = await automations.tick()
+  // again (Start now): to-dos a run was already started for, but still ready, start one again
+  route('POST', '/api/automations/check', async (req, res) => {
+    const body = await readBody(req, 1024)
+    let again = false
+    try {
+      again = (JSON.parse(body.toString('utf8') || '{}') as { again?: unknown }).again === true
+    } catch {
+      /* no body: an older app */
+    }
+    const started = await automations.tick(Date.now(), again)
     json(res, 200, { started, running: automations.busyOnReady() })
   })
   // how much of the Claude plan is used, now (a tiny Haiku call: Claude Code says only along with an answer)
@@ -547,8 +558,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
   route('POST', `/api/automations/${ID}/run`, async (req, res, [id]) => {
     unlocked(req)
-    automations.get(id)
-    void automations.run(id).catch(() => {})
+    automations.runByHand(id)
     json(res, 202, { ok: true })
   })
   route('GET', `/api/projects/${ID}/sessions`, async (req, res, [id]) => {

@@ -13,6 +13,7 @@ import { ChecklistClipboard } from './checklistCopy'
 import { ItemCopyButton } from './ItemCopyButton'
 import { ItemButtonsRoom } from './itemButtonsRoom'
 import { ItemAddRow } from './itemAddRow'
+import { TableTools } from './tableTools'
 import { ColorMarks } from './colors'
 import { BlockClipboard } from './blockClipboard'
 import type * as Y from 'yjs'
@@ -139,6 +140,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         Uncertain,
         ChecklistClipboard.configure({ doc }),
         BlockClipboard.configure({ doc }),
+        TableTools,
         TableKit.configure({ table: { resizable: true, lastColumnResizable: false, cellMinWidth: 60 } }),
         DrawingNode,
         ImageNode,

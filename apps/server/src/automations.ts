@@ -598,10 +598,15 @@ export class Automations {
     }
   }
 
-  /** Every minute (or now, when asked from a to-do's menu): start what's due. Returns the names of the automations started. */
-  async tick(now = Date.now()): Promise<string[]> {
+  /**
+   * Every minute (or now, when asked from a to-do's menu): start what's due. Returns the names of the automations started.
+   * again: you asked for it (Start now): to-dos still Ready for AI start a run even if one was started for them already
+   * (that run failed, hit a limit, or ended without getting to them; else they'd never start again).
+   */
+  async tick(now = Date.now(), again = false): Promise<string[]> {
     const started: string[] = []
     if (!this.ctx.ready()) return started
+    if (again) this.seen.clear()
     const all = this.list()
     // a project's to-dos go to one automation: the first that can take them (see the top)
     const handled = new Set<string>()
@@ -785,6 +790,28 @@ export class Automations {
   /** Names of the switched-on automations that start on Ready for AI and are running right now. */
   busyOnReady(): string[] {
     return this.list().filter((a) => a.enabled && a.onReady && a.running).map((a) => a.name)
+  }
+
+  /**
+   * "Run now" from the Workspace: says straight away why it can't start (instead of failing unseen), and an automation
+   * for the to-dos is given the ones Ready for AI, so its run lists them and they don't start another run.
+   */
+  runByHand(id: string): void {
+    const a = this.get(id)
+    if (this.running.has(id)) throw new AutomationError(409, 'It’s running already.')
+    if (this.agentGone(a)) throw new AutomationError(409, 'Its AI agent is gone or switched off: choose another in the automation.')
+    let tasks: RunTask[] = []
+    if (a.onReady || aboutTodos(a.prompt)) {
+      try {
+        tasks = this.readyItems(a.projectId)
+      } catch {
+        tasks = []
+      }
+      const seen = this.seen.get(a.projectId) ?? new Set<string>()
+      for (const t of tasks) seen.add(t.ref)
+      this.seen.set(a.projectId, seen)
+    }
+    void this.run(id, 'run by hand', tasks).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
   }
 
   /** Run it now (or because it's due). */

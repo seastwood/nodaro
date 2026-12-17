@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
@@ -127,6 +127,8 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   const [side, setSide] = useState<Side>('files')
   const [view, setView] = useState<PhoneView>('files')
   const [newOpen, setNewOpen] = useState(false)
+  /** the project being edited (name, computer, folder, notes) */
+  const [editing, setEditing] = useState<Project | null>(null)
   const [menu, setMenu] = useState<'project' | 'plus' | null>(null)
   // the workspace stays mounted while it's away: a menu left open mustn't greet you next time
   useEffect(() => setMenu(null), [hidden])
@@ -565,7 +567,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
     <div className={overlayClass} style={{ display: hidden ? 'none' : undefined }} role="dialog" aria-label="Workspace">
       {docked && <DockResizer place={place} />}
       <div className="ws-top">
-        <select className="ws-project" value={current ?? ''} onChange={(e) => (e.target.value === '__new' ? setNewOpen(true) : setCurrent(e.target.value))} aria-label="Project">
+        <select className="ws-project" value={current ?? ''} onChange={(e) => (e.target.value === '__new' ? (setEditing(null), setNewOpen(true)) : setCurrent(e.target.value))} aria-label="Project">
           {!projects?.length && <option value="">No projects yet</option>}
           {projects?.map((p) => (
             <option key={p.id} value={p.id}>
@@ -587,7 +589,10 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                 <button onClick={() => void wapi<{ messages: string[] }>('POST', `/api/projects/${project.id}/claude`).then((r) => setNotice(r.messages), (e: Error) => setNotice([`❌ ${e.message}`]))}>
                   <Bot size={15} /> Connect Claude to its notes again
                 </button>
-                <button onClick={() => setNewOpen(true)}>
+                <button onClick={() => (setMachinesOpen(false), setEditing(project), setNewOpen(true))}>
+                  <Pencil size={15} /> Edit project…
+                </button>
+                <button onClick={() => (setEditing(null), setNewOpen(true))}>
                   <Plus size={15} /> New project…
                 </button>
                 <button onClick={() => (setNewOpen(false), setMachinesOpen(true))}>
@@ -640,12 +645,15 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       )}
       {newOpen && info && !machinesOpen && (
         <NewProject
+          key={editing?.id ?? 'new'}
           info={info}
+          editing={editing}
           onComputers={() => setMachinesOpen(true)}
           folders={ws.folders.filter((f) => !f.trashedAt)}
-          onCancel={projects?.length ? () => setNewOpen(false) : onClose}
+          onCancel={projects?.length ? () => (setNewOpen(false), setEditing(null)) : onClose}
           onMade={(p, messages) => {
             setNewOpen(false)
+            setEditing(null)
             setNotice(messages)
             setCurrent(p.id)
             void load()
@@ -915,18 +923,21 @@ function ProjectWhere({ project, info }: { project: Project; info: { home: strin
 
 function NewProject({
   info,
+  editing = null,
   folders,
   onCancel,
   onMade,
   onComputers,
 }: {
   info: { home: string; dirs: string[]; machines: MachineBrief[] }
+  /** a project to change instead of making one: its name, computer, folder and notes */
+  editing?: Project | null
   folders: { id: string; name: string; parentId: string | null }[]
   onCancel: () => void
   onMade: (p: Project, messages: string[]) => void
   onComputers: () => void
 }) {
-  const [machineId, setMachineId] = useState('')
+  const [machineId, setMachineId] = useState(editing?.machineId ?? '')
   const [there, setThere] = useState<{ home: string; dirs: string[] } | null>(null)
   const [thereError, setThereError] = useState<string | null>(null)
   useEffect(() => {
@@ -945,9 +956,10 @@ function NewProject({
   const where = machineId ? (there ?? { home: '', dirs: [] }) : info
   const machine = info.machines.find((m) => m.id === machineId)
   const [clone, setClone] = useState('')
-  const [name, setName] = useState('')
+  const [name, setName] = useState(editing?.name ?? '')
   const [dir, setDir] = useState('')
-  const [folderId, setFolderId] = useState('')
+  const [folderId, setFolderId] = useState(editing?.folderId ?? '')
+  const moved = Boolean(editing) && (machineId !== (editing?.machineId ?? '') || dir.trim() !== '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const guess = name || clone.replace(/\.git$/, '').split(/[/:]/).pop() || dir.split('/').pop() || ''
@@ -959,13 +971,32 @@ function NewProject({
         e.preventDefault()
         setBusy(true)
         setError(null)
+        if (editing) {
+          // only what changed; an empty folder means "the same one" (under the other computer's home when moving)
+          const body: Record<string, unknown> = {}
+          if (name.trim() && name.trim() !== editing.name) body.name = name.trim()
+          if (machineId !== (editing.machineId ?? '')) body.machineId = machineId || null
+          if (dir.trim()) body.dir = dir.trim()
+          if (folderId !== (editing.folderId ?? '')) body.folderId = folderId || null
+          void wapi<{ project: Project; messages: string[] }>('PATCH', `/api/projects/${editing.id}`, body)
+            .then((r) => onMade(r.project, r.messages.length ? r.messages : ['Saved.']), (err: Error) => setError(err.message))
+            .finally(() => setBusy(false))
+          return
+        }
         wapi<{ project: Project; messages: string[] }>('POST', '/api/projects', { clone: clone.trim() || undefined, name: name.trim() || undefined, dir: dir.trim() || undefined, folderId: folderId || null, machineId: machineId || null })
           .then((r) => onMade(r.project, r.messages), (err: Error) => setError(err.message))
           .finally(() => setBusy(false))
       }}
     >
-      <h3>New project</h3>
-      <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos.</p>
+      <h3>{editing ? `Edit “${editing.name}”` : 'New project'}</h3>
+      {editing ? (
+        <p className="hint">
+          Move it to another computer, point it at another folder, or rename it. Its notes, memory, to-dos and Automations stay with it. Files aren’t copied: if the folder isn’t on the new computer, it’s cloned from the
+          repository’s origin, and the old folder is left as it was.
+        </p>
+      ) : (
+        <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos.</p>
+      )}
       <label>
         On
         <select
@@ -988,17 +1019,19 @@ function NewProject({
         </select>
       </label>
       {thereError && <p className="status">❌ {thereError}</p>}
-      <label>
-        Clone from GitHub (optional)
-        <input value={clone} onChange={(e) => setClone(e.target.value)} placeholder="owner/repository, or a git address" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-      </label>
+      {!editing && (
+        <label>
+          Clone from GitHub (optional)
+          <input value={clone} onChange={(e) => setClone(e.target.value)} placeholder="owner/repository, or a git address" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        </label>
+      )}
       <label>
         Name
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={guess || 'My project'} />
       </label>
       <label>
         {machine ? `Folder on ${machine.name}` : 'Folder on the server'}
-        <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={`~/projects/${slug || 'name'}`} list="ws-dirs" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={editing ? `Same folder: ${editing.dir.replace(/^\/(Users|home)\/[^/]+\/|^\/root\//, '~/')}` : `~/projects/${slug || 'name'}`} list="ws-dirs" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         <datalist id="ws-dirs">
           {where.dirs.map((d) => (
             <option key={d} value={where.home ? d.replace(where.home, '~') : d} />
@@ -1008,7 +1041,7 @@ function NewProject({
       <label>
         Its notes
         <select value={folderId} onChange={(e) => setFolderId(e.target.value)}>
-          <option value="">A new folder, named after it</option>
+          {(!editing || !editing.folderId) && <option value="">{editing ? 'None' : 'A new folder, named after it'}</option>}
           {folders.map((f) => (
             <option key={f.id} value={f.id}>
               {f.name || 'Untitled folder'}
@@ -1019,7 +1052,7 @@ function NewProject({
       {error && <p className="status">❌ {error}</p>}
       <div className="row">
         <button className="primary" type="submit" disabled={busy || !(clone.trim() || name.trim() || dir.trim())}>
-          {busy ? (clone ? 'Cloning…' : 'Making it…') : 'Make the project'}
+          {editing ? (busy ? (moved ? 'Moving it…' : 'Saving…') : moved ? 'Move the project' : 'Save') : busy ? (clone ? 'Cloning…' : 'Making it…') : 'Make the project'}
         </button>
         <button type="button" className="text" onClick={onCancel}>
           Cancel
