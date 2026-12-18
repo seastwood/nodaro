@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, Camera, ChefHat, FileText, FileUp, Globe, Loader2, Sparkles, PenLine, Plus, RotateCw, ScanLine, Signpost, X, type LucideIcon } from 'lucide-react'
+import { BookOpen, Camera, ChefHat, ClipboardPaste, FileText, FileUp, Globe, Loader2, Sparkles, PenLine, Plus, RotateCw, ScanLine, Signpost, SlidersHorizontal, Upload, X, type LucideIcon } from 'lucide-react'
 import { isFinished, submitJob, useJobs, watchingJob } from '../lib/jobs'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { isSyncConfigured } from '../lib/settings'
@@ -10,8 +10,10 @@ import { IMPORT_KINDS, importFiles, importSummary } from '../lib/importFiles'
 import { preferServerOcr, recognizeImageOnDevice, recognizePageOnDevice, useDeviceOcr } from '../lib/deviceOcr'
 import { scanDocument, scannerAvailable } from '../lib/scanner'
 import { rotateImage, uprightPhoto } from '../lib/rotate'
+import { noteFromMarkdown } from '../lib/markdownNotes'
+import { PASTE_KINDS, choicesFor, detectPaste, linksIn, pasteToMarkdown, titleFor, type PasteKind } from '../lib/pasteDetect'
 
-export type ImportTab = 'web' | 'photos' | 'files'
+export type ImportTab = 'auto' | 'web' | 'photos' | 'files'
 export type PhotoKind = 'auto' | 'general' | 'recipe' | 'handwriting' | 'printed' | 'directions'
 
 /** What photos of pages can be, and what each becomes. */
@@ -60,8 +62,16 @@ const PHOTO_KINDS: { kind: PhotoKind; icon: LucideIcon; label: string; examples:
   },
 ]
 
+const TABS: { tab: ImportTab; icon: LucideIcon; label: string; title: string }[] = [
+  { tab: 'auto', icon: Sparkles, label: 'Auto', title: 'Paste or drop anything: text, links, a table, files or photos' },
+  { tab: 'web', icon: Globe, label: 'Web', title: 'A web page, a whole guide, or a PDF' },
+  { tab: 'photos', icon: Camera, label: 'Photos', title: 'Photos of pages: a recipe, handwriting, a printed page, directions' },
+  { tab: 'files', icon: FileUp, label: 'Files', title: 'Documents: Word, Excel, PowerPoint, Pages, PDF, Markdown…' },
+]
+
 /**
- * Import a web page: a guide, manual or article becomes a note – its text,
+ * Import anything (the first tab, Auto): pasted text, links or a table, or files and photos dropped or chosen,
+ * each worked out and made what it is – or chosen by hand. Or a web page: a guide, manual or article becomes a note – its text,
  * headings, lists, tables, code, links and every picture – or, with "the
  * rest of the guide", one note per page in a folder of its own. A PDF is
  * one note too, unless it's asked to be split at its chapters. The server
@@ -85,8 +95,12 @@ export function WebImportDialog({
   startOn?: { tab: ImportTab; kind?: PhotoKind }
 }) {
   // the tab and the kind of photos: as last time, unless asked for
-  const [tab, setTabState] = useState<ImportTab>(() => startOn?.tab ?? (initialUrl ? 'web' : safeLocalGet<ImportTab>('reconnotes.importTab', 'web')))
-  const setTab = (t: ImportTab) => (setTabState(t), safeLocalSet('reconnotes.importTab', t))
+  // (a new key: Auto is where everyone starts now, whichever tab was used before it existed)
+  const [tab, setTabState] = useState<ImportTab>(() => startOn?.tab ?? (initialUrl ? 'web' : safeLocalGet<ImportTab>('reconnotes.importTab2', 'auto')))
+  const setTab = (t: ImportTab) => (setTabState(t), safeLocalSet('reconnotes.importTab2', t))
+  const server = isSyncConfigured()
+  /** several links imported at once: how many were started (they carry on in Jobs) */
+  const [started, setStarted] = useState(0)
   const [kind, setKindState] = useState<PhotoKind>(() => startOn?.kind ?? safeLocalGet<PhotoKind>('reconnotes.importPhotoKind', 'auto'))
   const setKind = (k: PhotoKind) => (setKindState(k), safeLocalSet('reconnotes.importPhotoKind', k))
   const kindInfo = PHOTO_KINDS.find((k) => k.kind === kind) ?? PHOTO_KINDS[0]
@@ -206,9 +220,9 @@ export function WebImportDialog({
     }
   }
 
-  const start = async () => {
+  const start = async (given?: string) => {
     setError(null)
-    let u = url.trim()
+    let u = (given ?? url).trim()
     if (!u) return
     if (!/^https?:\/\//i.test(u)) u = `https://${u}`
     try {
@@ -219,6 +233,21 @@ export function WebImportDialog({
     try {
       const j = await submitJob({ kind: 'web-import', title: u.replace(/^https?:\/\//, '').slice(0, 120), input: { url: u, follow, maxPages: follow ? maxPages : 1, folderId, splitPdf, tidy, recipeArticle } })
       setJobId(j.id)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  /** links pasted in Auto: one is imported here (its progress shown), several each as a job of their own */
+  const startLinks = async (urls: string[]) => {
+    if (urls.length === 1) {
+      setUrl(urls[0])
+      return start(urls[0])
+    }
+    setError(null)
+    try {
+      for (const u of urls) await submitJob({ kind: 'web-import', title: u.replace(/^https?:\/\//, '').slice(0, 120), input: { url: u, follow: false, maxPages: 1, folderId, splitPdf: false, tidy, recipeArticle } })
+      setStarted(urls.length)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -253,31 +282,66 @@ export function WebImportDialog({
           if (!jobId && tab === 'web') void start()
         }}
       >
-        <h2>
-          {tab === 'web' ? <Globe size={18} /> : tab === 'files' ? <FileUp size={18} /> : <Camera size={18} />} Import
-        </h2>
-        {!isSyncConfigured() ? (
-          <p className="hint">Importing is done by your Reconnotes server – connect one in Settings.</p>
+        <header className="import-head">
+          <h2>
+            <Upload size={18} /> Import
+          </h2>
+          <button type="button" className="icon" aria-label="Close" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </header>
+        {started ? (
+          <>
+            <p>
+              ✅ Importing {started} web pages. Each becomes a note; they carry on in Jobs, and you’ll be told when they’re done.
+            </p>
+            <div className="row">
+              <button type="button" className="primary" onClick={onClose}>
+                Done
+              </button>
+            </div>
+          </>
         ) : !jobId ? (
           <>
             <div className="import-tabs" role="tablist" aria-label="What to import">
-              <button type="button" role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'on' : ''} onClick={() => setTab('web')}>
-                <Globe size={15} /> Web page or PDF
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'photos'} className={tab === 'photos' ? 'on' : ''} onClick={() => setTab('photos')}>
-                <Camera size={15} /> Photos of pages
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
-                <FileUp size={15} /> Documents
-              </button>
+              {TABS.map(({ tab: t, icon: Icon, label, title }) => (
+                <button key={t} type="button" role="tab" aria-selected={tab === t} title={title} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+                  <Icon size={15} aria-hidden /> {label}
+                </button>
+              ))}
             </div>
-            {tab === 'web' ? (
+            {tab === 'auto' ? (
+              <AutoTab
+                folderId={folderId}
+                server={server}
+                onClose={onClose}
+                onOpen={onOpen}
+                onLinks={(urls) => void startLinks(urls)}
+                onPhotos={(files) => {
+                  setTab('photos')
+                  addPhotos(files)
+                }}
+                error={error}
+              />
+            ) : tab === 'files' ? (
+              <DocumentsTab folderId={folderId} onClose={onClose} onOpen={onOpen} />
+            ) : !server ? (
+              <>
+                <p className="hint">
+                  {tab === 'web' ? 'Importing web pages and PDFs' : 'Reading photos of pages'} is done by your Reconnotes server: connect one in Settings › Sync. Without one,
+                  Auto still makes notes from pasted text, Markdown and tables, and Files reads Markdown and backups.
+                </p>
+                <div className="row">
+                  <button type="button" onClick={() => setTab('auto')}>
+                    Use Auto
+                  </button>
+                  <button type="button" className="primary" onClick={onClose}>
+                    Close
+                  </button>
+                </div>
+              </>
+            ) : tab === 'web' ? (
             <>
-            <p className="hint">
-              A guide, manual or article becomes a note, as it was on the page: headings, lists, tables, code, links and every picture (downloaded,
-              so it stays even if the site changes). The site’s menus, banners and footers are left out. Later, “Check for updates” in its menu brings
-              it up to date.
-            </p>
             <label>
               Link to the page
               <input
@@ -296,33 +360,15 @@ export function WebImportDialog({
                 onChange={(e) => setUrl(e.target.value)}
               />
             </label>
-            <label className="check">
-              <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Import every page of this guide
-            </label>
             <p className="hint">
-              {follow ? (
-                <>
-                  For manuals split into chapters on separate pages. Each page becomes its own note, in a new folder
-                  {scope ? (
-                    <>
-                      {' '}
-                      – only pages under <code>{scope}</code>
-                    </>
-                  ) : null}
-                  . Up to{' '}
-                  <input className="pages-input" type="number" min={1} max={300} value={maxPages} onChange={(e) => setMaxPages(Math.max(1, Math.min(300, Number(e.target.value) || 1)))} /> pages.
-                </>
-              ) : (
-                'Just this page. Tick the box if the guide continues on other pages.'
-              )}
+              A guide, manual or article becomes a note as it was on the page: headings, lists, tables, code, links and every picture (kept, even if the site
+              changes). Menus, banners and footers are left out, and “Check for updates” in its menu brings it up to date later.
             </p>
             {error && <p className="error-text">{error}</p>}
-            <p className="hint">
-              A manual that’s a PDF? Paste its link, or{' '}
-              <button type="button" className="text" onClick={() => pdfInput.current?.click()}>
-                choose a PDF from this device
-              </button>{' '}
-              – it becomes a note, with the original PDF kept in it.
+            <div className="import-alt">
+              <button type="button" onClick={() => pdfInput.current?.click()}>
+                <FileText size={15} /> Choose a PDF instead
+              </button>
               <input
                 ref={pdfInput}
                 type="file"
@@ -334,27 +380,41 @@ export function WebImportDialog({
                   if (f) void startPdf(f)
                 }}
               />
-            </p>
-            <label className="check">
-              <input type="checkbox" checked={splitPdf} onChange={(e) => setSplitPdf(e.target.checked)} /> Split a PDF into a note per chapter
-            </label>
-            {splitPdf && <p className="hint">Each chapter becomes its own note, in a new folder with a contents note – handy for very long manuals.</p>}
-            <label className="check">
-              <input type="checkbox" checked={tidy} onChange={(e) => setTidy(e.target.checked)} /> Tidy with AI
-            </label>
-            {tidy && (
-              <p className="hint">
-                Takes out the website’s leftovers – share buttons, ratings, ads, newsletter boxes, “you’ll also love” lists. It never rewrites anything, and never
-                removes steps, ingredients or amounts; the untidied version stays in the note’s history.
-              </p>
-            )}
-            <label className="check">
-              <input type="checkbox" checked={recipeArticle} onChange={(e) => setRecipeArticle(e.target.checked)} /> Recipes: keep the rest of the page too
-            </label>
-            <p className="hint">
-              A recipe is set out neatly at the top of the note – servings and times, the ingredients as a checklist, the steps numbered.
-              {recipeArticle ? ' Below it: everything else the page says (tips, variations…).' : ' Only that – the rest of the page is left out.'}
-            </p>
+            </div>
+            <details className="import-options" open={follow || splitPdf || tidy || !recipeArticle}>
+              <summary>
+                <SlidersHorizontal size={15} aria-hidden /> Options
+                <span className="import-options-sum">
+                  {[follow && 'every page', splitPdf && 'PDF by chapter', tidy && 'tidy with AI', !recipeArticle && 'recipe only'].filter(Boolean).join(' · ')}
+                </span>
+              </summary>
+              <label className="check">
+                <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Import every page of this guide
+              </label>
+              {follow && (
+                <p className="hint">
+                  Each page becomes its own note, in a new folder
+                  {scope ? (
+                    <>
+                      {' '}
+                      (only pages under <code>{scope}</code>)
+                    </>
+                  ) : null}
+                  . Up to{' '}
+                  <input className="pages-input" type="number" min={1} max={300} value={maxPages} onChange={(e) => setMaxPages(Math.max(1, Math.min(300, Number(e.target.value) || 1)))} /> pages.
+                </p>
+              )}
+              <label className="check">
+                <input type="checkbox" checked={splitPdf} onChange={(e) => setSplitPdf(e.target.checked)} /> Split a PDF into a note per chapter
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={tidy} onChange={(e) => setTidy(e.target.checked)} /> Tidy with AI
+              </label>
+              {tidy && <p className="hint">Takes out share buttons, ratings, ads and “you’ll also love” lists. It never rewrites or removes steps, ingredients or amounts.</p>}
+              <label className="check">
+                <input type="checkbox" checked={recipeArticle} onChange={(e) => setRecipeArticle(e.target.checked)} /> Recipes: keep the rest of the page below the recipe
+              </label>
+            </details>
             <div className="row">
               <button type="button" onClick={onClose}>
                 Cancel
@@ -364,8 +424,6 @@ export function WebImportDialog({
               </button>
             </div>
             </>
-            ) : tab === 'files' ? (
-              <DocumentsTab folderId={folderId} onClose={onClose} onOpen={onOpen} />
             ) : (
             <>
             <div className="photo-kinds" role="radiogroup" aria-label="What’s in the photos?">
@@ -534,6 +592,248 @@ export function WebImportDialog({
       </form>
     </div>,
     document.body,
+  )
+}
+
+/**
+ * Import anything: paste text, links or a table (or press Paste), or drop or choose files and photos. What it is
+ * is worked out – web links, a table, Markdown, formatted text, plain text – and can be changed before importing.
+ * Text becomes a note right here (no server needed); links, photos and documents go to the server.
+ */
+function AutoTab({
+  folderId,
+  server,
+  onClose,
+  onOpen,
+  onLinks,
+  onPhotos,
+  error,
+}: {
+  folderId: string | null
+  server: boolean
+  onClose: () => void
+  onOpen: (noteId: string) => void
+  onLinks: (urls: string[]) => void
+  onPhotos: (files: File[]) => void
+  error: string | null
+}) {
+  const [text, setText] = useState('')
+  /** the formatting that came with pasted text (from a web page or a document), while the text is as pasted */
+  const [html, setHtml] = useState('')
+  const [chosen, setChosen] = useState<PasteKind | null>(null)
+  const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const photoInput = useRef<HTMLInputElement>(null)
+
+  const has = text.trim().length > 0
+  const detected = has ? detectPaste(text, html) : null
+  const choices = detected ? choicesFor(text, html, detected) : []
+  const kind = chosen && choices.includes(chosen) ? chosen : detected
+  const links = kind === 'links' ? linksIn(text.trim()) : []
+
+  const setPasted = (t: string, h = '') => {
+    setText(t)
+    setHtml(h)
+    setChosen(null)
+    setMessage(null)
+  }
+
+  const files = async (all: File[]) => {
+    if (!all.length) return
+    setMessage(null)
+    // photos of pages are read on the server (as a recipe, handwriting…); without one they're kept as pictures
+    const photos = server ? all.filter((f) => f.type.startsWith('image/')) : []
+    const docs = all.filter((f) => !photos.includes(f))
+    if (docs.length) {
+      setBusy(true)
+      const r = await importFiles(docs, folderId)
+      setBusy(false)
+      if (!photos.length && r.noteIds.length === 1 && !r.skipped.length && !r.errors.length) {
+        onOpen(r.noteIds[0])
+        onClose()
+        return
+      }
+      if (!photos.length) return setMessage(importSummary(r))
+    }
+    if (photos.length) onPhotos(photos)
+  }
+
+  /** the Paste button: what's on the clipboard – pictures, formatted text, or text */
+  const pasteClipboard = async () => {
+    setMessage(null)
+    try {
+      if (navigator.clipboard?.read) {
+        const items = await navigator.clipboard.read()
+        const pics: File[] = []
+        let t = ''
+        let h = ''
+        for (const item of items) {
+          const pic = item.types.find((ty) => ty.startsWith('image/'))
+          if (pic) pics.push(new File([await item.getType(pic)], `Pasted picture.${pic.split('/')[1] || 'png'}`, { type: pic }))
+          if (!t && item.types.includes('text/plain')) t = await (await item.getType('text/plain')).text()
+          if (!h && item.types.includes('text/html')) h = await (await item.getType('text/html')).text()
+        }
+        if (pics.length && !t.trim()) return void files(pics)
+        if (t.trim()) return setPasted(t, h)
+      }
+      const t = await navigator.clipboard.readText()
+      if (t.trim()) setPasted(t)
+      else setMessage('The clipboard is empty.')
+    } catch {
+      setMessage('This browser didn’t allow reading the clipboard: tap in the box and paste there instead.')
+    }
+  }
+
+  const go = async () => {
+    if (!kind || busy) return
+    if (kind === 'links') return onLinks(links)
+    setBusy(true)
+    setMessage(null)
+    try {
+      const name = (title.trim() || titleFor(text, kind)).replace(/[\\/]/g, '-')
+      const id = await noteFromMarkdown(pasteToMarkdown(text, html, kind), `${name}.md`, folderId)
+      onOpen(id)
+      onClose()
+    } catch (e) {
+      setMessage(`Couldn’t make the note: ${(e as Error).message}`)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <div
+        className={`import-drop${dragging ? ' dragging' : ''}${has ? ' has-text' : ''}`}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return
+          e.preventDefault()
+          setDragging(false)
+          void files(Array.from(e.dataTransfer.files))
+        }}
+      >
+        <textarea
+          aria-label="Paste text, links or a table"
+          placeholder={'Paste anything here: text, a link or a list of links, Markdown, a table from a spreadsheet…\n\nOr drop files and photos.'}
+          value={text}
+          autoFocus={!('ontouchstart' in window)}
+          rows={has ? 8 : 5}
+          wrap="soft"
+          spellCheck={false}
+          onChange={(e) => {
+            setText(e.target.value)
+            // typed over: the formatting that came with it no longer matches
+            if (html) setHtml('')
+            setMessage(null)
+          }}
+          onPaste={(e) => {
+            const pics = Array.from(e.clipboardData.files)
+            if (pics.length) {
+              e.preventDefault()
+              return void files(pics)
+            }
+            // pasted into an empty box: keep its formatting too, to offer as "Formatted text"
+            const h = e.clipboardData.getData('text/html')
+            const t = e.clipboardData.getData('text/plain')
+            if (!text.trim() && t) {
+              e.preventDefault()
+              setPasted(t, h)
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault()
+              void go()
+            }
+          }}
+        />
+        {has && (
+          <button type="button" className="icon import-clear" aria-label="Clear" title="Clear" onClick={() => setPasted('')}>
+            <X size={16} />
+          </button>
+        )}
+        {dragging && <div className="import-drop-hint">Drop to import</div>}
+      </div>
+      <div className="import-sources">
+        <button type="button" onClick={() => void pasteClipboard()}>
+          <ClipboardPaste size={15} /> Paste
+        </button>
+        <button type="button" onClick={() => fileInput.current?.click()} disabled={busy}>
+          <FileUp size={15} /> Files
+        </button>
+        {server && (
+          <button type="button" onClick={() => (scannerAvailable() ? void scanDocument().then(onPhotos).catch(() => {}) : photoInput.current?.click())}>
+            {scannerAvailable() ? <ScanLine size={15} /> : <Camera size={15} />} {scannerAvailable() ? 'Scan' : 'Photos'}
+          </button>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            void files(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
+        <input
+          ref={photoInput}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            const f = Array.from(e.target.files ?? [])
+            e.target.value = ''
+            if (f.length) onPhotos(f)
+          }}
+        />
+      </div>
+      {kind ? (
+        <>
+          <div className="import-kinds" role="radiogroup" aria-label="Import it as">
+            {choices.map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => setChosen(k)}>
+                {k === detected && <Sparkles size={13} aria-label="Detected" />}
+                {k === 'links' ? `${links.length || linksIn(text.trim()).length} web link${linksIn(text.trim()).length === 1 ? '' : 's'}` : PASTE_KINDS[k].label}
+              </button>
+            ))}
+          </div>
+          <p className="hint">
+            {PASTE_KINDS[kind].becomes}
+            {kind === 'links' && !server && ' Importing web pages needs your Reconnotes server: connect one in Settings, or paste the page’s text instead.'}
+          </p>
+          {kind !== 'links' && (
+            <label className="import-title">
+              Title
+              <input value={title} placeholder={titleFor(text, kind)} onChange={(e) => setTitle(e.target.value)} enterKeyHint="done" />
+            </label>
+          )}
+        </>
+      ) : (
+        <p className="hint">
+          It works out what you paste or drop: web links become pages, a table stays a table, Markdown keeps its formatting. Documents (Word, Excel, PDF…) and photos
+          of pages {server ? 'are read by your server' : 'need your Reconnotes server; Markdown files and backups are read here'}.
+        </p>
+      )}
+      {(message || error) && <p className={message?.startsWith('✅') ? 'hint import-result' : 'error-text import-result'}>{message ?? error}</p>}
+      <div className="row">
+        <button type="button" onClick={onClose}>
+          {message ? 'Done' : 'Cancel'}
+        </button>
+        <button type="button" className="primary" disabled={!kind || busy || (kind === 'links' && !server)} onClick={() => void go()}>
+          {busy ? <Loader2 size={15} className="spin" /> : null} {kind === 'links' ? (links.length > 1 ? `Import ${links.length} pages` : 'Import the page') : 'Make the note'}
+        </button>
+      </div>
+    </>
   )
 }
 

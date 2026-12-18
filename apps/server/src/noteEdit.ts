@@ -227,7 +227,7 @@ export function wholeNoteAsList(md: string, request: string): { markdown: string
       continue
     }
     // the list marker is written again where it belongs
-    if (/^<!--\s*list\s*-->$/.test(t)) continue
+    if (/^<!--\s*(list|for ai)\s*-->$/.test(t)) continue
     if (!t) {
       // (a blank line between items doesn't split the list)
       if (!inList) out.push(line)

@@ -226,6 +226,16 @@ function ItemMenu({
             <IndentDecrease size={16} /> Outdent
           </button>
         )}
+        {toDo && (
+          <button
+            onClick={() => {
+              handToAi(editor, item)
+              showActionToast('Ready for AI: an automation or a connected AI app picks it up within a minute', 'Start now', () => void startNow())
+            }}
+          >
+            <Bot size={16} /> Ready for AI
+          </button>
+        )}
         {toDo && yourAi && (
           <button
             onClick={() => {

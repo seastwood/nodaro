@@ -73,13 +73,58 @@ export interface ProjectWork {
   ready: number
   working: number
   running: number
+  /** the notes that work is in, the busiest first (servers from before this don't send it) */
+  notes?: { id: string; title: string; ready: number; working: number }[]
 }
 
-/** "AI working · 2 waiting", or '' when there's nothing. */
-export function workLabel(w: ProjectWork | undefined): string {
+/** The AI work in one note: to-dos waiting for AI there, and whether an AI works there now. */
+export interface NoteWork {
+  ready: number
+  busy: boolean
+  /** the project it's for */
+  project: ProjectWork
+}
+
+/**
+ * Where the AI work is, note by note: the notes with a to-do an AI works on (claimed, or one a running automation was
+ * started for) or waiting for AI.
+ */
+export function noteWork(work: ProjectWork[], running: RunningAutomation[]): Map<string, NoteWork> {
+  const m = new Map<string, NoteWork>()
+  for (const w of work)
+    for (const n of w.notes ?? []) m.set(n.id, { ready: n.ready, busy: n.working > 0, project: w })
+  for (const a of running) {
+    const w = work.find((x) => x.projectId === a.projectId)
+    if (!w) continue
+    for (const ref of a.refs ?? []) {
+      const id = ref.split(':')[0]
+      const had = m.get(id)
+      m.set(id, { ready: had?.ready ?? 0, busy: true, project: w })
+    }
+  }
+  return m
+}
+
+/** The titles of the notes an AI works in now for this project ("Prompts ToDo:"), or [] when not known. */
+export function busyNotes(w: ProjectWork, running: RunningAutomation[]): string[] {
+  const titles = (w.notes ?? []).filter((n) => n.working > 0).map((n) => n.title)
+  for (const a of running) {
+    if (a.projectId !== w.projectId) continue
+    for (const ref of a.refs ?? []) {
+      const t = w.notes?.find((n) => n.id === ref.split(':')[0])?.title
+      if (t && !titles.includes(t)) titles.push(t)
+    }
+  }
+  return titles
+}
+
+const inNotes = (titles: string[]) => (titles.length ? ` in “${titles[0]}”${titles.length > 1 ? ` +${titles.length - 1}` : ''}` : '')
+
+/** "AI working in “Prompts ToDo:” · 2 waiting", or '' when there's nothing. */
+export function workLabel(w: ProjectWork | undefined, running: RunningAutomation[] = []): string {
   if (!w) return ''
   const busy = w.running > 0 || w.working > 0
-  return [busy && 'AI working', w.ready > 0 && `${w.ready} waiting`].filter(Boolean).join(' · ')
+  return [busy && `AI working${inNotes(busyNotes(w, running))}`, w.ready > 0 && `${w.ready} waiting`].filter(Boolean).join(' · ')
 }
 
 interface JobsState {

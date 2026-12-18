@@ -226,7 +226,12 @@ describe('tasks for AI', () => {
 
   beforeAll(async () => {
     const list = new Y.XmlElement('taskList')
-    list.insert(0, [todo('Fix the login button', { id: 'aitask0000001', status: 'ready' }), todo('Write release notes', { id: 'aitask0000002', status: 'ready' }), todo('Not for AI')])
+    // a screenshot under the first to-do: claim_task sends it, so the whole note needn't be read for it
+    const fix = todo('Fix the login button', { id: 'aitask0000001', status: 'ready' })
+    const shot = new Y.XmlElement('image')
+    shot.setAttribute('attachmentId', 'mcppicture000001')
+    fix.push([shot])
+    list.insert(0, [fix, todo('Write release notes', { id: 'aitask0000002', status: 'ready' }), todo('Not for AI')])
     await addNote('notemcptasks0001', F.site, 'Sprint list', [list])
     worker = (await api('POST', '/api/agent-keys', { name: 'Claude Code', folders: [F.work], tasks: true })).body.token
     other = (await api('POST', '/api/agent-keys', { name: 'Home Ollama', all: true, tasks: true })).body.token
@@ -253,6 +258,8 @@ describe('tasks for AI', () => {
     const c = await tool(worker, 'claim_task', { task: 'notemcptasks0001:aitask0000001' })
     expect(c.isError).toBeFalsy()
     expect(text(c)).toContain('- [ ] Fix the login button')
+    expect(text(c)).toContain('The picture in the item follows as an image')
+    expect(c.content.filter((x: { type: string }) => x.type === 'image')).toHaveLength(1)
     expect(items().aitask0000001).toMatchObject({ aiStatus: 'working', aiBy: 'Claude Code' })
     const again = await tool(other, 'claim_task', { task: 'notemcptasks0001:aitask0000001' })
     expect(again.isError).toBe(true)
@@ -268,7 +275,7 @@ describe('tasks for AI', () => {
     const projects = [{ id: 'proj1', name: 'Site', folderId: F.site, keyId: key.id }]
     const a = new Automations({ store: app.store, sync: app.sync, keys, projects: { list: () => projects } } as never)
     // one claimed above (working), one still ready
-    expect(a.projectWork()).toEqual([{ projectId: 'proj1', name: 'Site', folderId: F.site, ready: 1, working: 1, running: 0 }])
+    expect(a.projectWork()).toEqual([{ projectId: 'proj1', name: 'Site', folderId: F.site, ready: 1, working: 1, running: 0, notes: [{ id: 'notemcptasks0001', title: 'Sprint list', ready: 1, working: 1 }] }])
   })
 
   it('finishing ticks the item and writes the summary under it, with a result note', async () => {

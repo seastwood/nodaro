@@ -3,15 +3,22 @@ import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
 
 /**
- * Two kinds of checklist
- * ======================
+ * Three kinds of checklist
+ * ========================
  *
  * A to-do list (square boxes, the default) holds tasks: they show in Tasks, and
  * their dates in Due and reminders. A plain checklist (round checks) is a list
  * you tick through – shopping, packing – and is never taken for tasks; "Uncheck
  * all" makes it ready to use again. Kept on the list as `kind: 'list'`.
+ *
+ * A "For AI" list (`kind: 'ai'`) is a to-do list for handing work to AI: its
+ * to-dos show as cards (aiTask.tsx) and the Ready for AI button is right beside
+ * each one. A plain to-do list keeps that button in the item's ⋯ menu, so it stays
+ * a simple checkbox list – unless it already holds an AI to-do (an older note).
  */
-export type ListKind = 'todo' | 'list'
+export type ListKind = 'todo' | 'list' | 'ai'
+
+const kindOf = (v: unknown): ListKind => (v === 'list' || v === 'ai' ? v : 'todo')
 
 export const KindedTaskList = TaskList.extend({
   addAttributes() {
@@ -19,8 +26,14 @@ export const KindedTaskList = TaskList.extend({
       ...this.parent?.(),
       kind: {
         default: null,
-        parseHTML: (el: HTMLElement) => (el.getAttribute('data-kind') === 'list' ? 'list' : null),
-        renderHTML: (attrs: { kind?: string | null }) => (attrs.kind === 'list' ? { 'data-kind': 'list' } : {}),
+        parseHTML: (el: HTMLElement) => {
+          const k = kindOf(el.getAttribute('data-kind'))
+          return k === 'todo' ? null : k
+        },
+        renderHTML: (attrs: { kind?: string | null }) => {
+          const k = kindOf(attrs.kind)
+          return k === 'todo' ? {} : { 'data-kind': k }
+        },
       },
     }
   },
@@ -42,7 +55,7 @@ export function checklistInfo(editor: Editor): { kind: ListKind; ticked: number 
   if (!at) return null
   let ticked = 0
   at.node.descendants((n) => void (n.type.name === 'taskItem' && n.attrs.checked && ticked++))
-  return { kind: at.node.attrs.kind === 'list' ? 'list' : 'todo', ticked }
+  return { kind: kindOf(at.node.attrs.kind), ticked }
 }
 
 /** Make the checklist the cursor is in this kind (nested checklists too). */
@@ -51,7 +64,7 @@ export function setChecklistKind(editor: Editor, kind: ListKind): boolean {
   if (!at) return false
   const tr = editor.state.tr
   const set = (n: PMNode, pos: number) => {
-    if (n.type.name === 'taskList') tr.setNodeMarkup(pos, undefined, { ...n.attrs, kind: kind === 'list' ? 'list' : null })
+    if (n.type.name === 'taskList') tr.setNodeMarkup(pos, undefined, { ...n.attrs, kind: kind === 'todo' ? null : kind })
   }
   set(at.node, at.pos)
   at.node.descendants((n, p) => set(n, at.pos + 1 + p))

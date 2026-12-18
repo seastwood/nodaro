@@ -38,6 +38,8 @@ export interface Settings {
   pushToken?: string
   /** iOS app: a notification at 9:00 on the day a checklist item is due */
   dueReminders?: boolean
+  /** iOS app: a daily backup to iCloud Drive (icloudBackup.ts) */
+  icloudBackup?: boolean
   /** troubleshooting: log typing/Scribble events to the console (Xcode shows them) */
   debugInput?: boolean
   /** settings format version, for one-off migrations */

@@ -60,7 +60,7 @@ import { JOB_KINDS, compileMarkdown, removeJobResult, flipEditJob } from './jobH
 import { backupNotes, describeBackups, restoreFromBackup } from './restoreBackup'
 import { log } from './log'
 import { aiHealth } from './health'
-import { aiSkips, noteFilter, scopeFromQuery } from './access'
+import { aiSkips, noteFilter, scopeFromQuery, unlockedFilter } from './access'
 import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
@@ -965,6 +965,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     }
     if (b.noteId) {
       if (!/^[a-z0-9]{8,64}$/.test(b.noteId) || !meta.has(b.noteId)) throw new HttpError(404, 'note not found')
+      // (a note in a locked folder: only once it's unlocked on that device, as for a folder)
+      if (!unlockedFilter(sync, unlocked)(b.noteId)) throw new HttpError(403, 'That note is in a locked folder: unlock it first.')
       add(b.noteId)
       from = meta.get(b.noteId)?.title || 'Untitled'
     } else if (b.folderId) {

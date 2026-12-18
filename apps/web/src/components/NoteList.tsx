@@ -3,7 +3,7 @@ import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
-import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2 } from 'lucide-react'
+import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo } from 'lucide-react'
 import {
   createNote,
   effectiveFolderId,
@@ -31,6 +31,8 @@ import { addFilesToFolder, fileKind, formatSize } from '../lib/files'
 import { getDrag, setDrag, type View } from './Sidebar'
 import { SORT_LABELS, SortChoices, sortDirection } from './SortChoices'
 import { NoteRow } from './NoteRow'
+import { type NoteWork, noteWork, useProjectWork, useRunningAutomations } from '../lib/jobs'
+import { watchAutomation } from '../lib/terminal'
 import { deleteNotesForever, emptyTrashUndoable, moveNotes, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
 import { duplicateNote, saveAsTemplate } from '../lib/templates'
 import { openAskChat } from '../lib/askChat'
@@ -80,6 +82,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     return Boolean(m && !readNote(m).trashedAt)
   }
   const ws = useWorkspace()
+  // where AI works now, or to-dos wait for it: marked on those notes
+  const projectWork = useProjectWork()
+  const runningAutos = useRunningAutomations()
+  const aiHere = useMemo(() => noteWork(projectWork, runningAutos), [projectWork, runningAutos])
   // read only (the note, or a folder it's in): marked in the list
   const folderRuleMap = useMemo(() => folderRules(ws.folders), [ws.folders])
   const [sortMenu, setSortMenu] = useState(false)
@@ -355,7 +361,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               </>
             )}
             {view.kind !== 'templates' && (
-              <button className="icon lh-extra" onClick={() => setWebImport(true)} aria-label="Import" title="Import a web page, a PDF, photos of pages, or documents (Word, Excel, Pages…)">
+              <button className="icon lh-extra" onClick={() => setWebImport(true)} aria-label="Import" title="Import: paste text or links, or add web pages, PDFs, photos of pages and documents">
                 <Import size={19} />
               </button>
             )}
@@ -516,6 +522,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                   <BookOpen size={12} /> {allRefs[n.id].filter(liveRef).length}
                 </button>
               )}
+              {view.kind !== 'trash' && aiHere.has(n.id) && <NoteAiBadge here={aiHere.get(n.id)!} running={runningAutos.some((a) => a.projectId === aiHere.get(n.id)!.project.projectId)} />}
               {n.title || 'New Note'}
             </div>
             <div className="note-meta">
@@ -675,5 +682,37 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         </Suspense>
       )}
     </section>
+  )
+}
+
+/**
+ * On a note in the list: a spinner while an AI works on one of its to-dos (so you can see where it is working), and how
+ * many of them wait for AI. Tapped while an automation runs for its project: its terminal in the Workspace.
+ */
+function NoteAiBadge({ here, running }: { here: NoteWork; running: boolean }) {
+  const title = [here.busy && `AI working here (${here.project.name})`, here.ready > 0 && `${here.ready} to-do${here.ready === 1 ? '' : 's'} waiting for AI`].filter(Boolean).join(' · ')
+  const watch = here.busy && running
+  return (
+    <span
+      className={`project-work${here.busy ? ' busy' : ''}${watch ? ' watch' : ''}`}
+      title={watch ? `${title}. Tap to watch it.` : title}
+      aria-label={title}
+      onClick={
+        watch
+          ? (e) => {
+              e.stopPropagation()
+              watchAutomation({ name: here.project.name, projectId: here.project.projectId })
+            }
+          : undefined
+      }
+    >
+      {here.busy && <Loader2 size={12} className="spin" />}
+      {here.ready > 0 && (
+        <>
+          <ListTodo size={12} />
+          {here.ready}
+        </>
+      )}
+    </span>
   )
 }

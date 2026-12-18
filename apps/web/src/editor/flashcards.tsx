@@ -386,9 +386,21 @@ const COUNTS = [10, 15, 25, 40]
 
 function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[]) => number; avoid: string[]; title: string; setTitle: (t: string) => void; done: () => void }) {
   const ctx = useContext(NoteContext)
-  const { folders } = useWorkspace()
+  const { folders, notes } = useWorkspace()
   const live = folders.filter((f) => !f.trashedAt)
-  const [from, setFrom] = useState<'topic' | 'note' | 'folder'>(title ? 'topic' : 'note')
+  const [from, setFrom] = useState<'topic' | 'note' | 'other' | 'folder'>(title ? 'topic' : 'note')
+  /** "Another note": the one chosen, and what's typed to find it */
+  const [otherId, setOtherId] = useState('')
+  const [find, setFind] = useState('')
+  const other = notes.find((n) => n.id === otherId && !n.trashedAt) ?? null
+  // (the notes this device may see: locked folders stay out until unlocked; not this note, which has its own choice)
+  const found = useMemo(() => {
+    const q = find.trim().toLowerCase()
+    return notes
+      .filter((n) => !n.trashedAt && n.id !== ctx?.noteId && (!q || (n.title || 'Untitled').toLowerCase().includes(q)))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 8)
+  }, [notes, find, ctx?.noteId])
   const [topic, setTopic] = useState(title)
   const [folderId, setFolderId] = useState('')
   const [count, setCount] = useState(15)
@@ -400,7 +412,7 @@ function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[
     return f ? (f.parentId && live.some((x) => x.id === f.parentId) ? `${path(f.parentId)} › ${f.name}` : f.name) : ''
   }
   const choices = live.map((f) => ({ id: f.id, label: path(f.id) })).sort((x, y) => x.label.localeCompare(y.label))
-  const ready = from === 'topic' ? Boolean(topic.trim()) : from === 'folder' ? Boolean(folderId) : Boolean(ctx?.noteId)
+  const ready = from === 'topic' ? Boolean(topic.trim()) : from === 'folder' ? Boolean(folderId) : from === 'other' ? Boolean(other) : Boolean(ctx?.noteId)
 
   const go = async () => {
     setErr(null)
@@ -410,13 +422,15 @@ function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[
         topic: topic.trim(),
         count,
         avoid,
-        ...(from === 'note' ? { noteId: ctx?.noteId } : from === 'folder' ? { folderId, unlocked: [...unlockedFolders.get().ids] } : {}),
+        ...(from === 'note' ? { noteId: ctx?.noteId } : from === 'other' ? { noteId: other?.id } : from === 'folder' ? { folderId } : {}),
+        unlocked: [...unlockedFolders.get().ids],
       })
       const n = add(r.cards)
       if (!n) setErr('Your AI only came up with cards the deck already has.')
       else {
         if (from === 'topic' && topic.trim()) setTitle(topic.trim().slice(0, 80))
         else if (from === 'folder') setTitle(choices.find((c) => c.id === folderId)?.label.split(' › ').pop() ?? '')
+        else if (from === 'other' && other) setTitle(other.title || '')
         done()
       }
     } catch (e) {
@@ -433,8 +447,9 @@ function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[
         {(
           [
             ['note', 'This note'],
-            ['folder', 'A folder'],
-            ['topic', 'A topic'],
+            ['other', 'Other note'],
+            ['folder', 'Folder'],
+            ['topic', 'Topic'],
           ] as const
         ).map(([k, label]) => (
           <button key={k} role="radio" aria-checked={from === k} className={from === k ? 'on' : ''} {...tap(() => setFrom(k))}>
@@ -452,6 +467,29 @@ function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[
           ))}
         </select>
       )}
+      {from === 'other' &&
+        (other ? (
+          <div className="fc-picked">
+            <span>{other.title || 'Untitled'}</span>
+            <button aria-label="Choose a different note" title="Choose a different note" {...tap(() => (setOtherId(''), setFind('')))}>
+              <X size={14} />
+            </button>
+          </div>
+        ) : (
+          <div className="fc-pick">
+            <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a note…" aria-label="Find a note" autoFocus />
+            <ul role="listbox" aria-label="Notes">
+              {found.map((n) => (
+                <li key={n.id}>
+                  <button role="option" aria-selected={false} {...tap(() => setOtherId(n.id))}>
+                    {n.title || 'Untitled'}
+                  </button>
+                </li>
+              ))}
+              {!found.length && <li className="fc-muted">No note called that.</li>}
+            </ul>
+          </div>
+        ))}
       <input
         value={topic}
         onChange={(e) => setTopic(e.target.value)}

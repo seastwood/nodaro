@@ -7,6 +7,7 @@ import { handleConnectHash } from './lib/connectLink'
 import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
 import { keyboard } from './lib/keyboard'
+import { startIcloudBackup } from './lib/icloudBackup'
 import './styles.css'
 
 createRoot(document.getElementById('root')!).render(
@@ -21,6 +22,7 @@ syncScribbleSetting()
 handleConnectHash()
 startOfflineFolders()
 startJobs()
+startIcloudBackup()
 pinToViewport()
 stopSidewaysScroll()
 keepCaretAboveKeyboard()

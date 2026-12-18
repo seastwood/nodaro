@@ -360,7 +360,13 @@ export function App() {
   useEffect(() => {
     const open = () => (setSettingsOpen(false), setTerminalOpen(true))
     window.addEventListener('reconnotes:terminal', open)
-    return () => window.removeEventListener('reconnotes:terminal', open)
+    // a page of Settings asked for from elsewhere (the sync badge's "Set up a server…")
+    const settingsTab = (e: Event) => setSettingsOpen(((e as CustomEvent<SettingsTab | undefined>).detail as SettingsTab) ?? true)
+    window.addEventListener('reconnotes:settings', settingsTab)
+    return () => {
+      window.removeEventListener('reconnotes:terminal', open)
+      window.removeEventListener('reconnotes:settings', settingsTab)
+    }
   }, [])
   // the workspace (projects: code, terminals and notes): open; hidden behind a note opened from it; or closed – still
   // there, so its terminal tabs stay connected and open again as they were
@@ -838,6 +844,7 @@ export function App() {
       ...listNotes(workspaceDoc)
         .filter((n) => n.template && !n.trashedAt)
         .map((t) => ({ id: `tpl-${t.id}`, label: `New note from template: ${t.title || 'Untitled'}`, section: N, run: () => void newNoteFromTemplate(t.id, folderNow()).then((id) => a().openNote(id)) })),
+      { id: 'import', label: 'Import or paste…', section: N, keywords: 'paste clipboard text markdown csv table file document drop', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'auto' } }) },
       { id: 'web-import', label: 'Import a web page…', section: N, keywords: 'website url guide manual article download save link', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'web' } }) },
       { id: 'recipe-photos', label: 'Recipe from photos…', section: N, keywords: 'hello fresh meal kit card cookbook scan picture camera', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos', kind: 'recipe' } }) },
       { id: 'photo-pages', label: 'Import photos of pages…', section: N, keywords: 'handwriting book page printed directions trail hike route scan picture camera ocr', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos' } }) },

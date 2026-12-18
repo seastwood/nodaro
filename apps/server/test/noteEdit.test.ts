@@ -88,6 +88,14 @@ describe('plain checklists in Markdown', () => {
     const lists = d.getXmlFragment('content').toArray().filter((n) => (n as Y.XmlElement).nodeName === 'taskList') as Y.XmlElement[]
     expect(lists.map((l) => l.getAttribute('kind') ?? null)).toEqual(['list', null])
   })
+  it('reads "<!-- for ai -->" before a checklist as a For AI list', async () => {
+    const { markdownToNodes } = await import('../src/importNotes')
+    const d = new Y.Doc()
+    const ctx = { attach: () => null, noteFor: () => null }
+    d.getXmlFragment('content').insert(0, markdownToNodes('<!-- for ai -->\n\n- [ ] fix the bug\n\n- [ ] call mom', ctx))
+    const lists = d.getXmlFragment('content').toArray().filter((n) => (n as Y.XmlElement).nodeName === 'taskList') as Y.XmlElement[]
+    expect(lists.map((l) => l.getAttribute('kind') ?? null)).toEqual(['ai'])
+  })
 })
 
 describe('making the whole note a list, when the AI won’t', async () => {

@@ -79,6 +79,8 @@ import { log } from './log'
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_IMAGES = 12
 const MAX_TEXT = 200_000
+/** pictures sent with a claimed to-do (those inside the item) */
+const ITEM_IMAGES = 6
 const MAX_BODY = 4 * 1024 * 1024
 
 interface Ctx {
@@ -601,6 +603,45 @@ function taskState(t: AiTask): string {
 /** Heads the brief of a to-do the user only asks about (aiAsk): answer, don't do the work. */
 const ASK_NOTE = `**The user has a question about this to-do before deciding on it** (their latest ${ASK_PREFIX} line under it). Don't do the work, and don't change any files: answer the question – look things up in the code or notes as needed – with complete_task (the answer as summary, a longer write-up in details). The to-do then goes back to the user, not ticked, to decide.`
 
+/**
+ * The pictures and drawings inside a note (or one part of it, like a to-do item), in the order they appear, as images
+ * for the AI (up to max); shown maps each one's id to its number (#image-1 is the first).
+ */
+function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragment, max: number): { images: Content[]; shown: Map<string, number>; skipped: number } {
+  const images: Content[] = []
+  const shown = new Map<string, number>()
+  const order: { kind: 'image' | 'drawing'; id: string }[] = []
+  const walk = (el: Y.XmlElement | Y.XmlFragment) => {
+    for (const c of el.toArray()) {
+      if (!(c instanceof Y.XmlElement)) continue
+      if (c.nodeName === 'image' && c.getAttribute('attachmentId')) order.push({ kind: 'image', id: c.getAttribute('attachmentId') as string })
+      else if (c.nodeName === 'drawing' && c.getAttribute('drawingId')) order.push({ kind: 'drawing', id: c.getAttribute('drawingId') as string })
+      walk(c)
+    }
+  }
+  walk(root)
+  let skipped = 0
+  for (const o of order) {
+    if (shown.has(o.id)) continue
+    if (images.length >= max) {
+      skipped++
+      continue
+    }
+    let pic: { data: Buffer; mime: string } | null = null
+    if (o.kind === 'drawing') {
+      const png = renderDrawingPng(getStrokes(doc, o.id).toArray())
+      pic = png ? { data: png, mime: 'image/png' } : null
+    } else {
+      const att = ctx.store.getAttachment(o.id)
+      if (att && ctx.store.hasBlob(o.id) && /^image\/(png|jpeg|gif|webp)$/.test(att.mime)) pic = fitForAi(fs.readFileSync(ctx.store.blobPath(o.id)), att.mime, 1568)
+    }
+    if (!pic) continue
+    shown.set(o.id, images.length + 1)
+    images.push({ type: 'image', data: pic.data.toString('base64'), mimeType: pic.mime })
+  }
+  return { images, shown, skipped }
+}
+
 /** A task given by its id ("noteId:aiId"), in a note this app may see. */
 function taskRef(v: View, ref: unknown): { note: NoteData; aiId: string } {
   const m = /^([a-z0-9]{8,64}):([a-z0-9]{6,64})$/.exec(String(ref ?? '').trim())
@@ -693,6 +734,8 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       if (typeof r !== 'string') return [{ type: 'text', text: `You already have this task (claim renewed).${newMessages(r.again)}` }]
       const doc = ctx.sync.getDoc(noteDocName(note.id))
       const t = doc ? findAiTasks(doc, now).find((x) => x.id === aiId) : undefined
+      // the pictures in the item itself (screenshots the user put under it), so the whole note needn't be read for them
+      const pics = doc && t ? picturesIn(ctx, doc, t.el, ITEM_IMAGES) : { images: [], skipped: 0 }
       const brief = doc && t ? await taskBrief(ctx, v, graph, { note, doc, el: t.el, aiId, item: r, folder: folderOf(v, note) }, { budget: BRIEF_CHARS, context: true, related: 3 }) : r
       return [
         {
@@ -702,11 +745,14 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             ``,
             brief,
             ``,
+            pics.images.length ? `The ${pics.images.length === 1 ? 'picture' : `${pics.images.length} pictures`} in the item follow${pics.images.length === 1 ? 's' : ''}${pics.images.length === 1 ? ' as an image' : ' as images'}${pics.skipped ? ` (${pics.skipped} more left out)` : ''}.` : '',
+            ``,
             `## When you're done`,
             ``,
-            `read_note("${note.id}") shows the whole note. Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}".`,
-          ].join('\n'),
+            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}".`,
+          ].filter((l, k, all) => l !== '' || all[k - 1] !== '').join('\n'),
         },
+        ...pics.images,
       ]
     }
     case 'update_task': {
@@ -1247,41 +1293,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
       const n = findNote(v, args.note)
       const doc = ctx.sync.getDoc(noteDocName(n.id))
       if (!doc) throw new ToolError('That note couldn’t be opened.')
-      const withImages = args.images !== false
-      const images: Content[] = []
-      const shown = new Map<string, number>()
-      // pictures and drawings in the order they appear
-      const order: { kind: 'image' | 'drawing'; id: string }[] = []
-      const walk = (el: Y.XmlElement | Y.XmlFragment) => {
-        for (const c of el.toArray()) {
-          if (!(c instanceof Y.XmlElement)) continue
-          if (c.nodeName === 'image' && c.getAttribute('attachmentId')) order.push({ kind: 'image', id: c.getAttribute('attachmentId') as string })
-          else if (c.nodeName === 'drawing' && c.getAttribute('drawingId')) order.push({ kind: 'drawing', id: c.getAttribute('drawingId') as string })
-          walk(c)
-        }
-      }
-      walk(getContent(doc))
-      let skipped = 0
-      if (withImages) {
-        for (const o of order) {
-          if (shown.has(o.id)) continue
-          if (images.length >= MAX_IMAGES) {
-            skipped++
-            continue
-          }
-          let pic: { data: Buffer; mime: string } | null = null
-          if (o.kind === 'drawing') {
-            const png = renderDrawingPng(getStrokes(doc, o.id).toArray())
-            pic = png ? { data: png, mime: 'image/png' } : null
-          } else {
-            const att = ctx.store.getAttachment(o.id)
-            if (att && ctx.store.hasBlob(o.id) && /^image\/(png|jpeg|gif|webp)$/.test(att.mime)) pic = fitForAi(fs.readFileSync(ctx.store.blobPath(o.id)), att.mime, 1568)
-          }
-          if (!pic) continue
-          shown.set(o.id, images.length + 1)
-          images.push({ type: 'image', data: pic.data.toString('base64'), mimeType: pic.mime })
-        }
-      }
+      const { images, shown, skipped } = args.images !== false ? picturesIn(ctx, doc, getContent(doc), MAX_IMAGES) : { images: [], shown: new Map<string, number>(), skipped: 0 }
       const attName = (id: string) => ctx.store.getAttachment(id)?.name || ''
       let md = noteToMarkdown(doc, {
         attachmentText: true,

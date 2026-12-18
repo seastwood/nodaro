@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useRunningAutomations } from '../../lib/jobs'
+import { navigateToNote, useRunningAutomations } from '../../lib/jobs'
+import { useWorkspace } from '../../lib/workspace'
 import { Pencil, Play, Plus, RotateCw, SquareTerminal, Trash2, Zap } from 'lucide-react'
 import { api } from '../../lib/api'
 import { wapi } from '../../lib/workspaceApi'
@@ -195,6 +196,13 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runningKey])
 
+  const ws = useWorkspace()
+  /** the notes a run's to-dos are in: [id, title], each once */
+  const notesOf = (tasks: { ref: string }[]) =>
+    [...new Set(tasks.map((t) => t.ref.split(':')[0]))].flatMap((id) => {
+      const n = ws.notes.find((x) => x.id === id)
+      return n ? [[id, n.title || 'New Note'] as const] : []
+    })
   const mine = data?.automations.filter((a) => a.projectId === project) ?? []
   const act = (p: Promise<unknown>) => p.then(load, (e: Error) => setError(e.message))
 
@@ -237,6 +245,16 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
               {a.running && (
                 <p className="ws-auto-now">
                   ⏳ Running now{now?.tasks?.length ? `: working on “${clip(now.tasks[0].text)}”${now.tasks.length > 1 ? ` and ${now.tasks.length - 1} more` : ''}` : now ? ` (${now.why})` : '…'}
+                  {now?.tasks?.length
+                    ? notesOf(now.tasks).map(([id, title], i) => (
+                        <span key={id}>
+                          {i === 0 ? ' in ' : ', '}
+                          <button className="ws-auto-note" onClick={() => navigateToNote(id)} title="Open this note">
+                            {title}
+                          </button>
+                        </span>
+                      ))
+                    : null}
                 </p>
               )}
               <div className="ws-auto-actions">

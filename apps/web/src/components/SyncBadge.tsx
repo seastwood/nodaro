@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cloud, CloudOff, HardDrive, Loader2, RefreshCw, ShieldAlert } from 'lucide-react'
+import { Cloud, CloudOff, HardDrive, Loader2, RefreshCw, Server, ShieldAlert } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { sync, syncStatus } from '../lib/sync'
 import { Popover } from './Popover'
@@ -77,7 +77,14 @@ export function SyncBadge() {
                 {s.state === 'unauthorized' && <p className="sync-warn">The server didn’t accept this device’s key – connect it again in Settings › Sync & devices.</p>}
               </>
             )}
-            {s.state === 'local' && <p className="hint">Connect a Reconnotes server in Settings to sync between devices and back up your notes.</p>}
+            {s.state === 'local' && (
+              <>
+                <p className="hint">Your notes are kept on this device only. Your own Reconnotes server syncs them between devices and backs them up.</p>
+                <button className="text" onClick={() => (window.dispatchEvent(new CustomEvent('reconnotes:settings', { detail: 'sync' })), setOpen(false))}>
+                  <Server size={14} /> Set up a server…
+                </button>
+              </>
+            )}
             {s.state !== 'local' && (
               <button className="text" onClick={() => (sync.reconnect(), setOpen(false))}>
                 <RefreshCw size={14} /> Sync now

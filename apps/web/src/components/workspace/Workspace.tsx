@@ -573,7 +573,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
         <select className="ws-project" value={current ?? ''} onChange={(e) => (e.target.value === '__new' ? (setEditing(null), setNewOpen(true)) : setCurrent(e.target.value))} aria-label="Project">
           {!projects?.length && <option value="">No projects yet</option>}
           {projects?.map((p) => {
-            const w = workLabel(work.find((x) => x.projectId === p.id))
+            const w = workLabel(work.find((x) => x.projectId === p.id), runningAutos)
             return (
               <option key={p.id} value={p.id}>
                 {w ? `${p.name} · ${w}` : p.name}

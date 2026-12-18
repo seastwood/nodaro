@@ -127,12 +127,14 @@ const pillKey = new PluginKey<DecorationSet>('aiPills')
 function pills(doc: PMNode): DecorationSet {
   const decos: Decoration[] = []
   const known = knownItems(doc)
-  doc.descendants((node, pos) => {
+  doc.descendants((node, pos, parent) => {
     if (node.type.name !== 'taskItem') return true
     const a = node.attrs as Record<string, unknown>
     const first = node.firstChild
     if (a.aiStatus && a.aiId && first?.isTextblock) {
       const l = label(a, Date.now(), waitsOf(a, known))
+      // an AI to-do has a look of its own: a card, tinted by how it's going (a plain to-do stays a checkbox line)
+      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: `ai-card ai-card-${l.cls || 'ready'}` }))
       // the pill goes below everything under the item (pictures, results, your messages), not counting the
       // to-dos inside it: what the AI has been given is all above it. A folded item is cut after a few
       // lines: its pill goes at the start, where it stays in view. Just one line: at its end.
@@ -209,16 +211,21 @@ function pills(doc: PMNode): DecorationSet {
       // a box to write to it, built into the bottom of the item: answer its question, tell it more while it
       // works, or follow up on what it did
       const mode = chatMode(a, l.cls)
+      const waiting = a.aiStatus === 'ready' || l.cls === 'ready'
       if (mode)
         decos.push(
-          Decoration.widget(pos + node.nodeSize - 1, () => chatBox(a.aiId as string, mode, by(a)), {
+          Decoration.widget(pos + node.nodeSize - 1, () => chatBox(a.aiId as string, mode, by(a), waiting), {
             side: -1,
             ignoreSelection: true,
             stopEvent: () => true,
-            key: `ai-chat:${a.aiId}:${mode}:${by(a)}`,
+            key: `ai-chat:${a.aiId}:${mode}:${by(a)}:${waiting ? 'w' : ''}`,
           }),
         )
-    } else if (first?.isTextblock && askable(a, first.textContent.trim())) {
+    } else if (parent?.type.name === 'taskList' && parent.attrs.kind === 'ai' && !a.checked) {
+      // in a For AI list, a to-do not handed over yet: an empty card waiting for its Ready for AI
+      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'ai-card ai-card-draft' }))
+    }
+    if (!a.aiStatus && first?.isTextblock && askable(a, first.textContent.trim())) {
       // a decision an AI filed for you: ask about it before deciding
       decos.push(
         Decoration.widget(pos + node.nodeSize - 1, () => chatBox(a.aiId as string, 'ask', 'AI'), {
@@ -280,11 +287,11 @@ function followRun(b: HTMLElement & { stopFollowing?: () => void }, aiId: string
 type ChatMode = 'answer' | 'message' | 'reply' | 'ask'
 
 /** What the box under an AI's to-do does: answer its question, tell it more while it works, or follow up. */
-function chatMode(a: Record<string, unknown>, cls: string): ChatMode | null {
+function chatMode(a: Record<string, unknown>, _cls: string): ChatMode | null {
   if (a.aiStatus === 'question') return 'answer'
-  // your AI writes one reply in seconds: nothing to tell it meanwhile
-  if (a.aiStatus === 'working' && cls === 'working' && a.aiFor !== YOUR_AI) return 'message'
   if (a.aiStatus === 'done' || a.aiStatus === 'dropped') return 'reply'
+  // Ready (it's in the brief when an AI claims it) or in progress (shown at its next step): add to what it's told
+  if (a.aiStatus) return 'message'
   return null
 }
 
@@ -310,7 +317,7 @@ const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: c
  * The box at the bottom of an AI's to-do: one line that grows as you write, a picture button and a send button.
  * A finished to-do shows only a small "Follow up" button until it's tapped, so done lists stay calm.
  */
-function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
+function chatBox(aiId: string, mode: ChatMode, who: string, waiting = false): HTMLElement {
   const row = document.createElement('div')
   row.className = `ai-chat ${mode}`
   row.contentEditable = 'false'
@@ -322,7 +329,7 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
   input.rows = 1
   input.enterKeyHint = 'send'
   input.placeholder =
-    mode === 'answer' ? `Answer ${who}…` : mode === 'message' ? `Message ${who} while it works…` : mode === 'ask' ? 'Ask a question about this before deciding…' : `Follow up with ${who}…`
+    mode === 'answer' ? `Answer ${who}…` : mode === 'message' ? (waiting ? 'Add a message – the AI reads it when it picks this up…' : `Message ${who} while it works…`) : mode === 'ask' ? 'Ask a question about this before deciding…' : `Follow up with ${who}…`
   input.setAttribute('aria-label', input.placeholder.replace('…', ''))
   input.value = drafts.get(aiId) ?? ''
   const pic = document.createElement('button')
@@ -338,7 +345,9 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
     mode === 'answer'
       ? 'Send your answer'
       : mode === 'message'
-        ? `Send – ${who} reads it before it finishes`
+        ? waiting
+          ? 'Send – the AI that picks it up reads it first'
+          : `Send – ${who} reads it before it finishes`
         : mode === 'ask'
           ? 'Send – an AI answers under it, and it stays yours to decide'
           : 'Send – it becomes a new to-do under this one, Ready for AI'
@@ -369,8 +378,8 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
   input.addEventListener('focus', () => ((chatFocus = aiId), sync()))
   input.addEventListener('blur', () => {
     if (chatFocus === aiId) chatFocus = null
-    // a follow-up box left empty folds back to its button
-    if ((mode === 'reply' || mode === 'ask') && !input.value.trim())
+    // an ask box left empty folds back to its button
+    if (mode === 'ask' && !input.value.trim())
       setTimeout(() => {
         if (document.activeElement !== input && !input.value.trim()) (chatOpened.delete(aiId), row.classList.remove('opened'))
       }, 150)
@@ -412,7 +421,7 @@ function chatBox(aiId: string, mode: ChatMode, who: string): HTMLElement {
   go.addEventListener('click', (e) => (e.preventDefault(), submit()))
   box.append(input, pic, go, picker)
 
-  if (mode === 'reply' || mode === 'ask') {
+  if (mode === 'ask') {
     const open = document.createElement('button')
     open.type = 'button'
     open.className = 'ai-chat-open'
@@ -463,6 +472,9 @@ function pillPlugin() {
  * lines, and opens in full when you tap it or put the cursor in it (a read-only note: a tap opens and closes it).
  */
 const REPLY = /^(✅|❓|💬|🚫|↩|❔|💡)/
+/** A chat thread: yours (💬 answers and messages, ❔ questions) on the right, the AI's (✅ ❓ 🚫 💡) on the left; ↩ is context. */
+const MINE = /^(💬|❔)/
+const side = (t: string) => (MINE.test(t) ? 'mine' : t.startsWith('↩') ? 'context' : 'theirs')
 const repliesKey = new PluginKey<{ opened: Set<string>; decos: DecorationSet }>('aiReplies')
 
 function replies(doc: PMNode, sel: { from: number; to: number }, opened: Set<string>): DecorationSet {
@@ -472,12 +484,13 @@ function replies(doc: PMNode, sel: { from: number; to: number }, opened: Set<str
     const aiId = node.attrs.aiId as string | null
     if (!aiId) return true
     node.forEach((child, offset, i) => {
-      if (i === 0 || child.type.name !== 'paragraph' || !REPLY.test(child.textContent.trim())) return
+      const text = child.textContent.trim()
+      if (i === 0 || child.type.name !== 'paragraph' || !REPLY.test(text)) return
       const from = pos + 1 + offset
       const to = from + child.nodeSize
       const inside = sel.from < to && sel.to > from
       const open = inside || opened.has(`${aiId}:${i}`)
-      decos.push(Decoration.node(from, to, { class: open ? 'ai-reply open' : 'ai-reply', 'data-ai-reply': `${aiId}:${i}` }))
+      decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
     })
     return true
   })

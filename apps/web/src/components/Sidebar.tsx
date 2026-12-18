@@ -53,7 +53,7 @@ import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
 import { moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
-import { type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
+import { busyNotes, type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
 import { isSyncConfigured } from '../lib/settings'
 import { openWorkspace, watchAutomation, workspaceHidden } from '../lib/terminal'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
@@ -840,11 +840,15 @@ function JobsRow({ active, onClick }: { active: boolean; onClick: () => void }) 
  * to-do), and how many to-dos wait for AI. Tapped while one runs: its terminal in the Workspace.
  */
 function ProjectWorkBadge({ w }: { w: ProjectWork }) {
+  const running = useRunningAutomations()
   const busy = w.running > 0 || w.working > 0
+  const where = busyNotes(w, running)
+  const waitingIn = (w.notes ?? []).filter((n) => n.ready > 0).map((n) => n.title)
   const title = `${w.name}: ${[
     w.running > 0 && `${w.running} automation${w.running === 1 ? '' : 's'} running`,
     w.working > 0 && `AI working on ${w.working} to-do${w.working === 1 ? '' : 's'}`,
-    w.ready > 0 && `${w.ready} to-do${w.ready === 1 ? '' : 's'} waiting for AI`,
+    where.length > 0 && `in ${where.map((t) => `“${t}”`).join(', ')}`,
+    w.ready > 0 && `${w.ready} to-do${w.ready === 1 ? '' : 's'} waiting for AI${waitingIn.length ? ` (in ${waitingIn.map((t) => `“${t}”`).join(', ')})` : ''}`,
   ]
     .filter(Boolean)
     .join(' · ')}`
@@ -852,7 +856,7 @@ function ProjectWorkBadge({ w }: { w: ProjectWork }) {
     <span
       className={`project-work${busy ? ' busy' : ''}${w.running > 0 ? ' watch' : ''}`}
       title={busy ? `${title}. Tap to watch it.` : title}
-      aria-label={`${w.name}: ${workLabel(w)}`}
+      aria-label={`${w.name}: ${workLabel(w, running)}`}
       onClick={
         w.running > 0
           ? (e) => {

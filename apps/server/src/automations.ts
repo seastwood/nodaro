@@ -248,8 +248,24 @@ const MIN_EVERY = 5
 /** Claude runs at once, at most (the rest start at a later look) */
 const MAX_RUNNING = 2
 
+/**
+ * One to-do per Claude session: later to-dos in a long session start with all the earlier ones' context (130k+ tokens)
+ * and pay for it at every step; a fresh session costs ~25k. When it ends, the next run starts for the next to-do.
+ */
 export const DEFAULT_PROMPT =
-  'Work on the to-dos marked Ready for AI in this project’s Reconnotes notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.'
+  'Work on one to-do marked Ready for AI in this project’s Reconnotes notes: claim_task the one named below (or else the first list_tasks gives), do it, and complete_task (or ask_user if it needs my decision). Then stop: a new session starts for the next one. If nothing is ready, stop.'
+
+/** The default prompt before one to-do per session: saved automations still using it get the new one. */
+const OLD_DEFAULT_PROMPTS = [
+  'Work on the to-dos marked Ready for AI in this project’s Reconnotes notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.',
+]
+
+/** Claude is told which to-do its run is for, so it takes that one (not another the run didn't mark as started). */
+export function claudeStep(prompt: string, tasks: RunTask[]): string {
+  const t = tasks[0]
+  if (!t || !aboutTodos(prompt)) return ''
+  return `\n\nThis run is for to-do "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 200)}`
+}
 
 /**
  * Its prompt is about the to-dos (like DEFAULT_PROMPT): on a timer it only starts when some are Ready for AI.
@@ -482,6 +498,8 @@ export interface ProjectWork {
   ready: number
   working: number
   running: number
+  /** the notes that work is in (those with a to-do waiting for AI or being worked on), the busiest first */
+  notes: { id: string; title: string; ready: number; working: number }[]
 }
 
 export class Automations {
@@ -528,7 +546,7 @@ export class Automations {
   }
 
   list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null })[] {
-    const all = (this.ctx.store.getSetting<Automation[]>(SETTING) ?? []).map((a) => ({ ...a, pull: a.pull ?? false }))
+    const all = (this.ctx.store.getSetting<Automation[]>(SETTING) ?? []).map((a) => ({ ...a, pull: a.pull ?? false, prompt: OLD_DEFAULT_PROMPTS.includes(a.prompt) ? DEFAULT_PROMPT : a.prompt }))
     const takers = new Map<string, Automation>()
     for (const a of all) if (!takers.has(a.projectId) && this.takesTodos(a)) takers.set(a.projectId, a)
     // (made before "pull" existed: as it was)
@@ -661,17 +679,23 @@ export class Automations {
         graph ??= TaskGraph.build(this.ctx.sync)
         let ready = 0
         let working = 0
+        const notes: ProjectWork['notes'] = []
         for (const n of view.meta.values()) {
           if (!view.canRead(n)) continue
           const doc = this.ctx.sync.getDoc(noteDocName(n.id))
           if (!doc) continue
+          const here = { id: n.id, title: n.title || 'New Note', ready: 0, working: 0 }
           for (const t of findAiTasks(doc)) {
             if (t.for) continue
-            if (t.status === 'working' && !t.stale) working++
-            else if ((t.status === 'ready' || t.stale) && !graph.blocked(`${n.id}:${t.id}`)) ready++
+            if (t.status === 'working' && !t.stale) here.working++
+            else if ((t.status === 'ready' || t.stale) && !graph.blocked(`${n.id}:${t.id}`)) here.ready++
           }
+          ready += here.ready
+          working += here.working
+          if (here.ready || here.working) notes.push(here)
         }
-        v.push({ projectId: p.id, name: p.name, folderId: p.folderId, ready, working, running: 0 })
+        notes.sort((a, b) => b.working - a.working || b.ready - a.ready)
+        v.push({ projectId: p.id, name: p.name, folderId: p.folderId, ready, working, running: 0, notes })
       } catch {
         // a project whose key or folder is gone: nothing to show
       }
@@ -730,6 +754,8 @@ export class Automations {
       }
       // busy: it waits for a later look (its to-dos aren't marked seen, so they still start it)
       if (why && this.running.size >= MAX_RUNNING) continue
+      // one to-do per run: the others start a fresh run each once it ends (not marked seen, so they still start it)
+      if (why && fresh.length) fresh = fresh.slice(0, 1)
       if (why && fresh.length) for (const t of fresh) this.seen.get(a.projectId)!.add(t.ref)
       if (why) {
         void this.run(a.id, why, fresh).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
@@ -899,6 +925,8 @@ export class Automations {
       } catch {
         tasks = []
       }
+      // one to-do per run: when it starts on Ready for AI, the next run takes the next one
+      if (a.onReady) tasks = tasks.slice(0, 1)
       const seen = this.seen.get(a.projectId) ?? new Set<string>()
       for (const t of tasks) seen.add(t.ref)
       this.seen.set(a.projectId, seen)
@@ -961,7 +989,7 @@ export class Automations {
       const r = await this.sshOf(p).exec(
         runScript({
           dir: p.dir,
-          command: claudeCommand(engine ? a.prompt + localSteps(run.tasks ?? []) : a.prompt, a.permission, engine, a.model ?? ''),
+          command: claudeCommand(a.prompt + (engine ? localSteps(run.tasks ?? []) : claudeStep(a.prompt, run.tasks ?? [])), a.permission, engine, a.model ?? ''),
           session,
           pull: a.pull,
           title: `${a.name} – ${why}${engine ? ` · on ${engine.model}` : ''}`,
@@ -1032,9 +1060,26 @@ export class Automations {
       run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
       this.ctx.signedOut?.(p.machineId ?? 'server')
     }
+    // failed (limit hit, signed out, offline): the project's other ready to-dos don't each start a run that fails the
+    // same way; "Start now" starts them again
+    let more = 0
+    if (a.onReady) {
+      try {
+        const ready = this.readyItems(a.projectId)
+        const seen = this.seen.get(a.projectId) ?? new Set<string>()
+        if (!run.ok) for (const t of ready) seen.add(t.ref)
+        this.seen.set(a.projectId, seen)
+        more = ready.filter((t) => !seen.has(t.ref)).length
+      } catch {
+        // its project is gone
+      }
+    }
+    if (run.ok && more) run.output += `\n\n${more} more to-do${more > 1 ? 's are' : ' is'} Ready for AI: a new run starts for the next one.`
     this.running.delete(id)
     this.ctx.onChange?.()
     this.ctx.store.setSetting(RUNS, [run, ...(this.ctx.store.getSetting<AutomationRun[]>(RUNS) ?? [])].slice(0, MAX_RUNS))
+    // one notification per batch: the last run of it (or one that failed)
+    if (run.ok && more && a.enabled) return run
     this.ctx.notifier.alert({
       title: run.ok ? `Claude finished: ${a.name}` : `Claude couldn’t finish: ${a.name}`,
       message: `${p.name}: ${run.output.split('\n').filter(Boolean).pop()?.slice(0, 200) ?? (run.ok ? 'done' : 'failed')}`,

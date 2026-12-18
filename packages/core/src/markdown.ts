@@ -79,6 +79,8 @@ export function noteToMarkdown(
       case 'taskList': {
         // a plain checklist (not to-dos): said in a comment Markdown apps leave unseen, read back on import
         if (name === 'taskList' && el.getAttribute('kind') === 'list' && !listMarker && !indent.trim()) out.push('<!-- list -->')
+        // a "For AI" list (to-dos handed to AI, shown as cards)
+        if (name === 'taskList' && el.getAttribute('kind') === 'ai' && !listMarker && !indent.trim()) out.push('<!-- for ai -->')
         let n = Number(el.getAttribute('start') ?? 1)
         for (const item of el.toArray()) {
           if (!(item instanceof Y.XmlElement)) continue

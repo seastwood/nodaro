@@ -19,7 +19,7 @@ export const SETTINGS_TABS: {
     id: 'sync',
     label: 'Sync & devices',
     icon: RefreshCw,
-    blurb: 'Your Reconnotes server, and the devices that use it.',
+    blurb: 'Where your notes are kept, your Reconnotes server, and the devices that use it.',
   },
   {
     id: 'ai',

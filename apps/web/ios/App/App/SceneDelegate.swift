@@ -89,6 +89,8 @@ class ReconBridgeViewController: CAPBridgeViewController, UIPencilInteractionDel
         bridge?.registerPluginInstance(BiometricPlugin())
         // Copying text with pictures (see NativeClipboardPlugin below).
         bridge?.registerPluginInstance(NativeClipboardPlugin())
+        // Daily backups to iCloud Drive, and restoring them (see ICloudBackupPlugin below).
+        bridge?.registerPluginInstance(ICloudBackupPlugin())
         Self.current = self
         guard let webView = webView else { return }
         installScribbleBlocker(in: webView)
@@ -1180,6 +1182,204 @@ public class NativeClipboardPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             UIPasteboard.general.setItems(items, options: [:])
             call.resolve()
+        }
+    }
+}
+
+
+// MARK: - iCloud Drive backups
+
+/// Backups in the app's own iCloud Drive folder (Files › iCloud Drive › Reconnotes › Backups):
+/// the "Export everything" zip, made by the web app once a day (lib/icloudBackup.ts), the
+/// newest few kept. On a new device signed in to the same Apple account, "Restore from
+/// iCloud" reads one back. Needs the iCloud capability (iCloud Documents, container
+/// iCloud.<bundle id>) on the app ID; without it, `status` says it isn't available.
+///
+///     ICloudBackup.status() → { available, reason? }
+///     ICloudBackup.begin({ name }); append({ data: base64 }) …; finish({ keep }) → { name, size }
+///     ICloudBackup.list() → { backups: [{ name, size, modified (ms), downloaded }] }
+///     ICloudBackup.fetch({ name }) → { path }   (a local copy, for Capacitor.convertFileSrc)
+@objc(ICloudBackupPlugin)
+public class ICloudBackupPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "ICloudBackupPlugin"
+    public let jsName = "ICloudBackup"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "begin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "append", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finish", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "fetch", returnType: CAPPluginReturnPromise)
+    ]
+
+    /// all file work off the main thread, one thing at a time
+    private let queue = DispatchQueue(label: "com.reconnotes.icloud-backup")
+    /// the backup being written: a temporary file, moved into iCloud Drive when it's complete
+    private var pending: (name: String, url: URL, handle: FileHandle)?
+    /// keeps the app running a little after it leaves the screen, so a backup under way can finish
+    private var bgTask: UIBackgroundTaskIdentifier = .invalid
+
+    /// Documents/Backups in the app's iCloud container (nil: iCloud is off, or the app has no container).
+    /// The first call can take a while (it sets up the container), so only off the main thread.
+    private func folder() -> URL? {
+        guard FileManager.default.ubiquityIdentityToken != nil,
+              let root = FileManager.default.url(forUbiquityContainerIdentifier: nil) else { return nil }
+        let dir = root.appendingPathComponent("Documents/Backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// a backup's name: no folders, a .zip
+    private func safeName(_ name: String?) -> String? {
+        guard let n = name, !n.isEmpty, !n.contains("/"), !n.hasPrefix("."), n.lowercased().hasSuffix(".zip") else { return nil }
+        return n
+    }
+
+    @objc func status(_ call: CAPPluginCall) {
+        queue.async {
+            if FileManager.default.ubiquityIdentityToken == nil {
+                return call.resolve(["available": false, "reason": "signed-out"])
+            }
+            call.resolve(self.folder() == nil ? ["available": false, "reason": "no-container"] : ["available": true])
+        }
+    }
+
+    @objc func begin(_ call: CAPPluginCall) {
+        guard let name = safeName(call.getString("name")) else { return call.reject("A backup's name is needed (a .zip).") }
+        queue.async {
+            self.closePending()
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-backup-\(UUID().uuidString).zip")
+            guard FileManager.default.createFile(atPath: url.path, contents: nil),
+                  let handle = try? FileHandle(forWritingTo: url) else { return call.reject("Couldn’t make the backup file.") }
+            self.pending = (name, url, handle)
+            DispatchQueue.main.async {
+                if self.bgTask == .invalid {
+                    self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "iCloud backup") { [weak self] in self?.endBackground() }
+                }
+            }
+            call.resolve()
+        }
+    }
+
+    @objc func append(_ call: CAPPluginCall) {
+        guard let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else { return call.reject("data (base64) is needed") }
+        queue.async {
+            guard let p = self.pending else { return call.reject("No backup started.") }
+            p.handle.write(data)
+            call.resolve()
+        }
+    }
+
+    @objc func finish(_ call: CAPPluginCall) {
+        let keep = max(1, call.getInt("keep") ?? 14)
+        queue.async {
+            defer { DispatchQueue.main.async { self.endBackground() } }
+            guard let p = self.pending else { return call.reject("No backup started.") }
+            self.pending = nil
+            try? p.handle.close()
+            guard let dir = self.folder() else {
+                try? FileManager.default.removeItem(at: p.url)
+                return call.reject("iCloud Drive isn’t available: check you’re signed in to iCloud with iCloud Drive on.", "unavailable")
+            }
+            let dest = dir.appendingPathComponent(p.name)
+            var err: NSError?
+            var moveErr: Error?
+            // the same day's backup is replaced; iCloud uploads it in the background
+            NSFileCoordinator().coordinate(writingItemAt: dest, options: .forReplacing, error: &err) { url in
+                do {
+                    if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+                    try FileManager.default.moveItem(at: p.url, to: url)
+                } catch { moveErr = error }
+            }
+            if let e: NSError = err ?? moveErr.map({ $0 as NSError }) {
+                try? FileManager.default.removeItem(at: p.url)
+                return call.reject("Couldn’t save to iCloud Drive: \(e.localizedDescription)")
+            }
+            self.prune(dir, keep: keep)
+            let size = (try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            call.resolve(["name": p.name, "size": size])
+        }
+    }
+
+    @objc func list(_ call: CAPPluginCall) {
+        queue.async {
+            guard let dir = self.folder() else { return call.resolve(["backups": []]) }
+            call.resolve(["backups": self.entries(dir).map { e -> [String: Any] in
+                ["name": e.name, "size": e.size, "modified": e.modified.timeIntervalSince1970 * 1000, "downloaded": e.downloaded]
+            }])
+        }
+    }
+
+    @objc func fetch(_ call: CAPPluginCall) {
+        guard let name = safeName(call.getString("name")) else { return call.reject("A backup's name is needed.") }
+        queue.async {
+            guard let dir = self.folder() else { return call.reject("iCloud Drive isn’t available.", "unavailable") }
+            let url = dir.appendingPathComponent(name)
+            // on a new device it's only a placeholder until downloaded: ask for it, then wait (up to 5 minutes)
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            let until = Date().addingTimeInterval(300)
+            while !self.isDownloaded(url) {
+                if Date() > until { return call.reject("The backup didn’t download from iCloud in time. Check the connection and try again.") }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-restore-\(UUID().uuidString).zip")
+            var err: NSError?
+            var copyErr: Error?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &err) { src in
+                do { try FileManager.default.copyItem(at: src, to: copy) } catch { copyErr = error }
+            }
+            if let e: NSError = err ?? copyErr.map({ $0 as NSError }) { return call.reject("Couldn’t read the backup: \(e.localizedDescription)") }
+            call.resolve(["path": copy.path])
+        }
+    }
+
+    private struct Entry { let name: String; let url: URL; let size: Int; let modified: Date; let downloaded: Bool }
+
+    /// the backups there, newest first – also those still only in iCloud (".name.zip.icloud" placeholders on older iOS)
+    private func entries(_ dir: URL) -> [Entry] {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])) ?? []
+        var out: [Entry] = []
+        for u in urls {
+            var name = u.lastPathComponent
+            if name.hasPrefix("."), name.hasSuffix(".icloud") { name = String(name.dropFirst().dropLast(7)) }
+            guard name.lowercased().hasSuffix(".zip") else { continue }
+            let real = dir.appendingPathComponent(name)
+            let v = try? u.resourceValues(forKeys: Set(keys))
+            out.append(Entry(name: name, url: real, size: v?.fileSize ?? 0, modified: v?.contentModificationDate ?? .distantPast, downloaded: isDownloaded(real)))
+        }
+        return out.sorted { $0.modified > $1.modified }
+    }
+
+    private func isDownloaded(_ url: URL) -> Bool {
+        guard let v = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]), let s = v.ubiquitousItemDownloadingStatus else {
+            // not an iCloud item (or not known yet): there if the file is
+            return FileManager.default.fileExists(atPath: url.path)
+        }
+        return s == .current || s == .downloaded
+    }
+
+    /// only the newest `keep` backups stay
+    private func prune(_ dir: URL, keep: Int) {
+        for e in entries(dir).dropFirst(keep) {
+            NSFileCoordinator().coordinate(writingItemAt: e.url, options: .forDeleting, error: nil) { url in
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
+    private func closePending() {
+        if let p = pending {
+            try? p.handle.close()
+            try? FileManager.default.removeItem(at: p.url)
+        }
+        pending = nil
+    }
+
+    private func endBackground() {
+        if bgTask != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTask)
+            bgTask = .invalid
         }
     }
 }

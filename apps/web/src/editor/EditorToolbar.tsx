@@ -127,7 +127,7 @@ interface Props {
   readOnly?: ReadOnlyState
 }
 
-type StyleKey = 'title' | 'heading' | 'subheading' | 'body' | 'mono' | 'bullet' | 'numbered' | 'check' | 'list' | 'quote'
+type StyleKey = 'title' | 'heading' | 'subheading' | 'body' | 'mono' | 'bullet' | 'numbered' | 'check' | 'list' | 'ai' | 'quote'
 
 type Chain = ReturnType<Editor['chain']>
 const TABLE_ACTIONS: ('-' | { label: string; run: (c: Chain) => Chain; danger?: boolean; close?: boolean })[] = [
@@ -156,11 +156,12 @@ export const STYLES: { key: StyleKey; label: string; className: string }[] = [
   { key: 'quote', label: '▍ Block quote', className: 'st-body' },
 ]
 
-const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list'; label: string; hint?: string; icon: typeof List }[] = [
+const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list' | 'ai'; label: string; hint?: string; icon: typeof List }[] = [
   { key: 'bullet', label: 'Bulleted list', icon: List },
   { key: 'numbered', label: 'Numbered list', icon: ListOrdered },
   { key: 'check', label: 'To-do list', hint: 'Shows in Tasks', icon: ListChecks },
   { key: 'list', label: 'Checklist', hint: 'Shopping, packing – not tasks', icon: CircleCheck },
+  { key: 'ai', label: 'For AI list', hint: 'To-dos to hand to AI, shown as cards', icon: Bot },
 ]
 
 /** Indent (1) or outdent (-1) what's at the cursor: a list item nests; other text moves a step. */
@@ -198,13 +199,13 @@ function convertWholeList(editor: Editor, key: keyof typeof LIST_TYPES): boolean
 
 export function applyStyle(editor: Editor, key: StyleKey) {
   // a checklist's kind: to-do (tasks) or a plain list – switched in place
-  if (key === 'check' || key === 'list') {
+  if (key === 'check' || key === 'list' || key === 'ai') {
     const info = checklistInfo(editor)
-    const want = key === 'list' ? 'list' : 'todo'
+    const want = key === 'check' ? 'todo' : key
     if (info && info.kind !== want) return setChecklistKind(editor, want)
     if (!info) {
       if (!convertWholeList(editor, 'check')) editor.chain().focus().toggleTaskList().run()
-      return key === 'list' ? setChecklistKind(editor, 'list') : true
+      return want !== 'todo' ? setChecklistKind(editor, want) : true
     }
     return editor.chain().focus().toggleTaskList().run()
   }
@@ -276,7 +277,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       strike: e.isActive('strike'),
       color: (e.getAttributes('textStyle').color as string | undefined) ?? null,
       highlight: e.isActive('highlight') ? ((e.getAttributes('highlight').color as string | undefined) ?? highlightColor('yellow')) : null,
-      list: e.isActive('taskList') ? (checklistInfo(e)?.kind === 'list' ? 'list' : 'check') : e.isActive('orderedList') ? 'numbered' : e.isActive('bulletList') ? 'bullet' : null,
+      list: e.isActive('taskList') ? (({ list: 'list', ai: 'ai', todo: 'check' }) as const)[checklistInfo(e)?.kind ?? 'todo'] : e.isActive('orderedList') ? 'numbered' : e.isActive('bulletList') ? 'bullet' : null,
       ticked: checklistInfo(e)?.ticked ?? 0,
       canIndent: canIndentAt(e, 1),
       canOutdent: canIndentAt(e, -1),
@@ -535,6 +536,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Numbered', icon: ListOrdered, on: state.list === 'numbered', run: () => applyStyle(editor, 'numbered') },
               { label: 'To-do', icon: ListChecks, on: state.list === 'check', run: () => applyStyle(editor, 'check') },
               { label: 'Checklist', icon: CircleCheck, on: state.list === 'list', run: () => applyStyle(editor, 'list') },
+              { label: 'For AI', icon: Bot, on: state.list === 'ai', run: () => applyStyle(editor, 'ai') },
               { label: 'Outdent', icon: IndentDecrease, disabled: !state.canOutdent, run: () => indent(editor, -1) },
               { label: 'Indent', icon: IndentIncrease, disabled: !state.canIndent, run: () => indent(editor, 1) },
               { label: state.table ? 'Table…' : 'Table', icon: Table2, on: state.table, run: () => (state.table ? setTimeout(() => setMenu('table')) : editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()) },
@@ -567,7 +569,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
         aria-label="Lists and indent"
         title="Bulleted, numbered and check lists; indent"
       >
-        {state.list === 'bullet' ? <List size={20} /> : state.list === 'numbered' ? <ListOrdered size={20} /> : state.list === 'list' ? <CircleCheck size={20} /> : <ListChecks size={20} />}
+        {state.list === 'bullet' ? <List size={20} /> : state.list === 'numbered' ? <ListOrdered size={20} /> : state.list === 'list' ? <CircleCheck size={20} /> : state.list === 'ai' ? <Bot size={20} /> : <ListChecks size={20} />}
       </button>
       {menu === 'lists' && (
         <Popover anchorRef={listsBtn} onClose={() => setMenu(null)} keepFocus>
@@ -576,7 +578,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               <l.icon size={16} /> {l.label}
             </button>
           ))}
-          {(state.list === 'check' || state.list === 'list') && (
+          {(state.list === 'check' || state.list === 'list' || state.list === 'ai') && (
             <button disabled={!state.ticked} onClick={() => (uncheckAll(editor), setMenu(null))} title="Untick every item – ready to use again">
               <RotateCcw size={16} /> Uncheck all
             </button>

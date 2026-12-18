@@ -43,6 +43,15 @@ describe('two kinds of checklist', () => {
   })
 })
 
+describe('a For AI list', () => {
+  it('holds to-dos, and says so in Markdown', () => {
+    const doc = new Y.Doc()
+    getContent(doc).insert(0, [list([item('write the tests')], 'ai')])
+    expect(extractTasks(doc).map((t) => t.text)).toEqual(['write the tests'])
+    expect(noteToMarkdown(doc)).toMatch(/<!-- for ai -->\n- \[ \] write the tests/)
+  })
+})
+
 describe('moving and adding due items', async () => {
   const { addDueItem, setDueDate } = await import('../src')
   it('adds a dated to-do and moves it', () => {

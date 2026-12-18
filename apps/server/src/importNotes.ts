@@ -375,7 +375,8 @@ function blocks(tokens: Token[], ctx: Ctx): Y.XmlElement[] {
   // "<!-- list -->" before a checklist: a plain one (shopping, packing), not to-dos – the next
   // checklist, even with a line of text between (an AI doesn't always put it right before); a
   // heading or another list ends it
-  let plain = false
+  // ("<!-- for ai -->" the same way: a For AI list)
+  let plain: false | 'list' | 'ai' = false
   for (const tok of tokens) {
     if (tok.type === 'space') continue
     const wasPlain = plain
@@ -399,7 +400,7 @@ function blocks(tokens: Token[], ctx: Ctx): Y.XmlElement[] {
           if (!inner.length || inner[0].nodeName !== 'paragraph') inner.unshift(para([]))
           return el(task ? 'taskItem' : 'listItem', task ? { checked: Boolean(i.checked) } : {}, inner)
         })
-        out.push(el(task ? 'taskList' : l.ordered ? 'orderedList' : 'bulletList', task && wasPlain ? { kind: 'list' } : l.ordered && !task && l.start !== 1 && l.start !== '' ? { start: Number(l.start) } : {}, items))
+        out.push(el(task ? 'taskList' : l.ordered ? 'orderedList' : 'bulletList', task && wasPlain ? { kind: wasPlain } : l.ordered && !task && l.start !== 1 && l.start !== '' ? { start: Number(l.start) } : {}, items))
         break
       }
       case 'blockquote': {
@@ -426,7 +427,8 @@ function blocks(tokens: Token[], ctx: Ctx): Y.XmlElement[] {
         break
       }
       case 'html': {
-        if (/<!--\s*list\s*-->/i.test((tok as Tokens.HTML).text)) plain = true
+        if (/<!--\s*list\s*-->/i.test((tok as Tokens.HTML).text)) plain = 'list'
+        else if (/<!--\s*for ai\s*-->/i.test((tok as Tokens.HTML).text)) plain = 'ai'
         const t = (tok as Tokens.HTML).text.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').trim()
         if (t) out.push(para([text(decode(t))]))
         break

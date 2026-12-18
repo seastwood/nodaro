@@ -21,11 +21,12 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
   const commands: string[] = []
   const alerts: string[] = []
   let readyNow: string[] = []
+  const exit = { code: 0 }
   const a = new Automations({
     store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: unknown) => settings.set(k, v) } as never,
     sync: { getDoc: () => null } as never,
     keys: {} as never,
-    ssh: { exec: async (c: string) => (commands.push(c), await gate, { code: 0, stdout: 'Done: 1 to-do.', stderr: '' }) } as never,
+    ssh: { exec: async (c: string) => (commands.push(c), await gate, { code: exit.code, stdout: 'Done: 1 to-do.', stderr: '' }) } as never,
     projects: { get: (id: string) => ({ id, name: 'Site', dir: '/home/sam/projects/site' }) } as never,
     notifier: { alert: (n: { title: string }) => alerts.push(n.title) } as never,
     ready: () => true,
@@ -35,7 +36,7 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
   a.readyItems = () => readyNow.map((ref) => ({ ref, text: `to-do ${ref}` }))
   const setReady = (r: string[]) => (readyNow = r)
   void ready
-  return { a, commands, alerts, setReady, engines }
+  return { a, commands, alerts, setReady, engines, exit, settings }
 }
 const settle = () => new Promise((r) => setTimeout(r, 10))
 
@@ -152,6 +153,53 @@ describe('automations', () => {
     await settle()
     expect(commands).toHaveLength(2)
     expect(a.runs()[0]).toMatchObject({ ok: true, why: '1 to-do marked Ready for AI', output: 'Done: 1 to-do.' })
+  })
+
+  it('one to-do per Claude session: a fresh run for each, one notification for the batch', async () => {
+    const { a, commands, alerts, setReady } = make()
+    a.create({ projectId: 'p1', onReady: true })
+    setReady(['n1:t1', 'n1:t2', 'n1:t3'])
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[0]).toContain('This run is for to-do "n1:t1"')
+    expect(a.runs()[0].tasks).toMatchObject([{ ref: 'n1:t1' }])
+    expect(a.runs()[0].output).toContain('2 more to-dos are Ready for AI')
+    expect(alerts).toEqual([])
+    // Claude did t1: the next look starts a new run for t2, then t3
+    setReady(['n1:t2', 'n1:t3'])
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[1]).toContain('This run is for to-do "n1:t2"')
+    setReady(['n1:t3'])
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(alerts).toHaveLength(1)
+    setReady([])
+    expect(await a.tick()).toEqual([])
+    expect(commands).toHaveLength(3)
+  })
+
+  it('after a failed run (limit hit, signed out), the other ready to-dos don’t each start one', async () => {
+    const { a, commands, alerts, setReady, exit } = make()
+    a.create({ projectId: 'p1', onReady: true })
+    exit.code = 1
+    setReady(['n1:t1', 'n1:t2'])
+    await a.tick()
+    await settle()
+    expect(alerts[0]).toContain('couldn’t finish')
+    expect(await a.tick()).toEqual([])
+    expect(commands).toHaveLength(1)
+    // a new one still starts a run, and "Start now" starts them again
+    exit.code = 0
+    expect(await a.tick(Date.now(), true)).toHaveLength(1)
+  })
+
+  it('saved automations on the old default prompt get the one-to-do prompt', () => {
+    const { a } = make()
+    const x = a.create({ projectId: 'p1', onReady: true, prompt: 'Work on the to-dos marked Ready for AI in this project’s Reconnotes notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.' })
+    expect(a.get(x.id).prompt).toBe(DEFAULT_PROMPT)
+    const own = a.create({ projectId: 'p1', onReady: false, everyMinutes: 60, prompt: 'Check the build.' })
+    expect(a.get(own.id).prompt).toBe('Check the build.')
   })
 
   it('“Start now” starts a to-do again that a run was started for but left ready (failed, hit a limit)', async () => {

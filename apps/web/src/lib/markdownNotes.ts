@@ -95,7 +95,11 @@ export async function noteFromMarkdown(markdown: string, fileName: string, folde
     .replace(/!\[([^\]]*)\]\((https?:[^)\s]+)[^)]*\)/g, (_m, alt: string, url: string) => `[${alt || 'Picture'}](${url})`)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_m, alt: string) => (alt ? `[${alt}]` : ''))
   // "<!-- list -->" before a checklist: a plain one (shopping, packing), not to-dos
-  const json = generateJSON(markdownToHtml(md).replace(/<!--\s*list\s*-->\s*<ul/gi, '<ul data-kind="list"'), extensions) as JSONContent
+  // "<!-- for ai -->": a For AI list
+  const html = markdownToHtml(md)
+    .replace(/<!--\s*list\s*-->\s*<ul/gi, '<ul data-kind="list"')
+    .replace(/<!--\s*for ai\s*-->\s*<ul/gi, '<ul data-kind="ai"')
+  const json = generateJSON(html, extensions) as JSONContent
   const titles = new Map<string, string>()
   getNotes(sync.workspace.doc).forEach((m, id) => {
     const n = readNote(m)
