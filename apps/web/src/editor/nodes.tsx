@@ -91,6 +91,12 @@ export function tap(action: () => void) {
       touchActedAt = Date.now()
       action()
     },
+    // the touch acted on pointerup: cancel what iOS does after it (the late mouse events, and
+    // putting the caret in the note). If the action moved things, they would land on the note
+    // under the finger and open the keyboard – e.g. a flash card shrinking as it turns back.
+    onTouchEnd: (e: React.TouchEvent) => {
+      if (Date.now() - touchActedAt < 800 && e.cancelable) e.preventDefault()
+    },
     onClick: (e: React.MouseEvent) => {
       e.stopPropagation()
       if (Date.now() - touchActedAt < 800) return // already handled on pointerup

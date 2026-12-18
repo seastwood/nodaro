@@ -52,7 +52,7 @@ export const FlashcardsNode = Node.create({
   },
   addNodeView() {
     return ReactNodeViewRenderer(FlashcardsView, {
-      stopEvent: ({ event }) => event.target instanceof Element && Boolean(event.target.closest('button, input, textarea, select, .fc-card')),
+      stopEvent: ({ event }) => event.target instanceof Element && Boolean(event.target.closest('button, input, textarea, select, .fc-card, .fc-study')),
     })
   },
 })
@@ -205,7 +205,7 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   if (!card) {
     const left = cards.filter((c) => isDue(local[c.id] ?? c)).length
     return (
-      <div className="fc-study fc-finished">
+      <div className="fc-study fc-finished" onMouseDown={(e) => e.preventDefault()}>
         <p>
           <strong>Done!</strong> {tally.right + tally.wrong > 0 && `${tally.right} got right, ${tally.wrong} missed along the way.`}
         </p>
@@ -228,7 +228,8 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   }
   const shown = flipped !== reverse ? card.back || '(no back)' : card.front || '(no front)'
   return (
-    <div className="fc-study">
+    // a press anywhere while studying mustn't move the caret into the note (it opens the keyboard on phones)
+    <div className="fc-study" onMouseDown={(e) => e.preventDefault()}>
       <div className="fc-progress">
         <span>
           {Math.max(0, total.current - live.length) + 1} of {Math.max(total.current, live.length)}

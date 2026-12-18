@@ -11139,7 +11139,10 @@ body.col-dragging * {
   background: color-mix(in srgb, var(--accent) 7%, var(--paper));
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   text-align: center;
-  user-select: text;
+  /* not selectable: inside the note, a tap on selectable text puts the caret there and opens the keyboard */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .fc-deck button.fc-card.flipped {
   background: color-mix(in srgb, var(--accent) 18%, var(--paper));
