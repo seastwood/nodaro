@@ -75,6 +75,13 @@ describe('http api', () => {
     expect((await fetch(`${base}/api/auth/check`, { headers: auth })).status).toBe(200)
   })
 
+  it('lets the iOS app (another origin) send every header it uses', async () => {
+    const r = await fetch(`${base}/api/projects`, { method: 'OPTIONS', headers: { Origin: 'capacitor://localhost', 'Access-Control-Request-Method': 'GET' } })
+    const allowed = (r.headers.get('access-control-allow-headers') ?? '').toLowerCase().split(/,\s*/)
+    // the workspace's calls (workspaceApi.ts wapi) carry X-Terminal-Unlock; without it WebKit says "Load failed"
+    for (const h of ['authorization', 'content-type', 'x-file-name', 'x-terminal-unlock']) expect(allowed).toContain(h)
+  })
+
   it('builds safe FTS queries', () => {
     expect(toFtsQuery('meet "john" OR -x')).toBe('"meet"* "john"* "OR"* "x"*')
   })

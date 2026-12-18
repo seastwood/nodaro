@@ -1865,7 +1865,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const url = new URL(req.url ?? '/', 'http://localhost')
     // The web app may be served from a different origin (dev server, iOS app).
     res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-File-Name')
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-File-Name, X-Terminal-Unlock')
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, POST, PATCH, DELETE, OPTIONS')
     if (req.method === 'OPTIONS') {
       res.writeHead(204)
