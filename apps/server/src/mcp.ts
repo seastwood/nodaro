@@ -49,6 +49,7 @@ import { markdownToNodes } from './importNotes'
 import { snapshotNow } from './versions'
 import { updateLine, type UpdateCheck } from './updates'
 import { CONTEXT_TAG, allContext, contextFor, contextMarkdown } from './mcpContext'
+import { SKILL_TAG, findSkill, linesOf, skillText, skillsFor, skillsIndex } from './mcpSkills'
 import { TaskGraph, byPriority, forgetNote, type GraphItem } from './taskGraph'
 import { itemName, taskBrief } from './taskBrief'
 import type { YourAi } from './yourAi'
@@ -320,6 +321,17 @@ const TOOLS = [
         folder: { type: 'string', description: 'Only this folder (id, name or path) and its subfolders.' },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
       },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'use_skill',
+    title: 'Use a skill',
+    description: `The user's skills: notes with steps for a kind of work (in a “Skills” folder, or tagged #${SKILL_TAG}). You're told each one's name and when to use it; when your work matches one, read it with this and follow it. With no skill: the whole list.`,
+    inputSchema: {
+      type: 'object',
+      properties: { skill: { type: 'string', description: 'The skill’s id or name.' } },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -1269,6 +1281,15 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
         ]
       return [{ type: 'text', text: contextMarkdown(list) }]
     }
+    case 'use_skill': {
+      const list = skillsFor(ctx.sync, v)
+      const none = `No skills yet. The user can make a folder called “Skills” (at the top level, for every AI app) and write a note per skill: its title is the name, its first line says when to use it, the rest the steps. A note tagged #${SKILL_TAG} is a skill too.`
+      if (!args.skill) return [{ type: 'text', text: list.length ? `Skills (use_skill with one's id or name reads it):\n${linesOf(list)}` : none }]
+      const found = findSkill(list, String(args.skill))
+      if (!found) throw new ToolError(`No skill “${String(args.skill)}”.${list.length ? ` These are there:\n${linesOf(list)}` : ` ${none}`}`)
+      if ('many' in found) throw new ToolError(`Several skills match “${String(args.skill)}”:\n${linesOf(found.many)}\nUse the id.`)
+      return [{ type: 'text', text: `Skill “${found.note.title}” (id: ${found.note.id}). Follow it for this work.\n\n${skillText(ctx.sync, found.note)}` }]
+    }
     case 'recent_changes': {
       const now = Date.now()
       const since = parseSince(args.since, now)
@@ -1390,7 +1411,10 @@ const INSTRUCTIONS_CONTEXT = 4_000
 async function instructions(ctx: Ctx, key: AgentKeyRow): Promise<string> {
   const home = (await homeAiTools(ctx, key)).map((t) => t.name).filter((n) => n !== 'home_ai_result')
   // every session of every app starts with these: the first few in full, the rest named
-  const context = allContext(ctx.sync, viewFor(ctx.sync, key), INSTRUCTIONS_CONTEXT)
+  const view = viewFor(ctx.sync, key)
+  const context = allContext(ctx.sync, view, INSTRUCTIONS_CONTEXT)
+  // skills: only names and when to use them; use_skill reads one when the work matches
+  const skills = skillsFor(ctx.sync, view)
   // the server's version: asked of GitHub at most hourly, and never holding up the connection long
   const update = ctx.updates ? await Promise.race([ctx.updates.status().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 1500))]) : null
   const version = updateLine(update ?? ctx.updates?.cached() ?? null)
@@ -1409,6 +1433,9 @@ async function instructions(ctx: Ctx, key: AgentKeyRow): Promise<string> {
     (context.length
       ? `\n\nWhat the user wants you to know (their notes tagged #${CONTEXT_TAG}; one in a folder applies to work in that folder; get_context gives them again):\n\n${contextMarkdown(context)}`
       : `\n\nThe user can tag a note #${CONTEXT_TAG} to tell you what to know before working in its folder; get_context reads them.`) +
+    (skills.length
+      ? `\n\nThe user's skills: steps for kinds of work. Before starting work one of these covers, read it with use_skill and follow it:\n\n${skillsIndex(skills)}`
+      : '') +
     (version ? `\n\n${version}` : '')
   ).trim()
 }

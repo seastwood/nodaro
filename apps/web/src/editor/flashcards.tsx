@@ -1,8 +1,8 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { Check, Copy, Download, FileUp, Layers, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Shuffle, Sparkles, Trash2, X } from 'lucide-react'
-import { answer, cardsToTsv, isDue, newId, parseCards, readCards, resetCards, writeCards, type Flashcard } from '@nodaro/core'
+import { ArrowLeftRight, Check, CheckSquare, ChevronRight, Copy, Download, FileText, FileUp, Folder, FolderInput, Layers, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Shuffle, Sparkles, Trash2, X } from 'lucide-react'
+import { answer, cardsToTsv, isDue, mergeCards, newId, parseCards, readCards, resetCards, shuffled, writeCards, type Flashcard } from '@nodaro/core'
 import { api } from '../lib/api'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
 import { saveBlob } from '../lib/files'
@@ -10,6 +10,7 @@ import { isSyncConfigured } from '../lib/settings'
 import { unlockedFolders, useWorkspace } from '../lib/workspace'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
+import { useMakers } from '../lib/makers'
 import { copyBlock } from './blockClipboard'
 
 /**
@@ -78,15 +79,11 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
   // a new, empty deck opens ready to fill
   const [panel, setPanel] = useState<Panel>(cards.length ? null : editable ? 'cards' : null)
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p))
-  const add = (more: Flashcard[]) => {
-    // the same front and back twice: once
-    const have = new Set(cards.map((c) => `${c.front}\u0000${c.back}`))
-    const fresh = more.filter((c) => {
-      const k = `${c.front}\u0000${c.back}`
-      return !have.has(k) && Boolean(have.add(k))
-    })
-    save([...cards, ...fresh])
-    return fresh.length
+  /** More cards, ones the deck has already left out (`sameFront`: AI-made, the same question at all). */
+  const add = (more: Flashcard[], sameFront = false) => {
+    const r = mergeCards(cards, more, { sameFront })
+    if (r.added) save(r.cards)
+    return r.added
   }
 
   return (
@@ -129,7 +126,7 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
           )}
         </div>
         {panel === 'study' && <Study cards={cards} save={editable ? save : null} done={() => setPanel(null)} />}
-        {panel === 'cards' && <CardList cards={cards} save={save} editable={editable} title={a.title} />}
+        {panel === 'cards' && <CardList cards={cards} save={save} editable={editable} title={a.title} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} />}
         {panel === 'import' && editable && <Import add={add} done={() => setPanel('cards')} />}
         {panel === 'ai' && editable && <MakeWithAi add={add} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
       </div>
@@ -139,22 +136,19 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
 
 /** Study: the due cards (or all of them, when none are), one at a time – tap to turn over. */
 function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard[]) => void) | null; done: () => void }) {
-  const pick = (all: boolean, shuffle: boolean) => {
-    const ids = cards.filter((c) => all || isDue(c)).map((c) => c.id)
-    if (shuffle) for (let i = ids.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[ids[i], ids[j]] = [ids[j], ids[i]]
-    }
-    return ids
-  }
+  const pick = (all: boolean) => shuffled(cards.filter((c) => all || isDue(c)).map((c) => c.id))
   const anyDue = cards.some((c) => isDue(c))
-  const [queue, setQueue] = useState<string[]>(() => pick(!anyDue, true))
+  const [queue, setQueue] = useState<string[]>(() => pick(!anyDue))
   const [flipped, setFlipped] = useState(false)
   const [tally, setTally] = useState({ right: 0, wrong: 0 })
+  /** answer first, then say the question (kept for next time) */
+  const [reverse, setReverse] = useState(() => localStorage.getItem('nodaro.flashcards.reverse') === '1')
   // progress kept here too, for a read-only note (where it isn't saved)
   const [local, setLocal] = useState<Record<string, Flashcard>>({})
   const byId = new Map(cards.map((c) => [c.id, local[c.id] ?? c]))
-  const card = queue.length ? byId.get(queue[0]) : undefined
+  // (a card deleted or moved away while studying: skipped)
+  const live = queue.filter((id) => byId.has(id))
+  const card = live.length ? byId.get(live[0]) : undefined
   const total = useRef(queue.length)
 
   const mark = (right: boolean) => {
@@ -165,22 +159,34 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
     setTally((t) => (right ? { ...t, right: t.right + 1 } : { ...t, wrong: t.wrong + 1 }))
     // missed: it comes round again a few cards later
     setQueue((q) => {
-      const rest = q.slice(1)
+      const rest = q.filter((id) => id !== card.id)
       if (right) return rest
       const at = Math.min(rest.length, 3)
       return [...rest.slice(0, at), card.id, ...rest.slice(at)]
     })
     setFlipped(false)
   }
+  /** from the start again: the due cards, or all of them */
   const restart = (all: boolean) => {
-    const q = pick(all, true)
+    const q = pick(all)
     total.current = q.length
     setQueue(q)
     setTally({ right: 0, wrong: 0 })
     setFlipped(false)
   }
+  /** the cards still to go in a new order (the one showing stays first if it's turned over) */
+  const reshuffle = () => {
+    setQueue((q) => (flipped && q.length ? [q[0], ...shuffled(q.slice(1))] : shuffled(q)))
+  }
+  const flipSides = () => {
+    setReverse((r) => {
+      localStorage.setItem('nodaro.flashcards.reverse', r ? '0' : '1')
+      return !r
+    })
+    setFlipped(false)
+  }
 
-  // keys: space/enter turns over, 1 / ← missed, 2 / → got it
+  // keys: space/enter turns over, 1 / ← missed, 2 / → got it, s shuffles
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
@@ -189,6 +195,7 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
       if (e.key === ' ' || e.key === 'Enter') (e.preventDefault(), setFlipped((f) => !f))
       else if (flipped && (e.key === '1' || e.key === 'ArrowLeft')) (e.preventDefault(), mark(false))
       else if (flipped && (e.key === '2' || e.key === 'ArrowRight')) (e.preventDefault(), mark(true))
+      else if (e.key === 's') (e.preventDefault(), reshuffle())
       else if (e.key === 'Escape') done()
     }
     window.addEventListener('keydown', onKey)
@@ -219,21 +226,34 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
       </div>
     )
   }
+  const shown = flipped !== reverse ? card.back || '(no back)' : card.front || '(no front)'
   return (
     <div className="fc-study">
       <div className="fc-progress">
         <span>
-          {Math.max(0, total.current - queue.length) + 1} of {Math.max(total.current, queue.length)}
+          {Math.max(0, total.current - live.length) + 1} of {Math.max(total.current, live.length)}
           {!anyDue && ' · nothing was due, so all cards'}
         </span>
         <span>
           ✓ {tally.right} · ✗ {tally.wrong}
         </span>
       </div>
-      <button className={`fc-card${flipped ? ' flipped' : ''}`} {...tap(() => setFlipped((f) => !f))} aria-label={flipped ? 'Answer – tap to see the question' : 'Question – tap to see the answer'}>
-        <span className="fc-side">{flipped ? 'Answer' : 'Question'}</span>
-        <span className="fc-text">{flipped ? card.back || '(no back)' : card.front || '(no front)'}</span>
+      <div className="fc-tools fc-study-tools">
+        <button className="fc-icon" title="Shuffle the cards still to go (S)" {...tap(reshuffle)}>
+          <Shuffle size={14} /> Shuffle
+        </button>
+        <button className="fc-icon" title="Start again with every card, shuffled" {...tap(() => restart(true))}>
+          <RotateCcw size={14} /> Restart
+        </button>
+        <button className={`fc-icon${reverse ? ' on' : ''}`} aria-pressed={reverse} title="Show the answer first and recall the question" {...tap(flipSides)}>
+          <ArrowLeftRight size={14} /> Answer first
+        </button>
+      </div>
+      <button className={`fc-card${flipped ? ' flipped' : ''}`} {...tap(() => setFlipped((f) => !f))} aria-label={flipped ? 'Turned over – tap to turn back' : 'Tap to turn over'}>
+        <span className="fc-side">{flipped !== reverse ? 'Answer' : 'Question'}</span>
+        <span className="fc-text">{shown}</span>
         {!flipped && <span className="fc-hint">Tap to turn over</span>}
+        {flipped && card.by && <span className="fc-hint">Made by {card.by}</span>}
       </button>
       {flipped ? (
         <div className="fc-answer">
@@ -247,7 +267,7 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
       ) : (
         <div className="fc-answer">
           <button className="fc-show" {...tap(() => setFlipped(true))}>
-            Show answer
+            {reverse ? 'Show question' : 'Show answer'}
           </button>
         </div>
       )}
@@ -256,18 +276,24 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
 }
 
 /** One card to change: written here, saved when you leave the box (not on every key). */
-function CardRow({ card, n, editable, change, remove }: { card: Flashcard; n: number; editable: boolean; change: (c: Flashcard) => void; remove: () => void }) {
+function CardRow({ card, n, editable, change, remove, picked }: { card: Flashcard; n: number; editable: boolean; change: (c: Flashcard) => void; remove: () => void; picked: { on: boolean; set: (on: boolean) => void } | null }) {
   const [front, setFront] = useState(card.front)
   const [back, setBack] = useState(card.back)
   useEffect(() => setFront(card.front), [card.front])
   useEffect(() => setBack(card.back), [card.back])
   const commit = () => (front !== card.front || back !== card.back) && change({ ...card, front: front.trim(), back: back.trim() })
   return (
-    <li className="fc-row">
-      <span className="fc-n">{n}</span>
+    <li className={`fc-row${picked ? ' selecting' : ''}${picked?.on ? ' picked' : ''}`}>
+      {picked ? (
+        <input type="checkbox" className="fc-n fc-check" checked={picked.on} onChange={(e) => picked.set(e.target.checked)} aria-label={`Select card ${n}`} />
+      ) : (
+        <span className="fc-n" title={card.by ? `Made by ${card.by}` : undefined}>
+          {card.by ? <Sparkles size={11} aria-label={`Card ${n}, made by ${card.by}`} /> : n}
+        </span>
+      )}
       <textarea rows={1} value={front} placeholder="Front" aria-label={`Card ${n} front`} readOnly={!editable} onChange={(e) => setFront(e.target.value)} onBlur={commit} />
       <textarea rows={1} value={back} placeholder="Back" aria-label={`Card ${n} back`} readOnly={!editable} onChange={(e) => setBack(e.target.value)} onBlur={commit} />
-      {editable && (
+      {editable && !picked && (
         <button className="fc-icon" aria-label={`Delete card ${n}`} title="Delete card" {...tap(remove)}>
           <Trash2 size={14} />
         </button>
@@ -276,9 +302,23 @@ function CardRow({ card, n, editable, change, remove }: { card: Flashcard; n: nu
   )
 }
 
-function CardList({ cards, save, editable, title }: { cards: Flashcard[]; save: (c: Flashcard[]) => void; editable: boolean; title: string }) {
+interface DeckInfo {
+  noteId: string
+  noteTitle: string
+  deckId: string
+  title: string
+  count: number
+}
+
+function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; save: (c: Flashcard[]) => void; editable: boolean; title: string; deck: { noteId: string; deckId: string } | null }) {
   const [front, setFront] = useState('')
   const [back, setBack] = useState('')
+  const [find, setFind] = useState('')
+  /** the cards ticked to move or delete (null: not selecting) */
+  const [sel, setSel] = useState<Set<string> | null>(null)
+  /** "Move to…": the decks to choose from (null: not open; 'loading') */
+  const [decks, setDecks] = useState<DeckInfo[] | 'loading' | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
   const frontRef = useRef<HTMLTextAreaElement>(null)
   const addOne = () => {
     if (!front.trim() && !back.trim()) return
@@ -288,16 +328,111 @@ function CardList({ cards, save, editable, title }: { cards: Flashcard[]; save: 
     frontRef.current?.focus()
   }
   const progress = cards.some((c) => c.box || c.due)
+  const q = find.trim().toLowerCase()
+  const shown = q ? cards.filter((c) => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q)) : cards
+  // who made the cards: "12 by Ollama · qwen3:8b · 3 by hand"
+  const makers = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const c of cards) m.set(c.by ?? '', (m.get(c.by ?? '') ?? 0) + 1)
+    return m.size > 1 || m.has('') === false ? [...m].map(([by, n]) => `${n} by ${by || 'hand'}`).join(' · ') : ''
+  }, [cards])
+  const picked = sel ? cards.filter((c) => sel.has(c.id)) : []
+
+  const removePicked = () => {
+    if (!sel || !picked.length || !window.confirm(`Delete ${picked.length} card${picked.length === 1 ? '' : 's'}?`)) return
+    save(cards.filter((c) => !sel.has(c.id)))
+    setSel(null)
+  }
+  const openMove = async () => {
+    setMsg(null)
+    setDecks('loading')
+    try {
+      const { decks } = await api<{ decks: DeckInfo[] }>('GET', `/api/flashcards/decks?unlocked=${[...unlockedFolders.get().ids].join(',')}`)
+      setDecks(decks.filter((d) => !(deck && d.noteId === deck.noteId && d.deckId === deck.deckId)))
+    } catch (e) {
+      setDecks(null)
+      setMsg((e as Error).message)
+    }
+  }
+  const moveTo = async (d: DeckInfo) => {
+    if (!sel) return
+    const moving = picked
+    try {
+      // into the other deck first (on the server: it may be in a note that isn't open); out of this one once that worked
+      const r = await api<{ added: number; skipped: number }>('POST', '/api/flashcards/add', { deck: { noteId: d.noteId, deckId: d.deckId }, cards: moving })
+      const ids = new Set(moving.map((c) => c.id))
+      save(cards.filter((c) => !ids.has(c.id)))
+      setSel(null)
+      setDecks(null)
+      setMsg(`Moved ${moving.length} to “${d.title || 'Flash cards'}” in ${d.noteTitle}${r.skipped ? ` (${r.skipped} it already had)` : ''}.`)
+    } catch (e) {
+      setMsg((e as Error).message)
+    }
+  }
+
   return (
     <div className="fc-list">
-      {cards.length > 0 && (
+      {cards.length > 8 && <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Find in ${cards.length} cards…`} aria-label="Find a card" />}
+      {makers && <p className="fc-muted">Made: {makers}</p>}
+      {sel && (
+        <div className="fc-tools fc-selbar">
+          <button className="fc-icon" {...tap(() => setSel(sel.size === shown.length ? new Set() : new Set(shown.map((c) => c.id))))}>
+            <CheckSquare size={14} /> {sel.size === shown.length && shown.length ? 'None' : 'All'}
+          </button>
+          <span className="fc-muted">{picked.length} selected</span>
+          {isSyncConfigured() && (
+            <button disabled={!picked.length} {...tap(() => void openMove())}>
+              <FolderInput size={14} /> Move to…
+            </button>
+          )}
+          <button disabled={!picked.length} className="fc-danger" {...tap(removePicked)}>
+            <Trash2 size={14} /> Delete
+          </button>
+          <button className="fc-icon" {...tap(() => (setSel(null), setDecks(null)))}>
+            <X size={14} /> Done
+          </button>
+        </div>
+      )}
+      {sel && decks && (
+        <div className="fc-pick">
+          <p className="fc-muted">Move {picked.length} card{picked.length === 1 ? '' : 's'} to:</p>
+          <ul role="listbox" aria-label="Decks">
+            {decks === 'loading' ? (
+              <li className="fc-muted">
+                <Loader2 size={14} className="spin" /> Finding your decks…
+              </li>
+            ) : decks.length ? (
+              decks.map((d) => (
+                <li key={`${d.noteId}:${d.deckId}`}>
+                  <button role="option" aria-selected={false} {...tap(() => void moveTo(d))}>
+                    <Layers size={14} /> <strong>{d.title || 'Flash cards'}</strong> <span className="fc-muted">in {d.noteTitle} · {d.count} cards</span>
+                  </button>
+                </li>
+              ))
+            ) : (
+              <li className="fc-muted">No other decks yet – add one to a note (Flash cards in the toolbar), then move cards to it.</li>
+            )}
+          </ul>
+        </div>
+      )}
+      {msg && <p className="fc-muted">{msg}</p>}
+      {shown.length > 0 && (
         <ol className="fc-rows">
-          {cards.map((c, i) => (
-            <CardRow key={c.id} card={c} n={i + 1} editable={editable} change={(nc) => save(cards.map((x) => (x.id === c.id ? nc : x)))} remove={() => save(cards.filter((x) => x.id !== c.id))} />
+          {shown.map((c) => (
+            <CardRow
+              key={c.id}
+              card={c}
+              n={cards.indexOf(c) + 1}
+              editable={editable}
+              change={(nc) => save(cards.map((x) => (x.id === c.id ? nc : x)))}
+              remove={() => save(cards.filter((x) => x.id !== c.id))}
+              picked={sel ? { on: sel.has(c.id), set: (on) => setSel((s) => { const n = new Set(s); if (on) n.add(c.id); else n.delete(c.id); return n }) } : null}
+            />
           ))}
         </ol>
       )}
-      {editable && (
+      {q && !shown.length && <p className="fc-muted">No card has “{find.trim()}”.</p>}
+      {editable && !sel && (
         <div className="fc-new">
           <textarea
             ref={frontRef}
@@ -322,8 +457,13 @@ function CardList({ cards, save, editable, title }: { cards: Flashcard[]; save: 
           </button>
         </div>
       )}
-      {cards.length > 0 && (
+      {cards.length > 0 && !sel && (
         <div className="fc-tools">
+          {editable && (
+            <button title="Tick cards to move them to another deck or delete them" {...tap(() => (setSel(new Set()), setMsg(null)))}>
+              <CheckSquare size={14} /> Select
+            </button>
+          )}
           <button title="A tab-separated file: Anki and Quizlet import it" {...tap(() => void saveBlob(new Blob([cardsToTsv(cards)], { type: 'text/plain' }), `${(title || 'flash cards').replace(/[^\w -]+/g, '').trim() || 'flash cards'}.txt`))}>
             <Download size={14} /> Export
           </button>
@@ -384,24 +524,101 @@ function Import({ add, done }: { add: (c: Flashcard[]) => number; done: () => vo
 }
 
 const COUNTS = [10, 15, 25, 40]
+const MAKER_KEY = 'nodaro.flashcards.maker'
 
-function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flashcard[]) => number; deck: { noteId: string; deckId: string } | null; avoid: string[]; title: string; setTitle: (t: string) => void; done: () => void }) {
+/**
+ * Pick a note or a folder by going through your folders (tap a folder to open it), or by typing
+ * part of its name. Locked folders stay out until they're unlocked on this device.
+ */
+function Browse({ pick, onPick, hideNote }: { pick: 'note' | 'folder'; onPick: (id: string) => void; hideNote: string | null }) {
+  const { folders, notes } = useWorkspace()
+  const live = useMemo(() => folders.filter((f) => !f.trashedAt), [folders])
+  const liveIds = useMemo(() => new Set(live.map((f) => f.id)), [live])
+  const [at, setAt] = useState<string | null>(null)
+  const [find, setFind] = useState('')
+  const byId = useMemo(() => new Map(live.map((f) => [f.id, f])), [live])
+  const trail = (id: string | null) => {
+    const out: { id: string; name: string }[] = []
+    for (let f = id ? byId.get(id) : undefined; f; f = f.parentId ? byId.get(f.parentId) : undefined) out.unshift({ id: f.id, name: f.name })
+    return out
+  }
+  const path = (id: string | null) => trail(id).map((f) => f.name).join(' › ')
+  const usable = notes.filter((n) => !n.trashedAt && !n.template && n.id !== hideNote)
+  const folderOf = (n: (typeof notes)[number]) => (n.folderId && liveIds.has(n.folderId) ? n.folderId : null)
+  const q = find.trim().toLowerCase()
+  const subfolders = live.filter((f) => (f.parentId && liveIds.has(f.parentId) ? f.parentId : null) === at).sort((a, b) => a.name.localeCompare(b.name))
+  const here = pick === 'note' ? usable.filter((n) => folderOf(n) === at).sort((a, b) => b.updatedAt - a.updatedAt) : []
+  // how many notes a folder has, with its subfolders
+  const inside = (id: string): number => usable.filter((n) => folderOf(n) === id).length + live.filter((f) => f.parentId === id).reduce((t, f) => t + inside(f.id), 0)
+  const foundFolders = q ? live.filter((f) => f.name.toLowerCase().includes(q)).slice(0, 12) : []
+  const foundNotes = q && pick === 'note' ? usable.filter((n) => (n.title || 'Untitled').toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12) : []
+
+  return (
+    <div className="fc-pick fc-browse">
+      <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={pick === 'note' ? 'Find a note or folder…' : 'Find a folder…'} aria-label={pick === 'note' ? 'Find a note' : 'Find a folder'} />
+      {!q && (
+        <div className="fc-crumbs">
+          <button className="fc-icon" {...tap(() => setAt(null))}>
+            All notes
+          </button>
+          {trail(at).map((f) => (
+            <span key={f.id}>
+              <ChevronRight size={12} />
+              <button className="fc-icon" {...tap(() => setAt(f.id))}>
+                {f.name}
+              </button>
+            </span>
+          ))}
+          {pick === 'folder' && at && (
+            <button className="fc-primary fc-use" {...tap(() => onPick(at))}>
+              <Check size={14} /> Use this folder
+            </button>
+          )}
+        </div>
+      )}
+      <ul role="listbox" aria-label={pick === 'note' ? 'Notes and folders' : 'Folders'}>
+        {(q ? foundFolders : subfolders).map((f) => (
+          <li key={f.id} className="fc-folder">
+            <button role="option" aria-selected={false} {...tap(() => (setAt(f.id), setFind('')))} title="Open this folder">
+              <Folder size={14} /> <span>{q ? path(f.id) : f.name}</span>
+              <span className="fc-muted">{inside(f.id)}</span>
+              <ChevronRight size={14} />
+            </button>
+            {pick === 'folder' && (
+              <button className="fc-icon fc-use" title={`Make cards from everything in ${f.name}`} {...tap(() => onPick(f.id))}>
+                Use
+              </button>
+            )}
+          </li>
+        ))}
+        {(q ? foundNotes : here).map((n) => (
+          <li key={n.id}>
+            <button role="option" aria-selected={false} {...tap(() => onPick(n.id))}>
+              <FileText size={14} /> <span>{n.title || 'Untitled'}</span>
+              {q && folderOf(n) && <span className="fc-muted">{path(folderOf(n))}</span>}
+            </button>
+          </li>
+        ))}
+        {q && !foundFolders.length && !foundNotes.length && <li className="fc-muted">Nothing called that.</li>}
+        {!q && !subfolders.length && !here.length && <li className="fc-muted">{pick === 'note' ? 'No notes here.' : 'No folders in here.'}</li>}
+      </ul>
+    </div>
+  )
+}
+
+function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flashcard[], sameFront?: boolean) => number; deck: { noteId: string; deckId: string } | null; avoid: string[]; title: string; setTitle: (t: string) => void; done: () => void }) {
   const ctx = useContext(NoteContext)
   const { folders, notes } = useWorkspace()
   const live = folders.filter((f) => !f.trashedAt)
   const [from, setFrom] = useState<'topic' | 'note' | 'other' | 'folder'>(title ? 'topic' : 'note')
-  /** "Another note": the one chosen, and what's typed to find it */
+  /** "Other note": the one chosen */
   const [otherId, setOtherId] = useState('')
-  const [find, setFind] = useState('')
   const other = notes.find((n) => n.id === otherId && !n.trashedAt) ?? null
-  // (the notes this device may see: locked folders stay out until unlocked; not this note, which has its own choice)
-  const found = useMemo(() => {
-    const q = find.trim().toLowerCase()
-    return notes
-      .filter((n) => !n.trashedAt && n.id !== ctx?.noteId && (!q || (n.title || 'Untitled').toLowerCase().includes(q)))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 8)
-  }, [notes, find, ctx?.noteId])
+  /** which AI makes them: '' as Settings › AI says, or one agent (kept for next time) */
+  const makers = useMakers()?.filter((m) => m.id !== 'claude') ?? null
+  const [maker, setMakerState] = useState(() => localStorage.getItem(MAKER_KEY) ?? '')
+  const setMaker = (id: string) => (setMakerState(id), localStorage.setItem(MAKER_KEY, id))
+  const makerOk = !maker || !makers || makers.some((m) => m.id === maker)
   const [topic, setTopic] = useState(title)
   const [folderId, setFolderId] = useState('')
   const [count, setCount] = useState(15)
@@ -428,6 +645,7 @@ function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flas
         ...(from === 'note' ? { noteId: ctx?.noteId } : from === 'other' ? { noteId: other?.id } : from === 'folder' ? { folderId } : {}),
         unlocked: [...unlockedFolders.get().ids],
         background: true,
+        ...(maker && makerOk ? { agentId: maker } : {}),
         // the server puts the cards in this deck itself, so they arrive even if you leave the note
         // (or the phone sleeps) while a slow model works; the job's "Open note" comes here too
         deck,
@@ -437,8 +655,8 @@ function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flas
       // `added`: how many the server put in the deck (they sync in); null/absent (an older server,
       // or the deck was gone): add them here
       const added = job.result?.added
-      const n = typeof added === 'number' ? added : add(Array.isArray(job.result?.cards) ? (job.result.cards as Flashcard[]) : [])
-      if (!n) setErr('Your AI only came up with cards the deck already has.')
+      const n = typeof added === 'number' ? added : add(Array.isArray(job.result?.cards) ? (job.result.cards as Flashcard[]) : [], true)
+      if (!n) setErr('Your AI only came up with cards the deck already has – try “Only about…” to point it somewhere new, or another model.')
       else if (typeof added === 'number') done()
       else {
         if (from === 'topic' && topic.trim()) setTitle(topic.trim().slice(0, 80))
@@ -470,38 +688,29 @@ function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flas
           </button>
         ))}
       </div>
-      {from === 'folder' && (
-        <select value={folderId} onChange={(e) => setFolderId(e.target.value)} aria-label="Folder">
-          <option value="">Choose a folder…</option>
-          {choices.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      )}
-      {from === 'other' &&
-        (other ? (
+      {from === 'folder' &&
+        (folderId ? (
           <div className="fc-picked">
-            <span>{other.title || 'Untitled'}</span>
-            <button aria-label="Choose a different note" title="Choose a different note" {...tap(() => (setOtherId(''), setFind('')))}>
+            <Folder size={14} />
+            <span>{choices.find((c) => c.id === folderId)?.label ?? 'Folder'}</span>
+            <button aria-label="Choose a different folder" title="Choose a different folder" {...tap(() => setFolderId(''))}>
               <X size={14} />
             </button>
           </div>
         ) : (
-          <div className="fc-pick">
-            <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a note…" aria-label="Find a note" autoFocus />
-            <ul role="listbox" aria-label="Notes">
-              {found.map((n) => (
-                <li key={n.id}>
-                  <button role="option" aria-selected={false} {...tap(() => setOtherId(n.id))}>
-                    {n.title || 'Untitled'}
-                  </button>
-                </li>
-              ))}
-              {!found.length && <li className="fc-muted">No note called that.</li>}
-            </ul>
+          <Browse pick="folder" onPick={setFolderId} hideNote={null} />
+        ))}
+      {from === 'other' &&
+        (other ? (
+          <div className="fc-picked">
+            <FileText size={14} />
+            <span>{other.title || 'Untitled'}</span>
+            <button aria-label="Choose a different note" title="Choose a different note" {...tap(() => setOtherId(''))}>
+              <X size={14} />
+            </button>
           </div>
+        ) : (
+          <Browse pick="note" onPick={setOtherId} hideNote={ctx?.noteId ?? null} />
         ))}
       <input
         value={topic}
@@ -521,11 +730,26 @@ function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flas
             ))}
           </select>
         </label>
+        {makers && makers.length > 1 && (
+          <label className="fc-muted">
+            Made by{' '}
+            <select value={makerOk ? maker : ''} onChange={(e) => setMaker(e.target.value)} aria-label="Which AI makes the cards">
+              <option value="">Your AI (as in Settings › AI)</option>
+              {makers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                  {m.model ? ` · ${m.model}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button className="fc-primary" disabled={!ready || busy} {...tap(() => void go())}>
           {busy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />} {busy ? 'Making cards…' : 'Make cards'}
         </button>
       </div>
-      {avoid.length > 0 && <p className="fc-muted">New cards are added to the {avoid.length} already here.</p>}
+      {avoid.length > 0 && <p className="fc-muted">New cards are added to the {avoid.length} already here; your AI is told what they are, and a question the deck already asks isn’t added again.</p>}
+      {busy && <p className="fc-muted">You can leave this note – the cards go into this deck when your AI is done (see Jobs).</p>}
       {err && <p className="fc-error">❌ {err}</p>}
     </div>
   )

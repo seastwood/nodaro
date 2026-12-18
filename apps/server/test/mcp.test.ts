@@ -114,7 +114,7 @@ describe('MCP for AI apps', () => {
     const note = await fetch(`${base}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${workKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })
     expect(note.status).toBe(202)
     const list = await rpc(workKey, 'tools/list')
-    expect(list.body.result.tools.map((t: { name: string }) => t.name)).toEqual(['list_folders', 'list_notes', 'search_notes', 'read_note', 'get_context', 'recent_changes', 'list_tasks'])
+    expect(list.body.result.tools.map((t: { name: string }) => t.name)).toEqual(['list_folders', 'list_notes', 'search_notes', 'read_note', 'get_context', 'recent_changes', 'use_skill', 'list_tasks'])
     expect((await fetch(`${base}/mcp`, { headers: { Authorization: `Bearer ${workKey}` } })).status).toBe(405)
   })
 
@@ -507,6 +507,38 @@ describe('context, richer claims, writing and what changed', () => {
     expect(r).toMatch(/pass since="\d{4}-/)
     expect(text(await tool(writer, 'recent_changes', { since: new Date(Date.now() + 60_000).toISOString() }))).toContain('No notes made or edited.')
     expect((await tool(writer, 'recent_changes', { since: 'yesterday-ish' })).isError).toBe(true)
+  })
+})
+
+describe('skills', () => {
+  it('lists only names and when to use them as an app connects; use_skill reads one', async () => {
+    const S = { shared: 'foldermcpskill01', work: 'foldermcpskill02', locked: 'foldermcpskill03' }
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      createFolder(ws, { id: S.shared, name: 'Skills' }) // top level: for every app
+      createFolder(ws, { id: S.work, name: 'skills', parentId: F.work }) // in a folder the key sees
+      createFolder(ws, { id: S.locked, name: 'Skills', parentId: F.locked })
+    })
+    await addNote('notemcpskill0001', S.shared, 'Release the app', [para('Use when shipping a new version.'), para('Step one: bump the version zebrafish.')])
+    await addNote('notemcpskill0002', S.work, 'Write a result note', [para('Use when finishing a to-do.'), para('Keep it short.')])
+    await addNote('notemcpskill0003', F.home, 'Water the garden', [para('Use when it is dry. #ai-skill')])
+    await addNote('notemcpskill0004', S.locked, 'Secret skill', [para('Use never.')])
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, 'notemcpskill0003', { tags: ['ai-skill'] }))
+    const key = (await api('POST', '/api/agent-keys', { name: 'Skilled', folders: [F.work], tasks: true })).body.token
+    const init = (await rpc(key, 'initialize', {})).body.result.instructions as string
+    expect(init).toContain('- Release the app (id: notemcpskill0001) – Use when shipping a new version.')
+    expect(init).toContain('Write a result note')
+    expect(init).not.toContain('zebrafish') // the steps wait for use_skill
+    expect(init).not.toContain('Water the garden') // Home isn't shared with it
+    expect(init).not.toContain('Secret skill')
+    const read = text(await tool(key, 'use_skill', { skill: 'release' }))
+    expect(read).toContain('bump the version zebrafish')
+    expect(text(await tool(key, 'use_skill'))).toContain('Write a result note')
+    const all = (await api('POST', '/api/agent-keys', { name: 'Everything', all: true })).body.token
+    const allInit = (await rpc(all, 'initialize', {})).body.result.instructions as string
+    expect(allInit).toContain('- Water the garden (id: notemcpskill0003) – Use when it is dry.')
+    expect(allInit).not.toContain('#ai-skill')
+    const missing = await tool(key, 'use_skill', { skill: 'Secret skill' })
+    expect(text(missing)).toMatch(/No skill/)
   })
 })
 

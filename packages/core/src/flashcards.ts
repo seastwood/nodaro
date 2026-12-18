@@ -21,6 +21,8 @@ export interface Flashcard {
   box?: number
   /** when it's next due (ms); absent: due now */
   due?: number
+  /** the AI model that made it ("Ollama · qwen3:8b"); absent: written or imported by hand */
+  by?: string
 }
 
 /** Days until a card in each box comes up again. */
@@ -47,6 +49,7 @@ export function readCards(json: unknown): Flashcard[] {
     const card: Flashcard = { id: typeof o.id === 'string' && o.id ? o.id : newId(), front, back }
     if (typeof o.box === 'number' && o.box > 0) card.box = Math.min(BOX_DAYS.length - 1, Math.floor(o.box))
     if (typeof o.due === 'number' && o.due > 0) card.due = o.due
+    if (typeof o.by === 'string' && o.by) card.by = o.by.slice(0, 120)
     out.push(card)
   }
   return out.slice(0, MAX_CARDS)
@@ -66,8 +69,67 @@ export function answer(c: Flashcard, right: boolean, now = Date.now()): Flashcar
   return { ...c, box, due: d.getTime() }
 }
 
-/** Every card new again. */
-export const resetCards = (cards: Flashcard[]) => cards.map(({ id, front, back }) => ({ id, front, back }))
+/** Every card new again (who made it is kept). */
+export const resetCards = (cards: Flashcard[]): Flashcard[] => cards.map(({ id, front, back, by }) => (by ? { id, front, back, by } : { id, front, back }))
+
+/** A side as compared for duplicates: case, spacing, quotes and end punctuation don't count. */
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[‘’`]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s"'*_-]+|[\s"'*_.?!:;,-]+$/g, '')
+
+/**
+ * The deck with more cards added, leaving out duplicates: the same front and back (however
+ * written), or with `sameFront`, the same question at all (AI-made cards: a model asked for
+ * "different cards" often asks the same thing again with the answer worded differently).
+ * New ids unless `keepIds` (cards moved from another deck keep their id and progress).
+ */
+export function mergeCards(
+  cards: Flashcard[],
+  more: Partial<Flashcard>[],
+  opts: { sameFront?: boolean; keepIds?: boolean } = {},
+): { cards: Flashcard[]; added: number; skipped: number } {
+  const key = (c: { front: string; back: string }) => (opts.sameFront ? norm(c.front) : `${norm(c.front)}\u0000${norm(c.back)}`)
+  const have = new Set(cards.map(key))
+  if (opts.sameFront) for (const c of cards) have.add(`${norm(c.front)}\u0000${norm(c.back)}`)
+  const ids = new Set(cards.map((c) => c.id))
+  const fresh: Flashcard[] = []
+  let skipped = 0
+  for (const m of more) {
+    const front = clip(String(m.front ?? ''))
+    const back = clip(String(m.back ?? ''))
+    if (!front && !back) continue
+    const k = key({ front, back })
+    if (have.has(k)) {
+      skipped++
+      continue
+    }
+    have.add(k)
+    const card: Flashcard = { id: opts.keepIds && m.id && !ids.has(m.id) ? m.id : newId(), front, back }
+    if (opts.keepIds) {
+      if (m.box) card.box = m.box
+      if (m.due) card.due = m.due
+    }
+    if (m.by) card.by = String(m.by).slice(0, 120)
+    ids.add(card.id)
+    fresh.push(card)
+  }
+  const room = Math.max(0, MAX_CARDS - cards.length)
+  return { cards: [...cards, ...fresh.slice(0, room)], added: Math.min(room, fresh.length), skipped }
+}
+
+/** Fisher–Yates: the same items in a random order. */
+export function shuffled<T>(items: T[]): T[] {
+  const out = items.slice()
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
 
 const clip = (s: string) => s.trim().slice(0, MAX_SIDE)
 

@@ -307,7 +307,7 @@ ${markdown.slice(0, 6000)}
    * Flash cards (web: editor/flashcards.tsx): about a topic, or from notes' text (`source`), or both
    * (a topic picks what to make cards of in the notes). `avoid`: fronts the deck has already.
    */
-  async makeFlashcards(opts: { topic?: string; source?: string; count: number; avoid?: string[] }): Promise<{ cards: Flashcard[]; agent: string }> {
+  async makeFlashcards(opts: { topic?: string; source?: string; count: number; avoid?: string[]; /** one agent picked in the deck (no failover); absent: Settings › AI */ agentId?: string }): Promise<{ cards: Flashcard[]; agent: string; by: string }> {
     const { topic, source, count } = opts
     const avoid = (opts.avoid ?? []).slice(0, 200)
     const prompt = `Make ${count} flash cards for studying${topic ? ` ${source ? 'this, from the notes below' : 'this topic'}: ${topic}` : ' the notes below'}.
@@ -317,14 +317,17 @@ ${markdown.slice(0, 6000)}
 
 Answer with only a JSON array, nothing else:
 [{"front": "…", "back": "…"}]${source ? `\n\nThe notes:\n<<<\n${source.slice(0, 60_000)}\n>>>` : ''}`
-    const { result, agent } = await this.agents.run('compile', async (backend) => {
+    const make = async (backend: Backend) => {
       const raw = await backend.generate([{ text: withExtra(prompt) }], Math.min(8192, 120 * count + 400))
       const cards = cardsFromAi(unwrapModelOutput(raw))
       if (!cards.length) throw new Error("Your AI's answer had no cards in it – try again, or another model.")
       return cards
-    })
+    }
+    const { result, agent } = opts.agentId ? await this.agents.runOne(opts.agentId, make) : await this.agents.run('compile', make)
     log.info(`made ${result.length} flash cards via "${agent.name}"${topic ? ` about "${topic.slice(0, 60)}"` : ''}`)
-    return { cards: result.slice(0, count), agent: agent.name }
+    // on each card: which model made it
+    const by = agent.model ? `${agent.name} · ${agent.model}` : agent.name
+    return { cards: result.slice(0, count).map((c) => ({ ...c, by })), agent: agent.name, by }
   }
 
   /**

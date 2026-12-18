@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { WORKSPACE_DOC, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders } from '@nodaro/core'
+import { WORKSPACE_DOC, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -33,7 +33,7 @@ import { checkBackup, lastBackupCheck } from './backupCheck'
 import { listBackups, runBackup } from './backup'
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
-import { addToDeck, type DeckRef } from './flashcardsWrite'
+import { addToDeck, deckCards, decksIn, type DeckRef } from './flashcardsWrite'
 import type { Caller, Devices } from './devices'
 import { Shares, type PersonRow, type ShareRow } from './shares'
 import { serveShare } from './shareServer'
@@ -951,7 +951,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
    * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
    */
   route('POST', '/api/ai/flashcards', async (req, res) => {
-    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string } }>(req)
+    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string }; agentId?: string }>(req)
     const topic = String(b.topic ?? '').trim().slice(0, 500)
     const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
     const unlocked = Array.isArray(b.unlocked) ? b.unlocked.map(String) : []
@@ -985,7 +985,10 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     }
     if ((b.noteId || b.folderId) && !source.trim()) throw new HttpError(400, 'There is no text in those notes to make cards from.')
     if (!source && !topic) throw new HttpError(400, 'Say what the cards should be about.')
-    const avoid = Array.isArray(b.avoid) ? b.avoid.map((f) => String(f)).filter(Boolean) : []
+    let avoid = Array.isArray(b.avoid) ? b.avoid.map((f) => String(f)).filter(Boolean) : []
+    // one model picked in the deck ('' or absent: as Settings › AI says)
+    const agentId = typeof b.agentId === 'string' && b.agentId ? b.agentId : undefined
+    if (agentId && !ai.agents.writers().some((a) => a.id === agentId)) throw new HttpError(400, 'The AI picked for these cards is gone or switched off: pick another.')
     // the deck the cards are for (the note it's in may not be the one they're made from):
     // the server adds them there itself, so they arrive even if the deck isn't open any more
     const deck: DeckRef | null =
@@ -994,6 +997,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         : null
     // its name, if it has none (as the app did): the topic, folder or other note's name; not this note's own
     const deckTitle = b.folderId ? from : b.noteId ? (b.noteId !== deck?.noteId ? from : undefined) : topic
+    // what the deck has now (it may have more than the app knew of): the AI is told, so it makes different cards
+    if (deck) avoid = [...new Set([...(deckCards(sync, deck)?.map((c) => c.front) ?? []), ...avoid])]
     let jobId = ''
     const running = jobs.run(
       {
@@ -1001,16 +1006,17 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         title: topic || from || 'Flash cards',
         // Open note goes to the deck's note (where the cards are), not the one they're made from
         noteId: deck?.noteId ?? b.noteId ?? null,
-        input: { topic, fromNoteId: b.noteId, folderId: b.folderId, count, ...(deck ? { deckNoteId: deck.noteId, deckId: deck.deckId } : {}) },
+        input: { topic, fromNoteId: b.noteId, folderId: b.folderId, count, ...(agentId ? { agentId } : {}), ...(deck ? { deckNoteId: deck.noteId, deckId: deck.deckId } : {}) },
         device: deviceName(req),
       },
       async () => {
-        const r = await ai.makeFlashcards({ topic, source: source.trim(), count, avoid })
-        const added = deck ? await addToDeck(sync, deck, r.cards, deckTitle) : null
-        return { ...r, added }
+        const r = await ai.makeFlashcards({ topic, source: source.trim(), count, avoid, agentId })
+        // a question the deck already asks isn't added again, even worded a little differently
+        const put = deck ? await addToDeck(sync, deck, r.cards, { title: deckTitle, sameFront: true }) : null
+        return { ...r, added: put?.added ?? null, skipped: put?.skipped ?? 0 }
       },
       // the cards are kept with the job too: the app adds them itself when `added` is null (no deck, or it was deleted)
-      (r) => ({ result: { count: r.cards.length, cards: r.cards, added: r.added }, agent: r.agent }),
+      (r) => ({ result: { count: r.cards.length, cards: r.cards, added: r.added, skipped: r.skipped, by: r.by }, agent: r.agent }),
       (id) => (jobId = id),
     )
     // a long note on a slow model takes minutes, longer than a proxy in front waits (504):
@@ -1020,6 +1026,41 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       return json(res, 202, { jobId })
     }
     json(res, 200, await running)
+  })
+
+  /**
+   * The flash card decks in your notes, for "Move to another deck" (web: editor/flashcards.tsx).
+   * Only notes this device may see (locked folders: once unlocked there).
+   */
+  route('GET', '/api/flashcards/decks', (_req, res, _p, url) => {
+    const unlocked = (url.searchParams.get('unlocked') ?? '').split(',').filter(Boolean)
+    const ok = unlockedFilter(sync, unlocked)
+    const decks: { noteId: string; noteTitle: string; deckId: string; title: string; count: number }[] = []
+    for (const [id, n] of sync.noteMeta()) {
+      if (n.trashedAt || !ok(id)) continue
+      // most notes have no deck: look for the word in the stored bytes before reading the note
+      const name = noteDocName(id)
+      const state = store.loadDocument(name)
+      if (!state || Buffer.from(state.buffer, state.byteOffset, state.byteLength).indexOf('flashcards') < 0) continue
+      const doc = sync.getDoc(name)
+      if (doc) for (const d of decksIn(doc)) decks.push({ noteId: id, noteTitle: n.title || 'Untitled', ...d })
+    }
+    json(res, 200, { decks })
+  })
+
+  /**
+   * Cards put into another deck (moved there: the app takes them out of the deck they were in once
+   * this succeeds). They keep their progress; ones that deck already has are left out.
+   */
+  route('POST', '/api/flashcards/add', async (req, res) => {
+    const b = await readJson<{ deck?: { noteId?: string; deckId?: string }; cards?: unknown }>(req)
+    const noteId = String(b.deck?.noteId ?? '')
+    const deckId = String(b.deck?.deckId ?? '')
+    if (!/^[a-z0-9]{8,64}$/.test(noteId) || !/^[A-Za-z0-9_-]{4,64}$/.test(deckId)) throw new HttpError(400, 'Say which deck.')
+    const cards = readCards(b.cards)
+    const r = await addToDeck(sync, { noteId, deckId }, cards, { keepIds: true })
+    if (!r) throw new HttpError(404, 'That deck isn’t there any more.')
+    json(res, 200, r)
   })
 
   /**
@@ -1142,10 +1183,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   route('GET', `/api/jobs/${ID}`, (_req, res, [id]) => json(res, 200, { job: jobOr404(id) }))
 
-  /** Wait (up to 50 s) for a job to finish. */
+  /** Wait (up to 25 s) for a job to finish. */
   route('GET', `/api/jobs/${ID}/wait`, async (_req, res, [id]) => {
     jobOr404(id)
-    const job = await Promise.race([jobs.wait(id), new Promise<null>((r) => setTimeout(() => r(null), 50_000))])
+    // 25 s: shorter than the timeout of any proxy in front (some give up at 30 s with a 504); the app asks again
+    const job = await Promise.race([jobs.wait(id), new Promise<null>((r) => setTimeout(() => r(null), 25_000))])
     json(res, 200, { job: job ?? jobs.get(id) })
   })
 

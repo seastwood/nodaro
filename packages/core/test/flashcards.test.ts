@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { answer, BOX_DAYS, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards } from '../src'
+import { answer, BOX_DAYS, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards, mergeCards, resetCards } from '../src'
 
 const pairs = (text: string) => parseCards(text).map((c) => [c.front, c.back])
 
@@ -100,5 +100,25 @@ describe('a deck in a note', () => {
   })
   it('is found by search', () => {
     expect(extractNote(doc()).text).toContain('Hund dog')
+  })
+})
+
+describe('mergeCards', () => {
+  const deck = [{ id: 'a', front: 'What is GP?', back: 'Gracious Professionalism', box: 2 }]
+  it('leaves out the same card however it is written', () => {
+    const r = mergeCards(deck, [{ front: ' what is gp ', back: 'gracious professionalism.' }, { front: 'New', back: 'One' }])
+    expect(r).toMatchObject({ added: 1, skipped: 1 })
+    expect(r.cards.map((c) => c.front)).toEqual(['What is GP?', 'New'])
+  })
+  it('with sameFront, leaves out a question it already asks with another answer', () => {
+    expect(mergeCards(deck, [{ front: 'What is GP', back: 'Respect and integrity' }], { sameFront: true }).added).toBe(0)
+    expect(mergeCards(deck, [{ front: 'What is GP', back: 'Respect and integrity' }]).added).toBe(1)
+  })
+  it('keeps who made a card, through reading and starting over', () => {
+    const r = mergeCards([], [{ front: 'Q', back: 'A', by: 'Ollama · qwen3:8b' }])
+    const read = readCards(JSON.stringify(r.cards))
+    expect(read[0].by).toBe('Ollama · qwen3:8b')
+    expect(resetCards([{ ...read[0], box: 3 }])[0]).toMatchObject({ by: 'Ollama · qwen3:8b' })
+    expect(resetCards([{ ...read[0], box: 3 }])[0].box).toBeUndefined()
   })
 })

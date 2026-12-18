@@ -163,15 +163,22 @@ export const isFinished = (j: Job) => FINISHED.includes(j.status)
 
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   if (!isSyncConfigured()) throw new Error('Connect a Nodaro server in Settings to use AI features.')
-  const res = await fetch(apiUrl(path), {
-    method,
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: 'no-store',
-    signal,
-  })
+  let res: Response
+  try {
+    res = await fetch(apiUrl(path), {
+      method,
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: 'no-store',
+      signal,
+    })
+  } catch (e) {
+    if (signal?.aborted) throw e
+    // not reached at all: status 0 (waitJob asks again)
+    throw Object.assign(new Error('The Nodaro server can’t be reached.'), { status: 0 })
+  }
   const json = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((json as { error?: string }).error ?? `Server error ${res.status}`)
+  if (!res.ok) throw Object.assign(new Error((json as { error?: string }).error ?? `Server error ${res.status}`), { status: res.status })
   return json as T
 }
 
@@ -297,8 +304,23 @@ export function trackJob(id: string) {
 export async function waitJob(id: string): Promise<Job> {
   awaited.add(id)
   try {
+    // a proxy giving up on one wait (502/503/504), or the network gone for a moment (the phone
+    // slept, Wi-Fi to cellular): the job is still running on the server, so ask again – for a
+    // few minutes – instead of showing "Server error 504" for a job that goes on to finish
+    let lost = 0
     for (;;) {
-      const { job } = await call<{ job: Job }>('GET', `/api/jobs/${id}/wait`)
+      let job: Job
+      try {
+        ;({ job } = await call<{ job: Job }>('GET', `/api/jobs/${id}/wait`))
+        lost = 0
+      } catch (e) {
+        const st = (e as { status?: number }).status
+        if ((st === 0 || st === 502 || st === 503 || st === 504) && ++lost <= 60) {
+          await new Promise((r) => setTimeout(r, Math.min(10_000, 1000 * lost)))
+          continue
+        }
+        throw e
+      }
       if (job.status === 'done') return job
       if (job.status === 'failed') throw new Error(job.error ?? 'The job failed.')
       if (job.status === 'cancelled') throw new JobCancelled()

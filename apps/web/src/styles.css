@@ -11310,6 +11310,109 @@ body.col-dragging * {
   }
 }
 
+/* while studying: shuffle, restart, answer first */
+.fc-study-tools {
+  gap: 2px;
+  margin-top: -4px;
+}
+.fc-deck .fc-study-tools button.fc-icon {
+  font-size: 13px;
+}
+.fc-deck button.fc-icon.on {
+  color: var(--accent);
+}
+.fc-deck button.fc-danger {
+  color: #c0392b;
+  border-color: color-mix(in srgb, #c0392b 50%, transparent);
+}
+/* selecting cards to move or delete */
+.fc-selbar {
+  position: sticky;
+  top: 0;
+}
+.fc-check {
+  width: 18px;
+  height: 18px;
+  margin: 10px 0 0 2px;
+  accent-color: var(--accent);
+}
+.fc-row.picked textarea {
+  border-color: var(--accent);
+}
+.fc-n svg {
+  color: var(--accent);
+}
+/* browsing folders and notes to pick one */
+.fc-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.fc-crumbs span {
+  display: inline-flex;
+  align-items: center;
+}
+.fc-deck .fc-crumbs button.fc-icon {
+  min-height: 28px;
+  padding: 2px 6px;
+}
+.fc-deck .fc-crumbs .fc-use {
+  margin-left: auto;
+  min-height: 30px;
+  padding: 3px 10px;
+}
+.fc-deck .fc-browse li button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fc-deck .fc-browse li button > span:not(.fc-muted) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc-browse li.fc-folder {
+  display: flex;
+  align-items: center;
+}
+.fc-deck .fc-browse li.fc-folder button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.fc-deck .fc-browse li.fc-folder button.fc-use {
+  width: auto;
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+.fc-deck .fc-pick li button .fc-muted {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc-pick li.fc-muted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .fc-row.selecting {
+    grid-template-columns: 26px 1fr;
+  }
+  .fc-row.selecting .fc-n {
+    display: block;
+    grid-row: 1 / span 2;
+  }
+  .fc-row.selecting textarea {
+    grid-column: 2;
+  }
+}
+
 /* Trackers (editor/tracker.tsx) */
 .tk-block {
   margin: 8px 0;
@@ -12092,6 +12195,14 @@ body.col-dragging * {
 .note-content ul[data-type='taskList'] li.ai-card-done {
   --card: #2f9e44;
   background: transparent;
+}
+/* a finished AI to-do reads as done through its green edge, ticked box and ✅ reply, so the
+   prompt itself isn't crossed out or greyed: finished prompts stay easy to scan and read */
+.note-content ul[data-type='taskList'] li.ai-card[data-checked='true'] > div > :is(p, h1, h2, h3) {
+  color: var(--text);
+}
+.note-content ul[data-type='taskList'] li.ai-card[data-checked='true'] > div > :is(p, h1, h2, h3):first-child {
+  text-decoration: none;
 }
 .note-content ul[data-type='taskList'] li.ai-card-dropped,
 .note-content ul[data-type='taskList'] li.ai-card-waiting {

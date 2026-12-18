@@ -1,0 +1,136 @@
+import { WORKSPACE_DOC, effectiveFolderId, folderRules, listFolders, noteDocName, noteToMarkdown, type NoteData } from '@nodaro/core'
+import type { SyncEngine } from './sync'
+import type { ContextView } from './mcpContext'
+
+/**
+ * Skills: how-tos the AI loads only when it needs them
+ * ====================================================
+ *
+ * A skill is a note with steps for a kind of work ("Release the iOS app",
+ * "Write a result note the way I like"). Unlike #ai-context, which every
+ * session reads in full, only a skill's name and its first line are sent as
+ * an app connects; use_skill reads the whole note when the work matches. So
+ * the user can keep many skills without each session paying for all of them.
+ *
+ * A note is a skill when it is
+ *  - in a folder called “Skills” (or one inside it) that the app may see, or
+ *  - tagged #ai-skill, or
+ *  - in a “Skills” folder at the top level: those are for every AI app, even
+ *    one whose key sees only a project's folder (never a locked one, or one
+ *    kept out of search).
+ *
+ * The first line after the title says when to use it ("Use when …"): that's
+ * all an app sees until it asks for the rest.
+ */
+
+export const SKILL_TAG = 'ai-skill'
+export const SKILLS_FOLDER = 'skills'
+/** how much of the skills list goes in what an app is told as it connects (~750 tokens) */
+const INDEX_CHARS = 3_000
+const SUMMARY_CHARS = 160
+
+export interface Skill {
+  note: NoteData
+  /** the first line after its title */
+  summary: string
+}
+
+const isSkillsName = (name: string | undefined) => (name ?? '').trim().toLowerCase() === SKILLS_FOLDER
+
+/** Top-level “Skills” folders (and the folders inside them), shared with every app; locked ones never. */
+function sharedSkillFolders(sync: SyncEngine): Set<string> {
+  const ws = sync.getDoc(WORKSPACE_DOC)
+  const all = ws ? listFolders(ws).filter((f) => !f.trashedAt) : []
+  const rules = folderRules(all)
+  const hidden = (id: string) => Boolean(rules.get(id)?.lockedBy || rules.get(id)?.noSearch)
+  const out = new Set(all.filter((f) => !f.parentId && isSkillsName(f.name) && !hidden(f.id)).map((f) => f.id))
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const f of all) if (f.parentId && out.has(f.parentId) && !out.has(f.id) && !hidden(f.id)) (out.add(f.id), (grew = true))
+  }
+  return out
+}
+
+/** Is this folder (one the app sees) a “Skills” folder or inside one. */
+function inSkillsFolder(v: ContextView, folderId: string | null): boolean {
+  const seen = new Set<string>()
+  for (let id = folderId; id && v.folders.has(id) && !seen.has(id); id = v.folders.get(id)!.folder.parentId) {
+    seen.add(id)
+    if (isSkillsName(v.folders.get(id)!.folder.name)) return true
+  }
+  return false
+}
+
+function summaryOf(sync: SyncEngine, n: NoteData): string {
+  const doc = sync.getDoc(noteDocName(n.id))
+  if (!doc) return ''
+  const lines = noteToMarkdown(doc, { attachmentText: false })
+    .split('\n')
+    .map((l) =>
+      l
+        .replace(/^#+\s*|^[-*>]\s+|^\d+\.\s+/, '')
+        .replace(new RegExp(`(^|\\s)#${SKILL_TAG}\\b`, 'gi'), '$1')
+        .trim(),
+    )
+    .filter(Boolean)
+  if (lines[0] === n.title.trim()) lines.shift()
+  const s = lines[0] ?? ''
+  return s.length > SUMMARY_CHARS ? s.slice(0, SUMMARY_CHARS - 1).trimEnd() + '…' : s
+}
+
+/** Every skill this app may use, by title. */
+export function skillsFor(sync: SyncEngine, v: ContextView): Skill[] {
+  const shared = sharedSkillFolders(sync)
+  const out: Skill[] = []
+  for (const n of v.meta.values()) {
+    if (n.trashedAt || n.template) continue
+    const f = effectiveFolderId(n, v.liveFolders)
+    const readable = v.canRead(n)
+    const isSkill = (f !== null && shared.has(f)) || (readable && (n.tags.includes(SKILL_TAG) || inSkillsFolder(v, f)))
+    if (isSkill) out.push({ note: n, summary: '' })
+  }
+  out.sort((a, b) => a.note.title.localeCompare(b.note.title))
+  for (const s of out) s.summary = summaryOf(sync, s.note)
+  return out
+}
+
+const line = (s: Skill) => `- ${s.note.title || 'Untitled'} (id: ${s.note.id})${s.summary ? ` – ${s.summary}` : ''}`
+
+/** The skills list for an app as it connects: names and first lines, up to INDEX_CHARS. */
+export function skillsIndex(list: Skill[], max = INDEX_CHARS): string {
+  const lines: string[] = []
+  let used = 0
+  for (const s of list) {
+    const l = line(s)
+    if (used + l.length > max) {
+      lines.push(`…and ${list.length - lines.length} more (use_skill with no skill lists them all).`)
+      break
+    }
+    lines.push(l)
+    used += l.length + 1
+  }
+  return lines.join('\n')
+}
+
+/** A skill by id or title (exact, then a unique part of a title). */
+export function findSkill(list: Skill[], ref: string): Skill | { many: Skill[] } | null {
+  const s = ref.trim()
+  const lower = s.toLowerCase()
+  const byId = list.find((k) => k.note.id === s)
+  if (byId) return byId
+  const exact = list.filter((k) => k.note.title.trim().toLowerCase() === lower)
+  if (exact.length) return exact[0]
+  const part = list.filter((k) => k.note.title.toLowerCase().includes(lower))
+  if (part.length === 1) return part[0]
+  return part.length ? { many: part } : null
+}
+
+/** A skill's whole text as Markdown. */
+export function skillText(sync: SyncEngine, n: NoteData): string {
+  const doc = sync.getDoc(noteDocName(n.id))
+  const md = doc ? noteToMarkdown(doc, { attachmentText: true }).trim() : ''
+  return md.replace(new RegExp(`(^|\\s)#${SKILL_TAG}\\b`, 'gi'), '$1').trim()
+}
+
+export const linesOf = (list: Skill[]) => list.map(line).join('\n')

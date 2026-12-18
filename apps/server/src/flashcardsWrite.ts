@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent, noteDocName, readCards, writeCards, newId, MAX_CARDS } from '@nodaro/core'
+import { getContent, noteDocName, readCards, writeCards, mergeCards, type Flashcard } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -30,28 +30,51 @@ function findDeck(node: Y.XmlFragment | Y.XmlElement, deckId: string): Y.XmlElem
   return null
 }
 
+/** The cards a deck has now (null: no such deck), e.g. so the AI is told what it already has. */
+export function deckCards(sync: SyncEngine, deck: DeckRef): Flashcard[] | null {
+  const doc = sync.getDoc(noteDocName(deck.noteId))
+  const el = doc ? findDeck(getContent(doc), deck.deckId) : null
+  return el ? readCards(el.getAttribute('cards') as unknown) : null
+}
+
+/** Every deck in a note: for "Move to another deck". */
+export function decksIn(doc: Y.Doc): { deckId: string; title: string; count: number }[] {
+  const out: { deckId: string; title: string; count: number }[] = []
+  const walk = (node: Y.XmlFragment | Y.XmlElement) => {
+    for (const c of node.toArray()) {
+      if (!(c instanceof Y.XmlElement)) continue
+      if (c.nodeName === 'flashcards' && c.getAttribute('deckId')) {
+        out.push({ deckId: String(c.getAttribute('deckId')), title: String(c.getAttribute('title') ?? ''), count: readCards(c.getAttribute('cards') as unknown).length })
+      } else walk(c)
+    }
+  }
+  walk(getContent(doc))
+  return out
+}
+
 /**
- * Add cards to a deck (the same front and back twice: once) and name it when it has no name.
- * Resolves with how many were added, or null when the deck isn't there any more (deleted, or the
- * note is gone): the app then adds them itself if it is still open.
+ * Add cards to a deck, leaving out ones it already has (see mergeCards: `sameFront` for AI-made
+ * cards, `keepIds` for cards moved here with their progress), and name it when it has no name.
+ * Resolves with how many were added and left out, or null when the deck isn't there any more
+ * (deleted, or the note is gone): the app then adds them itself if it is still open.
  */
-export async function addToDeck(sync: SyncEngine, deck: DeckRef, more: { front: string; back: string }[], title?: string): Promise<number | null> {
+export async function addToDeck(
+  sync: SyncEngine,
+  deck: DeckRef,
+  more: Partial<Flashcard>[],
+  opts: { title?: string; sameFront?: boolean; keepIds?: boolean } = {},
+): Promise<{ added: number; skipped: number } | null> {
   const name = noteDocName(deck.noteId)
   const doc = sync.getDoc(name)
   if (!doc || !findDeck(getContent(doc), deck.deckId)) return null
-  let added: number | null = null
+  let out: { added: number; skipped: number } | null = null
   await sync.change(name, (d) => {
     const el = findDeck(getContent(d), deck.deckId)
     if (!el) return
-    const cards = readCards(el.getAttribute('cards') as unknown)
-    const have = new Set(cards.map((c) => `${c.front}\u0000${c.back}`))
-    const fresh = more
-      .map((c) => ({ id: newId(), front: String(c.front ?? ''), back: String(c.back ?? '') }))
-      .filter((c) => (c.front || c.back) && !have.has(`${c.front}\u0000${c.back}`) && Boolean(have.add(`${c.front}\u0000${c.back}`)))
-      .slice(0, Math.max(0, MAX_CARDS - cards.length))
-    if (fresh.length) el.setAttribute('cards', writeCards([...cards, ...fresh]))
-    if (title && !String(el.getAttribute('title') ?? '').trim()) el.setAttribute('title', title.slice(0, 80))
-    added = fresh.length
+    const r = mergeCards(readCards(el.getAttribute('cards') as unknown), more, opts)
+    if (r.added) el.setAttribute('cards', writeCards(r.cards))
+    if (opts.title && !String(el.getAttribute('title') ?? '').trim()) el.setAttribute('title', opts.title.slice(0, 80))
+    out = { added: r.added, skipped: r.skipped }
   })
-  return added
+  return out
 }
