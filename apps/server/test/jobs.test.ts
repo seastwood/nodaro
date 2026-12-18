@@ -315,4 +315,25 @@ describe('flash cards from your AI', () => {
     expect(old.status).toBe(200)
     expect(old.body.cards).toHaveLength(1)
   })
+
+  it('puts the cards in the deck itself (it may be in another note, or not open any more), and the job links to that note', async () => {
+    const DECK_NOTE = 'notejobsdeck00000001'
+    await app.sync.change(WORKSPACE_DOC, (ws) => createNote(ws, { id: DECK_NOTE, title: 'Study' }))
+    await app.sync.change(noteDocName(DECK_NOTE), (doc) => {
+      const deck = new Y.XmlElement('flashcards')
+      deck.setAttribute('deckId', 'deckjobs01')
+      deck.setAttribute('title', '')
+      deck.setAttribute('cards', '[]')
+      getContent(doc).insert(0, [deck])
+    })
+    const r = await api('POST', '/api/ai/flashcards', { noteId: NOTE, count: 3, background: true, deck: { noteId: DECK_NOTE, deckId: 'deckjobs01' } })
+    const job = await waitFor(r.body.jobId)
+    expect(job.status).toBe('done')
+    expect(job.noteId).toBe(DECK_NOTE)
+    expect(job.input).toMatchObject({ fromNoteId: NOTE, deckNoteId: DECK_NOTE })
+    expect(job.result?.added).toBe(1)
+    const deck = getContent(app.sync.getDoc(noteDocName(DECK_NOTE))!).get(0) as Y.XmlElement
+    expect(JSON.parse(String(deck.getAttribute('cards')))).toMatchObject([{ front: 'What to buy?', back: 'Milk' }])
+    expect(deck.getAttribute('title')).toBe('Shopping')
+  })
 })

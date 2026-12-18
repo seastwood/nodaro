@@ -14,7 +14,9 @@
     "ios:add-extensions": "ruby ios/scripts/add-share-extension.rb && ruby ios/scripts/add-widget.rb",
     "ios:enable-push": "ruby ios/scripts/enable-push.rb",
     "ios:disable-push": "ruby ios/scripts/disable-push.rb",
-    "ios:setup": "ruby ios/scripts/add-share-extension.rb && ruby ios/scripts/add-widget.rb && ruby ios/scripts/enable-push.rb --auto"
+    "ios:enable-icloud": "ruby ios/scripts/enable-icloud.rb",
+    "ios:disable-icloud": "ruby ios/scripts/disable-icloud.rb",
+    "ios:setup": "ruby ios/scripts/add-share-extension.rb && ruby ios/scripts/add-widget.rb && ruby ios/scripts/enable-push.rb --auto && ruby ios/scripts/enable-icloud.rb --auto"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.0",

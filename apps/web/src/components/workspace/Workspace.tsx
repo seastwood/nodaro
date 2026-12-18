@@ -578,11 +578,14 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
     { id: 'auto', icon: autoBusy ? <Loader2 size={16} className="spin" /> : <Zap size={16} />, label: 'Auto' },
   ]
   const shownSide: Side = phone ? (view === 'tabs' ? side : view) : side
+  /** big screens: hide/show the side panel. It sits in the top bar at the panel's outer edge, so it never moves when the panel comes and goes */
+  const sideToggle = !phone && project && !newOpen && !showSetup && !machinesOpen ? <SideToggle open={sideOpen} at={sidePlace} onToggle={() => setSideOpen(!sideOpen)} /> : null
 
   return (
     <div className={overlayClass} style={{ display: hidden ? 'none' : undefined }} role="dialog" aria-label="Workspace">
       {docked && <DockResizer place={place} />}
       <div className="ws-top">
+        {sideToggle && sidePlace !== 'right' && sideToggle}
         <select className="ws-project" value={current ?? ''} onChange={(e) => (e.target.value === '__new' ? (setEditing(null), setNewOpen(true)) : setCurrent(e.target.value))} aria-label="Project">
           {!projects?.length && <option value="">No projects yet</option>}
           {projects?.map((p) => {
@@ -598,6 +601,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
         {project && <ProjectWhere project={project} info={info} />}
         <span className="ws-grow" />
         {!phone && runChips}
+        {sideToggle && sidePlace === 'right' && sideToggle}
         {project && (
           <div className="ws-menu-wrap">
             <button className="icon" onClick={() => setMenu(menu === 'project' ? null : 'project')} aria-label="Project menu" title="Project">
@@ -701,7 +705,6 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           )}
           <main className="ws-main" style={{ display: phone && view !== 'tabs' ? 'none' : undefined }}>
             <div className="ws-tabs">
-              {!phone && <SideToggle open={sideOpen} at={sidePlace} onToggle={() => setSideOpen(!sideOpen)} />}
               {/* only the tabs scroll: a scrolling box would clip the + menu that drops below it */}
               <div className="ws-tab-list">
               {tabs.map((t) => (
@@ -1198,18 +1201,18 @@ function DockResizer({ place }: { place: WsPlace }) {
   )
 }
 
-/** the side panel above or below the tabs: its height, dragged at its edge toward them (double-click: the usual) */
-/** the button at the start of the tab bar that hides or shows the side panel */
+/** the top-bar button that hides or shows the side panel (Files, Git, Notes, Auto) */
 function SideToggle({ open, at, onToggle }: { open: boolean; at: WsSide; onToggle: () => void }) {
   const Icon = SIDE_ICONS[at][open ? 0 : 1]
   const label = open ? 'Hide the side panel' : 'Show the side panel (Files, Git, Notes, Auto)'
   return (
-    <button className="ws-tab-plus ws-side-toggle" onClick={onToggle} aria-label={label} aria-pressed={open} title={label}>
+    <button className="icon ws-side-toggle" onClick={onToggle} aria-label={label} aria-pressed={open} title={label}>
       <Icon size={15} />
     </button>
   )
 }
 
+/** the side panel above or below the tabs: its height, dragged at its edge toward them (double-click: the usual) */
 const SIDE_H_KEY = 'nodaro.workspaceSideHeight'
 function SideResizer({ at }: { at: 'top' | 'bottom' }) {
   useEffect(() => {

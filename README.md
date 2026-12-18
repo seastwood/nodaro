@@ -518,10 +518,22 @@ membership (Apple doesn't allow push for apps signed with a free Apple ID).
 Each device gets notifications for the jobs it started, and none while it's open on screen (it
 shows the result itself). Builds from Xcode and TestFlight builds both work.
 
-`npm run ios:setup -w @nodaro/web` (share extension, widget, push) switches push on only when
+`npm run ios:setup -w @nodaro/web` (share extension, widget, push, iCloud) switches push on only when
 your signing team can have it: a free Apple ID (Personal Team) can't, so it's left off (or taken
 off again) – use ntfy or the Home Assistant companion app instead (*Settings › Notifications ›
 Server notifications*). `npm run ios:disable-push` takes it off by hand.
+
+**Daily backup to iCloud Drive (no server needed).** *Settings › Sync & devices › iCloud backup*
+saves an Export-everything zip to iCloud Drive › Nodaro › Backups once a day (the last 14 are
+kept), and a new device with no notes offers to restore the latest. Needs a paid Apple Developer
+Program membership (Apple doesn't allow iCloud for apps signed with a free Apple ID). On the Mac,
+switch iCloud on for the app once, then build and run from Xcode:
+```bash
+npm run ios:enable-icloud -w @nodaro/web
+```
+(Or in Xcode: *App target › Signing & Capabilities › ＋ Capability › iCloud*, tick *iCloud
+Documents*, container `iCloud.com.nodaro.app`.) `npm run ios:setup` does this too when your team
+can have it; `npm run ios:disable-icloud` takes it off.
 
 **Siri and Shortcuts.** *"New note in Nodaro"*, *"Record a Nodaro voice note"* and
 *"Scan into Nodaro"* work with Siri, Spotlight, the Action button and the Shortcuts app with no

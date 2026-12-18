@@ -33,6 +33,7 @@ import { checkBackup, lastBackupCheck } from './backupCheck'
 import { listBackups, runBackup } from './backup'
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
+import { addToDeck, type DeckRef } from './flashcardsWrite'
 import type { Caller, Devices } from './devices'
 import { Shares, type PersonRow, type ShareRow } from './shares'
 import { serveShare } from './shareServer'
@@ -950,7 +951,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
    * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
    */
   route('POST', '/api/ai/flashcards', async (req, res) => {
-    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean }>(req)
+    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string } }>(req)
     const topic = String(b.topic ?? '').trim().slice(0, 500)
     const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
     const unlocked = Array.isArray(b.unlocked) ? b.unlocked.map(String) : []
@@ -978,16 +979,38 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         add(id)
       }
       from = 'a folder'
+      const ws = sync.getDoc(WORKSPACE_DOC)
+      const folder = ws ? listFolders(ws).find((f) => f.id === b.folderId) : undefined
+      if (folder?.name) from = folder.name
     }
     if ((b.noteId || b.folderId) && !source.trim()) throw new HttpError(400, 'There is no text in those notes to make cards from.')
     if (!source && !topic) throw new HttpError(400, 'Say what the cards should be about.')
     const avoid = Array.isArray(b.avoid) ? b.avoid.map((f) => String(f)).filter(Boolean) : []
+    // the deck the cards are for (the note it's in may not be the one they're made from):
+    // the server adds them there itself, so they arrive even if the deck isn't open any more
+    const deck: DeckRef | null =
+      b.deck && /^[a-z0-9]{8,64}$/.test(String(b.deck.noteId)) && meta.has(String(b.deck.noteId)) && /^[A-Za-z0-9_-]{4,64}$/.test(String(b.deck.deckId))
+        ? { noteId: String(b.deck.noteId), deckId: String(b.deck.deckId) }
+        : null
+    // its name, if it has none (as the app did): the topic, folder or other note's name; not this note's own
+    const deckTitle = b.folderId ? from : b.noteId ? (b.noteId !== deck?.noteId ? from : undefined) : topic
     let jobId = ''
     const running = jobs.run(
-      { kind: 'flashcards', title: topic || from || 'Flash cards', noteId: b.noteId ?? null, input: { topic, noteId: b.noteId, folderId: b.folderId, count }, device: deviceName(req) },
-      () => ai.makeFlashcards({ topic, source: source.trim(), count, avoid }),
-      // the cards are kept with the job: the app fetches them from there (`background`)
-      (r) => ({ result: { count: r.cards.length, cards: r.cards }, agent: r.agent }),
+      {
+        kind: 'flashcards',
+        title: topic || from || 'Flash cards',
+        // Open note goes to the deck's note (where the cards are), not the one they're made from
+        noteId: deck?.noteId ?? b.noteId ?? null,
+        input: { topic, fromNoteId: b.noteId, folderId: b.folderId, count, ...(deck ? { deckNoteId: deck.noteId, deckId: deck.deckId } : {}) },
+        device: deviceName(req),
+      },
+      async () => {
+        const r = await ai.makeFlashcards({ topic, source: source.trim(), count, avoid })
+        const added = deck ? await addToDeck(sync, deck, r.cards, deckTitle) : null
+        return { ...r, added }
+      },
+      // the cards are kept with the job too: the app adds them itself when `added` is null (no deck, or it was deleted)
+      (r) => ({ result: { count: r.cards.length, cards: r.cards, added: r.added }, agent: r.agent }),
       (id) => (jobId = id),
     )
     // a long note on a slow model takes minutes, longer than a proxy in front waits (504):

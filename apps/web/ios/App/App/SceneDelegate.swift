@@ -1252,9 +1252,10 @@ public class ICloudBackupPlugin: CAPPlugin, CAPBridgedPlugin {
             guard FileManager.default.createFile(atPath: url.path, contents: nil),
                   let handle = try? FileHandle(forWritingTo: url) else { return call.reject("Couldn’t make the backup file.") }
             self.pending = (name, url, handle)
+            // strong self is fine: the plugin lives as long as the app, and nothing it owns keeps these closures
             DispatchQueue.main.async {
                 if self.bgTask == .invalid {
-                    self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "iCloud backup") { [weak self] in self?.endBackground() }
+                    self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "iCloud backup") { self.endBackground() }
                 }
             }
             call.resolve()

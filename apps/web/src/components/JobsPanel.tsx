@@ -327,7 +327,8 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                 <dd>
                   {sourceExists ? (
                     <button className="text link" onClick={() => onOpenNote(j.noteId!)}>
-                      {j.title}
+                      {/* flash cards: the note the deck is in (its title, not what the cards were made from) */}
+                      {j.kind === 'flashcards' && j.input?.deckNoteId === j.noteId ? ws.notes.find((n) => n.id === j.noteId)?.title || 'Untitled' : j.title}
                     </button>
                   ) : (
                     <span className="muted">{j.title} (deleted)</span>
@@ -346,6 +347,16 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                   ) : (
                     <span className="muted">{j.kind === 'compile' ? 'The compiled note was deleted' : 'The note was deleted'}</span>
                   )}
+                </dd>
+              </>
+            )}
+            {j.kind === 'flashcards' && j.status === 'done' && (typeof j.result?.added === 'number' || typeof j.result?.count === 'number') && (
+              <>
+                <dt>Cards</dt>
+                <dd>
+                  {typeof j.result?.added === 'number'
+                    ? `${j.result.added} added to the deck${typeof j.result.count === 'number' && j.result.count > j.result.added ? ` (${j.result.count - j.result.added} it already had)` : ''}`
+                    : `${j.result!.count} made`}
                 </dd>
               </>
             )}
@@ -544,7 +555,7 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                 </button>
               </>
             )}
-            {j.status === 'done' && !j.result?.removed && !j.replacedBy && (j.kind === 'compile' ? productExists : Boolean(j.noteId) && j.kind !== 'recognise' && j.kind !== 'clean') && (
+            {j.status === 'done' && !j.result?.removed && !j.replacedBy && (j.kind === 'compile' ? productExists : Boolean(j.noteId) && j.kind !== 'recognise' && j.kind !== 'clean' && j.kind !== 'flashcards') && (
               <button
                 onClick={run(async () => {
                   if (!confirm(j.kind === 'compile' ? 'Move the compiled note to Recently Deleted?' : 'Remove the text this job added to the note? (Changes you made to it go too.)')) return

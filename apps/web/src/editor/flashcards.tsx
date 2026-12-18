@@ -131,7 +131,7 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
         {panel === 'study' && <Study cards={cards} save={editable ? save : null} done={() => setPanel(null)} />}
         {panel === 'cards' && <CardList cards={cards} save={save} editable={editable} title={a.title} />}
         {panel === 'import' && editable && <Import add={add} done={() => setPanel('cards')} />}
-        {panel === 'ai' && editable && <MakeWithAi add={add} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
+        {panel === 'ai' && editable && <MakeWithAi add={add} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
       </div>
     </NodeViewWrapper>
   )
@@ -385,7 +385,7 @@ function Import({ add, done }: { add: (c: Flashcard[]) => number; done: () => vo
 
 const COUNTS = [10, 15, 25, 40]
 
-function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[]) => number; avoid: string[]; title: string; setTitle: (t: string) => void; done: () => void }) {
+function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flashcard[]) => number; deck: { noteId: string; deckId: string } | null; avoid: string[]; title: string; setTitle: (t: string) => void; done: () => void }) {
   const ctx = useContext(NoteContext)
   const { folders, notes } = useWorkspace()
   const live = folders.filter((f) => !f.trashedAt)
@@ -428,11 +428,18 @@ function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[
         ...(from === 'note' ? { noteId: ctx?.noteId } : from === 'other' ? { noteId: other?.id } : from === 'folder' ? { folderId } : {}),
         unlocked: [...unlockedFolders.get().ids],
         background: true,
+        // the server puts the cards in this deck itself, so they arrive even if you leave the note
+        // (or the phone sleeps) while a slow model works; the job's "Open note" comes here too
+        deck,
       })
       trackJob(jobId)
       const job = await waitJob(jobId)
-      const n = add(Array.isArray(job.result?.cards) ? (job.result.cards as Flashcard[]) : [])
+      // `added`: how many the server put in the deck (they sync in); null/absent (an older server,
+      // or the deck was gone): add them here
+      const added = job.result?.added
+      const n = typeof added === 'number' ? added : add(Array.isArray(job.result?.cards) ? (job.result.cards as Flashcard[]) : [])
       if (!n) setErr('Your AI only came up with cards the deck already has.')
+      else if (typeof added === 'number') done()
       else {
         if (from === 'topic' && topic.trim()) setTitle(topic.trim().slice(0, 80))
         else if (from === 'folder') setTitle(choices.find((c) => c.id === folderId)?.label.split(' › ').pop() ?? '')
