@@ -681,6 +681,18 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     const step = text(await tool(worker, 'create_task', { text: 'Draw the tables', under: `${NOTE}:graphdesign01`, ready: false }))
     expect(step).toContain('inside it, as a step')
     expect(step).toContain('as a to-do for the user')
+    // [[Note title]] in the text or details becomes a note link; one that isn't found is reported
+    const linked = text(await tool(worker, 'create_task', { text: 'Check [[Graph plan]] again', note: NOTE, details: 'Notes: [[No such note]]', ready: false }))
+    expect(linked).toContain('No note found for [[No such note]]')
+    const lid = /Filed \S+:(\S+) /.exec(linked)![1]
+    let item: Y.XmlElement | null = null
+    const walk = (el: Y.XmlElement | Y.XmlFragment) => {
+      for (const c of el.toArray()) if (c instanceof Y.XmlElement) (c.getAttribute('aiId') === lid ? (item = c) : walk(c))
+    }
+    walk(getContent(app.sync.getDoc(noteDocName(NOTE))!))
+    const xml = (item as unknown as Y.XmlElement).toString()
+    expect(xml).toMatch(/<notelink[^>]*noteId="notemcpgraph0001"/i)
+    expect(xml).toContain('[[No such note]]')
   })
 
   it('finishing a task says what it frees; the freed one can then be claimed', async () => {

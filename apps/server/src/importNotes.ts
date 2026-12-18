@@ -26,6 +26,20 @@ import { convertDocuments } from './docImport'
  * – "(~58 mm) and height 4½ in (~114 mm)" isn't crossed out.
  */
 marked.use({
+  // [[Note title]] taken whole, before anything else reads inside it: a title
+  // with a web address in it ("Result: … fix it: https://github.com/…") was cut
+  // in two by the autolink, so the note link never formed.
+  extensions: [
+    {
+      name: 'noteRef',
+      level: 'inline',
+      start: (src: string) => src.indexOf('[['),
+      tokenizer(src: string) {
+        const m = /^\[\[[^\]\n]+\]\]/.exec(src)
+        return m ? { type: 'noteRef', raw: m[0], text: m[0] } : undefined
+      },
+    },
+  ],
   tokenizer: {
     del(src: string) {
       const m = /^~~(?=[^\s~])([\s\S]*?[^\s~])~~(?!~)/.exec(src)
@@ -276,7 +290,7 @@ function inlines(tokens: Token[] | undefined, ctx: Ctx, marks: Marks = {}): (Inl
     // [[Note title]] / [[Note|label]] links between notes
     // and !due dates, when the caller knows them
     let last = 0
-    for (const match of t.matchAll(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]|!(\d{4}-\d{2}-\d{2}(?:@\d{1,2}:\d{2})?[^\s.,;:)]*)|⸢([^⸣\n]{1,60})⸣/g)) {
+    for (const match of t.matchAll(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|!(\d{4}-\d{2}-\d{2}(?:@\d{1,2}:\d{2})?[^\s.,;:)]*)|⸢([^⸣\n]{1,60})⸣/g)) {
       let node: Y.XmlElement | Y.XmlText | null = null
       if (match[4] !== undefined) {
         // a word the AI guessed: shown with a dotted underline in the note
@@ -287,9 +301,13 @@ function inlines(tokens: Token[] | undefined, ctx: Ctx, marks: Marks = {}): (Inl
         const attrs = ctx.dueFor?.(date)
         if (attrs) node = el('dueDate', { ...attrs, ...(time ? { time: time.padStart(5, '0') } : {}), id: newId() })
       } else {
-        const id = ctx.noteFor(match[1].trim())
+        // a title may have a # in it ("issue #22"); else [[Note#Heading]] points at the note
+        const whole = match[1].trim()
+        const bare = whole.replace(/#.*$/, '').trim()
+        const title = ctx.noteFor(whole) ? whole : bare
+        const id = ctx.noteFor(title)
         // [[Note|its own words]]: the words kept as the link's label
-        if (id) node = el('noteLink', { noteId: id, title: match[1].trim(), ...(match[2] && match[2].trim() !== match[1].trim() ? { label: match[2].trim() } : {}) })
+        if (id) node = el('noteLink', { noteId: id, title, ...(match[2] && match[2].trim() !== title ? { label: match[2].trim() } : {}) })
       }
       if (!node) continue
       if (match.index! > last) out.push(text(t.slice(last, match.index), m))
@@ -340,6 +358,9 @@ function inlines(tokens: Token[] | undefined, ctx: Ctx, marks: Marks = {}): (Inl
         else if (i.href) out.push(text(i.text || i.href, { ...marks, link: { href: i.href, target: '_blank', rel: 'noopener noreferrer nofollow', class: null } }))
         break
       }
+      case 'noteRef':
+        push((tok as Tokens.Generic).text)
+        break
       case 'html':
         push((tok as Tokens.HTML).text.replace(/<[^>]+>/g, ''))
         break

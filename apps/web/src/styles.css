@@ -9084,6 +9084,18 @@ body.row-resizing .ws-dock-resizer {
   height: 8px;
   cursor: row-resize;
 }
+/* the bottom pills ("Back to …", "Back to chat") centre on the notes, not under the docked workspace */
+body:has(.app.ws-docked.ws-at-right) :is(.link-back, .ask-chat-pill) {
+  left: calc((100vw - var(--ws-dock-w, 50vw)) / 2);
+  max-width: calc(100vw - var(--ws-dock-w, 50vw) - 32px);
+}
+body:has(.app.ws-docked.ws-at-left) :is(.link-back, .ask-chat-pill) {
+  left: calc(var(--ws-dock-w, 50vw) + (100vw - var(--ws-dock-w, 50vw)) / 2);
+  max-width: calc(100vw - var(--ws-dock-w, 50vw) - 32px);
+}
+body:has(.app.ws-docked.ws-at-bottom) :is(.link-back, .ask-chat-pill) {
+  top: calc(var(--app-top, 0px) + var(--app-height, 100dvh) - var(--ws-dock-h, 45vh) - var(--pill-gap));
+}
 /* the workspace's top bar and side tabs can be dragged to move them (ColumnDrag) */
 @media (pointer: fine) and (min-width: 900px) {
   .ws-overlay:not(.ws-phone) > .ws-top,
