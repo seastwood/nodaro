@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, File, Folder, RotateCw, Search } from 'lucide-react'
 import { q, wapi, type DirEntry } from '../../lib/workspaceApi'
+import { useLive } from '../../lib/useLive'
 
 /**
  * The project's files: folders open where they are, and a search over every
  * file's path finds one by name. Each file and folder can be opened or handed
  * to Claude ("@path").
  */
-export function FileTree({ project, onOpen, onSendToClaude }: { project: string; onOpen: (path: string) => void; onSendToClaude: (ref: string) => void }) {
+export function FileTree({ project, onOpen, onSendToClaude, live = true }: { project: string; onOpen: (path: string) => void; onSendToClaude: (ref: string) => void; live?: boolean }) {
   const [dirs, setDirs] = useState<Record<string, DirEntry[] | 'loading' | { error: string }>>({})
   const [open, setOpen] = useState<Set<string>>(new Set(['']))
   const [find, setFind] = useState('')
@@ -22,6 +23,21 @@ export function FileTree({ project, onOpen, onSendToClaude }: { project: string;
       setDirs((d) => ({ ...d, [p]: { error: (e as Error).message } }))
     }
   }
+
+  // the open folders keep up with the terminal and Claude by themselves (new, renamed and deleted files)
+  const at = useRef(project)
+  at.current = project
+  useLive(async () => {
+    const was = project
+    const shown = [...open].filter((p) => Array.isArray(dirs[p]))
+    for (const p of shown) {
+      const r = await wapi<{ entries: DirEntry[] }>('GET', `/api/projects/${was}/files?path=${q(p)}`).catch(() => null)
+      if (at.current !== was) return
+      if (r) setDirs((d) => (Array.isArray(d[p]) && JSON.stringify(d[p]) === JSON.stringify(r.entries) ? d : { ...d, [p]: r.entries }))
+    }
+    // the search's list of every file is looked up again the next time it's needed
+    if (!find) setAll(null)
+  }, 8000, live)
 
   useEffect(() => {
     setDirs({})

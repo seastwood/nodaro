@@ -409,9 +409,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (typeof b.content !== 'string') throw new HttpError(400, 'Send the file’s content.')
     json(res, 200, await projects.write(id, path_(url), b.content, typeof b.mtime === 'number' ? b.mtime : null))
   })
-  route('GET', `/api/projects/${ID}/git`, async (req, res, [id]) => {
+  route('GET', `/api/projects/${ID}/git`, async (req, res, [id], url) => {
     unlocked(req)
-    json(res, 200, await projects.git(id))
+    json(res, 200, await projects.git(id, { quick: url.searchParams.get('quick') === '1', fetch: url.searchParams.get('fetch') === '1' }))
   })
   route('POST', `/api/projects/${ID}/pull`, async (req, res, [id]) => {
     unlocked(req)

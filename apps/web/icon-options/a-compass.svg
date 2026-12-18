@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3c26"/><stop offset="1" stop-color="#2a2217"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d58e"/><stop offset="1" stop-color="#c9a052"/></linearGradient><linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf6e8"/><stop offset="1" stop-color="#ece2c8"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#bg)"/>
+<circle cx="512" cy="512" r="360" fill="none" stroke="url(#gold)" stroke-width="22"/>
+<g stroke="#e2bf72" stroke-width="10" stroke-linecap="round" opacity=".7"><line x1='512' y1='180' x2='512' y2='210' transform='rotate(0 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(30 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(60 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(90 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(120 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(150 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(180 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(210 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(240 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(270 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(300 512 512)'/>
+<line x1='512' y1='180' x2='512' y2='210' transform='rotate(330 512 512)'/></g>
+<path d="M512 100 L572 300 H452Z" fill="url(#gold)"/><path d="M512 924 L560 760 H464Z" fill="#8a6f3e"/>
+<path d="M100 512 L270 470 V554Z" fill="#8a6f3e"/><path d="M924 512 L754 470 V554Z" fill="#8a6f3e"/>
+<g transform="translate(512 530) scale(1.05) translate(-512 -512)"><path d="M392 330 h240 v290 l-70 70 h-170 a20 20 0 0 1 -20 -20 v-320 a20 20 0 0 1 20 -20z" fill="url(#paper)"/><path d="M632 620 h-50 a20 20 0 0 0 -20 20 v50z" fill="#c9b892"/><g stroke="#4a3c26" stroke-width="26" stroke-linecap="round"><line x1="430" y1="410" x2="594" y2="410"/><line x1="430" y1="476" x2="594" y2="476"/><line x1="430" y1="542" x2="540" y2="542"/></g></g></svg>

@@ -297,6 +297,25 @@ describe('git in the workspace: history, commit, push and branches (real git, ru
     expect(fs.readFileSync(path.join(dir, 'e.txt'), 'utf8')).toBe('not committed\n')
     expect((await projects.git('p1')).log[0].pushed).toBe(true)
   })
+  it('the quick look skips GitHub, and with fetch sees commits pushed from elsewhere as behind', async () => {
+    const calls: string[] = []
+    const spy = new Projects({ store, ssh: { exec: (c: string, o?: { input?: string }) => (calls.push(c), ssh.exec(c, o)) } } as never)
+    const other = path.join(root, 'other')
+    execFileSync('git', ['clone', '-q', bare, other], { env })
+    const og = (...a: string[]) => execFileSync('git', ['-c', 'user.email=o@example.com', '-c', 'user.name=O', ...a], { cwd: other, env, encoding: 'utf8' })
+    fs.writeFileSync(path.join(other, 'elsewhere.txt'), 'x\n')
+    og('add', '-A')
+    og('commit', '-q', '-m', 'From elsewhere')
+    og('push', '-q', 'origin', 'main')
+    const quick = await spy.git('p1', { quick: true })
+    expect(calls[0]).not.toContain('gh ')
+    expect(quick.behind).toBe(0)
+    expect(quick.log.length).toBeGreaterThan(0)
+    expect(quick.pr).toBeNull()
+    expect((await spy.git('p1', { quick: true, fetch: true })).behind).toBe(1)
+    expect(await projects.pull('p1')).toBeTruthy()
+    expect((await projects.git('p1')).behind).toBe(0)
+  })
 })
 
 describe('moving a project to another computer (two "computers": folders here, run with bash)', async () => {

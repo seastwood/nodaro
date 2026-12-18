@@ -673,18 +673,30 @@ export class Projects {
 
   // ---- git -------------------------------------------------------------------
 
-  async git(id: string): Promise<GitStatus> {
+  /**
+   * quick: skip the GitHub checks (gh auth, the pull request: network calls of
+   * several seconds), for the panel's look every few seconds; github and pr come
+   * back null and the panel keeps what its last full look said.
+   * fetch: first git fetch origin (quietly, given up after 20s), so "behind" and
+   * the history know about commits pushed from elsewhere.
+   */
+  async git(id: string, o: { quick?: boolean; fetch?: boolean } = {}): Promise<GitStatus> {
     const p = this.get(id)
+    const fetch = o.fetch ? `GIT_TERMINAL_PROMPT=0 timeout 20 git fetch -q --no-tags origin >/dev/null 2>&1 </dev/null; ` : ''
+    const gh = o.quick
+      ? `printf '@@gh\\n'; printf '@@pr\\n'; `
+      : `printf '@@gh\\n'; if command -v gh >/dev/null; then timeout 6 gh auth status -h github.com >/dev/null 2>&1 && echo ok || echo signed-out; else echo missing; fi; ` +
+        `printf '@@pr\\n'; command -v gh >/dev/null && timeout 8 gh pr view --json url,number,title,state 2>/dev/null; `
     const none: GitStatus = { git: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], remote: null, web: null, pr: null, log: [], branches: [], defaultBranch: null, github: null, identity: false }
     const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} || exit 3; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo NOGIT; exit 0; }; ` +
+        fetch +
         `printf '@@status\\n'; git status --porcelain=v1 -b -z; printf '\\n@@remote\\n'; git remote get-url origin 2>/dev/null; ` +
         `printf '@@branches\\n'; git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null; ` +
         `printf '@@default\\n'; git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null; ` +
         `printf '@@unpushed\\n'; git log --format=%h -n 30 HEAD --not --remotes 2>/dev/null; ` +
         `printf '@@who\\n'; git config user.email 2>/dev/null; ` +
-        `printf '@@gh\\n'; if command -v gh >/dev/null; then timeout 6 gh auth status -h github.com >/dev/null 2>&1 && echo ok || echo signed-out; else echo missing; fi; ` +
-        `printf '@@pr\\n'; command -v gh >/dev/null && timeout 8 gh pr view --json url,number,title,state 2>/dev/null; ` +
+        gh +
         `printf '\\n@@log\\n'; git log -n 30 --format='%h%x1f%s%x1f%an%x1f%ct' 2>/dev/null; true`,
     )
     if (r.code === 3) throw new ProjectError(404, `${p.dir} doesn’t exist any more.`)
@@ -704,7 +716,7 @@ export class Projects {
       /* no pull request, or no gh */
     }
     const web = webOf(remote)
-    const gh = section('gh').trim()
+    const ghSaid = section('gh').trim()
     return {
       git: true,
       ...parseStatus(section('status')),
@@ -714,7 +726,7 @@ export class Projects {
       log: parseLog(section('log'), new Set(lines('unpushed'))),
       branches: lines('branches'),
       defaultBranch: section('default').trim().replace(/^origin\//, '') || null,
-      github: web && /github\.com/.test(web) ? (gh === 'ok' || gh === 'missing' ? gh : 'signed-out') : null,
+      github: o.quick || !web || !/github\.com/.test(web) ? null : ghSaid === 'ok' || ghSaid === 'missing' ? ghSaid : 'signed-out',
       identity: !!section('who').trim(),
     }
   }

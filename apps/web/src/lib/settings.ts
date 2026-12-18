@@ -2,7 +2,7 @@ import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
 
 export type PencilInTextMode = 'draw' | 'scribble'
 export type Theme = 'system' | 'light' | 'dark'
-/** the colours when the app is dark: Recon Dark (warm, yellow – the original look) or Nodaro Dark (cool, blue-cyan) */
+/** the colours when the app is dark: Recon Dark (warm, yellow – the original look) or Nodaro Dark (navy and gold, like the app icon) */
 export type DarkTheme = 'recon' | 'nodaro'
 export const DARK_THEMES: { id: DarkTheme; label: string }[] = [
   { id: 'recon', label: 'Recon Dark' },

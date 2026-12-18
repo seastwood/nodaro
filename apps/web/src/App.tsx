@@ -885,7 +885,7 @@ export function App() {
       { id: 'theme-dark', label: 'Dark appearance', section: 'App', keywords: 'theme night', run: () => a().setTheme('dark') },
       { id: 'theme-system', label: 'Match system appearance', section: 'App', keywords: 'theme auto', run: () => a().setTheme('system') },
       { id: 'theme-recon-dark', label: 'Recon Dark theme', section: 'App', keywords: 'theme dark colors yellow warm', run: () => settings.set({ darkTheme: 'recon' }) },
-      { id: 'theme-nodaro-dark', label: 'Nodaro Dark theme', section: 'App', keywords: 'theme dark colors blue cool', run: () => settings.set({ darkTheme: 'nodaro' }) },
+      { id: 'theme-nodaro-dark', label: 'Nodaro Dark theme', section: 'App', keywords: 'theme dark colors navy gold blue', run: () => settings.set({ darkTheme: 'nodaro' }) },
       { id: 'back', label: 'Back to the previous note', section: G, shortcut: '⌘[', run: () => void stepRef.current('back') },
       { id: 'forward', label: 'Forward', section: G, shortcut: '⌘]', run: () => void stepRef.current('forward') },
     ]

@@ -18,6 +18,7 @@ import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import { TmuxSetup } from './TmuxSetup'
 import { takeWatch, type WatchRequest } from '../../lib/terminal'
 import { useProjectWork, useRunningAutomations, workLabel } from '../../lib/jobs'
+import { useLive } from '../../lib/useLive'
 import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
 
 const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab })))
@@ -198,6 +199,23 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
     if (token) void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
+  // the projects (and the machines, Claude's sign-in, tmux) keep up by themselves: a project added from
+  // another device or an automation shows without closing the workspace. Only once there are projects,
+  // so the "New project" form isn't opened again under the user.
+  useLive(
+    async () => {
+      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[]; claude?: ClaudeHere | null }>('GET', '/api/projects')
+      const same = <T,>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+      setProjects((old) => (old && same(old, r.projects) ? old : r.projects))
+      const i = { home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [], claude: r.claude ?? null }
+      setInfo((old) => (old && same(old, i) ? old : i))
+      if (r.projects.length && !r.projects.some((p) => p.id === current)) setCurrent(r.projects[0].id)
+    },
+    30_000,
+    !!token && !!projects?.length && !hidden,
+  )
+  // the Setup list ticks itself off while the user fixes things on the server
+  useLive(() => loadCheck(), 10_000, !hidden && !!check && !usable(check))
   useEffect(() => {
     if (current) localStorage.setItem(LAST, current)
   }, [current])
@@ -462,9 +480,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
 
   const sideBody = (which: Side) =>
     !project ? null : which === 'files' ? (
-      <FileTree project={project.id} onOpen={(p) => openTab({ id: uid(), kind: 'code', path: p })} onSendToClaude={toClaude} />
+      <FileTree project={project.id} live={!hidden} onOpen={(p) => openTab({ id: uid(), kind: 'code', path: p })} onSendToClaude={toClaude} />
     ) : which === 'git' ? (
-      <GitPanel project={project.id} refreshKey={gitKey} onDiff={(p) => openTab({ id: uid(), kind: 'diff', path: p })} onRunInTerminal={runInTerm} />
+      <GitPanel project={project.id} live={!hidden} refreshKey={gitKey} onDiff={(p) => openTab({ id: uid(), kind: 'diff', path: p })} onRunInTerminal={runInTerm} />
     ) : which === 'auto' ? (
       <AutomationsPanel
         project={project.id}

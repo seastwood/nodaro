@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, ExternalLink, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, Plus, RotateCw } from 'lucide-react'
 import { q, wapi, type GitStatus, type GithubLogin } from '../../lib/workspaceApi'
+import { useLive } from '../../lib/useLive'
 
 /** Signs gh in to GitHub through the browser (a one-time code at github.com/login/device), then lets git push and pull with it. */
 export const GITHUB_LOGIN = `gh auth login -h github.com -p https -w && gh auth setup-git && echo && echo '✅ GitHub is connected: git push and pull work now. You can close this tab.'`
@@ -19,7 +20,7 @@ const ago = (at: number) => {
  * (the ones not pushed yet marked), signing in to GitHub, and links to its
  * page and pull request.
  */
-export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey }: { project: string; onDiff: (path: string) => void; onRunInTerminal: (label: string, command: string) => void; refreshKey: number }) {
+export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = true }: { project: string; onDiff: (path: string) => void; onRunInTerminal: (label: string, command: string) => void; refreshKey: number; live?: boolean }) {
   const [s, setS] = useState<GitStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -29,17 +30,39 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey }: { pro
   const [newBranch, setNewBranch] = useState('')
   /** the last push was refused for a private email: offer the no-reply fix */
   const [privateEmail, setPrivateEmail] = useState(false)
+  /** counts looks: a quiet look whose answer comes after another look started (or another project) is dropped */
+  const seq = useRef(0)
   const load = async () => {
+    const n = ++seq.current
     setBusy(true)
     try {
-      setS(await wapi<GitStatus>('GET', `/api/projects/${project}/git`))
-      setError(null)
+      const r = await wapi<GitStatus>('GET', `/api/projects/${project}/git`)
+      if (n === seq.current) (setS(r), setError(null))
     } catch (e) {
-      setError((e as Error).message)
+      if (n === seq.current) setError((e as Error).message)
     } finally {
-      setBusy(false)
+      if (n === seq.current) setBusy(false)
     }
   }
+  /**
+   * The quiet look every few seconds, so what changed and the history keep up
+   * with the terminal and Claude without "Look again": no GitHub checks (it keeps
+   * what the last full look said about those), and about once a minute a git
+   * fetch, so commits pushed from elsewhere show as ↓.
+   */
+  const ticks = useRef(0)
+  const quiet = async () => {
+    if (busy || !s?.git) return
+    const n = seq.current
+    const fetch = s.remote && ++ticks.current % 12 === 0 ? '&fetch=1' : ''
+    const r = await wapi<GitStatus>('GET', `/api/projects/${project}/git?quick=1${fetch}`).catch(() => null)
+    if (!r || n !== seq.current) return
+    setS((old) => {
+      const next = { ...r, github: old?.github ?? null, pr: old?.pr ?? null }
+      return old && JSON.stringify(old) === JSON.stringify(next) ? old : next
+    })
+  }
+  useLive(quiet, 5000, live)
   /** A git action on the server; what it said is shown, then the panel looks again. */
   const act = async (path: string, body?: unknown, after?: () => void) => {
     setBusy(true)
@@ -58,6 +81,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey }: { pro
   useEffect(() => {
     setS(null)
     setSaid(null)
+    ticks.current = 0
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, refreshKey])

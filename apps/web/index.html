@@ -16,12 +16,15 @@
       // The app's own light / dark choice, before anything is drawn: Safari
       // colours its status bar and toolbar from the page as it first appears
       try {
-        var t = (JSON.parse(localStorage.getItem('nodaro.settings') || '{}') || {}).theme
+        var st = JSON.parse(localStorage.getItem('nodaro.settings') || '{}') || {}
+        var t = st.theme
         var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        var navy = dark && st.darkTheme === 'nodaro' // Nodaro Dark: keep in step with its --bg in styles.css
         document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        if (navy) document.documentElement.dataset.palette = 'nodaro'
         document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
           m.removeAttribute('media')
-          m.content = dark ? '#1c1c1e' : '#f7f5ef'
+          m.content = navy ? '#111a2c' : dark ? '#1c1c1e' : '#f7f5ef'
         })
       } catch (e) {}
     </script>
