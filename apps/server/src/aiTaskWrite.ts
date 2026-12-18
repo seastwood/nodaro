@@ -4,6 +4,7 @@ import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
 import { markdownToNodes } from './importNotes'
+import { clipText, inlineImageAttacher } from './inlineImages'
 import { snapshotNow } from './versions'
 import { forgetNote } from './taskGraph'
 
@@ -173,8 +174,8 @@ export async function writeOutcome(
     if (made && results) await tidyResults(ctx, note.folderId ?? null, results)
     await ctx.sync.change(noteDocName(id), (doc) => {
       const head = markdownToNodes(`# ${title}`, { attach: () => null, noteFor: () => null })
-      const body = markdownToNodes(`${details.slice(0, 200_000)}\n\n*Written by ${o.by} for* [[${note.title || 'Untitled'}]]`, {
-        attach: () => null,
+      const body = markdownToNodes(`${clipText(details, 200_000)}\n\n*Written by ${o.by} for* [[${note.title || 'Untitled'}]]`, {
+        attach: inlineImageAttacher(ctx.store),
         noteFor: (t) => (t === (note.title || 'Untitled') ? note.id : null),
       })
       getContent(doc).insert(0, [...head, ...body])

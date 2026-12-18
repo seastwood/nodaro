@@ -40,6 +40,7 @@ import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
 import { findModel, readModel, type Models3d } from './models3d'
 import type { Store } from './store'
+import { clipText, inlineImageAttacher } from './inlineImages'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
 import { renderDrawingPng } from './ai'
@@ -83,7 +84,7 @@ const MAX_IMAGES = 12
 const MAX_TEXT = 200_000
 /** pictures sent with a claimed to-do (those inside the item) */
 const ITEM_IMAGES = 6
-const MAX_BODY = 4 * 1024 * 1024
+const MAX_BODY = 32 * 1024 * 1024 // room for data: pictures in Markdown (inlineImages.ts)
 
 interface Ctx {
   store: Store
@@ -381,7 +382,7 @@ const TASK_TOOLS = [
       properties: {
         task: TASK_REF,
         summary: { type: 'string', description: 'One or two sentences: what was done.' },
-        details: { type: 'string', description: 'Optional, Markdown: the full result, as a note of its own.' },
+        details: { type: 'string', description: 'Optional, Markdown: the full result, as a note of its own. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
       },
       required: ['task', 'summary'],
       additionalProperties: false,
@@ -588,7 +589,7 @@ const WRITE_TOOLS = [
       type: 'object',
       properties: {
         title: { type: 'string' },
-        markdown: { type: 'string', description: 'The note’s text, without its title.' },
+        markdown: { type: 'string', description: 'The note’s text, without its title. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
         folder: { type: 'string', description: 'A folder id, name or path. Needed unless this app sees only one folder.' },
       },
       required: ['title', 'markdown'],
@@ -605,7 +606,7 @@ const WRITE_TOOLS = [
       type: 'object',
       properties: {
         note: { type: 'string', description: 'The note’s id or title.' },
-        markdown: { type: 'string' },
+        markdown: { type: 'string', description: 'Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
         under: { type: 'string', description: 'Optional: a heading in the note; the text goes at the end of that section.' },
       },
       required: ['note', 'markdown'],
@@ -1124,10 +1125,11 @@ function parseSince(x: unknown, now: number): number {
 }
 
 /** Markdown → blocks for a note; [[Title]] links to a note this app may read. */
-function blocksFrom(v: View, md: string): Y.XmlElement[] {
+function blocksFrom(v: View, md: string, store?: Store): Y.XmlElement[] {
   const byTitle = new Map<string, string>()
   for (const n of v.meta.values()) if (v.canRead(n) && n.title && !byTitle.has(n.title.toLowerCase())) byTitle.set(n.title.toLowerCase(), n.id)
-  return markdownToNodes(md, { attach: () => null, noteFor: (t) => byTitle.get(t.trim().toLowerCase()) ?? null })
+  // data: pictures become attachments shown in the note (only where a store is given: notes, not to-do lines)
+  return markdownToNodes(md, { attach: store ? inlineImageAttacher(store) : () => null, noteFor: (t) => byTitle.get(t.trim().toLowerCase()) ?? null })
 }
 
 /** The [[titles]] in some Markdown that no note this app may read has (they stay plain text). */
@@ -1210,7 +1212,7 @@ async function callModelTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
 
 async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, args: Json): Promise<Content[]> {
   if (!key.write) throw new ToolError('The user lets this app read only. They can allow it to write in Settings › AI agents › AI apps.')
-  const md = String(args.markdown ?? '').slice(0, MAX_TEXT).trim()
+  const md = clipText(String(args.markdown ?? ''), MAX_TEXT).trim()
   if (name === 'create_note') {
     const title = String(args.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
     if (!title) throw new ToolError('Give the note a title.')
@@ -1223,7 +1225,7 @@ async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
     let id = ''
     await ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title, folderId })))
     await ctx.sync.change(noteDocName(id), (doc) => {
-      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, `${md}\n\n*Written by ${key.name}*`)])
+      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, `${md}\n\n*Written by ${key.name}*`, ctx.store)])
     })
     await refreshMeta(ctx, id, true)
     return [{ type: 'text', text: `Made “${title}” (id: ${id}) in ${folderId ? `“${v.folders.get(folderId)?.path}”` : 'Notes (no folder)'}.` }]
@@ -1251,7 +1253,7 @@ async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
   await ctx.sync.change(docName, (doc) => {
     const root = getContent(doc)
     const at = under ? sectionEnd(root, under) : -1
-    root.insert(at < 0 ? root.length : at, blocksFrom(v, md))
+    root.insert(at < 0 ? root.length : at, blocksFrom(v, md, ctx.store))
   })
   await refreshMeta(ctx, n.id, true)
   return [{ type: 'text', text: `Added to “${n.title || 'Untitled'}”${under ? ` under “${under}”` : ''}. The note as it was is in its version history.` }]

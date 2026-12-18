@@ -499,6 +499,21 @@ describe('context, richer claims, writing and what changed', () => {
     expect(JSON.stringify((await api('GET', '/api/notes/notemcpplan00001/versions')).body)).toContain('Before Writer added to it')
   })
 
+  it('saves data: pictures in Markdown into the note, and leaves bad ones as text', async () => {
+    const png = fs.readFileSync(path.join(__dirname, '../../web/public/favicon-64.png')).toString('base64')
+    const r = await tool(writer, 'append_to_note', { note: 'Release plan', markdown: `The icon:\n\n![New icon](data:image/png;base64,${png})\n\n![Fake](data:image/png;base64,${Buffer.from('not a png').toString('base64')})` })
+    expect(r.isError).toBeFalsy()
+    const imgs = getContent(app.sync.getDoc(noteDocName('notemcpplan00001'))!)
+      .toArray()
+      .filter((b) => (b as Y.XmlElement).nodeName === 'image') as Y.XmlElement[]
+    expect(imgs).toHaveLength(1)
+    const id = imgs[0].getAttribute('attachmentId') as string
+    expect(imgs[0].getAttribute('alt')).toBe('New icon')
+    const got = await fetch(`${base}/api/attachments/${id}`, { headers: { authorization: `Bearer ${TOKEN}` } })
+    expect(got.headers.get('content-type')).toBe('image/png')
+    expect(Buffer.from(await got.arrayBuffer()).toString('base64')).toBe(png)
+  })
+
   it('says what changed since a time', async () => {
     const r = text(await tool(writer, 'recent_changes', { since: '1h' }))
     expect(r).toContain('Meeting summary')
