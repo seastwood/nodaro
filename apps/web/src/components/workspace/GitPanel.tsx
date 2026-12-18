@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, ExternalLink, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, Plus, RotateCw } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, ExternalLink, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, Plus, RotateCw, Sparkles } from 'lucide-react'
 import { q, wapi, type GitStatus, type GithubLogin } from '../../lib/workspaceApi'
 import { useLive } from '../../lib/useLive'
 
@@ -26,6 +26,9 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [message, setMessage] = useState('')
+  /** a message being written by the AI; `wrote` is the last one it wrote (so a changed list can write a fresh one) */
+  const [writing, setWriting] = useState(false)
+  const wrote = useRef<{ text: string; files: string } | null>(null)
   const [branching, setBranching] = useState(false)
   const [newBranch, setNewBranch] = useState('')
   /** the last push was refused for a private email: offer the no-reply fix */
@@ -63,6 +66,41 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
     })
   }
   useLive(quiet, 5000, live)
+  /**
+   * "Write it": your AI reads what changed and writes the commit message. It writes one by itself
+   * when there are changes and the box is empty (or still holds its own message for an older set of
+   * changes); a message you typed is never replaced unless you ask.
+   */
+  const write = async (asked: boolean) => {
+    if (writing || !s?.files.length) return
+    const files = s.files.map((f) => f.path).join('\n')
+    setWriting(true)
+    if (asked) setSaid(null)
+    try {
+      const r = await wapi<{ message: string; agent: string | null; note?: string }>('POST', `/api/projects/${project}/commit-message`)
+      setMessage((m) => {
+        const mine = !m.trim() || m === wrote.current?.text
+        if (!asked && !mine) return m
+        wrote.current = { text: r.message, files }
+        return r.message
+      })
+      if (r.note && asked) setSaid(`ℹ️ ${r.note}`)
+    } catch (e) {
+      if (asked) setSaid(`❌ ${(e as Error).message}`)
+      else wrote.current = { text: '', files }
+    }
+    setWriting(false)
+  }
+  const changed = s?.files.map((f) => f.path).join('\n') ?? ''
+  useEffect(() => {
+    if (!live || !changed || writing) return
+    if (message.trim() && message !== wrote.current?.text) return
+    if (wrote.current?.files === changed) return
+    // wait for the changes to settle (Claude or the terminal may still be writing)
+    const t = setTimeout(() => void write(false), 1500)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changed, live, message, writing])
   /** A git action on the server; what it said is shown, then the panel looks again. */
   const act = async (path: string, body?: unknown, after?: () => void) => {
     setBusy(true)
@@ -199,7 +237,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
                   className="ws-git-commit"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    if (message.trim()) void act('commit', { message }, () => setMessage(''))
+                    if (message.trim()) void act('commit', { message }, () => ((wrote.current = null), setMessage('')))
                   }}
                 >
                   <textarea
@@ -208,13 +246,18 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) (e.currentTarget.form as HTMLFormElement).requestSubmit()
                     }}
-                    placeholder="What changed (the commit message)"
+                    placeholder={writing ? 'Your AI is writing the message…' : 'What changed (the commit message)'}
                     aria-label="Commit message"
                     rows={2}
                   />
+                  <div className="ws-git-commit-row">
+                    <button type="button" className="ws-git-write" onClick={() => void write(true)} disabled={busy || writing} title="Let your AI read the changes and write the commit message">
+                      <Sparkles size={14} className={writing ? 'spin-slow' : undefined} /> {writing ? 'Writing…' : message.trim() ? 'Write it again' : 'Write it'}
+                    </button>
                   <button type="submit" disabled={busy || !message.trim()} title={`Commit all ${s.files.length} change${s.files.length === 1 ? '' : 's'} on ${s.branch ?? 'this commit'} (⌘/Ctrl+Enter)`}>
                     <GitCommitHorizontal size={14} /> Commit {s.files.length === 1 ? 'it' : `all ${s.files.length}`}
                   </button>
+                  </div>
                 </form>
               </>
             ) : (

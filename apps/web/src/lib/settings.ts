@@ -9,6 +9,19 @@ export const DARK_THEMES: { id: DarkTheme; label: string }[] = [
   { id: 'nodaro', label: 'Nodaro Dark' },
 ]
 
+/** the accent variables for a colour of your own: a darker shade for text on light, a lighter one on dark */
+export function accentVars(color: string, dark: boolean): Record<string, string> {
+  const text = dark ? `color-mix(in srgb, ${color} 72%, white)` : `color-mix(in srgb, ${color} 62%, black)`
+  return {
+    '--accent': color,
+    '--accent-text': text,
+    '--active': `color-mix(in srgb, ${color} ${dark ? 24 : 28}%, var(--panel))`,
+    '--blue': text,
+    '--ws-link': `color-mix(in srgb, ${color} 70%, white)`,
+    'accent-color': color,
+  }
+}
+
 export interface Settings {
   /** base URL of the self-hosted server, e.g. https://notes.example.com */
   serverUrl: string
@@ -20,6 +33,8 @@ export interface Settings {
   theme: Theme
   /** which dark theme, when the app is dark */
   darkTheme: DarkTheme
+  /** your own accent colour (#rrggbb) for icons, links, buttons and highlights; unset: the theme's own */
+  accentColor?: string
   /** iOS app: recognise handwriting with Apple's on-device recognizer */
   deviceOcr: boolean
   /** "Convert to text": Apple's recognizer first (server models if it finds nothing), or the server's models first (Apple when offline or they fail) */

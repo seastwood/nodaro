@@ -817,6 +817,26 @@ export class Projects {
     return create ? `On a new branch, ${b}.` : `On ${b}.`
   }
 
+  /**
+   * Everything a commit would take right now (as `git add -A` would see it: new files too), for
+   * writing its message: the file list with counts, the diff (cut to `max` characters) and the last
+   * few subjects (so the message matches the project's style). Staged in a throwaway copy of the
+   * index, so what's staged for real doesn't change. null: nothing changed.
+   */
+  async pending(id: string, max = 24_000): Promise<{ stat: string; diff: string; recent: string[] } | null> {
+    const p = this.get(id)
+    const r = await this.sshOf(p).exec(
+      `cd ${sh(p.dir)} || exit 3; ix=$(mktemp) || exit 1; trap 'rm -f "$ix"' EXIT; cp "$(git rev-parse --git-path index)" "$ix" 2>/dev/null || rm -f "$ix"; export GIT_INDEX_FILE="$ix"; git add -A 2>/dev/null; ` +
+        `printf '@@stat\n'; git diff --cached --stat=120 --no-color 2>/dev/null; printf '@@recent\n'; git log -n 8 --format=%s 2>/dev/null; printf '@@diff\n'; git diff --cached --no-color --no-ext-diff -U2 2>/dev/null | head -c ${Math.max(1000, max) + 1}; true`,
+      { timeoutMs: 30_000 },
+    )
+    if (r.code === 3) throw new ProjectError(404, `${p.dir} doesn’t exist any more.`)
+    const m = /@@stat\n([\s\S]*?)@@recent\n([\s\S]*?)@@diff\n([\s\S]*)$/.exec(r.stdout)
+    if (!m || !m[1].trim()) return null
+    const diff = m[3].length > max ? m[3].slice(0, max) + '\n…(the rest of the diff was left out)\n' : m[3]
+    return { stat: m[1].trimEnd(), diff, recent: m[2].split('\n').map((l) => l.trim()).filter(Boolean) }
+  }
+
   async diff(id: string, rel: string): Promise<string> {
     const p = this.get(id)
     const f = path.posix.normalize('/' + rel).slice(1)

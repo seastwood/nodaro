@@ -11,7 +11,7 @@ import { SETTINGS_TABS, type SettingsTab } from './components/settingsTabs'
 import type { MoveTarget } from './components/MoveDialog'
 import { NoteEditor } from './editor/Editor'
 import { useNoteDoc, useWorkspace, workspaceDoc } from './lib/workspace'
-import { isSyncConfigured, settings, useSettings } from './lib/settings'
+import { accentVars, isSyncConfigured, settings, useSettings } from './lib/settings'
 import { usePencilInteractions } from './drawing/PencilPalette'
 import { safeLocalGet, safeLocalSet, useStore } from './lib/store'
 import { ALL_NOTES, DOCK_MEDIA, askChat, browseChats, hideAskChat, openAskChat, openChatRef, stopBrowsing, toggleAskChat } from './lib/askChat'
@@ -62,6 +62,7 @@ const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.To
 function useTheme() {
   const theme = useSettings((s) => s.theme)
   const darkTheme = useSettings((s) => s.darkTheme)
+  const accentColor = useSettings((s) => s.accentColor)
   const checklistStyle = useSettings((s) => s.checklistStyle)
   useEffect(() => {
     document.documentElement.classList.toggle('checklist-bubbles', checklistStyle !== 'plain')
@@ -73,6 +74,13 @@ function useTheme() {
     // which dark theme (data-theme stays "dark" for both, so everything dark-aware keeps working)
     if (mode === 'dark' && darkTheme === 'nodaro') document.documentElement.dataset.palette = 'nodaro'
     else delete document.documentElement.dataset.palette
+    // a colour of your own: inline, so it wins over every theme
+    const root = document.documentElement
+    for (const k of Object.keys(accentVars('#000', false))) root.style.removeProperty(k)
+    if (accentColor && /^#[0-9a-f]{6}$/i.test(accentColor)) {
+      for (const [k, v] of Object.entries(accentVars(accentColor, mode === 'dark'))) root.style.setProperty(k, v)
+      root.dataset.accent = 'custom'
+    } else delete root.dataset.accent
     // Safari (and the home-screen app) colour the status bar and toolbar areas with
     // the theme colour: follow the app's appearance, not just the phone's
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
@@ -82,7 +90,7 @@ function useTheme() {
     const meta = metas[0] ?? document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }))
     meta.removeAttribute('media')
     meta.content = bg
-  }, [theme, systemDark, darkTheme])
+  }, [theme, systemDark, darkTheme, accentColor])
 }
 
 /**

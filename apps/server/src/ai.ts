@@ -623,6 +623,31 @@ ${partNotes.join('\n\n')}
   }
 
   /**
+   * A commit message for the changes in a workspace project (the Git tab's "Write it"): a short
+   * subject, and for bigger changes a few bullet lines. The "Ask your notes" agents, else Compile.
+   */
+  async commitMessage(c: { stat: string; diff: string; recent: string[] }): Promise<{ text: string; agent: string }> {
+    const prompt = `Write a git commit message for the changes below.
+
+- First line: a short summary in the imperative mood ("Add …", "Fix …"), at most 72 characters, no full stop.
+- If the change does more than one thing, add a blank line and then 2–5 short "- " lines saying what changed and why. A small change gets only the first line.
+- Describe what the diff really does; don't guess at anything it doesn't show.
+- Output only the commit message: no quotes, no code fences, no preamble.
+${c.recent.length ? `\nRecent commit messages in this project (match their style and language if they're descriptive):\n${c.recent.map((r) => `- ${r}`).join('\n')}\n` : ''}
+Files changed:
+${c.stat}
+
+Diff:
+${c.diff}`
+    const { result, agent } = await this.agents.run(this.agents.available('ask') ? 'ask' : 'compile', async (backend) =>
+      cleanCommitMessage(unwrapModelOutput(await backend.generate([{ text: prompt }], 400, { think: false }))),
+    )
+    if (!result) throw new Error('The AI wrote no message.')
+    log.info(`wrote a commit message via "${agent.name}" (${c.diff.length} chars of diff)`)
+    return { text: result, agent: agent.name }
+  }
+
+  /**
    * A request that isn't about the notes ("make me a chili recipe"): the AI's own answer, with the
    * "Ask your notes" agents – room for a longer one (a whole recipe).
    */
@@ -1115,6 +1140,32 @@ const words = (s: string) =>
  * made up (headings and short lines may add a few words of their own).
  * Throws when most of the document is made up.
  */
+/** A model's commit message, tidied: thinking, fences, quotes and a "Commit message:" label off; the subject kept to one line. */
+export function cleanCommitMessage(raw: string): string {
+  let t = raw.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+  const fence = /^```[\w-]*\n([\s\S]*?)\n?```$/.exec(t)
+  if (fence) t = fence[1].trim()
+  t = t.replace(/^(?:\*\*)?(?:suggested )?commit message:?(?:\*\*)?:?\s*/i, '').trim()
+  if (/^(["'`])[\s\S]*\1$/.test(t) && !t.slice(1, -1).includes(t[0])) t = t.slice(1, -1).trim()
+  const [subject, ...rest] = t.split('\n')
+  const body = rest.join('\n').replace(/^\s*\n/, '').trimEnd()
+  const s = subject.replace(/^#+\s*/, '').replace(/\.$/, '').trim()
+  return body ? `${s}\n\n${body}` : s
+}
+
+/** A commit message without an AI, from `git diff --stat`: "Update a.ts, b.ts and 3 more files". */
+export function plainCommitMessage(stat: string): string {
+  const files = stat
+    .split('\n')
+    .map((l) => /^\s*(.+?)\s+\|\s/.exec(l)?.[1].trim())
+    .filter((f): f is string => !!f)
+    .map((f) => f.replace(/\{[^}]*=> ([^}]*)\}/, '$1').replace(/^.* => /, '').replace(/\/{2,}/g, '/').split('/').pop()!)
+  if (!files.length) return 'Update files'
+  const shown = files.slice(0, 3)
+  const more = files.length - shown.length
+  return `Update ${more ? `${shown.join(', ')} and ${more} more file${more === 1 ? '' : 's'}` : shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`}`
+}
+
 export function dropInvented(markdown: string, source: string): { markdown: string; dropped: string[] } {
   const known = new Set(words(source))
   const out: string[] = []

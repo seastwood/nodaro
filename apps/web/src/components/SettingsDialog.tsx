@@ -2,6 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { PromptsSection } from './PromptsSection'
 import { DARK_THEMES, settings, useSettings, type DarkTheme, type PencilInTextMode, type Theme } from '../lib/settings'
+
+const ACCENT_PRESETS = [
+  { label: 'Ring gold', color: '#deba70' },
+  { label: 'Amber', color: '#e0a100' },
+  { label: 'Coral', color: '#f0785a' },
+  { label: 'Rose', color: '#e5679b' },
+  { label: 'Violet', color: '#9b7bf0' },
+  { label: 'Sky', color: '#4ea4f5' },
+  { label: 'Teal', color: '#2fb3a3' },
+  { label: 'Green', color: '#4caf63' },
+]
 import { serverInfo } from '../lib/ai'
 import { AiAgentsSection } from './AiAgentsSection'
 import { TestBenchSection } from './AiHealth'
@@ -110,6 +121,37 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 </select>
               </label>
               {s.theme === 'light' && <p className="hint">Used when the app is dark: choose Dark or Match system above.</p>}
+              <div className="accent-pick">
+                <span>Accent colour</span>
+                <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!s.accentColor}
+                    className={'accent-own' + (!s.accentColor ? ' on' : '')}
+                    onClick={() => settings.set({ accentColor: undefined })}
+                  >
+                    Theme's
+                  </button>
+                  {ACCENT_PRESETS.map((p) => (
+                    <button
+                      key={p.color}
+                      type="button"
+                      role="radio"
+                      aria-checked={s.accentColor === p.color}
+                      aria-label={p.label}
+                      title={p.label}
+                      className={'accent-swatch' + (s.accentColor === p.color ? ' on' : '')}
+                      style={{ background: p.color }}
+                      onClick={() => settings.set({ accentColor: p.color })}
+                    />
+                  ))}
+                  <label className={'accent-swatch accent-custom' + (s.accentColor && !ACCENT_PRESETS.some((p) => p.color === s.accentColor) ? ' on' : '')} title="Pick any colour">
+                    <input type="color" aria-label="Pick any colour" value={s.accentColor ?? '#deba70'} onChange={(e) => settings.set({ accentColor: e.target.value })} />
+                  </label>
+                </div>
+              </div>
+              <p className="hint">Icons, links, buttons and highlights. "Theme's" follows the theme: gold, and in Nodaro Dark the icon's gold ring.</p>
             </section>
 
             <section>

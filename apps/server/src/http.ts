@@ -13,7 +13,7 @@ import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
 import { askNotes, citeFinds } from './ask'
 import { EmptyDrawingError, SyncEngine, safeEqual } from './sync'
-import { Ai, compileMarker, isAiImage, keepCompileExtras, renderDrawingPng, sampleHandwritingPng, type CompilePart } from './ai'
+import { Ai, compileMarker, plainCommitMessage, isAiImage, keepCompileExtras, renderDrawingPng, sampleHandwritingPng, type CompilePart } from './ai'
 import {
   AI_TASKS,
   AgentValidationError,
@@ -421,6 +421,19 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     unlocked(req)
     const b = await readJson<{ message?: string }>(req)
     json(res, 200, { said: await projects.commit(id, String(b.message ?? '').slice(0, 10_000)) })
+  })
+  // the Git tab's "Write it": a commit message for what changed, by your AI (a plain one from the file list without one)
+  route('POST', `/api/projects/${ID}/commit-message`, async (req, res, [id]) => {
+    unlocked(req)
+    const c = await projects.pending(id)
+    if (!c) throw new HttpError(409, 'Nothing changed since the last commit.')
+    if (!ai.agents.available('ask') && !ai.agents.available('compile')) return json(res, 200, { message: plainCommitMessage(c.stat), agent: null, note: 'No AI is set up (Settings › AI), so this one only lists the files.' })
+    try {
+      const r = await ai.commitMessage(c)
+      json(res, 200, { message: r.text, agent: r.agent })
+    } catch (e) {
+      json(res, 200, { message: plainCommitMessage(c.stat), agent: null, note: `Your AI couldn’t write it (${(e as Error).message.slice(0, 200)}), so this one only lists the files.` })
+    }
   })
   route('POST', `/api/projects/${ID}/identity`, async (req, res, [id]) => {
     unlocked(req)

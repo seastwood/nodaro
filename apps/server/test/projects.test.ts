@@ -316,6 +316,23 @@ describe('git in the workspace: history, commit, push and branches (real git, ru
     expect(await projects.pull('p1')).toBeTruthy()
     expect((await projects.git('p1')).behind).toBe(0)
   })
+
+  it('gathers what a commit would take (new files too) without touching the real index', async () => {
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'hello\n')
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\n')
+    const before = git('diff', '--cached', '--name-only')
+    const c = await projects.pending('p1')
+    expect(c).not.toBeNull()
+    expect(c!.stat).toMatch(/new\.txt/)
+    expect(c!.stat).toMatch(/a\.txt/)
+    expect(c!.diff).toMatch(/\+hello/)
+    expect(c!.recent.length).toBeGreaterThan(0)
+    expect(git('diff', '--cached', '--name-only')).toBe(before)
+    expect(git('status', '--porcelain')).toMatch(/\?\? new\.txt/)
+    git('add', '-A')
+    git('commit', '-qm', 'tidy up')
+    expect(await projects.pending('p1')).toBeNull()
+  })
 })
 
 describe('moving a project to another computer (two "computers": folders here, run with bash)', async () => {
