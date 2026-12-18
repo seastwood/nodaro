@@ -30,41 +30,42 @@
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
 }
-/* Nodaro Dark (Settings › General › Dark theme): the app icon's colours, made warm – a soft ink
-   navy (less saturated than the icon's, leaning to indigo, so it isn't cold), surfaces and lines
-   with a breath of the ring's gold in them, gold accents and candle-lit cream text.
+/* Nodaro Dark (Settings › General › Dark theme): the app icon's colours, made warm – a deep
+   midnight-ink navy (dark, but not saturated, so it isn't cold), surfaces and lines with a breath
+   of the ring's gold in them, gold accents and candle-lit cream text. Panels sit a step above the
+   page and the paper a step below, so the layers read without hard borders.
    Recon Dark is the block above. Keep --bg in step with index.html's first-paint theme-color. */
 :root[data-theme='dark'][data-palette='nodaro'] {
-  --bg: #191b29;
-  --panel: #20212f;
-  --paper: #141520;
+  --bg: #10131f;
+  --panel: #161a28;
+  --paper: #0c0e18;
   --text: #f4ead4;
-  --line: #36343f;
-  --muted: #b8ad91;
+  --line: #282937;
+  --muted: #b3a88c;
   --accent: #e2bb6c;
   --accent-text: #f3d58e;
-  --active: #46391f;
+  --active: #3b301b;
   /* links and every "blue" bit of the UI: the icon's gold ring (#f3d58e → #c9a052), not blue */
   --blue: #ecc97a;
   --danger: #f07a5f;
-  --shadow: 0 8px 30px rgba(8, 6, 12, 0.6);
+  --shadow: 0 8px 30px rgba(2, 3, 8, 0.7);
   --hl-yellow: #5e4a17;
-  --hl-blue: #2b3a63;
+  --hl-blue: #24325a;
   --ws-link: #e9c677;
   accent-color: var(--accent);
 }
 /* a faint glow of gold from the top, like lamplight on the page */
 :root[data-theme='dark'][data-palette='nodaro'] body {
-  background-image: radial-gradient(120% 60% at 50% -10%, rgba(243, 213, 142, 0.07), transparent 70%);
+  background-image: radial-gradient(120% 60% at 50% -10%, rgba(243, 213, 142, 0.085), transparent 70%);
 }
 /* the workspace (terminal, files, git) in the same warm ink instead of its blue-grey */
 :root[data-palette='nodaro'] .ws-overlay,
 :root[data-palette='nodaro'] .ws-tab-body.split > .ws-pane {
-  background: #171822;
+  background: #0e101b;
   color: #ece4d2;
-  --ws-line: #34323c;
+  --ws-line: #262835;
   --ws-soft: #aea58f;
-  --ws-hover: #24232d;
+  --ws-hover: #1a1d2b;
 }
 :root[data-palette='nodaro'] ::selection {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
