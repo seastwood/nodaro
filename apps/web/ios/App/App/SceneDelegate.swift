@@ -91,6 +91,8 @@ class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         bridge?.registerPluginInstance(NativeClipboardPlugin())
         // Daily backups to iCloud Drive, and restoring them (see ICloudBackupPlugin below).
         bridge?.registerPluginInstance(ICloudBackupPlugin())
+        // Trust your Nodaro server's own (private) certificate, so HTTPS just works (see ServerTrustPlugin below).
+        bridge?.registerPluginInstance(ServerTrustPlugin())
         Self.current = self
         guard let webView = webView else { return }
         installScribbleBlocker(in: webView)
@@ -1382,5 +1384,81 @@ public class ICloudBackupPlugin: CAPPlugin, CAPBridgedPlugin {
             UIApplication.shared.endBackgroundTask(bgTask)
             bgTask = .invalid
         }
+    }
+}
+
+
+/// HTTPS to your own server without installing a profile
+/// =====================================================
+///
+/// The server's HTTPS certificate comes from its own private authority (CA),
+/// which iOS doesn't know. Instead of you installing that CA in Settings and
+/// switching on full trust for it, the app trusts it itself – for that one
+/// server address only, and only for this app. The web app hands it over
+/// (`trust({ host, pem })`, from lib/secureConnect.ts); every HTTPS load,
+/// fetch and WebSocket to that host is then checked against that CA alone.
+/// Any other host is left to iOS's normal checks.
+public class ServerTrustPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "ServerTrustPlugin"
+    public let jsName = "ServerTrust"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "trust", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise)
+    ]
+    private static let key = "nodaro.serverTrust"
+
+    /// host (lowercased) → the CA certificate, DER
+    private static var pins: [String: Data] {
+        get { (UserDefaults.standard.dictionary(forKey: key) as? [String: Data]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+
+    private static func der(fromPem pem: String) -> Data? {
+        let body = pem
+            .components(separatedBy: "\n")
+            .filter { !$0.hasPrefix("-----") }
+            .joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = Data(base64Encoded: body, options: .ignoreUnknownCharacters), !data.isEmpty else { return nil }
+        return data
+    }
+
+    @objc func trust(_ call: CAPPluginCall) {
+        guard let host = call.getString("host")?.lowercased(), !host.isEmpty,
+              let pem = call.getString("pem"), let der = Self.der(fromPem: pem),
+              SecCertificateCreateWithData(nil, der as CFData) != nil else {
+            return call.reject("host and a PEM certificate are needed")
+        }
+        var all = Self.pins
+        all[host] = der
+        Self.pins = all
+        call.resolve()
+    }
+
+    @objc func forget(_ call: CAPPluginCall) {
+        guard let host = call.getString("host")?.lowercased() else { return call.reject("host is needed") }
+        var all = Self.pins
+        all.removeValue(forKey: host)
+        Self.pins = all
+        call.resolve()
+    }
+
+    public override func handleWKWebViewURLAuthenticationChallenge(_ challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) -> Bool {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = space.serverTrust,
+              let der = Self.pins[space.host.lowercased()],
+              let ca = SecCertificateCreateWithData(nil, der as CFData) else { return false }
+        // only this CA, and the certificate must name this host (the SSL policy checks it)
+        SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, space.host as CFString))
+        SecTrustSetAnchorCertificates(trust, [ca] as CFArray)
+        SecTrustSetAnchorCertificatesOnly(trust, true)
+        var error: CFError?
+        if SecTrustEvaluateWithError(trust, &error) {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+        return true
     }
 }

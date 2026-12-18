@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Check, Circle, Copy, EyeOff, RotateCw, X } from 'lucide-react'
 import { useWorkspace } from '../../lib/workspace'
 import { hideWorkspace } from '../../lib/terminal'
+import { settings } from '../../lib/settings'
+import { canUpgradeHere, upgradeToHttps } from '../../lib/secureConnect'
 
 /**
  * What the workspace needs, ticked off: the server's answer to
@@ -31,6 +33,8 @@ interface Item {
   /** a guide in the Nodaro Setup notes */
   guide?: string
   optional?: boolean
+  /** the app can do it right here: a button */
+  fix?: { label: string; run: () => Promise<boolean> }
 }
 
 export function items(c: WorkspaceCheck): Item[] {
@@ -56,7 +60,12 @@ export function items(c: WorkspaceCheck): Item[] {
     {
       done: c.secure,
       title: 'This device connects over HTTPS',
-      why: 'The terminal opens only over HTTPS. Make a certificate on the server, then change the address in Settings › Sync to https://…:8443.',
+      ...(canUpgradeHere() && /^http:\/\//i.test(settings.get().serverUrl)
+        ? {
+            why: 'The terminal opens only over HTTPS. This app can switch itself over and trust your server’s own certificate: no profile to install. If the server has no certificate yet, run this on it first:',
+            fix: { label: 'Switch this device to HTTPS', run: () => upgradeToHttps() },
+          }
+        : { why: 'The terminal opens only over HTTPS. Make a certificate on the server, then change the address in Settings › Sync to https://…:8443.' }),
       command: 'sudo nodaro-server https-setup',
       guide: 'HTTPS with a private certificate',
     },
@@ -99,6 +108,7 @@ export function items(c: WorkspaceCheck): Item[] {
 export function Setup({ check, onRecheck, onOpenGuide, onClose, compact }: { check: WorkspaceCheck; onRecheck: () => void; onOpenGuide: (title: string) => void; onClose?: () => void; compact?: boolean }) {
   const ws = useWorkspace()
   const [copied, setCopied] = useState<string | null>(null)
+  const [fixing, setFixing] = useState(false)
   const list = items(check).filter((i) => !compact || !i.done)
   const guideExists = (title: string) => ws.notes.some((n) => !n.trashedAt && n.title === title)
   if (compact && !list.length) return null
@@ -122,6 +132,11 @@ export function Setup({ check, onRecheck, onOpenGuide, onClose, compact }: { che
               <strong>{i.title}</strong>
               {i.optional && !i.done && <small> (optional)</small>}
               {!i.done && i.why && <p>{i.why}</p>}
+              {!i.done && i.fix && (
+                <button className="primary ws-setup-fix" disabled={fixing} onClick={() => (setFixing(true), void i.fix!.run().then((ok) => (setFixing(false), ok && onRecheck())))}>
+                  {fixing ? 'Switching…' : i.fix.label}
+                </button>
+              )}
               {!i.done && i.command && (
                 <div className="ws-setup-cmd">
                   <code>{i.command}</code>

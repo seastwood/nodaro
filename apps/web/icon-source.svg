@@ -1,25 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-<!-- The app icon's source (1024×1024): a note whose "N" is three links between four nodes – Nodes + Notes = Nodaro.
+<!-- The app icon's source (1024×1024): the whole icon is a note page – a Nodaro-navy header band over warm paper
+     with faint rules – and on it an "N" of three links between four nodes: Nodes + Notes = Nodaro.
      Render every PNG from it with: node apps/web/scripts/render-icons.mjs -->
 <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#1d2840"/><stop offset="1" stop-color="#090d15"/></linearGradient>
-<radialGradient id="glow" cx="0.5" cy="0.42" r="0.55"><stop offset="0" stop-color="#4cc9f0" stop-opacity="0.28"/><stop offset="1" stop-color="#4cc9f0" stop-opacity="0"/></radialGradient>
-<linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3e9f2"/></linearGradient>
-<linearGradient id="fold" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#c3cedd"/><stop offset="1" stop-color="#9fb0c6"/></linearGradient>
-<linearGradient id="node" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6fe0fb"/><stop offset="1" stop-color="#2f86f0"/></linearGradient>
-<filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
+<linearGradient id="paper" x1="0" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#f4f0e8"/><stop offset="1" stop-color="#e4ddd0"/></linearGradient>
+<linearGradient id="band" x1="0" y1="0" x2="0.3" y2="1"><stop offset="0" stop-color="#2b3a5a"/><stop offset="1" stop-color="#1a2440"/></linearGradient>
+<linearGradient id="bandShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2440" stop-opacity="0.22"/><stop offset="1" stop-color="#1a2440" stop-opacity="0"/></linearGradient>
+<linearGradient id="node" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5cc8e6"/><stop offset="1" stop-color="#3478c9"/></linearGradient>
+<filter id="grain" x="0" y="0" width="100%" height="100%">
+<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7"/>
+<feColorMatrix values="0 0 0 0 0.45  0 0 0 0 0.40  0 0 0 0 0.32  0 0 0 0.05 0"/>
+</filter>
 </defs>
-<rect width="1024" height="1024" fill="url(#bg)"/>
-<rect width="1024" height="1024" fill="url(#glow)"/>
+<!-- the page and its header band -->
+<rect width="1024" height="1024" fill="url(#paper)"/>
+<rect width="1024" height="1024" filter="url(#grain)"/>
+<rect width="1024" height="232" fill="url(#band)"/>
+<rect y="232" width="1024" height="34" fill="url(#bandShade)"/>
+<rect y="226" width="1024" height="6" fill="#4cc9f0" opacity="0.55"/>
+<!-- faint rules; the nodes sit on them in the full-size icon -->
+<g stroke="#cfc6b5" stroke-width="5" opacity="0.6"><path d="M0 380 H1024 M0 490 H1024 M0 600 H1024 M0 710 H1024 M0 820 H1024 M0 930 H1024"/></g>
 <g id="art">
-<!-- the note -->
-<path d="M302 170 h336 l136 136 v496 a52 52 0 0 1 -52 52 h-420 a52 52 0 0 1 -52 -52 v-580 a52 52 0 0 1 52 -52z" fill="#000" opacity="0.45" filter="url(#shadow)" transform="translate(0 28)"/>
-<path d="M302 170 h336 l136 136 v496 a52 52 0 0 1 -52 52 h-420 a52 52 0 0 1 -52 -52 v-580 a52 52 0 0 1 52 -52z" fill="url(#paper)"/>
-<path d="M638 170 l136 136 h-96 a40 40 0 0 1 -40 -40z" fill="url(#fold)"/>
 <!-- the N: links, then nodes -->
-<g stroke="#12203a" stroke-width="46" stroke-linecap="round" fill="none"><path d="M362 676 V364 L662 676 V364"/></g>
-<g fill="url(#node)" stroke="url(#paper)" stroke-width="18">
-<circle cx="362" cy="676" r="56"/><circle cx="362" cy="364" r="56"/><circle cx="662" cy="676" r="56"/><circle cx="662" cy="364" r="56"/>
+<g stroke="#26334f" stroke-width="38" stroke-linecap="round" fill="none"><path d="M378 820 V490 L646 820 V490"/></g>
+<g fill="url(#node)" stroke="#efeae1" stroke-width="16">
+<circle cx="378" cy="820" r="50"/><circle cx="378" cy="490" r="50"/><circle cx="646" cy="820" r="50"/><circle cx="646" cy="490" r="50"/>
 </g>
 </g>
 </svg>

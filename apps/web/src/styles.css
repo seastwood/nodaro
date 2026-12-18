@@ -9256,6 +9256,18 @@ body.row-resizing .ws-side-resizer {
 .ws-setup li.done .ws-setup-mark {
   color: #4cc274;
 }
+.ws-setup-fix {
+  margin-top: 6px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 12px;
+  font-weight: 600;
+}
+.ws-setup-fix:disabled {
+  opacity: 0.6;
+}
 .ws-setup-cmd {
   display: flex;
   align-items: center;

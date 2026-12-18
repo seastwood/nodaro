@@ -205,6 +205,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   )
   /** the address people reach this server at (for links in the calendar feed) */
   const origin = (req: http.IncomingMessage) => `${(req.headers['x-forwarded-proto'] as string | undefined) ?? 'http'}://${req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost'}`
+  let httpsMemo: { port: number; privateCa: boolean } | null | undefined
+  const httpsInfo = () => (httpsMemo ??= loadTls(config) ? { port: config.httpsPort, privateCa: !config.tlsCert && !!caCertificate(config) } : null)
   const routes: [string, RegExp, Handler][] = []
   const route = (method: string, pattern: string, handler: Handler) =>
     routes.push([method, new RegExp(`^${pattern}$`), handler])
@@ -218,6 +220,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       yourAi: Boolean(yourAi?.available),
       autoHandwriting: ai.autoHandwriting,
       transcription: ai.canAudio,
+      // the HTTPS port (the workspace needs it), and whether its certificate is from the private CA (/ca.crt):
+      // the iPhone/iPad app then trusts that CA for this server by itself, and moves over (lib/secureConnect.ts)
+      https: httpsInfo(),
     }),
   )
 
