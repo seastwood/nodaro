@@ -369,4 +369,21 @@ describe('moving a project to another computer (two "computers": folders here, r
     await expect(projects.update('p2', { machineId: 'mac', dir: '~/loose' })).rejects.toThrow(/isn’t on MacBook, and the old copy has no git origin/)
     await expect(projects.update('p2', { machineId: 'nope' })).rejects.toThrow(/No such computer/)
   })
+  it('lets Claude on a server project also run commands on the MacBook, and nowhere else', async () => {
+    settings = [{ id: 'p3', name: 'app', dir: path.join(root, 'server/loose'), folderId: null, memoryNoteId: null, keyId: 'k9', createdAt: 0 }]
+    const key = { id: 'k9' } as never
+    await expect(projects.runOn(key, 'MacBook', 'true')).rejects.toThrow(/hasn’t let Claude use other computers/)
+    await expect(projects.update('p3', { alsoOn: ['nope'] })).rejects.toThrow(/No such computer/)
+    const r = await projects.update('p3', { alsoOn: ['mac', 'server'] })
+    // its own computer is left out
+    expect(r.project.alsoOn).toEqual(['mac'])
+    expect(r.messages.join('\n')).toMatch(/also run commands on MacBook/)
+    expect(projects.computersFor(key)).toEqual({ name: 'app', here: 'server', others: [{ id: 'mac', name: 'MacBook' }] })
+    fs.mkdirSync(path.join(root, 'mac/code'), { recursive: true })
+    const out = await projects.runOn(key, 'macbook', 'pwd; echo oops >&2; exit 3', { cwd: '~/code' })
+    expect(out).toMatchObject({ computer: 'MacBook', code: 3 })
+    expect(out.stdout.trim()).toBe(fs.realpathSync(path.join(root, 'mac/code')))
+    expect(out.stderr).toContain('oops')
+    await expect(projects.runOn(key, 'server', 'true')).rejects.toThrow(/isn’t one of this project’s other computers: MacBook/)
+  })
 })

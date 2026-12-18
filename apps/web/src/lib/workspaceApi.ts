@@ -15,6 +15,8 @@ export interface Project {
   dir: string
   /** on another computer (Machines.tsx); none: on the server */
   machineId?: string | null
+  /** other computers Claude working on it may run commands on: machine ids, or 'server' */
+  alsoOn?: string[]
   folderId: string | null
   memoryNoteId: string | null
   keyId: string | null

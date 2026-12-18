@@ -102,7 +102,7 @@ export interface AutomationList {
 export const PERMISSIONS: Record<Permission, { label: string; hint: string }> = {
   notes: { label: 'Only your notes', hint: 'Nodaro’ tools: read notes, work on to-dos, write results. Nothing on the server.' },
   edit: { label: 'Notes, and edit the project’s files', hint: 'Also change files in the project’s folder. No commands.' },
-  all: { label: 'Anything (commands too)', hint: 'Runs commands without asking – tests, git, installs. Only for a project you trust it with.' },
+  all: { label: 'Anything (commands too)', hint: 'Runs commands without asking – tests, git, installs. Also on the other computers you let it use (Edit project › Claude can also use). Only for a project you trust it with.' },
 }
 
 export const when = (a: Pick<Automation, 'onReady' | 'everyMinutes'>) =>

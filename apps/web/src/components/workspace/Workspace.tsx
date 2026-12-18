@@ -996,6 +996,9 @@ function NewProject({
   const [name, setName] = useState(editing?.name ?? '')
   const [dir, setDir] = useState('')
   const [folderId, setFolderId] = useState(editing?.folderId ?? '')
+  const [alsoOn, setAlsoOn] = useState<string[]>(editing?.alsoOn ?? [])
+  // the computers it isn't on: the server, and each confirmed machine
+  const others = [{ id: 'server', name: 'This server', online: true as boolean | null }, ...info.machines.filter((m) => m.ready).map((m) => ({ id: m.id, name: m.name, online: m.online }))].filter((c) => c.id !== (machineId || 'server'))
   const moved = Boolean(editing) && (machineId !== (editing?.machineId ?? '') || dir.trim() !== '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1015,6 +1018,8 @@ function NewProject({
           if (machineId !== (editing.machineId ?? '')) body.machineId = machineId || null
           if (dir.trim()) body.dir = dir.trim()
           if (folderId !== (editing.folderId ?? '')) body.folderId = folderId || null
+          const keep = alsoOn.filter((x) => others.some((c) => c.id === x))
+          if (keep.slice().sort().join() !== (editing.alsoOn ?? []).slice().sort().join()) body.alsoOn = keep
           void wapi<{ project: Project; messages: string[] }>('PATCH', `/api/projects/${editing.id}`, body)
             .then((r) => onMade(r.project, r.messages.length ? r.messages : ['Saved.']), (err: Error) => setError(err.message))
             .finally(() => setBusy(false))
@@ -1086,6 +1091,30 @@ function NewProject({
           ))}
         </select>
       </label>
+      {editing && (
+        <fieldset className="ws-also-on">
+          <legend>Claude can also use</legend>
+          {others.length ? (
+            others.map((c) => (
+              <label key={c.id} className="ws-check">
+                <input type="checkbox" checked={alsoOn.includes(c.id)} onChange={(e) => setAlsoOn((l) => (e.target.checked ? [...l, c.id] : l.filter((x) => x !== c.id)))} />
+                <span>
+                  {c.name}
+                  {c.online === false ? <small> (offline now)</small> : null}
+                </span>
+              </label>
+            ))
+          ) : (
+            <p className="hint">No other computers yet.</p>
+          )}
+          <p className="hint">
+            The project stays where it is. Claude working on it can also run commands on these computers (run_on_computer). It asks you first in a terminal tab, and Automations can use them only with “Anything (commands too)”.{' '}
+            <button type="button" className="text" onClick={onComputers}>
+              Add a computer…
+            </button>
+          </p>
+        </fieldset>
+      )}
       {error && <p className="status">❌ {error}</p>}
       <div className="row">
         <button className="primary" type="submit" disabled={busy || !(clone.trim() || name.trim() || dir.trim())}>

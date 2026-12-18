@@ -107,12 +107,12 @@ describe('automations', () => {
   })
 
   it('builds the claude command for what it may do without asking', () => {
-    expect(claudeCommand("it's", 'notes')).toBe(`claude -p 'it'\\''s' --allowedTools 'mcp__nodaro' 'mcp__reconnotes'`)
+    expect(claudeCommand("it's", 'notes')).toBe(`claude -p 'it'\\''s' --allowedTools 'mcp__nodaro' 'mcp__reconnotes' --disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reconnotes__run_on_computer'`)
     expect(claudeCommand('x', 'edit')).toContain('--permission-mode acceptEdits')
     expect(claudeCommand('x', 'all')).toContain('--dangerously-skip-permissions')
     // on your own model: Claude Code sent to Ollama's Anthropic-compatible API
     const local = claudeCommand('x', 'notes', { id: 'a', name: 'Ollama', model: 'qwen3-coder', baseUrl: 'http://127.0.0.1:11434' })
-    expect(local).toBe(`ANTHROPIC_BASE_URL='http://127.0.0.1:11434' ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= ANTHROPIC_DEFAULT_HAIKU_MODEL='qwen3-coder' ENABLE_TOOL_SEARCH=false claude --model 'qwen3-coder' -p 'x' --allowedTools 'mcp__nodaro' 'mcp__reconnotes'`)
+    expect(local).toBe(`ANTHROPIC_BASE_URL='http://127.0.0.1:11434' ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= ANTHROPIC_DEFAULT_HAIKU_MODEL='qwen3-coder' ENABLE_TOOL_SEARCH=false claude --model 'qwen3-coder' -p 'x' --allowedTools 'mcp__nodaro' 'mcp__reconnotes' --disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reconnotes__run_on_computer'`)
   })
 
   it('won’t take an AI agent Claude Code can’t run on', () => {
@@ -402,7 +402,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
   }
 
   it('runs on the Claude model chosen', () => {
-    expect(claudeCommand('x', 'notes', null, 'sonnet')).toBe(`claude --model 'sonnet' -p 'x' --allowedTools 'mcp__nodaro' 'mcp__reconnotes'`)
+    expect(claudeCommand('x', 'notes', null, 'sonnet')).toBe(`claude --model 'sonnet' -p 'x' --allowedTools 'mcp__nodaro' 'mcp__reconnotes' --disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reconnotes__run_on_computer'`)
     const { a } = make()
     expect(() => a.create({ projectId: 'p1', model: 'gpt' as never })).toThrow(/Opus, Sonnet or Haiku/)
     expect(a.create({ projectId: 'p1', model: 'haiku' }).model).toBe('haiku')

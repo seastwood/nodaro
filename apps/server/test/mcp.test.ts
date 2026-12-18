@@ -243,6 +243,9 @@ describe('tasks for AI', () => {
     expect(await names(worker)).toEqual(expect.arrayContaining(['list_tasks', 'claim_task', 'complete_task', 'drop_task', 'ask_user', 'update_task']))
     expect(await names(reader)).toContain('list_tasks')
     expect(await names(reader)).not.toContain('claim_task')
+    // only a project's key, with other computers allowed, can run commands on them
+    expect(await names(worker)).not.toContain('run_on_computer')
+    expect((await rpc(worker, 'tools/call', { name: 'run_on_computer', arguments: { computer: 'mac', command: 'true' } })).body.error).toBeTruthy()
     expect((await rpc(reader, 'tools/call', { name: 'claim_task', arguments: { task: 'notemcptasks0001:aitask0000001' } })).body.error).toBeTruthy()
   })
 

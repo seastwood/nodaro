@@ -288,14 +288,17 @@ export class AutomationError extends Error {
   }
 }
 
+/** running commands on the project's other computers (mcp.ts run_on_computer) is for runs allowed to run commands at all */
+const NO_COMMANDS = "--disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reconnotes__run_on_computer'"
+
 /** The claude command for a prompt and what it may do without asking (headless: anything not allowed is refused). */
 export function claudeCommand(prompt: string, permission: Permission, engine: Engine | null = null, model: ClaudeModel = ''): string {
   const flags =
     permission === 'all'
       ? '--dangerously-skip-permissions'
       : permission === 'edit'
-        ? "--permission-mode acceptEdits --allowedTools 'mcp__nodaro' 'mcp__reconnotes'"
-        : "--allowedTools 'mcp__nodaro' 'mcp__reconnotes'"
+        ? `--permission-mode acceptEdits --allowedTools 'mcp__nodaro' 'mcp__reconnotes' ${NO_COMMANDS}`
+        : `--allowedTools 'mcp__nodaro' 'mcp__reconnotes' ${NO_COMMANDS}`
   if (engine) return `${engineEnv(engine)}claude --model ${sh(engine.model)} -p ${sh(prompt)} ${flags}`
   return `claude ${model ? `--model ${sh(model)} ` : ''}-p ${sh(prompt)} ${flags}`
 }

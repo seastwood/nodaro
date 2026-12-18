@@ -40,6 +40,8 @@ export interface Project {
   dir: string
   /** on another computer (machines.ts); none: on the server */
   machineId?: string | null
+  /** other computers Claude working on it may also run commands on (run_on_computer): machine ids, or 'server' */
+  alsoOn?: string[]
   /** the notes */
   folderId: string | null
   /** where Claude keeps what it learned */
@@ -395,9 +397,10 @@ export class Projects {
    * there already, or it's cloned from the old copy's origin. Claude is connected
    * again where it now is (a new key; the old one is switched off).
    */
-  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string }): Promise<{ project: Project; messages: string[] }> {
+  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string; alsoOn?: unknown }): Promise<{ project: Project; messages: string[] }> {
     const p = this.get(id)
     const messages: string[] = []
+    if (o.alsoOn !== undefined) this.setAlsoOn(id, o.alsoOn)
     const name = String(o.name ?? p.name).trim().slice(0, 80) || p.name
     let folderId = o.folderId === undefined ? p.folderId : o.folderId || null
     if (folderId && folderId !== p.folderId) {
@@ -450,9 +453,85 @@ export class Projects {
       messages.push(`The project is now on ${where}, in ${dir}. Its files, git, terminal tabs and Automations run there; the old folder is left as it was.`)
     }
     this.save(this.list().map((x) => (x.id === id ? (({ machineId: _, ...rest }) => ({ ...rest, name, folderId, dir, ...(machineId ? { machineId } : {}) }))(x) : x)))
+    if (o.alsoOn !== undefined && o.alsoOn !== null) messages.push(this.alsoOnMessage(this.get(id)))
     // Claude's key covers the notes folder, and its config lives in the code's folder: set up again when either moved
     if (moving || folderId !== p.folderId || name !== p.name) messages.push(...(await this.connectClaude(id)))
     return { project: this.get(id), messages }
+  }
+
+  /**
+   * Other computers
+   * ---------------
+   * A project lives on one computer, but Claude working on it can be let onto others
+   * too (Workspace › Edit project › Claude can also use). It reaches them with the
+   * run_on_computer tool (mcp.ts): the server runs the command there over the same SSH
+   * connection the Workspace uses, so nothing has to be installed or opened on them.
+   */
+  setAlsoOn(id: string, v: unknown) {
+    const p = this.get(id)
+    const ids = [...new Set((Array.isArray(v) ? v : []).map(String))].filter((m) => m !== (p.machineId ?? 'server'))
+    for (const m of ids) {
+      if (m === 'server') continue
+      try {
+        if (!this.ctx.machines) throw new Error('Other computers aren’t available here.')
+        this.ctx.machines.get(m)
+      } catch (e) {
+        throw new ProjectError(404, (e as Error).message)
+      }
+    }
+    this.patch(id, { alsoOn: ids })
+  }
+
+  private alsoOnMessage(p: Project): string {
+    const names = this.computersOf(p).map((c) => c.name)
+    return names.length ? `Claude working on it can also run commands on ${names.join(', ')} (run_on_computer).` : 'Claude works on this project’s own computer only.'
+  }
+
+  /** The other computers a project's Claude may use (ones removed since are left out). */
+  computersOf(p: Project): { id: string; name: string }[] {
+    const out: { id: string; name: string }[] = []
+    for (const id of p.alsoOn ?? []) {
+      if (id === (p.machineId ?? 'server')) continue
+      if (id === 'server') out.push({ id, name: 'server' })
+      else {
+        try {
+          const m = this.ctx.machines?.get(id)
+          if (m) out.push({ id, name: m.name })
+        } catch {
+          /* removed */
+        }
+      }
+    }
+    return out
+  }
+
+  /** For a project's key: its other computers, and running a command on one (mcp.ts run_on_computer). */
+  computersFor(key: AgentKeyRow): { name: string; here: string; others: { id: string; name: string }[] } | null {
+    const p = this.list().find((x) => x.keyId === key.id)
+    if (!p) return null
+    return { name: p.name, here: this.machineName(p) ?? 'server', others: this.computersOf(p) }
+  }
+
+  async runOn(key: AgentKeyRow, computer: string, command: string, opts: { cwd?: string; timeoutMs?: number } = {}): Promise<{ computer: string; code: number; stdout: string; stderr: string }> {
+    const p = this.list().find((x) => x.keyId === key.id)
+    if (!p) throw new ProjectError(403, 'Only Claude working in a Workspace project can run commands on its computers.')
+    const want = computer.trim().toLowerCase()
+    const c = this.computersOf(p).find((x) => x.name.toLowerCase() === want || x.id === computer)
+    if (!c) {
+      const names = this.computersOf(p).map((x) => x.name)
+      throw new ProjectError(403, names.length ? `“${computer}” isn’t one of this project’s other computers: ${names.join(', ')}.` : 'The user hasn’t let Claude use other computers for this project (Workspace › Edit project › Claude can also use).')
+    }
+    const ssh = this.sshOf({ machineId: c.id === 'server' ? null : c.id })
+    const cwd = opts.cwd?.trim() ?? ''
+    // ~ stays the shell's: "$HOME"/'the rest'
+    const cd = !cwd ? '' : cwd === '~' ? 'cd && ' : cwd.startsWith('~/') ? `cd "$HOME"/${sh(cwd.slice(2))} && ` : `cd ${sh(cwd)} && `
+    let r
+    try {
+      r = await ssh.exec(cd + command, { timeoutMs: opts.timeoutMs ?? 120_000 })
+    } catch (e) {
+      throw new ProjectError(502, (e as Error).message)
+    }
+    return { computer: c.name, code: r.code, stdout: r.stdout, stderr: r.stderr }
   }
 
   /** Forget a project: its files and notes stay; Claude's key for it is switched off. */
@@ -542,6 +621,11 @@ export class Projects {
     const day = Date.now() - 86_400_000
     const recent = [...v.meta.values()].filter((n) => v.canRead(n) && n.updatedAt >= day && n.id !== p.memoryNoteId).sort((a, b) => b.updatedAt - a.updatedAt)
     if (recent.length) parts.push(`## Notes edited in the last day\n\n${recent.slice(0, 15).map((n) => `- ${n.title || 'Untitled'} (id: ${n.id})`).join('\n')}`)
+    const others = this.computersOf(p)
+    if (others.length)
+      parts.push(
+        `## Other computers you can use\n\nThis project is on ${this.machineName(p) ?? 'the server'}. The user also lets you run commands on: ${others.map((c) => c.name).join(', ')}. Use the run_on_computer tool (computer, command, optional cwd) – for example to build or test on a Mac, or check something on the server. Each call is a fresh login shell; files there aren't in this project's folder.`,
+      )
     return parts.join('\n\n') + '\n'
   }
 

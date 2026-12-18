@@ -101,6 +101,11 @@ interface Ctx {
   jobs?: Jobs
   /** who a project's key really is while one of its automations runs on your own model (automations.ts agentName) */
   agentName?: (keyId: string, ref: string) => string | null
+  /** a project's other computers (projects.ts alsoOn): which, and running a command on one */
+  computers?: {
+    of(key: AgentKeyRow): { name: string; here: string; others: { id: string; name: string }[] } | null
+    run(key: AgentKeyRow, computer: string, command: string, opts: { cwd?: string; timeoutMs?: number }): Promise<{ computer: string; code: number; stdout: string; stderr: string }>
+  }
 }
 
 /** how long a claim holds without word from the agent */
@@ -477,6 +482,44 @@ const HAND_TO_HOME_AI = {
   inputSchema: { type: 'object', properties: { task: TASK_REF }, required: ['task'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }
+const RUN_ON_COMPUTER = {
+  name: 'run_on_computer',
+  title: 'Run a command on another of the user’s computers',
+  description:
+    'Run a shell command on one of the other computers the user lets you use for this project (its context names them, e.g. their MacBook or the server). It runs as the user in a login shell over SSH, from their home folder unless you give cwd, and returns the exit code and output. Use it for what only that computer can do (build or test on a Mac, check the server). Each call is a fresh shell. Long jobs: up to timeout_seconds (default 120, at most 1800).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      computer: { type: 'string', description: 'Its name, as the project context lists it' },
+      command: { type: 'string', description: 'The shell command (bash)' },
+      cwd: { type: 'string', description: 'Optional folder to run it in, like ~/projects/app' },
+      timeout_seconds: { type: 'number' },
+    },
+    required: ['computer', 'command'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+}
+const OUTPUT_CHARS = 30_000
+/** the end of a long output matters most (errors, results) */
+const tail = (s: string, max: number) => (s.length > max ? `…(${s.length - max} characters left out)\n${s.slice(-max)}` : s)
+
+async function runOnComputer(ctx: Ctx, key: AgentKeyRow, args: Json): Promise<Content[]> {
+  const command = String(args.command ?? '').trim()
+  if (!command) throw new ToolError('Give the command to run.')
+  const secs = Math.max(5, Math.min(1800, Number(args.timeout_seconds) || 120))
+  let r
+  try {
+    r = await ctx.computers!.run(key, String(args.computer ?? ''), command, { cwd: args.cwd ? String(args.cwd) : undefined, timeoutMs: secs * 1000 })
+  } catch (e) {
+    throw new ToolError((e as Error).message)
+  }
+  const out = [`On ${r.computer}: exit code ${r.code}`]
+  if (r.stdout.trim()) out.push(`stdout:\n${tail(r.stdout, OUTPUT_CHARS)}`)
+  if (r.stderr.trim()) out.push(`stderr:\n${tail(r.stderr, OUTPUT_CHARS / 3)}`)
+  return [{ type: 'text', text: out.join('\n\n') }]
+}
+
 const MODEL_TOOLS = [
   {
     name: 'make_3d_model',
@@ -585,7 +628,16 @@ async function homeAiTools(ctx: Ctx, key: AgentKeyRow) {
     ...(key.aiTasks && key.tasks ? [HAND_TO_HOME_AI] : []),
   ]
 }
-const toolsFor = async (ctx: Ctx, key: AgentKeyRow) => [...TOOLS, LIST_TASKS, ...(key.tasks ? TASK_TOOLS : []), ...(key.write ? WRITE_TOOLS : []), ...(key.write && ctx.models3d ? MODEL_TOOLS : []), ...(await homeAiTools(ctx, key))]
+const hasComputers = (ctx: Ctx, key: AgentKeyRow) => Boolean(ctx.computers?.of(key)?.others.length)
+const toolsFor = async (ctx: Ctx, key: AgentKeyRow) => [
+  ...TOOLS,
+  LIST_TASKS,
+  ...(key.tasks ? TASK_TOOLS : []),
+  ...(key.write ? WRITE_TOOLS : []),
+  ...(key.write && ctx.models3d ? MODEL_TOOLS : []),
+  ...(await homeAiTools(ctx, key)),
+  ...(hasComputers(ctx, key) ? [RUN_ON_COMPUTER] : []),
+]
 
 const ago = (t: number | null, now = Date.now()) => {
   if (!t) return ''
@@ -1186,6 +1238,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
   if (ctx.yourAi && (HOME_AI_TOOLS.some((t) => t.name === name) || name === HAND_TO_HOME_AI.name)) return callHomeAi(ctx, ctx.yourAi, v, key, name, args)
   if (WRITE_TOOLS.some((t) => t.name === name)) return callWriteTool(ctx, v, key, name, args)
   if (MODEL_TOOLS.some((t) => t.name === name)) return callModelTool(ctx, v, key, name, args)
+  if (name === RUN_ON_COMPUTER.name && ctx.computers) return runOnComputer(ctx, key, args)
   const num = (x: unknown, d: number, max: number) => Math.max(0, Math.min(max, Number.isFinite(Number(x)) ? Math.floor(Number(x)) : d))
   switch (name) {
     case 'list_folders': {
