@@ -9,7 +9,7 @@ import { IMPORT_KINDS, importFiles, importSummary } from '../lib/importFiles'
  * Settings › Your notes: export everything as Markdown (with pictures, files
  * and drawings) – readable in any app – and import Markdown back.
  */
-const LAST_EXPORT = 'reconnotes.lastExport'
+const LAST_EXPORT = 'nodaro.lastExport'
 function lastExport(): string {
   const t = Number(localStorage.getItem(LAST_EXPORT) || 0)
   if (!t) return 'You haven’t exported from this device yet.'
@@ -30,7 +30,7 @@ export function ExportImportSection() {
     const local = async (why: string) => {
       const day = new Date().toISOString().slice(0, 10)
       const r = await exportAllLocal((n, total) => setMessage(`Exporting ${n} of ${total} notes…`))
-      await saveBlob(r.zip, `Reconnotes ${day}.zip`)
+      await saveBlob(r.zip, `Nodaro ${day}.zip`)
       localStorage.setItem(LAST_EXPORT, String(Date.now()))
       setMessage(`${done}${why}${r.missing ? `\n⚠ ${r.missing} picture${r.missing > 1 ? 's or files weren’t' : ' or file wasn’t'} on this device, so ${r.missing > 1 ? 'they’re' : 'it’s'} not in it.` : ''}`)
     }
@@ -46,7 +46,7 @@ export function ExportImportSection() {
         if (!res) await local('\nThe server couldn’t be reached, so it was made from the notes on this device.')
         else {
           if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Server error ${res.status}`)
-          const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'Reconnotes.zip'
+          const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'Nodaro.zip'
           await saveBlob(await res.blob(), name)
           setMessage(done)
         }
@@ -71,7 +71,7 @@ export function ExportImportSection() {
     <div>
       <p className="hint">
         Your notes are never locked in. Export everything as Markdown files in their folders – they open in any notes or text app. Import
-        Markdown or a zip of it (from Reconnotes, Obsidian, Bear, Notion…) – folders, pictures, checklists and [[links]] come along – or documents
+        Markdown or a zip of it (from Nodaro, Obsidian, Bear, Notion…) – folders, pictures, checklists and [[links]] come along – or documents
         ({IMPORT_KINDS}): each becomes a note you can edit, with its headings, lists, tables and pictures. Anything else is kept as a file.
       </p>
       {!isSyncConfigured() && (

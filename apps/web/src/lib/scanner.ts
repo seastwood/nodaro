@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Editor } from '@tiptap/core'
-import { getTranscripts, noteDocName, wordsKey } from '@reconnotes/core'
+import { getTranscripts, noteDocName, wordsKey } from '@nodaro/core'
 import { recognizeImageOnDevice, recognizeImageWords, useDeviceOcr } from './deviceOcr'
 import { sync } from './sync'
 import { insertFiles } from '../editor/nodes'

@@ -1,4 +1,4 @@
-# Reconnotes
+# Nodaro
 
 Basic note view
 <img width="1470" height="923" alt="image" src="https://github.com/user-attachments/assets/74e9da7a-a544-4fa3-847f-84e23d2d96ab" />
@@ -163,7 +163,7 @@ It's built for one person's daily notes, and anyone can run it.
        │  Yjs updates over one WebSocket, when online
        └─────────────────┼─────────────────┘
                 ┌────────▼─────────┐        ┌──────────────────────┐
-                │ Reconnotes server│───────▶│ Claude API (optional)│
+                │ Nodaro server│───────▶│ Claude API (optional)│
                 │  (your Linux box)│        └──────────────────────┘
                 │  SQLite + files  │        ┌──────────────────────┐
                 │  search, backups │───────▶│ Ollama (optional)    │
@@ -189,8 +189,8 @@ npm install
 npm test                       # unit + integration tests
 
 # terminal 1: the server
-export RECON_TOKEN=$(npx tsx apps/server/src/index.ts gen-token)
-echo "token: $RECON_TOKEN"
+export NODARO_TOKEN=$(npx tsx apps/server/src/index.ts gen-token)
+echo "token: $NODARO_TOKEN"
 npm run dev:server             # http://localhost:8787
 
 # terminal 2: the app
@@ -215,7 +215,7 @@ features and the Workspace.
 Step-by-step setup guides (installing, connecting devices, HTTPS with a private certificate or
 with your own domain via Cloudflare + pfSense + HAProxy, AI agents, backups) are in
 [`docs/setup`](docs/setup). They also come with the server: on first start they're added as notes
-in a **Reconnotes Setup** folder (each once; edit or delete them freely – an edited guide keeps your text, and a newer version arrives beside it).
+in a **Nodaro Setup** folder (each once; edit or delete them freely – an edited guide keeps your text, and a newer version arrives beside it).
 
 You need Node.js 20 or newer (or Docker). Without Docker, also install `ffmpeg` if you'll transcribe
 recordings with a Wyoming (Home Assistant) Whisper server, and `tesseract-ocr` to read photos of
@@ -223,13 +223,13 @@ printed pages imported from a browser: `sudo apt update && sudo apt install ffmp
 (The Docker image already has both.) To import older Office files (.doc, .xls, .ppt) and Pages,
 Numbers and Keynote files as notes, also install LibreOffice without its desktop parts:
 `sudo apt install libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui` – the
-server finds `soffice` by itself (or set `RECON_SOFFICE` to its path). Without it those still come in:
+server finds `soffice` by itself (or set `NODARO_SOFFICE` to its path). Without it those still come in:
 Pages, Numbers and Keynote as their preview, the rest as files.
 
 ### Option A: Docker
 
 ```bash
-cp apps/server/.env.example .env      # set RECON_TOKEN (and the AI options you want)
+cp apps/server/.env.example .env      # set NODARO_TOKEN (and the AI options you want)
 docker compose up -d
 ```
 
@@ -240,11 +240,11 @@ and the workspace need option B: a container can't log in to its own machine.)
 
 ```bash
 npm ci && npm run build
-sudo useradd --system --home /var/lib/reconnotes --create-home reconnotes
-sudo mkdir -p /opt/reconnotes && sudo cp -r . /opt/reconnotes
-sudo cp apps/server/.env.example /etc/reconnotes.env && sudo nano /etc/reconnotes.env
-sudo cp deploy/reconnotes.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now reconnotes
+sudo useradd --system --home /var/lib/nodaro --create-home nodaro
+sudo mkdir -p /opt/nodaro && sudo cp -r . /opt/nodaro
+sudo cp apps/server/.env.example /etc/nodaro.env && sudo nano /etc/nodaro.env
+sudo cp deploy/nodaro.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now nodaro
 ```
 
 ### The terminal and workspace (optional)
@@ -252,11 +252,11 @@ sudo systemctl daemon-reload && sudo systemctl enable --now reconnotes
 On a systemd install (option B), with HTTPS set up (below), run one command:
 
 ```bash
-sudo node /opt/reconnotes/apps/server/dist/index.js terminal-setup yourname   # or: sudo reconnotes-server terminal-setup yourname
+sudo node /opt/nodaro/apps/server/dist/index.js terminal-setup yourname   # or: sudo nodaro-server terminal-setup yourname
 ```
 
 It asks before each step. It makes the user if needed, installs the SSH server, sets the terminal's
-password, installs tmux, git, `gh` and Claude Code, and restarts Reconnotes. Then open **Workspace**
+password, installs tmux, git, `gh` and Claude Code, and restarts Nodaro. Then open **Workspace**
 in the sidebar. Until everything is ready, it shows a checklist of what's left, with the command for
 each item. Details:
 [`docs/setup/Terminal in the app.md`](docs/setup/Terminal%20in%20the%20app.md).
@@ -278,32 +278,32 @@ Public certificate authorities won't issue certificates for private addresses li
 so the server can make its own: a private certificate authority (CA) that only your devices trust.
 
 ```bash
-cd /opt/reconnotes/apps/server
+cd /opt/nodaro/apps/server
 sudo node dist/index.js https-setup   # finds the server's data folder; every address of this machine, WireGuard's first
 #   or name them:  … https-setup 10.8.0.1 notes.home
-sudo systemctl restart reconnotes      # now also https on port 8443
+sudo systemctl restart nodaro      # now also https on port 8443
 ```
 
 Then, once per device:
 
 1. Open `http://<address>:8787/ca.crt` in Safari and allow the download.
-2. *Settings › General › VPN & Device Management ›* **Reconnotes private CA** *› Install*, then
-   *Settings › General › About › Certificate Trust Settings* › turn on **Reconnotes private CA**. (Mac: open it in Keychain Access ›
+2. *Settings › General › VPN & Device Management ›* **Nodaro private CA** *› Install*, then
+   *Settings › General › About › Certificate Trust Settings* › turn on **Nodaro private CA**. (Mac: open it in Keychain Access ›
    Trust › Always Trust.)
-3. In Reconnotes › Settings, change the server address to `https://<address>:8443`.
+3. In Nodaro › Settings, change the server address to `https://<address>:8443`.
 
 The certificate lasts 825 days (Apple's limit). Run `https-setup` again to renew it or add an
-address; devices keep trusting the same CA. Keep `/var/lib/reconnotes/tls/ca.key` private: whoever
+address; devices keep trusting the same CA. Keep `/var/lib/nodaro/tls/ca.key` private: whoever
 has it can make certificates your devices trust. Have a domain of your own? Point a name at the
 WireGuard address and get a Let's Encrypt certificate by DNS challenge (e.g. Caddy with a DNS
-plugin), then set `RECON_TLS_CERT` / `RECON_TLS_KEY` – nothing to install on devices.
+plugin), then set `NODARO_TLS_CERT` / `NODARO_TLS_KEY` – nothing to install on devices.
 
 ### Server commands
 
 ```bash
 node apps/server/dist/index.js serve      # default
 node apps/server/dist/index.js backup     # write a backup now (and its offsite copy)
-RECON_BACKUP_PASSPHRASE=… node apps/server/dist/index.js decrypt <folder>  # open an encrypted offsite copy
+NODARO_BACKUP_PASSPHRASE=… node apps/server/dist/index.js decrypt <folder>  # open an encrypted offsite copy
 node apps/server/dist/index.js reindex    # rebuild the search index
 node apps/server/dist/index.js gen-token  # print a random token
 node apps/server/dist/index.js https-setup [address …]  # https for a private / WireGuard address
@@ -337,13 +337,13 @@ on the server and never sent back to your devices.
   model, refused), the next one takes over automatically. The last error shows on the agent's
   card.
 - **Reading style.** OCR models read letters well but lose page layout. With *line by line*
-  (the default for non-Claude agents), Reconnotes finds each written line, bullet and indent
+  (the default for non-Claude agents), Nodaro finds each written line, bullet and indent
   from your pen strokes, reads the lines one at a time and rebuilds the nested lists itself.
   Unchanged lines are not re-read. *Whole page* suits general vision models like Claude.
 - Agents that can't read images still work for *Compile*: the server transcribes the
   handwriting with your handwriting agents first and hands them text.
 
-- **The GPU.** On a small card, Reconnotes unloads one model before loading the next so nothing
+- **The GPU.** On a small card, Nodaro unloads one model before loading the next so nothing
   runs half on the CPU. With more than one card (or a bigger one), models that fit stay loaded side
   by side. Run `deploy/gpu-stats.py` on the Ollama machine so it can see each card's memory (the
   *In memory* bar in *Jobs*); see the Speaches guide.
@@ -358,7 +358,7 @@ where each one is, so columns and grids are read in order – and shows doubtful
 fractions, tiny amounts) close up to your vision model. Without Tesseract, the vision model reads
 the photos. A text model then sets the text out as a recipe, steps or a note, and what it writes is
 checked against what was read, so nothing is made up. For pages in other languages, install their
-packs (e.g. `tesseract-ocr-fra`) and set `RECON_TESSERACT_LANG=eng+fra`.
+packs (e.g. `tesseract-ocr-fra`) and set `NODARO_TESSERACT_LANG=eng+fra`.
 
 ### Connecting your Ollama machine
 
@@ -381,7 +381,7 @@ Then add an **Ollama** agent with the address `http://<ollama-machine-ip>:11434`
 
 **Already running Home Assistant's Whisper (`wyoming-faster-whisper`)?** Use it: add an agent of
 kind **Wyoming speech-to-text**, address `tcp://<whisper-ip>:10300` (find the port with
-`ss -tlnp` on that machine) and press **Test connection**. The Reconnotes server converts
+`ss -tlnp` on that machine) and press **Test connection**. The Nodaro server converts
 recordings with `ffmpeg` (`sudo apt install ffmpeg`), and Home Assistant keeps working as before.
 
 Every recording and audio file has a transcript (*Show transcript*), which search finds too. Its
@@ -429,7 +429,7 @@ and the words you fix in transcripts are learned per top-level folder (with its 
 from your *Work* folder are never looked for, offered or spelled in, say, a *Robotics* folder's
 meetings. Notes outside any folder share their own.
 
-A self-hosted Whisper server next to Reconnotes. Without Docker (e.g. in an LXC container), follow
+A self-hosted Whisper server next to Nodaro. Without Docker (e.g. in an LXC container), follow
 [`docs/setup/Speech to text with Speaches.md`](docs/setup/Speech%20to%20text%20with%20Speaches.md),
 which includes fixes for the usual GPU-library problems. With Docker (uses the GPU if Docker has access to it):
 
@@ -446,16 +446,16 @@ better accuracy).
 
 Which model: for meetings, use **`deepdml/faster-whisper-large-v3-turbo-ct2`** – far more accurate
 than *small* or *medium* on several people talking at a distance, and fast. It needs about 2 GB of
-GPU memory (int8). On a small card (8 GB) an 8B language model may not fit beside it: Reconnotes
+GPU memory (int8). On a small card (8 GB) an 8B language model may not fit beside it: Nodaro
 notices and unloads Whisper first for that model (bigger cards keep both loaded). On an older NVIDIA card
 (GTX 10-series) start the container with `-e WHISPER__COMPUTE_TYPE=int8`: those cards are slow at
 16-bit maths. Without a GPU, use `Systran/faster-whisper-small` – large models are too slow on a CPU
 for a long meeting. Agents whose model name contains "whisper" are put on *Audio to text*
 automatically. OpenAI itself works too (`https://api.openai.com/v1`, model `whisper-1`).
 With an agent set up, new recordings are also transcribed in the background so search finds
-them. The old `RECON_TRANSCRIBE_URL` setting is turned into such an agent on start.
+them. The old `NODARO_TRANSCRIBE_URL` setting is turned into such an agent on start.
 
-Older setups that used `ANTHROPIC_API_KEY` / `RECON_OLLAMA_*` environment variables are imported
+Older setups that used `ANTHROPIC_API_KEY` / `NODARO_OLLAMA_*` environment variables are imported
 as agents on first start; after that the app is in charge.
 
 ## The iPhone and iPad app
@@ -466,8 +466,8 @@ double-tap and squeeze to the app. You need a Mac with Xcode 16+ and an Apple ID
 
 ```bash
 npm install
-npm run ios:sync -w @reconnotes/web    # build the app and copy it into the Xcode project
-npm run ios:open -w @reconnotes/web    # opens Xcode
+npm run ios:sync -w @nodaro/web    # build the app and copy it into the Xcode project
+npm run ios:open -w @nodaro/web    # opens Xcode
 ```
 
 In Xcode, select the **App** target › *Signing & Capabilities*, choose your team, plug in your
@@ -477,27 +477,27 @@ developer account removes that limit and allows TestFlight.
 **Apple's on-device handwriting recognition.** In the iOS/iPadOS app, *Convert to text* (for
 drawings and pictures) and the background recognition that makes handwriting searchable use
 Apple's Vision text recognizer, which runs on the iPad itself: fast, private, free and offline.
-Reconnotes still works out the structure (lines, bullets, indentation) from your strokes and only
+Nodaro still works out the structure (lines, bullets, indentation) from your strokes and only
 asks Apple to read each line. The text is synced, so it's searchable on every device, and the
 server skips its own recognition for those drawings. Your server's AI agents are used when Apple
 finds nothing, or in the web app. Settings › *Handwriting recognition on this device* switches it
 off or adds a polish pass with your clean-up agent.
 
-**Open in Reconnotes.** Files, Mail and other apps offer *Open in… / Copy to Reconnotes* for
+**Open in Nodaro.** Files, Mail and other apps offer *Open in… / Copy to Nodaro* for
 pictures, PDFs, recordings and other files: each becomes a new note. Nothing to set up.
 
-**Share → Reconnotes (share sheet) and the Quick capture widget.** To share links from Safari,
+**Share → Nodaro (share sheet) and the Quick capture widget.** To share links from Safari,
 photos from Photos, recordings from Voice Memos and so on, and to get the Home Screen and Lock Screen
 widget, add the app extensions once, on the Mac. Sharing offers *New note* or one of your pinned
 and recent notes to add to the end of.
 
 ```bash
 gem install --user-install xcodeproj                      # once (or: sudo gem install xcodeproj)
-npm run ios:add-extensions -w @reconnotes/web
+npm run ios:add-extensions -w @nodaro/web
 ```
 
-This adds the *ShareExtension* and *ReconNotesWidget* targets, embeds them in the app, and gives
-the app and the share extension the App Group `group.com.reconnotes.app`. Everything is signed with
+This adds the *ShareExtension* and *NodaroWidget* targets, embeds them in the app, and gives
+the app and the share extension the App Group `group.com.nodaro.app`. Everything is signed with
 the App target's team. Then run the app from Xcode as usual. It's safe to run again after updates.
 
 **Notifications from your server (push).** Real iPhone / iPad notifications, sent by your server
@@ -508,7 +508,7 @@ membership (Apple doesn't allow push for apps signed with a free Apple ID).
    Notifications service (APNs)*, and download the `.p8` key. Note its Key ID and your Team ID.
 2. On the Mac, switch push on for the app once, then build and run from Xcode:
    ```bash
-   npm run ios:enable-push -w @reconnotes/web
+   npm run ios:enable-push -w @nodaro/web
    ```
    (Or in Xcode: *App target › Signing & Capabilities › ＋ Capability › Push Notifications*.)
 3. In the app: *Settings › Notifications*, enter the Key ID, Team ID and the `.p8` contents (once,
@@ -518,20 +518,20 @@ membership (Apple doesn't allow push for apps signed with a free Apple ID).
 Each device gets notifications for the jobs it started, and none while it's open on screen (it
 shows the result itself). Builds from Xcode and TestFlight builds both work.
 
-`npm run ios:setup -w @reconnotes/web` (share extension, widget, push) switches push on only when
+`npm run ios:setup -w @nodaro/web` (share extension, widget, push) switches push on only when
 your signing team can have it: a free Apple ID (Personal Team) can't, so it's left off (or taken
 off again) – use ntfy or the Home Assistant companion app instead (*Settings › Notifications ›
 Server notifications*). `npm run ios:disable-push` takes it off by hand.
 
-**Siri and Shortcuts.** *"New note in Reconnotes"*, *"Record a Reconnotes voice note"* and
-*"Scan into Reconnotes"* work with Siri, Spotlight, the Action button and the Shortcuts app with no
-setup. The links `reconnotes://new?text=…`, `reconnotes://record` and `reconnotes://scan` also work
+**Siri and Shortcuts.** *"New note in Nodaro"*, *"Record a Nodaro voice note"* and
+*"Scan into Nodaro"* work with Siri, Spotlight, the Action button and the Shortcuts app with no
+setup. The links `nodaro://new?text=…`, `nodaro://record` and `nodaro://scan` also work
 from anywhere.
 (By hand instead: *File › New › Target › Share Extension* named **ShareExtension**, run
 `sh apps/web/ios/App/ShareExtension-src/install.sh`, and add the App Group to both targets.)
 
-Shared things land in a new note the next time you open Reconnotes. App Groups need a paid
-Apple developer account; with a free Apple ID, use *Open in Reconnotes* instead.
+Shared things land in a new note the next time you open Nodaro. App Groups need a paid
+Apple developer account; with a free Apple ID, use *Open in Nodaro* instead.
 
 **No Mac?** Serve the web app from your server, open it in Safari on the iPad, and use
 *Share › Add to Home Screen*. It works offline and supports Apple Pencil pressure, but Pencil

@@ -12,7 +12,7 @@ import {
   noteDocName,
   readNote,
   DRAWING_WIDTH,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 
@@ -534,7 +534,7 @@ export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: nu
   const when = new Date(updatedAt || Date.now()).toUTCString()
   return pageShell(
     title,
-    `${opts.top ?? ''}<div class="meta">Shared from Reconnotes · updated ${esc(when)}</div>${
+    `${opts.top ?? ''}<div class="meta">Shared from Nodaro · updated ${esc(when)}</div>${
       opts.cookHref ? `<a class="cook-link" href="${esc(opts.cookHref)}">🍳 Cook mode</a>` : ''
     }<div class="note">${body}</div><footer>Read-only copy. It shows the note as it is now.</footer>`,
   )

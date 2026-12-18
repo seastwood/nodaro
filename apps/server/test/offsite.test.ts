@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { runBackup } from '../src/backup'
@@ -31,8 +31,8 @@ beforeAll(async () => {
     res.end(req.headers.authorization?.includes('Credential=GOODKEY/') ? '' : '<Error><Code>InvalidAccessKeyId</Code><Message>The key is not valid.</Message></Error>')
   })
   await new Promise<void>((r) => fakeS3.listen(0, '127.0.0.1', () => r()))
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-offsite-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-offsite-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id: 'noteoffsite000001', title: 'Plans' }))
@@ -84,7 +84,7 @@ describe('offsite backups', () => {
     fs.mkdirSync(out)
     await api('PUT', '/api/offsite', { kind: 'folder', folder: out, keep: 2 })
     const first = path.basename(await runBackup(app.config, app.store, app.sync, { waitOffsite: true }))
-    expect(fs.existsSync(path.join(out, first, 'reconnotes.db'))).toBe(true)
+    expect(fs.existsSync(path.join(out, first, 'nodaro.db'))).toBe(true)
     expect(readZip(fs.readFileSync(path.join(out, first, 'markdown.zip'))).map((e) => e.name)).toContain('Plans.md')
     expect(fs.readFileSync(path.join(out, 'blobs', 'blob0000000000aa'), 'utf8')).toBe('picture bytes')
     const status = (await api('GET', '/api/offsite')).status
@@ -108,8 +108,8 @@ describe('offsite backups', () => {
     expect(view.passphrase).toBe('') // never sent back
     expect(view.hasPassphrase).toBe(true)
     const stamp = path.basename(await runBackup(app.config, app.store, app.sync, { waitOffsite: true }))
-    expect(fs.existsSync(path.join(out, stamp, 'reconnotes.db'))).toBe(false)
-    expect(fs.existsSync(path.join(out, stamp, 'reconnotes.db.enc'))).toBe(true)
+    expect(fs.existsSync(path.join(out, stamp, 'nodaro.db'))).toBe(false)
+    expect(fs.existsSync(path.join(out, stamp, 'nodaro.db.enc'))).toBe(true)
     expect(fs.existsSync(path.join(out, 'blobs', 'blob0000000000aa.enc'))).toBe(true)
     expect(decryptPath(out, 'correct horse')).toBeGreaterThanOrEqual(3)
     expect(fs.readFileSync(path.join(out, 'blobs', 'blob0000000000aa'), 'utf8')).toBe('picture bytes')
@@ -129,7 +129,7 @@ describe('offsite backups', () => {
     expect(r.message).toMatch(/Copied/)
     expect(r.ok).toBe(true)
     const urls = puts.filter((p) => p.method === 'PUT').map((p) => p.url)
-    expect(urls.some((u) => /^\/notes\/home\/\d{4}-[^/]+\/reconnotes\.db$/.test(u))).toBe(true)
+    expect(urls.some((u) => /^\/notes\/home\/\d{4}-[^/]+\/nodaro\.db$/.test(u))).toBe(true)
     expect(urls).toContain('/notes/home/blobs/blob0000000000aa')
     expect(puts[0].auth).toMatch(/^AWS4-HMAC-SHA256 Credential=GOODKEY\/\d{8}\/auto\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/)
   })

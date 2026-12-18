@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 
@@ -14,8 +14,8 @@ let base: string
 let dir: string
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-check-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-check-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
 })
@@ -52,7 +52,7 @@ describe('checking a backup restores', () => {
   })
   it('finds a damaged one', async () => {
     const { backups } = await api('GET', '/api/backups')
-    const db = path.join(app.config.backupDir, backups[0], 'reconnotes.db')
+    const db = path.join(app.config.backupDir, backups[0], 'nodaro.db')
     const bytes = fs.readFileSync(db)
     bytes.fill(0x41, 2000, bytes.length)
     fs.writeFileSync(db, bytes)

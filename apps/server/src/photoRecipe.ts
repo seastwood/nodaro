@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import fs from 'node:fs'
-import { WORKSPACE_DOC, createNote, extractNote, getContent, newId, noteDocName, updateNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, extractNote, getContent, newId, noteDocName, updateNote } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Ai } from './ai'

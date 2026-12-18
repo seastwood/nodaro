@@ -6,13 +6,13 @@ import { applyConnectData } from './connectLink'
  * Quick capture links
  * ===================
  *
- *   reconnotes://new[?text=…]  a new note (with that text)
- *   reconnotes://record        a new note, recording straight away
- *   reconnotes://scan          a new note, scanning straight away
- *   reconnotes://open?note=ID[&find=…]  open a note (at that text)
- *   reconnotes://search?q=…    search
- *   reconnotes://chat?thread=ID[&note=ID|&folder=ID]  a chat at a conversation (an answer)
- *   reconnotes://connect?data= connect to a server (setup link)
+ *   nodaro://new[?text=…]  a new note (with that text)
+ *   nodaro://record        a new note, recording straight away
+ *   nodaro://scan          a new note, scanning straight away
+ *   nodaro://open?note=ID[&find=…]  open a note (at that text)
+ *   nodaro://search?q=…    search
+ *   nodaro://chat?thread=ID[&note=ID|&folder=ID]  a chat at a conversation (an answer)
+ *   nodaro://connect?data= connect to a server (setup link)
  *
  * They come from the Home Screen / Lock Screen widget and Siri / Shortcuts
  * in the iOS app, and as #new, #record, #scan from the web app's own
@@ -56,8 +56,8 @@ export function parseLink(raw: string): LinkAction | 'connected' | null {
   } catch {
     return null
   }
-  if (url.protocol !== 'reconnotes:') return null
-  // reconnotes://new → host "new"; reconnotes:new → pathname "new"
+  if (url.protocol !== 'nodaro:' && url.protocol !== 'reconnotes:') return null // (links made before the rename too)
+  // nodaro://new → host "new"; nodaro:new → pathname "new"
   const what = (url.host || url.pathname.replace(/^\/+/, '')).toLowerCase()
   const p = url.searchParams
   switch (what) {
@@ -103,12 +103,12 @@ export function startAppLinks(handle: (a: LinkAction) => void) {
     const note = /^#note=([a-z0-9]{8,64})(?:&find=([^&]*))?$/.exec(location.hash)
     if (!m && !note) return
     history.replaceState(null, '', location.pathname + location.search)
-    run(note ? `reconnotes://open?note=${note[1]}${note[2] ? `&find=${note[2]}` : ''}` : `reconnotes://${m![1]}`)
+    run(note ? `nodaro://open?note=${note[1]}${note[2] ? `&find=${note[2]}` : ''}` : `nodaro://${m![1]}`)
   }
   fromHash()
   window.addEventListener('hashchange', fromHash)
   if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('AppLinks')) return
   const take = () => void AppLinks.take().then(({ urls }) => urls.forEach(run)).catch(() => undefined)
   take()
-  window.addEventListener('reconnotes:app-link', take)
+  window.addEventListener('nodaro:app-link', take)
 }

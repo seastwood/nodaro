@@ -1,4 +1,4 @@
-import { linesOnTheirSide, uprightTurns } from '@reconnotes/core'
+import { linesOnTheirSide, uprightTurns } from '@nodaro/core'
 import { linesToText, recognizeImageOnDevice, recognizeLinesOnDevice, useDeviceOcr } from './deviceOcr'
 
 /**

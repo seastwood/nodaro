@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { createNote, getNotes, noteDocName, readNote, updateNote } from '@reconnotes/core'
+import { createNote, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
 import { sync } from './sync'
 
 /**

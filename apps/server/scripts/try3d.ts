@@ -6,7 +6,7 @@
  *   npx tsx scripts/try3d.ts --ollama http://192.168.1.202:11434 --model qwen3:8b-ctx32k \
  *     [--runs 3] [--log /tmp/try3d.txt] "a stylish curvy chair" "a phone stand"
  *
- * Sculta: RECON_SCULTA if set, else the one Reconnotes installs (in --data, default /tmp/try3d).
+ * Sculta: NODARO_SCULTA if set, else the one Nodaro installs (in --data, default /tmp/try3d).
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'

@@ -5,7 +5,7 @@ Each device connects with the server's address and a key. Notes are kept on the 
 ## The first device
 
 1. Open the app: the iPhone / iPad app, or `http://<server address>:8787` in a browser.
-2. In **Settings**, enter the server address (`http://<server address>:8787`, or the `https://` address once you've set up HTTPS) and the `RECON_TOKEN` from `/etc/reconnotes.env`.
+2. In **Settings**, enter the server address (`http://<server address>:8787`, or the `https://` address once you've set up HTTPS) and the `NODARO_TOKEN` from `/etc/nodaro.env`.
 3. Tap **Save & connect**. The cloud icon in the sidebar turns green.
 
 ## More devices: a key each

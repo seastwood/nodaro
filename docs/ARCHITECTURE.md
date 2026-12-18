@@ -42,7 +42,7 @@ server:  Hocuspocus ── onLoadDocument / onStoreDocument ── SQLite (docum
   side is missing.
 - Notes that aren't open are synced in the background (on connect and every 10 minutes, four at a
   time), so every note is available offline on every device.
-- Authentication is one shared token (`RECON_TOKEN`), checked for every document on the socket
+- Authentication is one shared token (`NODARO_TOKEN`), checked for every document on the socket
   and for every HTTP request.
 - The server stores the full merged Yjs state per document in SQLite. Storing is debounced
   (1.5–10 s).
@@ -63,7 +63,7 @@ last action, typed or drawn, and never another device's edits. Each stroke is it
   *Draw with finger* is enabled). A non-passive `touchstart` handler stops the Pencil from
   scrolling the page on iOS.
 - Pencil side-button gestures arrive from the native shell (`UIPencilInteraction`) as a
-  `reconnotes:pencil` DOM event.
+  `nodaro:pencil` DOM event.
 
 ## Attachments
 
@@ -94,13 +94,13 @@ the server (perfect-freehand → SVG → PNG via resvg), cropped to the ink. Wit
 first transcribes each drawing with the OCR model, then gives the text model plain text in
 reading order.
 
-Automatic handwriting recognition is debounced per drawing (`RECON_HANDWRITING_DEBOUNCE_MS`) and
+Automatic handwriting recognition is debounced per drawing (`NODARO_HANDWRITING_DEBOUNCE_MS`) and
 skipped when the set of strokes hasn't changed since the last run (tracked by hash in
 `drawing_ocr`). AI jobs run one at a time.
 
 ## Backups
 
-`runBackup` writes `backups/<timestamp>/reconnotes.db` (SQLite online backup) and
+`runBackup` writes `backups/<timestamp>/nodaro.db` (SQLite online backup) and
 `markdown/…` (every note exported in its folder structure). Attachments are hard-linked or copied
-into a shared `backups/blobs/` once. The newest `RECON_BACKUP_KEEP` snapshots are kept. To
-restore, stop the server and copy `reconnotes.db` (and `blobs/`) back into the data directory.
+into a shared `backups/blobs/` once. The newest `NODARO_BACKUP_KEEP` snapshots are kept. To
+restore, stop the server and copy `nodaro.db` (and `blobs/`) back into the data directory.

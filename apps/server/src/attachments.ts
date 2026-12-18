@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { WORKSPACE_DOC, noteGroup, attendeeNames, encodeWordTimes, encodeSpeakers, noteDocName, noteToMarkdown, parseSpeakers, type SpeakerSegment } from '@reconnotes/core'
+import { WORKSPACE_DOC, noteGroup, attendeeNames, encodeWordTimes, encodeSpeakers, noteDocName, noteToMarkdown, parseSpeakers, type SpeakerSegment } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store, AttachmentRow } from './store'
 import type { SyncEngine } from './sync'

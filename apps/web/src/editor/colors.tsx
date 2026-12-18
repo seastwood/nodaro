@@ -28,7 +28,7 @@ export const HIGHLIGHTS = [
 export const textColor = (key: string) => `var(--tc-${key})`
 export const highlightColor = (key: string) => `var(--hl-${key})`
 
-const LAST = 'reconnotes.highlighter'
+const LAST = 'nodaro.highlighter'
 /** the highlighter's colour: the one used last */
 export const lastHighlight = () => safeLocalGet<string>(LAST, 'yellow')
 

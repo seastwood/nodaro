@@ -13,7 +13,7 @@ export interface Maker {
   model: string
 }
 
-const MAKER_KEY = 'reconnotes.model3d.maker'
+const MAKER_KEY = 'nodaro.model3d.maker'
 /** The one picked last: a new model starts with it. */
 export function lastMaker(): string {
   try {

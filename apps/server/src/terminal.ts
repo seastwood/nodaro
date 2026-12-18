@@ -15,11 +15,11 @@ import { sshProblem, type SshTarget } from './userSsh'
  * ====================================
  *
  * Settings › Sync › Terminal opens a shell on the server – to run `claude`,
- * `reconnotes-update` or anything else – from any device signed in to it.
+ * `nodaro-update` or anything else – from any device signed in to it.
  * A shell is the whole machine, so it is guarded more than anything else:
  *
- *   - Off unless switched on in the server's configuration (RECON_TERMINAL),
- *     set up on the server itself by `reconnotes-server terminal-setup <user>`.
+ *   - Off unless switched on in the server's configuration (NODARO_TERMINAL),
+ *     set up on the server itself by `nodaro-server terminal-setup <user>`.
  *     Nothing in the app can switch it on.
  *   - A password of its own, asked each time, on top of the device's key.
  *     Five wrong tries lock it for 15 minutes.
@@ -29,7 +29,7 @@ import { sshProblem, type SshTarget } from './userSsh'
  *     the server logs in to this machine over SSH with a key that works only
  *     from the machine itself, and checks the machine's host key. So the
  *     shell is a real login (sudo, your home folder, `claude`), while the
- *     Reconnotes service itself stays locked down.
+ *     Nodaro service itself stays locked down.
  *   - Every session is logged: which device, from where, when, how long.
  *
  * The app asks for a ticket with the password (POST /api/terminal/open),
@@ -214,8 +214,8 @@ export class Terminal {
   }
 
   private checkPasswordFor(req: http.IncomingMessage, caller: Caller | undefined, password: string): { device: string; ip: string } {
-    if (!this.config.terminal) throw new TerminalError(403, 'The terminal is switched off on the server (RECON_TERMINAL).')
-    if (!this.ready()) throw new TerminalError(409, 'The terminal isn’t set up yet: on the server run sudo reconnotes-server terminal-setup <user>.')
+    if (!this.config.terminal) throw new TerminalError(403, 'The terminal is switched off on the server (NODARO_TERMINAL).')
+    if (!this.ready()) throw new TerminalError(409, 'The terminal isn’t set up yet: on the server run sudo nodaro-server terminal-setup <user>.')
     if (!isSecure(req)) throw new TerminalError(403, 'The terminal opens only over HTTPS. Connect to the server with https:// (Settings › Sync).')
     const now = Date.now()
     if (this.lockedUntil > now) throw new TerminalError(429, `Too many wrong passwords: try again after ${new Date(this.lockedUntil).toLocaleTimeString()}.`)

@@ -2,7 +2,7 @@
 # Takes the Push Notifications capability off the app again – needed when
 # signing with a free (Personal Team) Apple account, which can't use push.
 #
-# Run on the Mac:  npm run ios:disable-push -w @reconnotes/web
+# Run on the Mac:  npm run ios:disable-push -w @nodaro/web
 # (By hand instead: Xcode › App target › Signing & Capabilities › Push Notifications › ✕.)
 begin
   require 'xcodeproj'

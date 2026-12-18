@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, noteDocName, noteToMarkdown } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, noteDocName, noteToMarkdown } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { tidyNote } from '../src/tidy'
@@ -34,8 +34,8 @@ beforeAll(async () => {
     res.end(JSON.stringify({ choices: [{ message: { content: reply } }] }))
   })
   await new Promise<void>((r) => llm.listen(0, '127.0.0.1', () => r()))
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-tidy-'))
-  app = createApp(loadConfig({ RECON_TOKEN: 'test-token-0123456789abcdef', RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-tidy-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: 'test-token-0123456789abcdef', NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   app.ai.agents.save({ name: 'Gen', kind: 'openai', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}/v1`, model: 'gen', vision: false })
 })
 

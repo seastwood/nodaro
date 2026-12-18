@@ -11,7 +11,7 @@ describe('keeping Sculta up to date', () => {
   let oldPath: string | undefined
   let latest = '1.0.0'
   beforeAll(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-sculta-'))
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-sculta-'))
     const bin = path.join(dir, 'bin')
     fs.mkdirSync(bin)
     fs.writeFileSync(

@@ -1,10 +1,10 @@
 #!/usr/bin/env ruby
-# Adds the "Share → Reconnotes" extension to the Xcode project:
-#   - a ShareExtension target with Reconnotes' code (ios/App/ShareExtension-src)
+# Adds the "Share → Nodaro" extension to the Xcode project:
+#   - a ShareExtension target with Nodaro' code (ios/App/ShareExtension-src)
 #   - embedded in the app, built with it, signed with the app's team
 #   - the App Group both need to hand shared items to the app
 #
-# Run on the Mac (once):  npm run ios:add-share-extension -w @reconnotes/web
+# Run on the Mac (once):  npm run ios:add-share-extension -w @nodaro/web
 # Needs the xcodeproj gem: gem install --user-install xcodeproj  (or: sudo gem install xcodeproj)
 # Safe to run again: it updates the existing target instead of adding another.
 require 'fileutils'
@@ -17,12 +17,12 @@ end
 IOS = File.expand_path('../App', __dir__)
 PROJECT = File.join(IOS, 'App.xcodeproj')
 NAME = 'ShareExtension'
-GROUP_ID = 'group.com.reconnotes.app'
+GROUP_ID = 'group.com.nodaro.app'
 
 project = Xcodeproj::Project.open(PROJECT)
 app = project.targets.find { |t| t.name == 'App' } or abort 'No "App" target in the Xcode project'
 app_settings = app.build_configurations.first.build_settings
-bundle_id = app_settings['PRODUCT_BUNDLE_IDENTIFIER'] || 'com.reconnotes.app'
+bundle_id = app_settings['PRODUCT_BUNDLE_IDENTIFIER'] || 'com.nodaro.app'
 # TEAM=ABCDE12345 sets the signing team (on the app too), e.g. after resetting the Xcode project
 team = ENV['TEAM'] || app.build_configurations.map { |c| c.build_settings['DEVELOPMENT_TEAM'] }.compact.first
 app.build_configurations.each { |c| c.build_settings['DEVELOPMENT_TEAM'] = team } if ENV['TEAM']
@@ -73,7 +73,7 @@ ext.build_configurations.each do |config|
   s['PRODUCT_BUNDLE_IDENTIFIER'] = "#{bundle_id}.#{NAME}"
   s['INFOPLIST_FILE'] = "#{NAME}/Info.plist"
   s['GENERATE_INFOPLIST_FILE'] = 'YES'
-  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Reconnotes'
+  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Nodaro'
   s['CODE_SIGN_ENTITLEMENTS'] = "#{NAME}/#{NAME}.entitlements"
   s['CODE_SIGN_STYLE'] = 'Automatic'
   s['DEVELOPMENT_TEAM'] = team if team
@@ -91,4 +91,4 @@ app.build_configurations.each { |c| c.build_settings['CODE_SIGN_ENTITLEMENTS'] |
 project.save
 puts "Share extension ready (#{bundle_id}.#{NAME}, App Group #{GROUP_ID})."
 puts team ? "Signed with team #{team}." : 'Open Xcode and pick your team for the ShareExtension target (Signing & Capabilities).'
-puts 'App Groups need a paid Apple developer account; with a free Apple ID use "Open in Reconnotes" instead.'
+puts 'App Groups need a paid Apple developer account; with a free Apple ID use "Open in Nodaro" instead.'

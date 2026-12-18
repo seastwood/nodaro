@@ -50,8 +50,8 @@ beforeAll(async () => {
   })
   await new Promise<void>((r) => wyoming.listen(0, '127.0.0.1', () => r()))
   wyomingUri = `tcp://127.0.0.1:${(wyoming.address() as AddressInfo).port}`
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-wyoming-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-wyoming-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
 })

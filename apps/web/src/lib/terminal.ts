@@ -1,10 +1,10 @@
 import { Store } from './store'
 
 /** Open the terminal on the server from anywhere (Settings, the command list): App.tsx listens. */
-export const openTerminal = () => window.dispatchEvent(new Event('reconnotes:terminal'))
+export const openTerminal = () => window.dispatchEvent(new Event('nodaro:terminal'))
 
 /** Open the workspace (projects: code, terminals and notes) from anywhere: App.tsx listens. */
-export const openWorkspace = () => window.dispatchEvent(new Event('reconnotes:workspace'))
+export const openWorkspace = () => window.dispatchEvent(new Event('nodaro:workspace'))
 
 /** A to-do an AI is working on, to watch in the workspace: the agent key that claimed it (aiKey) and its name. */
 export interface WatchRequest {
@@ -21,7 +21,7 @@ export function watchAiWork(w: WatchRequest) {
   pendingWatch = w
   openWorkspace()
   // already open (or hidden): it takes the request now; just mounted: it takes it when it starts
-  window.dispatchEvent(new Event('reconnotes:watch-ai'))
+  window.dispatchEvent(new Event('nodaro:watch-ai'))
 }
 /** Open the workspace on a running automation's terminal. */
 export function watchAutomation(a: { name: string; projectId: string }) {
@@ -34,7 +34,7 @@ export function takeWatch(): WatchRequest | null {
   return w
 }
 
-const HIDE = 'reconnotes.hideWorkspace'
+const HIDE = 'nodaro.hideWorkspace'
 const read = () => {
   try {
     return localStorage.getItem(HIDE) === '1'

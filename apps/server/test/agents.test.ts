@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { getStrokes, noteDocName } from '@reconnotes/core'
+import { getStrokes, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 
@@ -39,8 +39,8 @@ beforeAll(async () => {
   deadUrl = `http://127.0.0.1:${(tmp.address() as AddressInfo).port}`
   tmp.close()
 
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-agents-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-agents-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
 })

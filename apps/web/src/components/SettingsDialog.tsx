@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { PromptsSection } from './PromptsSection'
-import { settings, useSettings, type PencilInTextMode, type Theme } from '../lib/settings'
+import { DARK_THEMES, settings, useSettings, type DarkTheme, type PencilInTextMode, type Theme } from '../lib/settings'
 import { serverInfo } from '../lib/ai'
 import { AiAgentsSection } from './AiAgentsSection'
 import { TestBenchSection } from './AiHealth'
@@ -25,7 +25,7 @@ import { SETTINGS_TABS, type SettingsTab } from './settingsTabs'
 
 export { SETTINGS_TABS, type SettingsTab } from './settingsTabs'
 
-const LAST_TAB = 'reconnotes.settingsTab'
+const LAST_TAB = 'nodaro.settingsTab'
 
 function lastTab(): SettingsTab {
   try {
@@ -99,6 +99,17 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                   <option value="dark">Dark</option>
                 </select>
               </label>
+              <label>
+                Dark theme
+                <select value={s.darkTheme ?? 'recon'} onChange={(e) => settings.set({ darkTheme: e.target.value as DarkTheme })}>
+                  {DARK_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {s.theme === 'light' && <p className="hint">Used when the app is dark: choose Dark or Match system above.</p>}
             </section>
 
             <section>
@@ -325,7 +336,7 @@ function ConnectFirst({ what, onGo }: { what: string; onGo: () => void }) {
   return (
     <div className="setup-problem">
       <strong>Connect your server first</strong>
-      <div>{what}. Enter its address and access token (RECON_TOKEN in /etc/reconnotes.env) under Sync &amp; devices.</div>
+      <div>{what}. Enter its address and access token (NODARO_TOKEN in /etc/nodaro.env) under Sync &amp; devices.</div>
       <button onClick={onGo}>Go to Sync &amp; devices</button>
     </div>
   )
@@ -352,7 +363,7 @@ function SyncServerSection() {
           .filter(([, v]) => v)
           .map(([k]) => k)
         setStatus(
-          `✅ Connected to Reconnotes ${info.version}. AI: ${ai.length ? ai.join(', ') : 'off'}. Audio transcription: ${info.transcription ? 'on' : 'off'}.` +
+          `✅ Connected to Nodaro ${info.version}. AI: ${ai.length ? ai.join(', ') : 'off'}. Audio transcription: ${info.transcription ? 'on' : 'off'}.` +
             (unsaved ? ' Press “Save & connect” to start using it.' : ''),
         )
       }
@@ -367,7 +378,7 @@ function SyncServerSection() {
     <section>
       <h3>Sync server</h3>
       <p className="hint">
-        Notes always work offline. Connect your self-hosted Reconnotes server to sync between devices, back up, search attachments and use AI. Leave empty to
+        Notes always work offline. Connect your self-hosted Nodaro server to sync between devices, back up, search attachments and use AI. Leave empty to
         keep everything on this device.
       </p>
       <label>
@@ -376,7 +387,7 @@ function SyncServerSection() {
       </label>
       <label>
         Access token
-        <input value={token} type="password" placeholder="RECON_TOKEN from the server" onChange={(e) => setToken(e.target.value.trim())} />
+        <input value={token} type="password" placeholder="NODARO_TOKEN from the server" onChange={(e) => setToken(e.target.value.trim())} />
       </label>
       <div className="row">
         <button onClick={test} disabled={!url || testing}>

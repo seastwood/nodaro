@@ -11,7 +11,7 @@
  *    usual). A model that can't call tools is never asked: the word rules stand.
  * Questions skip step 3, so they cost no extra request.
  */
-import { FROM_NOTES, WORKSPACE_DOC, chatCommand, folderRules, getContent, listFolders, noteDocName, noteReadOnly, readsLikeRequest } from '@reconnotes/core'
+import { FROM_NOTES, WORKSPACE_DOC, chatCommand, folderRules, getContent, listFolders, noteDocName, noteReadOnly, readsLikeRequest } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { ToolSpec } from './agents'
 import type { Jobs } from './jobs'

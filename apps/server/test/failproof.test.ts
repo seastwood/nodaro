@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, getStrokes, noteDocName } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, getStrokes, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { readingScore } from '../src/bench'
@@ -44,8 +44,8 @@ beforeAll(async () => {
   })
   await new Promise<void>((r) => fake.listen(0, '127.0.0.1', () => r()))
   url = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-failproof-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-failproof-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   readerId = app.ai.agents.save({ name: 'Reader', kind: 'ollama', baseUrl: url, model: 'reader' }).id

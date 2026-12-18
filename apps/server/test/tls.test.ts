@@ -16,8 +16,8 @@ let app: App
 let ca: Buffer
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-tls-'))
-  const config = loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-tls-'))
+  const config = loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' })
   setupHttps(config, ['10.8.0.1', '127.0.0.1', 'notes.home'])
   ca = fs.readFileSync(path.join(dir, 'tls', 'ca.crt'))
   app = createApp(config, { backups: false })

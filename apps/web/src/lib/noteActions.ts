@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { emptyTrash, getContent, getFolders, getNotes, listFolders, noteDocName, readNote, moveNote, restoreFolder, trashFolder, updateNote } from '@reconnotes/core'
+import { emptyTrash, getContent, getFolders, getNotes, listFolders, noteDocName, readNote, moveNote, restoreFolder, trashFolder, updateNote } from '@nodaro/core'
 import { workspaceDoc } from './workspace'
 import { sync } from './sync'
 import { showToast } from './toast'

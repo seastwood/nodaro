@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Update a Reconnotes server installed from git (Install the server.md, option A):
+# Update a Nodaro server installed from git (Install the server.md, option A):
 # get the newest code of `main`, build it, restart the service and check it came back.
 #
-#   sudo reconnotes-update          # once this script has run once
-#   sudo bash /opt/reconnotes/scripts/update.sh
+#   sudo nodaro-update          # once this script has run once
+#   sudo bash /opt/nodaro/scripts/update.sh
 #
-# Your notes (RECON_DATA_DIR, /var/lib/reconnotes) are never touched.
+# Your notes (NODARO_DATA_DIR, /var/lib/nodaro) are never touched.
 # The whole script is read before it runs, so pulling a new copy of it is safe.
 
 main() {
@@ -62,10 +62,17 @@ main() {
     npm ci --no-audit --no-fund
     npm run build
 
-    if command -v systemctl >/dev/null && systemctl cat reconnotes >/dev/null 2>&1; then
+    # a server installed before the rename runs as the "reconnotes" service, with /etc/reconnotes.env
+    local svc="" envfile=/etc/nodaro.env
+    if command -v systemctl >/dev/null; then
+      if systemctl cat nodaro >/dev/null 2>&1; then svc=nodaro
+      elif systemctl cat reconnotes >/dev/null 2>&1; then svc=reconnotes; envfile=/etc/reconnotes.env
+      fi
+    fi
+    if [ -n "$svc" ]; then
       say "Restarting…"
-      systemctl restart reconnotes
-      port="$(sed -n 's/^RECON_PORT=//p' /etc/reconnotes.env 2>/dev/null | tail -1)"
+      systemctl restart "$svc"
+      port="$(sed -n 's/^\(NODARO\|RECON\)_PORT=//p' "$envfile" 2>/dev/null | tail -1)"
       port="${port:-8787}"
       for i in $(seq 1 30); do
         if curl -fsS "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then break; fi
@@ -75,22 +82,29 @@ main() {
         echo "Running again on port $port."
       else
         echo "It didn't answer on port $port after 30 seconds. Its log:" >&2
-        journalctl -u reconnotes -n 30 --no-pager >&2 || true
+        journalctl -u "$svc" -n 30 --no-pager >&2 || true
         exit 1
       fi
     else
-      say "Built. Restart the server yourself – there's no 'reconnotes' systemd service here."
+      say "Built. Restart the server yourself – there's no 'nodaro' systemd service here."
     fi
   fi
 
   # the short commands for next time: this update, and the server's own (terminal-setup, https-setup, backup…)
   if [ "$(id -u)" -eq 0 ] && [ -d /usr/local/bin ]; then
-    ln -sf "$dir/scripts/update.sh" /usr/local/bin/reconnotes-update
-    printf '#!/bin/sh\nexec node %s/apps/server/dist/index.js "$@"\n' "$dir" > /usr/local/bin/reconnotes-server
-    chmod 755 /usr/local/bin/reconnotes-server
+    ln -sf "$dir/scripts/update.sh" /usr/local/bin/nodaro-update
+    printf '#!/bin/sh\nexec node %s/apps/server/dist/index.js "$@"\n' "$dir" > /usr/local/bin/nodaro-server
+    chmod 755 /usr/local/bin/nodaro-server
+    # the old command names (before the app was renamed) keep working
+    [ -L /usr/local/bin/reconnotes-update ] && ln -sf "$dir/scripts/update.sh" /usr/local/bin/reconnotes-update || true
+    [ -e /usr/local/bin/reconnotes-server ] && ln -sf /usr/local/bin/nodaro-server /usr/local/bin/reconnotes-server || true
   fi
-  say "Reconnotes runs $(git log -1 --format='%h – %s (%cd)' --date=short)"
-  echo "Next time: sudo reconnotes-update. Reload the app on your devices to get the new version."
+  say "Nodaro runs $(git log -1 --format='%h – %s (%cd)' --date=short)"
+  echo "Next time: sudo nodaro-update. Reload the app on your devices to get the new version."
+  if [ -d /opt/reconnotes ] || systemctl cat reconnotes >/dev/null 2>&1; then
+    say "This server still uses the app's old name (Reconnotes) for its folders and service. It works as it is."
+    echo "To move it to the Nodaro names once (notes and settings kept): sudo bash $dir/scripts/migrate-to-nodaro.sh"
+  fi
 }
 
 main "$@"

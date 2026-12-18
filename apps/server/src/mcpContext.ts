@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { effectiveFolderId, getContent, noteDocName, noteToMarkdown, plainOf, type FolderData, type NoteData } from '@reconnotes/core'
+import { effectiveFolderId, getContent, noteDocName, noteToMarkdown, plainOf, type FolderData, type NoteData } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**

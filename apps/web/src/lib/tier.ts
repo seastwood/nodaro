@@ -5,7 +5,7 @@ import type { Settings } from './settings'
  * The three ways to keep your notes, from least to most set-up:
  * - device: on this device only (back up by hand: Export everything)
  * - icloud: the iPhone/iPad app backs them up to iCloud Drive by itself (tier 1, icloudBackup.ts; sync, tier 2, not built yet)
- * - server: your own Reconnotes server (sync, backups, sharing, AI, the Workspace)
+ * - server: your own Nodaro server (sync, backups, sharing, AI, the Workspace)
  */
 export type Tier = 'device' | 'icloud' | 'server'
 

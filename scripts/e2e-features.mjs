@@ -18,9 +18,9 @@ import { fileURLToPath } from 'node:url'
  *   npm run build && npm run e2e:features [screenshot-dir]
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SHOTS = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-shots-'))
+const SHOTS = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-shots-'))
 fs.mkdirSync(SHOTS, { recursive: true })
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-e2e-features-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-e2e-features-'))
 const TOKEN = 'e2e-token-0123456789abcdef'
 const PORT = 8821
 const AI_PORT = 8829
@@ -50,7 +50,7 @@ const ai = http
 
 const startServer = () =>
   spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
-    env: { ...process.env, RECON_TOKEN: TOKEN, RECON_DATA_DIR: DATA, RECON_PORT: String(PORT), RECON_HTTPS_PORT: String(PORT + 1), RECON_WEB_DIR: path.join(ROOT, 'apps/web/dist'), RECON_BACKUP_INTERVAL_HOURS: '0' },
+    env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_HTTPS_PORT: String(PORT + 1), NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
     stdio: 'inherit',
   })
 let server = startServer()
@@ -72,9 +72,9 @@ try {
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(e.message))
   await p.addInitScript(([port, token]) => {
-    localStorage.setItem('reconnotes.tourSeen', '1')
-    localStorage.setItem('reconnotes.workspaceShown', JSON.stringify({ v: false })) // not docked over the notes being tested
-    localStorage.setItem('reconnotes.settings', JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, token }))
+    localStorage.setItem('nodaro.tourSeen', '1')
+    localStorage.setItem('nodaro.workspaceShown', JSON.stringify({ v: false })) // not docked over the notes being tested
+    localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, token }))
   }, [PORT, TOKEN])
   await p.goto(`http://127.0.0.1:${PORT}/`)
   await p.waitForSelector('.sync-online', { timeout: 10000 })
@@ -158,7 +158,7 @@ try {
   await p.screenshot({ path: `${SHOTS}/f3-week.png` })
 
   // ---- Undo after deleting a folder
-  const folder = p.locator('.folder-row', { hasText: 'Reconnotes Setup' })
+  const folder = p.locator('.folder-row', { hasText: 'Nodaro Setup' })
   await folder.hover()
   await folder.locator('.row-menu').click()
   await p.locator('.menu button.danger').last().click()

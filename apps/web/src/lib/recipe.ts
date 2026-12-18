@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import * as Y from 'yjs'
-import { getContent, getNotes, noteDocName, readNote } from '@reconnotes/core'
+import { getContent, getNotes, noteDocName, readNote } from '@nodaro/core'
 import { noteFromMarkdown } from './markdownNotes'
 import { sync } from './sync'
 import { workspaceDoc } from './workspace'

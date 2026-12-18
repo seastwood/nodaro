@@ -77,7 +77,7 @@ export class Apns {
     return {
       keyId: c.keyId ?? '',
       teamId: c.teamId ?? '',
-      bundleId: c.bundleId ?? 'com.reconnotes.app',
+      bundleId: c.bundleId ?? 'com.nodaro.app',
       hasKey: Boolean(c.key),
       ready: Boolean(this.config()),
       devices: this.devices().map((d) => ({ name: d.name, createdAt: d.createdAt, mine: deviceId !== undefined && d.deviceId === deviceId })),
@@ -99,7 +99,7 @@ export class Apns {
     this.store.setSetting(KEY, {
       keyId: clean(patch.keyId, cur.keyId).toUpperCase(),
       teamId: clean(patch.teamId, cur.teamId).toUpperCase(),
-      bundleId: clean(patch.bundleId, cur.bundleId) || 'com.reconnotes.app',
+      bundleId: clean(patch.bundleId, cur.bundleId) || 'com.nodaro.app',
       key: patch.key === '-' ? '' : key || cur.key || '',
     })
     this.jwt = null

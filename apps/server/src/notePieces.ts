@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent, getTranscripts } from '@reconnotes/core'
+import { getContent, getTranscripts } from '@nodaro/core'
 import type { Store } from './store'
 
 /**

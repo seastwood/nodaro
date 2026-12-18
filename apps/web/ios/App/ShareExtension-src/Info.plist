@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Reconnotes</string>
-	<key>ReconAppGroup</key>
-	<string>group.com.reconnotes.app</string>
+	<string>Nodaro</string>
+	<key>NodaroAppGroup</key>
+	<string>group.com.nodaro.app</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

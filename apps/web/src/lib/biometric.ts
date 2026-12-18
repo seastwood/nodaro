@@ -34,7 +34,7 @@ export function biometricName(): Promise<string | null> {
 }
 
 // which folders have a password saved here (so we only ask Face ID for those)
-const LIST = 'reconnotes.biometricFolders'
+const LIST = 'nodaro.biometricFolders'
 const saved = (): Set<string> => {
   try {
     return new Set(JSON.parse(localStorage.getItem(LIST) ?? '[]') as string[])

@@ -8,12 +8,12 @@ const errs = []
 p.on('pageerror', (e) => errs.push(e.message))
 const S = 'http://127.0.0.1:8834'
 let machines = [{ id: 'm1', name: 'MacBook', host: '192.168.1.203', port: 22, user: 'seth', fingerprint: null, tunnelPort: 47787, status: { online: null, error: null, tunnel: false, tunnelError: null, at: null } }]
-const pub = { line: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyExampleKeyExampleKeyExampleKeyEx reconnotes-workspace', command: "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyExampleKeyExampleKeyExampleKeyEx reconnotes-workspace' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys" }
+const pub = { line: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyExampleKeyExampleKeyExampleKeyEx nodaro-workspace', command: "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyExampleKeyExampleKeyExampleKeyEx nodaro-workspace' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys" }
 await p.route(`${S}/**`, async (r) => {
   const u = new URL(r.request().url()); const m = r.request().method()
   const j = (o) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) })
   if (u.pathname === '/api/workspace/check') return j({ docker: false, enabled: true, ready: true, user: 'seth', secure: true, sshError: null, tools: { tmux: true, git: true, claude: true, gh: true, ghSignedIn: true } })
-  if (u.pathname === '/api/projects') return j({ projects: [{ id: 'p1', name: 'reconnotes', dir: '/home/seth/projects/reconnotes', folderId: null, memoryNoteId: null, keyId: null, createdAt: 1 }, { id: 'p2', name: 'Nokcandu', dir: '/Users/seth/projects/nokcandu', machineId: 'm1', folderId: null, memoryNoteId: null, keyId: null, createdAt: 2 }], home: '/home/seth', dirs: [], tmux: true, user: 'seth', engines: [], machines: machines.map((x) => ({ id: x.id, name: x.name, host: x.host, user: x.user, ready: !!x.fingerprint, online: x.status.online, error: x.status.error })) })
+  if (u.pathname === '/api/projects') return j({ projects: [{ id: 'p1', name: 'nodaro', dir: '/home/seth/projects/nodaro', folderId: null, memoryNoteId: null, keyId: null, createdAt: 1 }, { id: 'p2', name: 'Nokcandu', dir: '/Users/seth/projects/nokcandu', machineId: 'm1', folderId: null, memoryNoteId: null, keyId: null, createdAt: 2 }], home: '/home/seth', dirs: [], tmux: true, user: 'seth', engines: [], machines: machines.map((x) => ({ id: x.id, name: x.name, host: x.host, user: x.user, ready: !!x.fingerprint, online: x.status.online, error: x.status.error })) })
   if (u.pathname === '/api/machines' && m === 'GET') return j({ machines, publicKey: pub })
   if (u.pathname.endsWith('/scan')) return j({ fingerprint: 'SHA256:q2Xf0p3kVbW8Jz9yGm1uE7cRtLhN4aSdK6oPiQwYx0E' })
   if (u.pathname.endsWith('/trust')) { machines[0].fingerprint = 'SHA256:q2Xf…'; machines[0].status.online = true; return j({ machine: machines[0] }) }
@@ -22,14 +22,14 @@ await p.route(`${S}/**`, async (r) => {
   return r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"stub"}' })
 })
 await p.addInitScript((S) => {
-  localStorage.setItem('reconnotes.tourSeen', '1')
-  localStorage.setItem('reconnotes.settings', JSON.stringify({ serverUrl: S, token: 'x' }))
-  sessionStorage.setItem('reconnotes.workspaceUnlock', JSON.stringify({ token: 'u', until: Date.now() + 3600e3 }))
-  localStorage.setItem('reconnotes.workspaceProject', 'p2')
+  localStorage.setItem('nodaro.tourSeen', '1')
+  localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: S, token: 'x' }))
+  sessionStorage.setItem('nodaro.workspaceUnlock', JSON.stringify({ token: 'u', until: Date.now() + 3600e3 }))
+  localStorage.setItem('nodaro.workspaceProject', 'p2')
 }, S)
 await p.goto('http://127.0.0.1:8833/')
 await p.waitForTimeout(1500)
-await p.evaluate(() => window.dispatchEvent(new Event('reconnotes:workspace')))
+await p.evaluate(() => window.dispatchEvent(new Event('nodaro:workspace')))
 await p.waitForTimeout(1500)
 await p.screenshot({ path: `${SH}/m0.png` })
 await p.locator('button[aria-label="Project menu"]').click()

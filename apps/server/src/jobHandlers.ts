@@ -29,7 +29,7 @@ import {
   mergeMinorVoices,
   voiceCount,
   extractTags,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -789,9 +789,9 @@ The request again: ${request}`
       if (differs(made)) {
         scratch = made
         said = direct.said
-        agent = 'Reconnotes'
+        agent = 'Nodaro'
       } else {
-        return { answer: `It’s ${direct.said.replace(/^Made it /, '').replace(/\.$/, '')} already.`, sources: [], changed: 0, agent: 'Reconnotes', noteId }
+        return { answer: `It’s ${direct.said.replace(/^Made it /, '').replace(/\.$/, '')} already.`, sources: [], changed: 0, agent: 'Nodaro', noteId }
       }
     }
     for (const again of scratch ? [] : [false, true]) {

@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { WORKSPACE_DOC, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -200,7 +200,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const terminal = new Terminal(
     config,
     (c) => (c?.kind === 'device' ? (devices.list().find((d) => d.id === c.id)?.name ?? 'a device') : 'the main key'),
-    (device) => notifier.alert({ title: 'Terminal opened', message: `A terminal on your Reconnotes server was opened from ${device}.`, link: null, failed: false }),
+    (device) => notifier.alert({ title: 'Terminal opened', message: `A terminal on your Nodaro server was opened from ${device}.`, link: null, failed: false }),
   )
   /** the address people reach this server at (for links in the calendar feed) */
   const origin = (req: http.IncomingMessage) => `${(req.headers['x-forwarded-proto'] as string | undefined) ?? 'http'}://${req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost'}`
@@ -950,7 +950,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
    * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
    */
   route('POST', '/api/ai/flashcards', async (req, res) => {
-    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown }>(req)
+    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean }>(req)
     const topic = String(b.topic ?? '').trim().slice(0, 500)
     const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
     const unlocked = Array.isArray(b.unlocked) ? b.unlocked.map(String) : []
@@ -982,12 +982,21 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if ((b.noteId || b.folderId) && !source.trim()) throw new HttpError(400, 'There is no text in those notes to make cards from.')
     if (!source && !topic) throw new HttpError(400, 'Say what the cards should be about.')
     const avoid = Array.isArray(b.avoid) ? b.avoid.map((f) => String(f)).filter(Boolean) : []
-    const result = await jobs.run(
+    let jobId = ''
+    const running = jobs.run(
       { kind: 'flashcards', title: topic || from || 'Flash cards', noteId: b.noteId ?? null, input: { topic, noteId: b.noteId, folderId: b.folderId, count }, device: deviceName(req) },
       () => ai.makeFlashcards({ topic, source: source.trim(), count, avoid }),
-      (r) => ({ result: { cards: r.cards.length }, agent: r.agent }),
+      // the cards are kept with the job: the app fetches them from there (`background`)
+      (r) => ({ result: { count: r.cards.length, cards: r.cards }, agent: r.agent }),
+      (id) => (jobId = id),
     )
-    json(res, 200, result)
+    // a long note on a slow model takes minutes, longer than a proxy in front waits (504):
+    // the app asks with `background` and waits on the job (/api/jobs/:id/wait) instead
+    if (b.background) {
+      running.catch(() => {}) // the job keeps its error
+      return json(res, 202, { jobId })
+    }
+    json(res, 200, await running)
   })
 
   /**
@@ -1331,7 +1340,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (!mine.length) throw new HttpError(400, 'This device hasn’t registered for notifications yet – turn them on in the app first.')
     let sent = 0
     try {
-      for (const d of mine) if (await apns().sendTo(d, { title: 'Reconnotes', body: 'Notifications work. You’ll get one when a job you started finishes.' })) sent++
+      for (const d of mine) if (await apns().sendTo(d, { title: 'Nodaro', body: 'Notifications work. You’ll get one when a job you started finishes.' })) sent++
     } catch (e) {
       throw new HttpError(400, (e as Error).message)
     }
@@ -1341,7 +1350,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   route('POST', '/api/notify/test', async (_req, res) => {
     try {
-      await notifier.send({ title: 'Reconnotes', message: 'Notifications work. You’ll get one when a job you started finishes.', link: 'reconnotes://open', failed: false })
+      await notifier.send({ title: 'Nodaro', message: 'Notifications work. You’ll get one when a job you started finishes.', link: 'nodaro://open', failed: false })
     } catch (e) {
       throw new HttpError(400, `Couldn’t send the test notification: ${(e as Error).message}`)
     }
@@ -1523,7 +1532,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     res.writeHead(200, {
       'Content-Type': 'application/zip',
       'Content-Length': zip.length,
-      'Content-Disposition': `attachment; filename="Reconnotes ${day}.zip"`,
+      'Content-Disposition': `attachment; filename="Nodaro ${day}.zip"`,
       'Cache-Control': 'no-store',
     })
     res.end(zip)
@@ -1625,7 +1634,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   // --- Share links (read-only, public) ---------------------------------------
   /**
-   * The address links are given with: the one set in the app (or RECON_SHARE_URL), else this server's
+   * The address links are given with: the one set in the app (or NODARO_SHARE_URL), else this server's
    * name as the device reached it, on the share port (or this port, when there's no share port).
    */
   const shareBase = (req: http.IncomingMessage) => {
@@ -1766,7 +1775,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const serveStatic = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
     if (!config.webDir) {
       res.writeHead(200, { 'Content-Type': 'text/plain' })
-      res.end('Reconnotes server is running. Point the app at this address.\n')
+      res.end('Nodaro server is running. Point the app at this address.\n')
       return
     }
     const rel = path.normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '')
@@ -1798,8 +1807,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // the private CA's certificate, to install on a device so it trusts this server's HTTPS (public: it's a certificate, not a secret)
       if (url.pathname === '/ca.crt' && (req.method === 'GET' || req.method === 'HEAD')) {
         const ca = caCertificate(config)
-        if (!ca) throw new HttpError(404, 'No private CA yet – run: reconnotes-server https-setup')
-        res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="Reconnotes-CA.crt"' })
+        if (!ca) throw new HttpError(404, 'No private CA yet – run: nodaro-server https-setup')
+        res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="Nodaro-CA.crt"' })
         return res.end(req.method === 'HEAD' ? undefined : ca)
       }
       // the calendar feed: calendar apps can't send a key, so the address itself is the secret
@@ -1841,7 +1850,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     }
   }
   const server = http.createServer(handle)
-  // HTTPS too, when there's a certificate (`reconnotes-server https-setup`, see tls.ts)
+  // HTTPS too, when there's a certificate (`nodaro-server https-setup`, see tls.ts)
   const tls = loadTls(config)
   const secure = tls ? https.createServer({ cert: tls.cert, key: tls.key }, handle) : null
 

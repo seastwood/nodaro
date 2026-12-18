@@ -18,14 +18,14 @@ import { writeZip } from './zip'
  *
  * Layout (the same for both):
  *
- *   <prefix>/<backup time>/reconnotes.db      the database (restore = copy back)
+ *   <prefix>/<backup time>/nodaro.db      the database (restore = copy back)
  *   <prefix>/<backup time>/markdown.zip       every note as Markdown
  *   <prefix>/<backup time>/manifest.json
  *   <prefix>/blobs/<id>                       attachments, each uploaded once
  *
  * With a passphrase, every file but the manifest is encrypted (AES-256-GCM,
  * key from scrypt) and ends in ".enc" – decrypt with
- * `reconnotes-server decrypt <file or folder>` (RECON_BACKUP_PASSPHRASE).
+ * `nodaro-server decrypt <file or folder>` (NODARO_BACKUP_PASSPHRASE).
  * The last `keep` copies are kept; older ones are deleted.
  */
 
@@ -48,7 +48,7 @@ export interface OffsiteStatus {
 export const OFFSITE_DEFAULTS: OffsiteSettings = {
   kind: 'off',
   folder: '',
-  s3: { endpoint: '', region: 'us-east-1', bucket: '', prefix: 'reconnotes', accessKeyId: '', secretAccessKey: '' },
+  s3: { endpoint: '', region: 'us-east-1', bucket: '', prefix: 'nodaro', accessKeyId: '', secretAccessKey: '' },
   passphrase: '',
   keep: 14,
 }
@@ -82,7 +82,7 @@ export function encrypt(data: Buffer, passphrase: string, salt: Buffer): Buffer 
 }
 
 export function decrypt(data: Buffer, passphrase: string): Buffer {
-  if (!data.subarray(0, 6).equals(MAGIC)) throw new Error('not a Reconnotes encrypted file')
+  if (!data.subarray(0, 6).equals(MAGIC)) throw new Error('not a Nodaro encrypted file')
   const salt = data.subarray(6, 22)
   const iv = data.subarray(22, 34)
   const tag = data.subarray(34, 50)
@@ -205,8 +205,8 @@ function target(s: OffsiteSettings): Target {
 /** Write and delete a small file, to check the settings work. */
 export async function testOffsite(s: OffsiteSettings): Promise<void> {
   const t = target(s)
-  const key = `.reconnotes-test-${Date.now()}`
-  await t.put(key, Buffer.from('Reconnotes can write here.'))
+  const key = `.nodaro-test-${Date.now()}`
+  await t.put(key, Buffer.from('Nodaro can write here.'))
   await t.remove(key)
 }
 
@@ -226,7 +226,7 @@ export async function copyOffsite(store: Store, backupDir: string, blobDir: stri
     const ext = s.passphrase ? '.enc' : ''
 
     // the database and the Markdown copy
-    await t.put(`${stamp}/reconnotes.db${ext}`, enc(fs.readFileSync(path.join(backupDir, 'reconnotes.db'))))
+    await t.put(`${stamp}/nodaro.db${ext}`, enc(fs.readFileSync(path.join(backupDir, 'nodaro.db'))))
     const mdDir = path.join(backupDir, 'markdown')
     const files: { name: string; data: Buffer; modified?: Date }[] = []
     const walk = (dir: string) => {
@@ -265,7 +265,7 @@ export async function copyOffsite(store: Store, backupDir: string, blobDir: stri
     const copies = [...new Set([...(store.getSetting<string[]>(key) ?? []), stamp])].sort()
     const drop = copies.slice(0, Math.max(0, copies.length - Math.max(1, s.keep)))
     // (encrypted or not: the passphrase may have changed since)
-    for (const old of drop) for (const f of ['reconnotes.db', 'markdown.zip', 'reconnotes.db.enc', 'markdown.zip.enc', 'manifest.json']) await t.remove(`${old}/${f}`).catch(() => {})
+    for (const old of drop) for (const f of ['nodaro.db', 'markdown.zip', 'nodaro.db.enc', 'markdown.zip.enc', 'manifest.json', 'reconnotes.db', 'reconnotes.db.enc']) await t.remove(`${old}/${f}`).catch(() => {})
     store.setSetting(key, copies.slice(drop.length))
     status = { at: Date.now(), ok: true, backup: stamp, message: `Copied to ${s.kind === 's3' ? s.s3.bucket : s.folder} in ${Math.round((Date.now() - started) / 1000)} s (${blobs} new attachment${blobs === 1 ? '' : 's'})${s.passphrase ? ', encrypted' : ''}.` }
     log.info(`offsite backup: ${status.message}`)
@@ -277,7 +277,7 @@ export async function copyOffsite(store: Store, backupDir: string, blobDir: stri
   return status
 }
 
-/** `reconnotes-server decrypt <file or folder>`: every .enc file next to itself, decrypted. */
+/** `nodaro-server decrypt <file or folder>`: every .enc file next to itself, decrypted. */
 export function decryptPath(target: string, passphrase: string): number {
   const st = fs.statSync(target)
   if (st.isDirectory()) return fs.readdirSync(target).reduce((n, f) => n + decryptPath(path.join(target, f), passphrase), 0)

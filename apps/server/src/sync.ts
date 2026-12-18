@@ -15,7 +15,7 @@ import {
   getNotes,
   parseSpeakerNames,
   speakerNamesKey,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { Ai, renderDrawingPng } from './ai'

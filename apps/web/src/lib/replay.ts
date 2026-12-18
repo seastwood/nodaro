@@ -1,4 +1,4 @@
-import type { Stroke } from '@reconnotes/core'
+import type { Stroke } from '@nodaro/core'
 import { Store, useStore } from './store'
 
 /**

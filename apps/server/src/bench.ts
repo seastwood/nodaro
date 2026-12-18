@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import * as Y from 'yjs'
-import { getContent, getStrokes, newId, noteDocName } from '@reconnotes/core'
+import { getContent, getStrokes, newId, noteDocName } from '@nodaro/core'
 import type { Store } from './store'
 import { levenshtein } from './store'
 import type { SyncEngine } from './sync'

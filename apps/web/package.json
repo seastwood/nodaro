@@ -1,5 +1,5 @@
 {
-  "name": "@reconnotes/web",
+  "name": "@nodaro/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -27,7 +27,7 @@
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.44.3",
     "@hocuspocus/provider": "^4.7.0",
-    "@reconnotes/core": "*",
+    "@nodaro/core": "*",
     "@tiptap/core": "^3.6.0",
     "@tiptap/extension-collaboration": "^3.6.0",
     "@tiptap/extension-highlight": "3.31.4",

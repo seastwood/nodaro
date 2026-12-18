@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, getContent, listFolders, listNotes, noteDocName, updateNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, getContent, listFolders, listNotes, noteDocName, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { GUIDES_FOLDER, guidesDir, seedSetupGuides } from '../src/setupGuides'
@@ -12,8 +12,8 @@ let app: App
 let dir: string
 
 beforeAll(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-guides-'))
-  app = createApp(loadConfig({ RECON_TOKEN: 'test-token-0123456789abcdef', RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-guides-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: 'test-token-0123456789abcdef', NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
 })
 
 afterAll(async () => {
@@ -28,7 +28,7 @@ const guideNotes = () => {
 }
 
 describe('setup guides', () => {
-  it('come with the server as notes in a Reconnotes Setup folder, Start here pinned, linked to each other', async () => {
+  it('come with the server as notes in a Nodaro Setup folder, Start here pinned, linked to each other', async () => {
     const src = guidesDir()!
     expect(src).toBeTruthy()
     const files = fs.readdirSync(src).filter((f) => f.endsWith('.md'))
@@ -50,7 +50,7 @@ describe('setup guides', () => {
     expect(await seedSetupGuides(app.config, app.store, app.ai, app.sync)).toEqual([]) // nothing comes back
     expect(guideNotes().some((n) => n.title === 'AI agents')).toBe(false)
     // a later version brings one more guide
-    const next = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-guides-next-'))
+    const next = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-guides-next-'))
     for (const f of fs.readdirSync(guidesDir()!)) fs.copyFileSync(path.join(guidesDir()!, f), path.join(next, f))
     fs.writeFileSync(path.join(next, 'Something new.md'), '# Something new\n\nA new guide.')
     const added = await seedSetupGuides(app.config, app.store, app.ai, app.sync, next)
@@ -60,7 +60,7 @@ describe('setup guides', () => {
   })
 
   it('bring an improved guide up to date – and when you edited it, the new version arrives beside it', async () => {
-    const next = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-guides-v2-'))
+    const next = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-guides-v2-'))
     for (const f of fs.readdirSync(guidesDir()!)) fs.copyFileSync(path.join(guidesDir()!, f), path.join(next, f))
     fs.writeFileSync(path.join(next, 'Something new.md'), '# Something new\n\nA new guide.')
     // you edited "Install the server"'s text

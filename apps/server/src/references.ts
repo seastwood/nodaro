@@ -1,4 +1,4 @@
-import { noteDocName, noteToMarkdown } from '@reconnotes/core'
+import { noteDocName, noteToMarkdown } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { RULE_ID, definesRule } from './sections'

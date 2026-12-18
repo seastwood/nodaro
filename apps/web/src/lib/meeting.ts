@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { attendeeNames, attendeesText, createNote, getContent, noteDocName } from '@reconnotes/core'
+import { attendeeNames, attendeesText, createNote, getContent, noteDocName } from '@nodaro/core'
 import { flushNote } from './ai'
 import { flushUploads } from './attachments'
 import { Store } from './store'
@@ -49,7 +49,7 @@ export const meetingSetup = new Store<{ noteId: string | null }>({ noteId: null 
 /** Start the meeting's recording in this note (the setup's Start button; the note's recorder listens). */
 export const meetingStart = new Store<{ noteId: string | null }>({ noteId: null })
 
-const RECENT = 'reconnotes.recentAttendees'
+const RECENT = 'nodaro.recentAttendees'
 /** (kept per group – a note's top-level folder – so work people aren't offered at robotics meetings) */
 const recentKey = (group: string) => (group ? `${RECENT}:${group}` : RECENT)
 /** People from your recent meetings in this group – its top-level folder (one tap to add them again). */
@@ -150,7 +150,7 @@ export const splitNames = (text: string) => [
 
 /** The meeting's recording is in the note: write the meeting notes (a job). */
 export async function writeMeetingNotes(noteId: string, attachmentId: string, blob: Blob) {
-  if (!isSyncConfigured()) return showToast('Connect your Reconnotes server in Settings to get meeting notes written for you.')
+  if (!isSyncConfigured()) return showToast('Connect your Nodaro server in Settings to get meeting notes written for you.')
   showToast('Writing the meeting notes – they’ll appear at the end of the note (see Jobs)')
   try {
     // Apple's speech recognition on this device, when it can; otherwise the server transcribes
@@ -170,7 +170,7 @@ export async function writeMeetingNotes(noteId: string, attachmentId: string, bl
  * or uses the transcript it already has. Notes it wrote before are replaced (the server finds them).
  */
 export async function meetingNotesFor(noteId: string, attachmentId: string, opts: { fresh?: boolean; redo?: boolean } = {}) {
-  if (!isSyncConfigured()) return showToast('Connect your Reconnotes server in Settings to get meeting notes written for you.')
+  if (!isSyncConfigured()) return showToast('Connect your Nodaro server in Settings to get meeting notes written for you.')
   await flushUploads()
   await flushNote(noteId)
   await submitJob({ kind: 'meeting', noteId, input: { attachmentId, tzOffset: new Date().getTimezoneOffset(), ...(opts.fresh ? { retranscribe: true } : {}) } })

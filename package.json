@@ -1,5 +1,5 @@
 {
-  "name": "reconnotes",
+  "name": "nodaro",
   "private": true,
   "version": "0.1.0",
   "description": "Offline-first notes for iPhone, iPad and the web, with a self-hosted Linux sync server.",
@@ -9,10 +9,10 @@
     "apps/*"
   ],
   "scripts": {
-    "dev:server": "npm run dev -w @reconnotes/server",
-    "dev:web": "npm run dev -w @reconnotes/web",
-    "build": "npm run build -w @reconnotes/web && npm run build -w @reconnotes/server",
-    "test": "npm test -w @reconnotes/core && npm test -w @reconnotes/server",
+    "dev:server": "npm run dev -w @nodaro/server",
+    "dev:web": "npm run dev -w @nodaro/web",
+    "build": "npm run build -w @nodaro/web && npm run build -w @nodaro/server",
+    "test": "npm test -w @nodaro/core && npm test -w @nodaro/server",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "e2e": "node scripts/e2e-smoke.mjs",
     "e2e:features": "node scripts/e2e-features.mjs"

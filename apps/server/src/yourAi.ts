@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { FROM_NOTES, WORKSPACE_DOC, YOUR_AI, YOUR_AI_NAME, asksFor3dModel, effectiveFolderId, findAiTasks, folderRules, listFolders, noteDocName, noteToMarkdown, setAiAttrs, taskNodes, type AiTask } from '@reconnotes/core'
+import { FROM_NOTES, WORKSPACE_DOC, YOUR_AI, YOUR_AI_NAME, asksFor3dModel, effectiveFolderId, findAiTasks, folderRules, listFolders, noteDocName, noteToMarkdown, setAiAttrs, taskNodes, type AiTask } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -366,7 +366,7 @@ export class YourAi {
 
 ${brief}
 
-(Lines under the to-do may hold earlier questions, marked ❓, with the user's answers below them.)
+(Lines under the to-do may hold earlier questions, marked ❓, with the user's answers below them, and earlier results, marked ✅. If the last line from the user is a 💬 Follow-up after a ✅ result, do only what that follow-up asks, building on the result.)
 
 Do it now, as well as you can, in this one reply. You can't browse the web, run code or commands, or do anything outside this reply: produce the result as text – an answer, a draft, a list, a plan, a summary. Be practical and complete, without filler.
 

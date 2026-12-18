@@ -2,7 +2,7 @@
  * Where each note was scrolled to, so switching between notes doesn't lose your place. Kept on this
  * device (it's about this screen's size), across restarts of the app; the most recent 300 notes.
  */
-const KEY = 'reconnotes.scroll'
+const KEY = 'nodaro.scroll'
 const MAX = 300
 
 let places: Map<string, number> | null = null

@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, getNotes, getStrokes, getTranscripts, noteDocName, readNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, getNotes, getStrokes, getTranscripts, noteDocName, readNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import type { Job } from '../src/jobs'
@@ -35,15 +35,15 @@ beforeAll(async () => {
     prompts.push(prompt)
     if (delay) await new Promise((r) => setTimeout(r, delay))
     // answer differently when given extra instructions, so a redo is visible
-    const content = /LOUDER/.test(prompt) ? 'BUY MILK' : /Summarise/.test(prompt) ? '- Milk is needed' : 'Buy milk'
+    const content = /flash cards/.test(prompt) ? '[{"front": "What to buy?", "back": "Milk"}]' : /LOUDER/.test(prompt) ? 'BUY MILK' : /Summarise/.test(prompt) ? '- Milk is needed' : 'Buy milk'
     if (res.destroyed) return
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(req.url === '/api/generate' ? { response: content, done_reason: 'stop', eval_count: 5 } : { message: { role: 'assistant', content }, done_reason: 'stop', eval_count: 5 }))
   })
   await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', () => r()))
   const ollamaUrl = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-jobs-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-jobs-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   const agent = app.ai.agents.save({ name: 'Local', kind: 'ollama', baseUrl: ollamaUrl, model: 'qwen2.5vl:7b' })
@@ -295,5 +295,24 @@ describe('converting part of a drawing (lasso selection)', () => {
     const part = await waitFor((await api('POST', '/api/jobs', { kind: 'convert-drawing', noteId: NOTE, input: { drawingId: DRAWING, strokeIds: ['s1'] } })).body.job.id)
     expect(part.status).toBe('done')
     expect(getTranscripts(app.sync.getDoc(noteDocName(NOTE))!).get(DRAWING)).toBe(before)
+  })
+})
+
+describe('flash cards from your AI', () => {
+  it('answers at once with a job (no proxy timeout on a slow model); the cards come with the finished job', async () => {
+    delay = 300
+    try {
+      const r = await api('POST', '/api/ai/flashcards', { noteId: NOTE, count: 3, background: true })
+      expect(r.status).toBe(202)
+      const job = await waitFor(r.body.jobId)
+      expect(job.status).toBe('done')
+      expect(job.result?.cards).toMatchObject([{ front: 'What to buy?', back: 'Milk' }])
+    } finally {
+      delay = 0
+    }
+    // older apps still wait on the request itself
+    const old = await api('POST', '/api/ai/flashcards', { topic: 'shopping', count: 3 })
+    expect(old.status).toBe(200)
+    expect(old.body.cards).toHaveLength(1)
   })
 })

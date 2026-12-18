@@ -6,7 +6,7 @@ const p = await ctx.newPage()
 const errs = []
 p.on('pageerror', (e) => errs.push(e.message))
 p.on('console', (m) => m.type() === 'error' && errs.push(m.text()))
-await p.addInitScript(() => localStorage.setItem('reconnotes.tourSeen', '1'))
+await p.addInitScript(() => localStorage.setItem('nodaro.tourSeen', '1'))
 await p.clock.install({ time: new Date('2026-12-07T18:00:00') })
 await p.goto('http://127.0.0.1:8833/')
 await p.getByText('All Notes').first().click()

@@ -5,6 +5,7 @@ import {
   trackerLinesFor,
   AI_ATTRS,
   ASK_PREFIX,
+  FOLLOW_UP_PREFIX,
   AI_STATUS_LABELS,
   WORKSPACE_DOC,
   YOUR_AI,
@@ -34,7 +35,7 @@ import {
   type FolderData,
   type FolderRule,
   type NoteData,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
 import { findModel, readModel, type Models3d } from './models3d'
@@ -58,7 +59,7 @@ import { log } from './log'
  * ===========================
  *
  * The Model Context Protocol lets an AI app (Claude Code, Claude Desktop, any
- * MCP client) call tools another program offers. Reconnotes offers its notes
+ * MCP client) call tools another program offers. Nodaro offers its notes
  * at `/mcp`: the app lists folders, searches and reads notes – pictures and
  * drawings as real images it can look at, and the text read from
  * handwriting, pictures and recordings – while it works on what you asked.
@@ -184,7 +185,7 @@ function folderOf(v: View, n: NoteData): string {
   return f ? (v.folders.get(f)?.path ?? '') : 'Notes (no folder)'
 }
 
-/** A folder given by id, name or path ("Projects / Reconnotes"). */
+/** A folder given by id, name or path ("Projects / Nodaro"). */
 function findFolder(v: View, ref: unknown): string | null {
   const s = String(ref ?? '').trim()
   if (!s) return null
@@ -236,7 +237,7 @@ const TOOLS = [
   {
     name: 'list_folders',
     title: 'List folders',
-    description: 'The folders of the Reconnotes notes this app may see, with their ids and how many notes each holds.',
+    description: 'The folders of the Nodaro notes this app may see, with their ids and how many notes each holds.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -430,7 +431,7 @@ const HOME_AI_TOOLS = [
     name: 'ask_home_ai',
     title: 'Ask the user’s own AI',
     description:
-      'Ask the user’s own AI – the models on their Reconnotes server, usually self-hosted – a question about their notes. It searches and reads the notes itself and answers with the notes it used, so a short answer comes back instead of many notes to read: it saves your context and tokens. Good for “what did we decide about X”, “which note has…”, or pulling something together across many notes. It is slower and less capable than you: check what matters with read_note. about="anything" asks a general question, without the notes.',
+      'Ask the user’s own AI – the models on their Nodaro server, usually self-hosted – a question about their notes. It searches and reads the notes itself and answers with the notes it used, so a short answer comes back instead of many notes to read: it saves your context and tokens. Good for “what did we decide about X”, “which note has…”, or pulling something together across many notes. It is slower and less capable than you: check what matters with read_note. about="anything" asks a general question, without the notes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -603,6 +604,10 @@ function taskState(t: AiTask): string {
 /** Heads the brief of a to-do the user only asks about (aiAsk): answer, don't do the work. */
 const ASK_NOTE = `**The user has a question about this to-do before deciding on it** (their latest ${ASK_PREFIX} line under it). Don't do the work, and don't change any files: answer the question – look things up in the code or notes as needed – with complete_task (the answer as summary, a longer write-up in details). The to-do then goes back to the user, not ticked, to decide.`
 
+/** Heads the brief of a finished to-do the user followed up on: do the follow-up, not the whole to-do again. */
+const FOLLOW_UP_NOTE = (f: string) =>
+  `**This is a follow-up.** The to-do was done before (the ✅ lines under it say how). Now do what the user's latest ${FOLLOW_UP_PREFIX} line asks, building on that – not the whole to-do again:\n\n> ${f.replace(/\n/g, '\n> ')}`
+
 /**
  * The pictures and drawings inside a note (or one part of it, like a to-do item), in the order they appear, as images
  * for the AI (up to max); shown maps each one's id to its number (#image-1 is the first).
@@ -701,6 +706,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const rows = ordered.slice(0, limit).map(({ t, n, blockers }) => {
         const extra = [
           t.ask ? 'a question about it: answer only, don’t do it' : '',
+          t.followUp && !t.ask ? `follow-up: “${t.followUp.length > 120 ? `${t.followUp.slice(0, 119)}…` : t.followUp}”` : '',
           t.priority ? `${t.priority} priority` : '',
           blockers.length ? `waits for ${blockers.map((b) => itemName(v, b)).join('; ')}` : '',
           t.after.length && !blockers.length ? 'what it came after is done' : '',
@@ -709,7 +715,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       })
       const later = waiting ? `\n\n${waiting} more ${waiting === 1 ? 'is' : 'are'} ready but ${waiting === 1 ? 'waits' : 'wait'} for other to-dos first (status "blocked" shows them).` : ''
       if (!rows.length)
-        return [{ type: 'text', text: (want === 'open' ? 'No tasks are waiting to be started. The user marks to-do items “Ready for AI” in Reconnotes.' : 'No tasks like that.') + later }]
+        return [{ type: 'text', text: (want === 'open' ? 'No tasks are waiting to be started. The user marks to-do items “Ready for AI” in Nodaro.' : 'No tasks like that.') + later }]
       const how = key.tasks ? '' : '\n\n(This app may only read: it can’t claim tasks. The user can allow it in Settings › AI agents › AI apps.)'
       return [{ type: 'text', text: rows.join('\n') + (found.length > rows.length ? `\n\n…and ${found.length - rows.length} more.` : '') + later + how }]
     }
@@ -729,7 +735,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         if (blockers.length) throw new ToolError(`This task comes after to-dos that aren’t finished: ${blockers.map((b) => itemName(v, b)).join('; ')}. Do those first, or pick another (list_tasks).`)
         setAiAttrs(t.el, { status: 'working', by: ctx.agentName?.(key.id, ref) ?? key.name, key: key.id, at: now, lease: now + LEASE_MS, note: null, seen: messagesOf(t.el).length })
         const item = [`- [ ] ${t.text}`, ...t.details.map((d) => `  ${d}`)].join('\n')
-        return t.ask ? `${ASK_NOTE}\n\n${item}` : item
+        return t.ask ? `${ASK_NOTE}\n\n${item}` : t.followUp ? `${FOLLOW_UP_NOTE(t.followUp)}\n\n${item}` : item
       })
       if (typeof r !== 'string') return [{ type: 'text', text: `You already have this task (claim renewed).${newMessages(r.again)}` }]
       const doc = ctx.sync.getDoc(noteDocName(note.id))
@@ -1193,7 +1199,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
       }
       const rows = [...v.folders].sort((a, b) => a[1].path.localeCompare(b[1].path)).map(([id, f]) => `- ${f.path} (id: ${id}) – ${count.get(id) ?? 0} note${count.get(id) === 1 ? '' : 's'}`)
       if (key.all && loose) rows.push(`- Notes in no folder – ${loose}`)
-      return [{ type: 'text', text: rows.length ? rows.join('\n') : 'No folders are shared with this app yet. In Reconnotes: Settings › AI apps.' }]
+      return [{ type: 'text', text: rows.length ? rows.join('\n') : 'No folders are shared with this app yet. In Nodaro: Settings › AI apps.' }]
     }
     case 'get_context': {
       const list = args.note
@@ -1336,7 +1342,7 @@ async function instructions(ctx: Ctx, key: AgentKeyRow): Promise<string> {
   const update = ctx.updates ? await Promise.race([ctx.updates.status().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 1500))]) : null
   const version = updateLine(update ?? ctx.updates?.cached() ?? null)
   return (
-    'Reconnotes is the user’s notes app. Use these tools to find and read their notes: list_folders to see what is shared, list_notes and search_notes to find notes, read_note for a whole note with its pictures, recent_changes for what changed since you last looked. ' +
+    'Nodaro is the user’s notes app. Use these tools to find and read their notes: list_folders to see what is shared, list_notes and search_notes to find notes, read_note for a whole note with its pictures, recent_changes for what changed since you last looked. ' +
     'The user hands to-do items to AI by marking them “Ready for AI”; list_tasks shows them. ' +
     (key.tasks
       ? 'To work on one: claim_task (it gives the task’s brief: the item, where it sits in its note, the to-dos it comes after and those waiting for it, the user’s context for its folder and related notes), do the work, then complete_task (or drop_task, or ask_user when you need the user). Claim only what you will work on now; report progress with update_task on long tasks. A to-do can come after others: list_tasks offers it only once they’re finished. File work you find along the way with create_task (found_while: your task) instead of doing it unasked; order tasks with link_tasks. '
@@ -1366,7 +1372,7 @@ async function answer(ctx: Ctx, key: AgentKeyRow, msg: RpcRequest): Promise<Json
       return ok({
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'reconnotes', title: 'Reconnotes', version: ctx.version },
+        serverInfo: { name: 'nodaro', title: 'Nodaro', version: ctx.version },
         instructions: await instructions(ctx, key),
       })
     }
@@ -1403,7 +1409,7 @@ const send = (res: http.ServerResponse, status: number, body?: unknown, headers:
 /** Serve `/mcp` (and the stdio bridge). Returns false for other paths. */
 export async function serveMcp(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname === '/mcp/bridge.mjs' && (req.method === 'GET' || req.method === 'HEAD')) {
-    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Disposition': 'attachment; filename="reconnotes-mcp.mjs"' })
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Disposition': 'attachment; filename="nodaro-mcp.mjs"' })
     res.end(req.method === 'HEAD' ? undefined : BRIDGE)
     return true
   }
@@ -1414,7 +1420,7 @@ export async function serveMcp(ctx: Ctx, req: http.IncomingMessage, res: http.Se
     const text = key ? (ctx.projectContext?.(key) ?? null) : null
     if (key) ctx.keys.used(key.id, 'context')
     res.writeHead(text ? 200 : key ? 404 : 401, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
-    res.end(text ?? (key ? 'This key isn’t a project’s.\n' : 'A Reconnotes key for AI apps is needed.\n'))
+    res.end(text ?? (key ? 'This key isn’t a project’s.\n' : 'A Nodaro key for AI apps is needed.\n'))
     return true
   }
   if (url.pathname !== '/mcp') return false
@@ -1435,7 +1441,7 @@ export async function serveMcp(ctx: Ctx, req: http.IncomingMessage, res: http.Se
   const header = req.headers.authorization ?? ''
   const key = ctx.keys.check(header.startsWith('Bearer ') ? header.slice(7).trim() : '')
   if (!key) {
-    send(res, 401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'A Reconnotes key for AI apps is needed (Settings › AI apps).' } }, { 'WWW-Authenticate': 'Bearer realm="reconnotes"' })
+    send(res, 401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'A Nodaro key for AI apps is needed (Settings › AI apps).' } }, { 'WWW-Authenticate': 'Bearer realm="nodaro"' })
     return true
   }
   if (req.method !== 'POST') {
@@ -1472,17 +1478,17 @@ export async function serveMcp(ctx: Ctx, req: http.IncomingMessage, res: http.Se
  * The stdio bridge, for MCP clients that start a program instead of calling
  * an address (Claude Desktop's config file): each line in is POSTed to the
  * server, each answer written out. Node 18+, nothing to install.
- *   node reconnotes-mcp.mjs https://notes.example.com <key>
- * (or RECONNOTES_URL / RECONNOTES_KEY). A private CA: NODE_EXTRA_CA_CERTS=ca.crt
+ *   node nodaro-mcp.mjs https://notes.example.com <key>
+ * (or NODARO_URL / NODARO_KEY). A private CA: NODE_EXTRA_CA_CERTS=ca.crt
  */
 const BRIDGE = `#!/usr/bin/env node
-// Reconnotes MCP bridge: stdio <-> your Reconnotes server's /mcp.
-// Usage: node reconnotes-mcp.mjs <server address> <key>   (or RECONNOTES_URL, RECONNOTES_KEY)
+// Nodaro MCP bridge: stdio <-> your Nodaro server's /mcp.
+// Usage: node nodaro-mcp.mjs <server address> <key>   (or NODARO_URL, NODARO_KEY)
 import readline from 'node:readline'
-const base = (process.argv[2] || process.env.RECONNOTES_URL || '').replace(/\\/+$/, '')
-const key = process.argv[3] || process.env.RECONNOTES_KEY || ''
+const base = (process.argv[2] || process.env.NODARO_URL || '').replace(/\\/+$/, '')
+const key = process.argv[3] || process.env.NODARO_KEY || ''
 if (!base || !key) {
-  console.error('Usage: node reconnotes-mcp.mjs <server address> <key>')
+  console.error('Usage: node nodaro-mcp.mjs <server address> <key>')
   process.exit(1)
 }
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
@@ -1499,9 +1505,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       let body
       try { body = JSON.parse(text) } catch { body = null }
       if (body) return Array.isArray(body) ? body.forEach(out) : out(body)
-      if (msg.id !== undefined && msg.id !== null) out({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Reconnotes answered ' + r.status + ': ' + text.slice(0, 200) } })
+      if (msg.id !== undefined && msg.id !== null) out({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Nodaro answered ' + r.status + ': ' + text.slice(0, 200) } })
     } catch (e) {
-      if (msg.id !== undefined && msg.id !== null) out({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Can\\'t reach Reconnotes at ' + base + ': ' + e.message } })
+      if (msg.id !== undefined && msg.id !== null) out({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Can\\'t reach Nodaro at ' + base + ': ' + e.message } })
     }
   })
 })

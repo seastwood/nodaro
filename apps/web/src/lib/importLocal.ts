@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import type { JSONContent } from '@tiptap/core'
-import { createFolder, listFolders, listNotes, noteDocName } from '@reconnotes/core'
+import { createFolder, listFolders, listNotes, noteDocName } from '@nodaro/core'
 import { addAttachment, flushUploads } from './attachments'
 import { metaDb } from './db'
 import { EXACT_DIR } from './exportLocal'
@@ -12,7 +12,7 @@ import { sync } from './sync'
  * Import with no server
  * =====================
  *
- * Markdown, or a zip of it (Reconnotes' own "Export everything", Obsidian,
+ * Markdown, or a zip of it (Nodaro' own "Export everything", Obsidian,
  * Bear…), read on this device: the zip's folders become folders, each .md a
  * note, and the pictures, recordings and files it links to come along as
  * attachments. So a backup made on one device (in iCloud Drive, say) can be
@@ -38,7 +38,7 @@ export async function importLocal(files: File[], folderId: string | null): Promi
   return out
 }
 
-/** Where a Reconnotes backup's exact copy sits in the zip ("Reconnotes/_reconnotes/"), or null: not one. */
+/** Where a Nodaro backup's exact copy sits in the zip ("Nodaro/_nodaro/"), or null: not one. */
 export function exactCopyIn(entries: Map<string, Blob>): string | null {
   for (const p of entries.keys()) {
     const tail = `${EXACT_DIR}/manifest.json`
@@ -50,7 +50,7 @@ export function exactCopyIn(entries: Map<string, Blob>): string | null {
 }
 
 /**
- * Restore a Reconnotes backup exactly: the workspace (folders, trackers, decks, settings) and every
+ * Restore a Nodaro backup exactly: the workspace (folders, trackers, decks, settings) and every
  * note merged into what's here, and its files put back under their own ids. Merging (Yjs) means
  * nothing is duplicated: on a new device everything comes back; on one that has some of it, what
  * was missing is added (a note deleted here after the backup stays deleted). With a server, it all
@@ -58,13 +58,13 @@ export function exactCopyIn(entries: Map<string, Blob>): string | null {
  */
 export async function restoreExact(entries: Map<string, Blob>): Promise<string[]> {
   const dir = exactCopyIn(entries)
-  if (dir === null) throw new Error('That isn’t a Reconnotes backup.')
+  if (dir === null) throw new Error('That isn’t a Nodaro backup.')
   const root = dir.slice(0, -`${EXACT_DIR}/`.length)
   const manifest = JSON.parse(await entries.get(`${dir}manifest.json`)!.text()) as {
     version: number
     files?: Record<string, { path: string; name: string; type: string }>
   }
-  if (manifest.version > 1) throw new Error('That backup is from a newer Reconnotes: update the app first.')
+  if (manifest.version > 1) throw new Error('That backup is from a newer Nodaro: update the app first.')
   const bytes = async (p: string) => new Uint8Array(await entries.get(p)!.arrayBuffer())
 
   // files first, so the notes find their pictures when they appear
@@ -121,7 +121,7 @@ const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
 async function importZip(entries: Map<string, Blob>, folderId: string | null): Promise<string[]> {
   const paths = [...entries.keys()].filter((p) => !p.startsWith('__MACOSX/') && !/(^|\/)\.[^/]*$/.test(p))
-  // one folder around everything (the zip's own name, or "Reconnotes"): not a folder of its own
+  // one folder around everything (the zip's own name, or "Nodaro"): not a folder of its own
   const tops = new Set(paths.map((p) => (p.includes('/') ? p.slice(0, p.indexOf('/')) : '')))
   const strip = tops.size === 1 && !tops.has('') ? [...tops][0].length + 1 : 0
 

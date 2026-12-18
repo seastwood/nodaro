@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'com.reconnotes.app',
-  appName: 'Reconnotes',
+  appId: 'com.nodaro.app',
+  appName: 'Nodaro',
   webDir: 'dist',
   ios: {
     contentInset: 'never',

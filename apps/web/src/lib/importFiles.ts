@@ -31,7 +31,7 @@ export async function importFiles(files: File[], folderId: string | null = null)
   }
   for (const f of files) {
     try {
-      // a Reconnotes backup is restored exactly, here (it syncs up from here): what moving from the
+      // a Nodaro backup is restored exactly, here (it syncs up from here): what moving from the
       // app on its own to a server is
       if (/\.zip$/i.test(f.name) || f.type === 'application/zip') {
         const entries = await readZip(f).catch(() => null)
@@ -65,7 +65,7 @@ export function importSummary(r: ImportOutcome): string {
     [
       r.notes ? `✅ Imported ${r.notes} note${r.notes === 1 ? '' : 's'}.` : '',
       r.skipped.length
-        ? `⚠️ Kept as file${r.skipped.length === 1 ? '' : 's'} (couldn’t be read as a note): ${r.skipped.join(', ')}. ${isSyncConfigured() ? 'Installing LibreOffice on your Reconnotes server lets it read older Office files and Pages, Numbers and Keynote.' : 'Reading documents (Word, PDF…) as notes needs a Reconnotes server; Markdown and zips of it are read on this device.'}`
+        ? `⚠️ Kept as file${r.skipped.length === 1 ? '' : 's'} (couldn’t be read as a note): ${r.skipped.join(', ')}. ${isSyncConfigured() ? 'Installing LibreOffice on your Nodaro server lets it read older Office files and Pages, Numbers and Keynote.' : 'Reading documents (Word, PDF…) as notes needs a Nodaro server; Markdown and zips of it are read on this device.'}`
         : '',
       ...r.errors.map((e) => `❌ ${e}`),
     ]

@@ -1,4 +1,4 @@
-import { getNotes, listFolders, readNote } from '@reconnotes/core'
+import { getNotes, listFolders, readNote } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet } from './store'
 import { workspaceDoc } from './workspace'
 
@@ -39,7 +39,7 @@ interface Kept {
   last?: AskChatTarget | null
   chat?: Record<string, string | null>
 }
-const KEY = 'reconnotes.askChat'
+const KEY = 'nodaro.askChat'
 const kept = safeLocalGet<Kept>(KEY, {})
 
 /** a screen with room for the chat beside the note */

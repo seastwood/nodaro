@@ -73,7 +73,7 @@ describe('signing Claude in on a computer (claudeSignIn.ts)', () => {
     expect(await s.check('mac1')).toMatchObject({ installed: true, loggedIn: false })
     expect(await s.start('mac1')).toEqual({ state: 'waiting', url: 'https://claude.ai/oauth/authorize?abc_123' })
     expect(await s.code('mac1', ' good#state \n')).toEqual({ state: 'done', method: 'oauth_token' })
-    const file = path.join(c.home, '.config/reconnotes/claude-token')
+    const file = path.join(c.home, '.config/nodaro/claude-token')
     expect(fs.readFileSync(file, 'utf8')).toBe('sk-ant-oat01-AbC_dEf-1234567890abcdefghij\n')
     expect(fs.statSync(file).mode & 0o777).toBe(0o600)
     expect(s.status('mac1')).toMatchObject({ loggedIn: true })

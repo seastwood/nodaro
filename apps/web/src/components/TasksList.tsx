@@ -2,7 +2,7 @@ import { refuseIfReadOnly } from '../lib/readOnly'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { findTextFor } from '../lib/findText'
 import { Repeat as RepeatIcon } from 'lucide-react'
-import { formatDue, daysUntil, REPEAT_LABELS, type Repeat } from '@reconnotes/core'
+import { formatDue, daysUntil, REPEAT_LABELS, type Repeat } from '@nodaro/core'
 import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
 import { useFolderAccess } from '../lib/folderLock'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
@@ -29,15 +29,15 @@ let last: { key: string; tasks: Task[] } | null = null
  * Read by your server from the notes themselves.
  */
 export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
-  const [state, setStateRaw] = useState<'open' | 'done'>(() => safeLocalGet('reconnotes.tasksState', 'open'))
-  const setState = (s: 'open' | 'done') => (setStateRaw(s), safeLocalSet('reconnotes.tasksState', s))
+  const [state, setStateRaw] = useState<'open' | 'done'>(() => safeLocalGet('nodaro.tasksState', 'open'))
+  const setState = (s: 'open' | 'done') => (setStateRaw(s), safeLocalSet('nodaro.tasksState', s))
   const unlocked = useFolderAccess().unlockedIds.join(',')
   const key = `${state}|${unlocked}`
   const [tasks, setTasks] = useState<Task[] | null>(() => (last?.key === key ? last.tasks : null))
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    if (!isSyncConfigured()) return setError('Tasks are gathered by your Reconnotes server – connect one in Settings.')
+    if (!isSyncConfigured()) return setError('Tasks are gathered by your Nodaro server – connect one in Settings.')
     try {
       const r = await fetch(apiUrl(`/api/tasks?state=${state}&unlocked=${encodeURIComponent(unlocked)}`), { headers: authHeaders() })
       if (!r.ok) throw new Error(`The server said ${r.status}`)

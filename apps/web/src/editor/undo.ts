@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import * as Y from 'yjs'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
-import { getContent } from '@reconnotes/core'
+import { getContent } from '@nodaro/core'
 
 /**
  * One undo history per note covering both typed text and ink, so the undo

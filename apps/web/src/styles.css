@@ -30,6 +30,22 @@
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
 }
+/* Nodaro Dark: the cool dark theme (Settings › General › Dark theme). Recon Dark is the block above. */
+:root[data-theme='dark'][data-palette='nodaro'] {
+  --bg: #0f131b;
+  --panel: #151b26;
+  --paper: #0a0d13;
+  --text: #e8eef8;
+  --muted: #8c97aa;
+  --line: #252e3e;
+  --accent: #4cc9f0;
+  --accent-text: #86dcf7;
+  --active: #12384a;
+  --blue: #6ea8ff;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  --hl-yellow: #5c5214;
+  --hl-blue: #173c66;
+}
 /* the phone's dark mode before the app has said which theme (the very first paint) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
@@ -910,7 +926,7 @@ button.text {
   background: var(--active);
 }
 .tb.undo {
-  background: rgba(224, 161, 0, 0.14);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .tb-label {
   font-size: 14px;
@@ -2871,7 +2887,7 @@ li[data-checked='true'] .due-chip button {
   white-space: nowrap;
   vertical-align: baseline;
   color: var(--accent-text);
-  background: rgba(224, 161, 0, 0.16);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
@@ -2879,7 +2895,7 @@ li[data-checked='true'] .due-chip button {
   touch-action: manipulation;
 }
 .ProseMirror .listen-button:active {
-  background: rgba(224, 161, 0, 0.32);
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 .audio-transcript-actions {
   display: flex;
@@ -9307,6 +9323,33 @@ body.row-resizing .ws-side-resizer {
   margin: 6px 0;
   color: var(--ws-soft);
 }
+.ws-overlay .ws-auto-fold {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-overlay .ws-auto-fold strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-overlay .ws-auto-fold svg {
+  flex: 0 0 auto;
+  color: var(--ws-soft);
+}
+.ws-overlay .ws-auto-item p.ws-auto-brief {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
 .ws-overlay .ws-auto-item p.ws-auto-now {
   color: #e7c66b;
 }
@@ -10284,7 +10327,7 @@ body.row-resizing .ws-side-resizer {
 }
 .ai-chat textarea::placeholder {
   color: var(--muted);
-  /* a long one ("Follow up with Claude – reconnotes…") stays on its one line instead of wrapping below */
+  /* a long one ("Follow up with Claude – nodaro…") stays on its one line instead of wrapping below */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -11827,7 +11870,7 @@ body.col-dragging * {
   color: #ff9b97;
 }
 
-/* Claude on a computer: not installed / not signed in for Reconnotes, and signing it in (ClaudeSignIn.tsx) */
+/* Claude on a computer: not installed / not signed in for Nodaro, and signing it in (ClaudeSignIn.tsx) */
 .ws-notice.ws-claude-warn {
   background: #2e2716;
   align-items: flex-start;

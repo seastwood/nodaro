@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { createNote, getContent, noteDocName, updateNote } from '@reconnotes/core'
+import { createNote, getContent, noteDocName, updateNote } from '@nodaro/core'
 import { addAttachment, attachmentBlob } from './attachments'
 import { sync } from './sync'
 import { isMarkdownFile, noteFromMarkdown } from './markdownNotes'

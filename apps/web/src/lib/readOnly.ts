@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
-import { folderRules, noteReadOnly, updateFolder, updateNote } from '@reconnotes/core'
+import { folderRules, noteReadOnly, updateFolder, updateNote } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from './workspace'
-import { getNotes, listFolders, readNote } from '@reconnotes/core'
+import { getNotes, listFolders, readNote } from '@nodaro/core'
 import { showToast } from './toast'
 
 /**

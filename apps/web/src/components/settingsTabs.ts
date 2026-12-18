@@ -13,13 +13,13 @@ export const SETTINGS_TABS: {
     id: 'general',
     label: 'General',
     icon: SlidersHorizontal,
-    blurb: 'How Reconnotes looks and behaves on this device.',
+    blurb: 'How Nodaro looks and behaves on this device.',
   },
   {
     id: 'sync',
     label: 'Sync & devices',
     icon: RefreshCw,
-    blurb: 'Where your notes are kept, your Reconnotes server, and the devices that use it.',
+    blurb: 'Where your notes are kept, your Nodaro server, and the devices that use it.',
   },
   {
     id: 'ai',

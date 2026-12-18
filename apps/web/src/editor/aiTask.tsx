@@ -6,7 +6,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { Archive, ArrowLeft, Bot, CheckSquare, Cpu, CornerDownRight, Eye, ImagePlus, ListOrdered, Play, RotateCcw, Send, Square, X } from 'lucide-react'
-import { AI_ATTRS, ASK_PREFIX, FINISHED_FOLDER, MESSAGE_PREFIX, PUT_AWAY_MARK, YOUR_AI, newId, parseAfter, type AiStatus } from '@reconnotes/core'
+import { AI_ATTRS, ASK_PREFIX, FINISHED_FOLDER, FOLLOW_UP_PREFIX, MESSAGE_PREFIX, PUT_AWAY_MARK, YOUR_AI, newId, parseAfter, type AiStatus } from '@nodaro/core'
 import { Popover } from '../components/Popover'
 import { refreshAiApps, useYourAi } from '../lib/aiApps'
 import { api } from '../lib/api'
@@ -246,7 +246,7 @@ function shortStep(step: string): string {
   if (/^Getting .* ready/.test(step)) return 'getting ready'
   if (/^Loading .* into memory/.test(step)) return 'loading the model'
   if (step.startsWith('Waiting for')) return step.includes('first word') ? 'reading its instructions' : 'thinking'
-  if (step.startsWith('Running ')) return step.slice(8).replace(/^reconnotes: /, '')
+  if (step.startsWith('Running ')) return step.slice(8).replace(/^nodaro: /, '')
   if (step === 'Choosing what to run') return 'choosing a tool'
   if (step === 'Getting the latest from git') return 'git pull'
   if (step === 'Starting Claude Code' || step === 'Starting') return 'starting'
@@ -751,8 +751,9 @@ function lines(schema: Editor['state']['schema'], text: string) {
 }
 
 /**
- * Reply to what the AI did: a new to-do right after its item, Ready for AI (for the same AI), with a "↩ Follow-up
- * to" line under it that quotes the item and the AI's last reply – so whoever claims it knows what it follows.
+ * Follow up on what the AI did: a 💬 Follow-up line under the same to-do, and it's Ready for AI again (for the same
+ * AI) – so the trail stays one thread (prompt → ✅ → 💬 → ✅…) instead of a new item quoting the old one. The agent
+ * that claims it is told to do the follow-up (core FOLLOW_UP_PREFIX / followUpOf).
  */
 function followUp(editor: Editor, aiId: string, reply: string, pictures: PMNode[] = []) {
   const { state } = editor
@@ -764,20 +765,9 @@ function followUp(editor: Editor, aiId: string, reply: string, pictures: PMNode[
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const { schema } = state
-  let last = ''
-  node.forEach((c, _o, i) => {
-    const t = c.textContent.trim()
-    if (i > 0 && /^(✅|🚫|❓)/.test(t)) last = t
-  })
-  const context = `↩ Follow-up to “${clip(node.firstChild?.textContent.trim() ?? '', 160)}”${last ? ` – ${by(node.attrs)} replied: ${clip(last, 400)}` : ''}`
-  const item = schema.nodes.taskItem.create({ ...readyAgain({}), aiFor: node.attrs.aiFor ?? null }, [
-    schema.nodes.paragraph.create(null, lines(schema, reply || 'See the pictures below.')),
-    schema.nodes.paragraph.create(null, schema.text(context)),
-    ...pictures,
-  ])
-  const at = found + node.nodeSize
-  const tr = state.tr.insert(at, item)
+  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${FOLLOW_UP_PREFIX} `), ...lines(state.schema, reply || '(the pictures below)')])
+  const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
+  tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiFor: node.attrs.aiFor ?? null })
   editor.view.dispatch(tr.scrollIntoView())
 }
 
@@ -1115,7 +1105,7 @@ async function sendChat(editor: Editor, aiId: string, mode: ChatMode, who: strin
     showToast(`Sent – ${who} reads it before it finishes`)
   } else {
     followUp(editor, aiId, text, pictures)
-    showActionToast('Follow-up added under it, Ready for AI', 'Start now', () => void startNow())
+    showActionToast('Follow-up added to the to-do – Ready for AI again', 'Start now', () => void startNow())
   }
 }
 

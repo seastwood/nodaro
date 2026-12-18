@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Check } from 'lucide-react'
-import type { SortMode } from '@reconnotes/core'
+import type { SortMode } from '@nodaro/core'
 
 export const SORT_LABELS: Record<SortMode, string> = {
   manual: 'Manual (drag to reorder)',

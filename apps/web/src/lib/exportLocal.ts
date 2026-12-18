@@ -1,12 +1,12 @@
 import * as Y from 'yjs'
-import { buildTree, extractNote, getContent, listFolders, listNotes, noteDocName, noteToMarkdown, type TreeNode } from '@reconnotes/core'
+import { buildTree, extractNote, getContent, listFolders, listNotes, noteDocName, noteToMarkdown, type TreeNode } from '@nodaro/core'
 import { metaDb } from './db'
 import { attachmentBlob } from './attachments'
 import { EXT, drawingPng, safeFileName, zipStored } from './noteBundle'
 import { sync } from './sync'
 
 /** Where the exact copy goes in the zip (next to the Markdown). */
-export const EXACT_DIR = '_reconnotes'
+export const EXACT_DIR = '_nodaro'
 
 /**
  * Export everything, from this device
@@ -20,7 +20,7 @@ export const EXACT_DIR = '_reconnotes'
  *
  * Markdown can't hold everything (trackers, flash card decks, handwriting you
  * can still edit, note settings), so the zip also carries an exact copy in
- * `_reconnotes/`: the workspace and every note as Yjs updates, and a list of
+ * `_nodaro/`: the workspace and every note as Yjs updates, and a list of
  * the files in `_files/` by attachment id. importLocal.ts restores from that
  * when it's there (see restoreExact), merging, so restoring twice or onto a
  * device that has some of the notes doesn't make copies.
@@ -28,7 +28,7 @@ export const EXACT_DIR = '_reconnotes'
 export async function exportAllLocal(onProgress?: (done: number, total: number) => void): Promise<{ zip: Blob; notes: number; missing: number }> {
   await sync.workspace.loaded
   const ws = sync.workspace.doc
-  const ROOT = 'Reconnotes'
+  const ROOT = 'Nodaro'
   const folderPath = new Map<string, string>()
   const walk = (nodes: TreeNode[], base: string) => {
     for (const n of nodes) {

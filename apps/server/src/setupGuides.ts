@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, getFolders, noteDocName, noteToMarkdown, readFolder, updateFolder, updateNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, createFolder, createNote, getContent, getFolders, noteDocName, noteToMarkdown, readFolder, updateFolder, updateNote } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -14,7 +14,7 @@ import { importNotes, markdownToNodes } from './importNotes'
  * ============
  *
  * The guides in docs/setup (installing, connecting devices, HTTPS, AI,
- * backups) come with the server as notes in a "Reconnotes Setup" folder,
+ * backups) come with the server as notes in a "Nodaro Setup" folder,
  * so they're at hand in the app itself. Each guide is added once: delete it
  * and it stays deleted. When an update improves a guide, its note is brought
  * up to date – unless you've edited that note's text, which then stays
@@ -22,15 +22,15 @@ import { importNotes, markdownToNodes } from './importNotes'
  * A guide added in a later version appears after updating.
  */
 
-export const GUIDES_FOLDER = 'Reconnotes Setup'
-/** the folder's name before the app was spelled as one word: renamed once, if you hadn't renamed it yourself */
-const OLD_GUIDES_FOLDER = 'ReconNotes Setup'
+export const GUIDES_FOLDER = 'Nodaro Setup'
+/** the folder's old names (ReconNotes, then Reconnotes, before Nodaro): renamed once, if you hadn't renamed it yourself */
+const OLD_GUIDES_FOLDERS = ['ReconNotes Setup', 'Reconnotes Setup']
 const FIRST = 'Start here.md'
 
 /** Where the guides are: the repo's docs/setup (next to the built server), or the Docker image's. */
 export function guidesDir(): string | null {
   const here = path.dirname(fileURLToPath(import.meta.url))
-  for (const d of [process.env.RECON_GUIDES_DIR, path.resolve(here, '../../../docs/setup'), path.resolve(here, '../docs/setup')]) {
+  for (const d of [process.env.NODARO_GUIDES_DIR, path.resolve(here, '../../../docs/setup'), path.resolve(here, '../docs/setup')]) {
     if (d && fs.existsSync(d)) return d
   }
   return null
@@ -59,7 +59,7 @@ const titleOf = (file: string) => file.replace(/\.md$/, '')
 
 /**
  * Add the guides not added before, and bring the ones you haven't edited up
- * to date when a newer version of Reconnotes ships a better guide. Returns
+ * to date when a newer version of Nodaro ships a better guide. Returns
  * the ids of the notes added or updated.
  */
 export async function seedSetupGuides(config: Config, store: Store, ai: Ai, sync: SyncEngine, dir = guidesDir()): Promise<string[]> {
@@ -82,7 +82,7 @@ export async function seedSetupGuides(config: Config, store: Store, ai: Ai, sync
 
   const ws0 = state.folderId ? sync.getDoc(WORKSPACE_DOC) : null
   const old = ws0 && getFolders(ws0).get(state.folderId!)
-  if (old && readFolder(old).name === OLD_GUIDES_FOLDER) await sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, state.folderId!, { name: GUIDES_FOLDER }))
+  if (old && OLD_GUIDES_FOLDERS.includes(readFolder(old).name)) await sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, state.folderId!, { name: GUIDES_FOLDER }))
 
   // 1. newer versions of guides you haven't touched
   const titles = new Map<string, string>()

@@ -153,7 +153,7 @@ describe('trackers in a backup', () => {
   it('is marked in the Markdown, with every session, and turns back into its block', () => {
     const { ws, id, note } = setup()
     const md = noteToMarkdown(note, { trackerLines: trackerLinesForExport(ws) })
-    expect(md).toContain(`<!-- reconnotes:tracker ${id} -->`)
+    expect(md).toContain(`<!-- nodaro:tracker ${id} -->`)
     expect(md).toContain('2026-12-01')
     const blocks: { type: string; attrs?: Record<string, unknown> }[] = []
     const back = trackerBlocksFromMarkdown(md, (x) => (x === id ? 'Bench press' : null), blocks)

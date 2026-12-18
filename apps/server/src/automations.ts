@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { findAiTasks, noteDocName, type Priority } from '@reconnotes/core'
+import { findAiTasks, noteDocName, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
 import type { Notifier } from './notify'
@@ -27,7 +27,7 @@ import { writeOutcome } from './aiTaskWrite'
  * to-dos" puts one first). The others stand in while it's off or its AI agent
  * is gone. Two at once would race for the same to-do, and only one can claim it.
  * What Claude may do without asking is chosen per automation: only the
- * notes (Reconnotes' tools), also edit the project's files, or anything.
+ * notes (Nodaro' tools), also edit the project's files, or anything.
  * Every run is kept (its output, how it ended), and the devices are told
  * when one finishes. Switch one off and it never runs.
  */
@@ -46,7 +46,7 @@ export interface Engine {
 
 /** What sends Claude Code to your own model: Ollama's Anthropic-compatible API. Its quick background
  * calls (titles and the like, on "haiku") go to the same model: there's no haiku on Ollama.
- * ENABLE_TOOL_SEARCH=false: Claude Code otherwise hides MCP tools (Reconnotes' own: list_tasks,
+ * ENABLE_TOOL_SEARCH=false: Claude Code otherwise hides MCP tools (Nodaro' own: list_tasks,
  * claim_task…) behind its ToolSearch tool, so the model sees only their names. Claude looks them up;
  * qwen3:8b thinks "I'll call list_tasks", can't, and ends its turn with nothing done. */
 export function engineEnv(e: Engine): string {
@@ -130,8 +130,8 @@ export function signInProblem(output: string): boolean {
 export function signInHelp(machine: string | null): string {
   if (!machine) return '✗ Claude Code isn’t signed in on the server: in the Workspace, tap “Sign in to Claude” (on the warning, or ⋯ › Computers), then Start now again.'
   return [
-    `Why: on a Mac, Claude keeps its sign-in in the Keychain, which an SSH login can’t open, so it works when you sit at the Mac but not from Reconnotes.`,
-    `Fix it once: in the Workspace, tap “Sign in to Claude” (on the warning, or ⋯ › Computers › ${machine}). Reconnotes makes a long-lived sign-in there and keeps it for its runs and terminal tabs.`,
+    `Why: on a Mac, Claude keeps its sign-in in the Keychain, which an SSH login can’t open, so it works when you sit at the Mac but not from Nodaro.`,
+    `Fix it once: in the Workspace, tap “Sign in to Claude” (on the warning, or ⋯ › Computers › ${machine}). Nodaro makes a long-lived sign-in there and keeps it for its runs and terminal tabs.`,
     `✗ Claude Code on ${machine} isn’t signed in over SSH: tap “Sign in to Claude” in the Workspace, then Start now again.`,
   ].join('\n')
 }
@@ -144,7 +144,7 @@ export function signInHelp(machine: string | null): string {
 export function localSteps(tasks: RunTask[]): string {
   if (!tasks.length) return ''
   const list = tasks.map((t) => `- task "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')
-  return `\n\nThe to-do${tasks.length > 1 ? 's' : ''} this run is for:\n${list}\nFor each one, in this order: 1) call the tool mcp__reconnotes__claim_task with that task id; 2) do the work; 3) call the tool mcp__reconnotes__complete_task with the task id and a summary of what you found or did. Answering in text alone does not count: the user only sees what complete_task writes.`
+  return `\n\nThe to-do${tasks.length > 1 ? 's' : ''} this run is for:\n${list}\nFor each one, in this order: 1) call the tool mcp__nodaro__claim_task with that task id; 2) do the work; 3) call the tool mcp__nodaro__complete_task with the task id and a summary of what you found or did. (If those tools are named mcp__reconnotes__…, it's the same server under the app's old name: use them.) Answering in text alone does not count: the user only sees what complete_task writes.`
 }
 
 /** Claude Code's final answer in a run's formatted output (after the last "✓ "), or '' (none, or it failed). */
@@ -238,7 +238,7 @@ const USAGE_MARK = '@@usage '
 /** the run script's stderr lines saying where it is ("step|detail"), for the server (not shown) */
 const STATE_MARK = '@@state '
 /** in a run's output: it was still going from before the server restarted, and was followed to its end */
-export const ADOPTED = '↻ This run was still going from before Reconnotes restarted: picked up where it was.'
+export const ADOPTED = '↻ This run was still going from before Nodaro restarted: picked up where it was.'
 /** looking for such a run (Automations.pickUp) found none */
 const NOTHING_TO_ADOPT = '@@nothing-to-pick-up'
 const MAX_RUNS = 60
@@ -253,11 +253,17 @@ const MAX_RUNNING = 2
  * and pay for it at every step; a fresh session costs ~25k. When it ends, the next run starts for the next to-do.
  */
 export const DEFAULT_PROMPT =
-  'Work on one to-do marked Ready for AI in this project’s Reconnotes notes: claim_task the one named below (or else the first list_tasks gives), do it, and complete_task (or ask_user if it needs my decision). Then stop: a new session starts for the next one. If nothing is ready, stop.'
+  'Work on one to-do marked Ready for AI in this project’s Nodaro notes: claim_task the one named below (or else the first list_tasks gives), do it, and complete_task (or ask_user if it needs my decision). Then stop: a new session starts for the next one. If nothing is ready, stop.'
 
 /** The default prompt before one to-do per session: saved automations still using it get the new one. */
+/** A saved prompt as it should be now: the app's old name (Reconnotes) becomes Nodaro, and an old default becomes the new one. */
+function upgradePrompt(prompt: string): string {
+  const p = prompt.replace(/Reconnotes|ReconNotes/g, 'Nodaro').replace(/mcp__reconnotes__/g, 'mcp__nodaro__')
+  return OLD_DEFAULT_PROMPTS.includes(p) ? DEFAULT_PROMPT : p
+}
+
 const OLD_DEFAULT_PROMPTS = [
-  'Work on the to-dos marked Ready for AI in this project’s Reconnotes notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.',
+  'Work on the to-dos marked Ready for AI in this project’s Nodaro notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.',
 ]
 
 /** Claude is told which to-do its run is for, so it takes that one (not another the run didn't mark as started). */
@@ -288,8 +294,8 @@ export function claudeCommand(prompt: string, permission: Permission, engine: En
     permission === 'all'
       ? '--dangerously-skip-permissions'
       : permission === 'edit'
-        ? "--permission-mode acceptEdits --allowedTools 'mcp__reconnotes'"
-        : "--allowedTools 'mcp__reconnotes'"
+        ? "--permission-mode acceptEdits --allowedTools 'mcp__nodaro' 'mcp__reconnotes'"
+        : "--allowedTools 'mcp__nodaro' 'mcp__reconnotes'"
   if (engine) return `${engineEnv(engine)}claude --model ${sh(engine.model)} -p ${sh(prompt)} ${flags}`
   return `claude ${model ? `--model ${sh(model)} ` : ''}-p ${sh(prompt)} ${flags}`
 }
@@ -317,7 +323,7 @@ const tty = process.stdout.isTTY
 const seen = {}
 const k = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k' : String(n || 0))
 const short = (v, n = 160) => { let s = typeof v === 'string' ? v : JSON.stringify(v); s = String(s).replace(/\\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s }
-const tool = (n) => String(n).replace(/^mcp__reconnotes__/, 'reconnotes: ')
+const tool = (n) => String(n).replace(/^mcp__(nodaro|reconnotes)__/, 'nodaro: ')
 let model = 'the model', step = '', detail = '', since = Date.now(), last = Date.now(), chars = 0, liveOn = false, wrote = 0, finished = false, stopped = false
 // how long it may say nothing at all before it counts as stuck (shorter once its to-do is finished)
 const QUIET = 10 * 60000, QUIET_AFTER = 3 * 60000
@@ -381,7 +387,7 @@ rl.on('line', (l) => {
   } else if (m.type === 'user') {
     let name = step.startsWith('Running ') ? step.slice(8) : ''
     for (const c of (m.message && m.message.content) || []) {
-      if (c.type === 'tool_result' && !c.is_error && /^reconnotes: (complete_task|ask_user|drop_task)$/.test(name)) finished = true
+      if (c.type === 'tool_result' && !c.is_error && /^nodaro: (complete_task|ask_user|drop_task)$/.test(name)) finished = true
       if (c.type === 'tool_result' && c.is_error) say('  ✗ ' + short(Array.isArray(c.content) ? c.content.map((x) => x.text || '').join(' ') : c.content, 300))
     }
     waiting(name || 'a tool')
@@ -546,7 +552,7 @@ export class Automations {
   }
 
   list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null })[] {
-    const all = (this.ctx.store.getSetting<Automation[]>(SETTING) ?? []).map((a) => ({ ...a, pull: a.pull ?? false, prompt: OLD_DEFAULT_PROMPTS.includes(a.prompt) ? DEFAULT_PROMPT : a.prompt }))
+    const all = (this.ctx.store.getSetting<Automation[]>(SETTING) ?? []).map((a) => ({ ...a, pull: a.pull ?? false, prompt: upgradePrompt(a.prompt) }))
     const takers = new Map<string, Automation>()
     for (const a of all) if (!takers.has(a.projectId) && this.takesTodos(a)) takers.set(a.projectId, a)
     // (made before "pull" existed: as it was)
@@ -785,7 +791,7 @@ export class Automations {
         try {
           await writeOutcome({ store: this.ctx.store, sync: this.ctx.sync, notifier: this.ctx.notifier }, note, aiId, {
             status: 'done',
-            words: `${answer.slice(0, 1500)}\n\n(${a.name} answered this in its run but didn’t mark it done itself, so Reconnotes put its answer here.)`,
+            words: `${answer.slice(0, 1500)}\n\n(${a.name} answered this in its run but didn’t mark it done itself, so Nodaro put its answer here.)`,
             by: `${run.agent ?? model} – ${p.name}`,
             key: key.id,
             guard: (x) => {
@@ -871,8 +877,8 @@ export class Automations {
 
   /**
    * Who a to-do claimed (or finished) with a project's key is really by: an automation of that project
-   * running on your own model works with the project's key ("Claude – reconnotes"), so the to-do would
-   * say Claude. Its model's name instead ("qwen3:8b – reconnotes"). Null: not one of those.
+   * running on your own model works with the project's key ("Claude – nodaro"), so the to-do would
+   * say Claude. Its model's name instead ("qwen3:8b – nodaro"). Null: not one of those.
    */
   agentName(keyId: string, ref: string): string | null {
     for (const [id, run] of this.running) {
@@ -944,7 +950,7 @@ export class Automations {
     // all at once: each holds its automation (as running) from the start, so nothing starts it over meanwhile
     const looks = this.list()
       .filter((a) => !a.running && !this.agentGone(a))
-      .map((a) => this.run(a.id, 'still going from before Reconnotes restarted', [], { adoptOnly: true }).catch(() => {}))
+      .map((a) => this.run(a.id, 'still going from before Nodaro restarted', [], { adoptOnly: true }).catch(() => {}))
     await Promise.all(looks)
   }
 

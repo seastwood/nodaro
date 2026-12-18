@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
-import { WORKSPACE_DOC, createFolder, createNote, effectiveFolderId, findAiTasks, getContent, listFolders, moveFolder, noteDocName, noteToMarkdown, type AiTask } from '@reconnotes/core'
+import { WORKSPACE_DOC, createFolder, createNote, effectiveFolderId, findAiTasks, getContent, listFolders, moveFolder, noteDocName, noteToMarkdown, type AiTask } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Store } from './store'
@@ -27,7 +27,7 @@ import { identityOf } from './githubLogin'
  * and a SessionStart hook that hands Claude, as each session starts, what to
  * know: the #ai-context notes, the project's memory note, its open to-dos and
  * what changed lately (GET /mcp/context). The key lives in the user's
- * ~/.config/reconnotes, never in the repository; the hook in
+ * ~/.config/nodaro, never in the repository; the hook in
  * .claude/settings.local.json, which git is told to ignore.
  *
  * Everything on disk is done as the terminal's user over SSH (userSsh.ts).
@@ -210,7 +210,7 @@ interface Ctx {
 }
 
 /** Where an automation's screen goes on a computer without tmux, for its terminal tab to follow (a shell word: $HOME is expanded there). */
-export const runLog = (session: string) => `"$HOME/.cache/reconnotes/runs/"${sh(`${session}.log`)}`
+export const runLog = (session: string) => `"$HOME/.cache/nodaro/runs/"${sh(`${session}.log`)}`
 
 /**
  * Without tmux, a tab named after an automation shows its run instead of an empty shell: what it showed so far,
@@ -464,7 +464,7 @@ export class Projects {
 
   /**
    * Connect Claude Code in the project's folder to its notes: a key of its own (in
-   * ~/.config/reconnotes, readable only by the user), Reconnotes as an MCP server for
+   * ~/.config/nodaro, readable only by the user), Nodaro as an MCP server for
    * that folder, and the hook that hands Claude its context as a session starts.
    */
   async connectClaude(id: string): Promise<string[]> {
@@ -473,10 +473,10 @@ export class Projects {
     if (p.keyId) this.ctx.keys.revoke(p.keyId)
     const { key, token } = this.ctx.keys.add(`Claude – ${p.name}`, { all: false, folders: p.folderId ? [p.folderId] : [], tasks: true, write: true })
     this.patch(id, { keyId: key.id })
-    const keyFile = `$HOME/.config/reconnotes/${p.id}.key`
+    const keyFile = `$HOME/.config/nodaro/${p.id}.key`
     // on another machine Claude reaches the notes through the tunnel in its SSH connection (machines.ts)
     const mcpUrl = p.machineId && this.ctx.machines ? this.ctx.machines.mcpUrl(p.machineId) : this.ctx.mcpUrl
-    const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/reconnotes" && cat > "${keyFile}"`, { input: token })
+    const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > "${keyFile}"`, { input: token })
     if (w.code !== 0) return [`Couldn’t save Claude’s key: ${w.stderr.trim()}`]
 
     // the hook: what to know, as each session starts
@@ -491,13 +491,13 @@ export class Projects {
     )
     out.push('Claude gets your context notes, the project’s memory and its to-dos as each session starts.')
 
-    // Reconnotes as an MCP server, for this folder only
+    // Nodaro as an MCP server, for this folder only
     const mcp = await this.sshOf(p).exec(
-      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local reconnotes ${sh(mcpUrl)} --header "Authorization: Bearer $(cat "${keyFile}")"`,
+      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local nodaro >/dev/null 2>&1; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local nodaro ${sh(mcpUrl)} --header "Authorization: Bearer $(cat "${keyFile}")"`,
       { timeoutMs: 60_000 },
     )
     if (mcp.code === 42) out.push('Claude Code isn’t installed for this user yet: install it in a terminal tab (curl -fsSL https://claude.ai/install.sh | bash), then “Connect Claude” again.')
-    else if (mcp.code !== 0) out.push(`Couldn’t add Reconnotes to Claude Code: ${(mcp.stderr || mcp.stdout).trim().split('\n').pop()}`)
+    else if (mcp.code !== 0) out.push(`Couldn’t add Nodaro to Claude Code: ${(mcp.stderr || mcp.stdout).trim().split('\n').pop()}`)
     else out.push('Claude Code in this folder can read and write the project’s notes and work on its to-dos (MCP).')
     return out
   }
@@ -507,7 +507,7 @@ export class Projects {
     const p = this.list().find((x) => x.keyId === key.id)
     if (!p) return null
     const v = viewFor(this.ctx.sync, key)
-    const parts: string[] = [`# Reconnotes: the project “${p.name}”`, `Your notes for this project are in the Reconnotes folder “${p.folderId ? (v.folders.get(p.folderId)?.path ?? p.name) : p.name}”, reachable with the reconnotes MCP tools.`]
+    const parts: string[] = [`# Nodaro: the project “${p.name}”`, `Your notes for this project are in the Nodaro folder “${p.folderId ? (v.folders.get(p.folderId)?.path ?? p.name) : p.name}”, reachable with the nodaro MCP tools.`]
     const ctxNotes = contextFor(this.ctx.sync, v, p.folderId)
     if (ctxNotes.length) parts.push(`## What the user wants you to know\n\n${contextMarkdown(ctxNotes)}`)
     const memory = p.memoryNoteId ? v.meta.get(p.memoryNoteId) : undefined

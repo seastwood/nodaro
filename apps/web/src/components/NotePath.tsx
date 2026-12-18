@@ -4,7 +4,7 @@ import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useWorkspace } from '../lib/workspace'
 import type { View } from './Sidebar'
 
-const OPEN = 'reconnotes.notePathOpen'
+const OPEN = 'nodaro.notePathOpen'
 
 /**
  * Where a note is, as breadcrumbs – All Notes › Work › Meetings › this note – in a bar under the

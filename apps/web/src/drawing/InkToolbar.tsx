@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Eraser, Highlighter, Lasso, PenLine, Pencil, Redo2, Trash2, Undo2, X, Brush, Copy, Scissors, ClipboardPaste, CopyPlus, Type, Square, Circle, Triangle, Minus, MoveUpRight, Shapes } from 'lucide-react'
 import { useInkClipboard } from './inkClipboard'
-import type { DrawnShape, Tool } from '@reconnotes/core'
+import type { DrawnShape, Tool } from '@nodaro/core'
 import {
   HIGHLIGHT_PALETTE,
   INK_TOOLS,
@@ -156,14 +156,14 @@ export function InkToolbar({ hideForPencil = false }: { hideForPencil?: boolean 
       const d = (e as CustomEvent).detail
       if (d.drawingId === inkUi.get().activeDrawing) setSelCount(d.count)
     }
-    window.addEventListener('reconnotes:ink-selection', on)
-    return () => window.removeEventListener('reconnotes:ink-selection', on)
+    window.addEventListener('nodaro:ink-selection', on)
+    return () => window.removeEventListener('nodaro:ink-selection', on)
   }, [])
 
   if (!activeDrawing) return null
   if (hideForPencil && pencilSeen && !alwaysShow && selCount === 0 && !(lasso && clipCount > 0)) return null
   const action = (a: string, extra: object = {}) =>
-    window.dispatchEvent(new CustomEvent('reconnotes:ink-action', { detail: { drawingId: activeDrawing, action: a, ...extra } }))
+    window.dispatchEvent(new CustomEvent('nodaro:ink-action', { detail: { drawingId: activeDrawing, action: a, ...extra } }))
 
   return (
     <div className="ink-toolbar" role="toolbar" aria-label="Drawing tools" onPointerDown={(e) => e.preventDefault()}>

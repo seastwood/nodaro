@@ -56,7 +56,7 @@ export function readTmux(r: ExecResult): TmuxHere {
   if (has('brew')) return { installed: false, os, canInstall: true, command: 'brew install tmux', error: null, at }
   if (os === 'mac') return { installed: false, os, canInstall: false, command: `${BREW_INSTALL} && ${AFTER_BREW}`, error: null, at }
   const pm = Object.keys(PACKAGE).find(has)
-  if (!pm) return { installed: false, os, canInstall: false, command: null, error: 'No package manager Reconnotes knows was found there: install tmux the way that computer installs software.', at }
+  if (!pm) return { installed: false, os, canInstall: false, command: null, error: 'No package manager Nodaro knows was found there: install tmux the way that computer installs software.', at }
   return { installed: false, os, canInstall: out.includes('NOPASS'), command: `sudo ${PACKAGE[pm]}`, error: null, at }
 }
 

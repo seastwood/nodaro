@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent, noteDocName } from '@reconnotes/core'
+import { getContent, noteDocName } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Ai } from './ai'

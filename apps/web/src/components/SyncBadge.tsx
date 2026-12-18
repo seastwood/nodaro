@@ -79,8 +79,8 @@ export function SyncBadge() {
             )}
             {s.state === 'local' && (
               <>
-                <p className="hint">Your notes are kept on this device only. Your own Reconnotes server syncs them between devices and backs them up.</p>
-                <button className="text" onClick={() => (window.dispatchEvent(new CustomEvent('reconnotes:settings', { detail: 'sync' })), setOpen(false))}>
+                <p className="hint">Your notes are kept on this device only. Your own Nodaro server syncs them between devices and backs them up.</p>
+                <button className="text" onClick={() => (window.dispatchEvent(new CustomEvent('nodaro:settings', { detail: 'sync' })), setOpen(false))}>
                   <Server size={14} /> Set up a server…
                 </button>
               </>

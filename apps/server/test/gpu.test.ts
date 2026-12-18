@@ -75,9 +75,9 @@ beforeAll(async () => {
   await new Promise<void>((r) => speaches.listen(0, '127.0.0.1', () => r()))
   speechUrl = `http://127.0.0.1:${(speaches.address() as AddressInfo).port}/v1`
   // what's learned about the GPU is kept in the server's settings
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-gpu-'))
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-gpu-'))
   store = new Store(dir)
-  new AgentRegistry(store, loadConfig({ RECON_TOKEN: 'x'.repeat(20), RECON_DATA_DIR: dir }))
+  new AgentRegistry(store, loadConfig({ NODARO_TOKEN: 'x'.repeat(20), NODARO_DATA_DIR: dir }))
 })
 afterAll(() => {
   server.close()

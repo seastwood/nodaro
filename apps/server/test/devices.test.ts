@@ -15,8 +15,8 @@ let wsUrl: string
 let dir: string
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-devices-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-devices-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   const port = (app.server.address() as AddressInfo).port
   base = `http://127.0.0.1:${port}`
@@ -82,7 +82,7 @@ describe('device keys', () => {
 
   it('keeps device keys across restarts (only hashes are stored)', async () => {
     const { token } = (await call(TOKEN, 'POST', '/api/devices', { name: 'iPad' })).body
-    const raw = fs.readFileSync(path.join(dir, 'reconnotes.db'))
+    const raw = fs.readFileSync(path.join(dir, 'nodaro.db'))
     expect(raw.includes(Buffer.from(token))).toBe(false)
     const again = new (await import('../src/devices')).Devices(app.store, TOKEN)
     expect(again.check(token)?.kind).toBe('device')

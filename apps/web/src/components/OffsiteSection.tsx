@@ -45,7 +45,7 @@ export function OffsiteSection() {
   const test = () =>
     run('test', async () => {
       const r = await api<{ ok: boolean; error?: string }>('POST', '/api/offsite/test', s)
-      setResult(r.ok ? { ok: true, text: 'It works – Reconnotes can write there.' } : { ok: false, text: r.error ?? 'It didn’t work.' })
+      setResult(r.ok ? { ok: true, text: 'It works – Nodaro can write there.' } : { ok: false, text: r.error ?? 'It didn’t work.' })
     })
   const copyNow = () =>
     run('copy', async () => {
@@ -70,7 +70,7 @@ export function OffsiteSection() {
       {s.kind === 'folder' && (
         <label>
           Folder on the server
-          <input value={s.folder} placeholder="/mnt/nas/reconnotes" onChange={(e) => set({ folder: e.target.value })} />
+          <input value={s.folder} placeholder="/mnt/nas/nodaro" onChange={(e) => set({ folder: e.target.value })} />
           <span className="hint">A NAS share or USB drive mounted on the server (the server needs permission to write there).</span>
         </label>
       )}
@@ -92,7 +92,7 @@ export function OffsiteSection() {
           </div>
           <label>
             Folder in the bucket
-            <input value={s.s3.prefix} placeholder="reconnotes" onChange={(e) => set3({ prefix: e.target.value })} />
+            <input value={s.s3.prefix} placeholder="nodaro" onChange={(e) => set3({ prefix: e.target.value })} />
           </label>
           <label>
             Access key ID
@@ -111,7 +111,7 @@ export function OffsiteSection() {
             Encryption passphrase {s.hasPassphrase && <span className="muted">(set)</span>}
             <input type="password" value={s.passphrase} placeholder={s.hasPassphrase ? '•••••••• (saved – type to change)' : 'Optional – recommended for the cloud'} autoComplete="new-password" onChange={(e) => set({ passphrase: e.target.value })} />
             <span className="hint">
-              Encrypts the copy (AES-256). Keep it safe: without it the copy can’t be opened. To open one: <code>RECON_BACKUP_PASSPHRASE=… reconnotes-server decrypt &lt;folder&gt;</code>
+              Encrypts the copy (AES-256). Keep it safe: without it the copy can’t be opened. To open one: <code>NODARO_BACKUP_PASSPHRASE=… nodaro-server decrypt &lt;folder&gt;</code>
             </span>
           </label>
           <label>

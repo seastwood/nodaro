@@ -4,7 +4,7 @@ import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
  * The notes you opened last (on this device), newest first – offered in ⌘K and under the search
  * box before you type.
  */
-const KEY = 'reconnotes.recentNotes'
+const KEY = 'nodaro.recentNotes'
 const MAX = 12
 
 const recent = new Store<{ ids: string[] }>({ ids: safeLocalGet<string[]>(KEY, []) })

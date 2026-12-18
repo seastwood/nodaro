@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs'
 import path from 'node:path'
-import { newId } from '@reconnotes/core'
+import { newId } from '@nodaro/core'
 import type { Store } from './store'
 import { log } from './log'
 
@@ -267,12 +267,13 @@ export class Jobs {
    * Run some work as a job (it waits its turn in the queue) and resolve with
    * its result. Used for requests the app waits on.
    */
-  async run<T>(spec: JobSpec, fn: () => Promise<T>, outcome: (r: T) => JobOutcome = () => ({})): Promise<T> {
+  async run<T>(spec: JobSpec, fn: () => Promise<T>, outcome: (r: T) => JobOutcome = () => ({}), started?: (id: string) => void): Promise<T> {
     let value: T
     const job = this.add(spec, async () => {
       value = await fn()
       return outcome(value)
     })
+    started?.(job.id)
     const done = await this.wait(job.id)
     if (done.status === 'done') return value!
     if (done.status === 'cancelled') throw new JobCancelledError('cancel')

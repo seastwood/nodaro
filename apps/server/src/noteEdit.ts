@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent, noteToMarkdown } from '@reconnotes/core'
+import { getContent, noteToMarkdown } from '@nodaro/core'
 
 /**
  * Editing a note with AI ("Edit" in the chat)

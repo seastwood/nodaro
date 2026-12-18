@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { Box, Copy, Download, FilePlus2, Loader2, Rotate3d } from 'lucide-react'
-import { newId } from '@reconnotes/core'
+import { newId } from '@nodaro/core'
 import { api } from '../lib/api'
 import { showToast } from '../lib/toast'
 import { useWorkspace } from '../lib/workspace'

@@ -62,55 +62,55 @@ export interface Config {
 const bool = (v: string | undefined, dflt: boolean) => (v === undefined || v === '' ? dflt : /^(1|true|yes|on)$/i.test(v))
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const dataDir = path.resolve(env.RECON_DATA_DIR ?? './data')
-  const token = env.RECON_TOKEN ?? ''
+  const dataDir = path.resolve(env.NODARO_DATA_DIR ?? './data')
+  const token = env.NODARO_TOKEN ?? ''
   const anthropicApiKey = env.ANTHROPIC_API_KEY || null
-  const ollamaUrl = env.RECON_OLLAMA_URL || null
+  const ollamaUrl = env.NODARO_OLLAMA_URL || null
   const fallbackProvider: AiProvider = anthropicApiKey ? 'anthropic' : ollamaUrl ? 'ollama' : 'none'
   const provider = (v: string | undefined): AiProvider =>
-    v === 'anthropic' || v === 'ollama' || v === 'none' ? v : ((env.RECON_AI_PROVIDER as AiProvider) ?? fallbackProvider)
-  const ollamaModel = env.RECON_OLLAMA_MODEL ?? 'HSR-DeepThink/strike-ocr:latest'
-  const handwritingProvider = provider(env.RECON_HANDWRITING_PROVIDER)
-  const imageProvider = provider(env.RECON_IMAGE_PROVIDER)
+    v === 'anthropic' || v === 'ollama' || v === 'none' ? v : ((env.NODARO_AI_PROVIDER as AiProvider) ?? fallbackProvider)
+  const ollamaModel = env.NODARO_OLLAMA_MODEL ?? 'HSR-DeepThink/strike-ocr:latest'
+  const handwritingProvider = provider(env.NODARO_HANDWRITING_PROVIDER)
+  const imageProvider = provider(env.NODARO_IMAGE_PROVIDER)
   const aiOn = (p: AiProvider) => (p === 'anthropic' && Boolean(anthropicApiKey)) || (p === 'ollama' && Boolean(ollamaUrl))
   return {
-    port: Number(env.RECON_PORT ?? env.PORT ?? 8787),
-    httpsPort: Number(env.RECON_HTTPS_PORT ?? 8443),
+    port: Number(env.NODARO_PORT ?? env.PORT ?? 8787),
+    httpsPort: Number(env.NODARO_HTTPS_PORT ?? 8443),
     /** the port that serves shared notes and folders, and nothing else (0: none) – see shareServer.ts */
-    sharePort: Number(env.RECON_SHARE_PORT ?? 8790),
+    sharePort: Number(env.NODARO_SHARE_PORT ?? 8790),
     /** the address share links are given with (e.g. https://notes-sydney.example.com); else this server's, on the share port */
-    shareUrl: env.RECON_SHARE_URL ? env.RECON_SHARE_URL.replace(/\/+$/, '') : null,
-    tlsCert: env.RECON_TLS_CERT ? path.resolve(env.RECON_TLS_CERT) : null,
-    tlsKey: env.RECON_TLS_KEY ? path.resolve(env.RECON_TLS_KEY) : null,
-    host: env.RECON_HOST ?? '0.0.0.0',
+    shareUrl: env.NODARO_SHARE_URL ? env.NODARO_SHARE_URL.replace(/\/+$/, '') : null,
+    tlsCert: env.NODARO_TLS_CERT ? path.resolve(env.NODARO_TLS_CERT) : null,
+    tlsKey: env.NODARO_TLS_KEY ? path.resolve(env.NODARO_TLS_KEY) : null,
+    host: env.NODARO_HOST ?? '0.0.0.0',
     dataDir,
     token,
-    webDir: env.RECON_WEB_DIR ? path.resolve(env.RECON_WEB_DIR) : null,
+    webDir: env.NODARO_WEB_DIR ? path.resolve(env.NODARO_WEB_DIR) : null,
     anthropicApiKey,
     handwritingProvider,
     imageProvider,
-    compileProvider: provider(env.RECON_COMPILE_PROVIDER),
+    compileProvider: provider(env.NODARO_COMPILE_PROVIDER),
     ollamaUrl,
     ollamaModel,
-    ollamaTextModel: env.RECON_OLLAMA_TEXT_MODEL ?? ollamaModel,
-    ollamaHandwritingPrompt: env.RECON_OLLAMA_HANDWRITING_PROMPT || null,
-    ollamaTimeoutMs: Number(env.RECON_OLLAMA_TIMEOUT_MS ?? 300_000),
-    aiModel: env.RECON_AI_MODEL ?? 'claude-opus-5-5',
-    aiEffort: (env.RECON_AI_EFFORT as Config['aiEffort']) ?? 'medium',
-    autoHandwriting: bool(env.RECON_AUTO_HANDWRITING, aiOn(handwritingProvider)),
-    handwritingDebounceMs: Number(env.RECON_HANDWRITING_DEBOUNCE_MS ?? 90_000),
-    autoImageText: bool(env.RECON_AUTO_IMAGE_TEXT, aiOn(imageProvider)),
-    transcribeUrl: env.RECON_TRANSCRIBE_URL || null,
-    transcribeModel: env.RECON_TRANSCRIBE_MODEL ?? 'whisper-1',
-    transcribeApiKey: env.RECON_TRANSCRIBE_API_KEY || null,
-    backupDir: path.resolve(env.RECON_BACKUP_DIR ?? path.join(dataDir, 'backups')),
-    backupIntervalHours: Number(env.RECON_BACKUP_INTERVAL_HOURS ?? 24),
-    backupKeep: Number(env.RECON_BACKUP_KEEP ?? 14),
-    updateCheck: bool(env.RECON_UPDATE_CHECK, true),
-    terminal: bool(env.RECON_TERMINAL, false),
-    terminalUser: env.RECON_TERMINAL_USER || null,
-    terminalHost: env.RECON_TERMINAL_HOST || '127.0.0.1',
-    terminalPort: Number(env.RECON_TERMINAL_PORT ?? 22),
-    maxUploadBytes: Number(env.RECON_MAX_UPLOAD_MB ?? 200) * 1024 * 1024,
+    ollamaTextModel: env.NODARO_OLLAMA_TEXT_MODEL ?? ollamaModel,
+    ollamaHandwritingPrompt: env.NODARO_OLLAMA_HANDWRITING_PROMPT || null,
+    ollamaTimeoutMs: Number(env.NODARO_OLLAMA_TIMEOUT_MS ?? 300_000),
+    aiModel: env.NODARO_AI_MODEL ?? 'claude-opus-5-5',
+    aiEffort: (env.NODARO_AI_EFFORT as Config['aiEffort']) ?? 'medium',
+    autoHandwriting: bool(env.NODARO_AUTO_HANDWRITING, aiOn(handwritingProvider)),
+    handwritingDebounceMs: Number(env.NODARO_HANDWRITING_DEBOUNCE_MS ?? 90_000),
+    autoImageText: bool(env.NODARO_AUTO_IMAGE_TEXT, aiOn(imageProvider)),
+    transcribeUrl: env.NODARO_TRANSCRIBE_URL || null,
+    transcribeModel: env.NODARO_TRANSCRIBE_MODEL ?? 'whisper-1',
+    transcribeApiKey: env.NODARO_TRANSCRIBE_API_KEY || null,
+    backupDir: path.resolve(env.NODARO_BACKUP_DIR ?? path.join(dataDir, 'backups')),
+    backupIntervalHours: Number(env.NODARO_BACKUP_INTERVAL_HOURS ?? 24),
+    backupKeep: Number(env.NODARO_BACKUP_KEEP ?? 14),
+    updateCheck: bool(env.NODARO_UPDATE_CHECK, true),
+    terminal: bool(env.NODARO_TERMINAL, false),
+    terminalUser: env.NODARO_TERMINAL_USER || null,
+    terminalHost: env.NODARO_TERMINAL_HOST || '127.0.0.1',
+    terminalPort: Number(env.NODARO_TERMINAL_PORT ?? 22),
+    maxUploadBytes: Number(env.NODARO_MAX_UPLOAD_MB ?? 200) * 1024 * 1024,
   }
 }

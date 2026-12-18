@@ -2,6 +2,12 @@ import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
 
 export type PencilInTextMode = 'draw' | 'scribble'
 export type Theme = 'system' | 'light' | 'dark'
+/** the colours when the app is dark: Recon Dark (warm, yellow – the original look) or Nodaro Dark (cool, blue-cyan) */
+export type DarkTheme = 'recon' | 'nodaro'
+export const DARK_THEMES: { id: DarkTheme; label: string }[] = [
+  { id: 'recon', label: 'Recon Dark' },
+  { id: 'nodaro', label: 'Nodaro Dark' },
+]
 
 export interface Settings {
   /** base URL of the self-hosted server, e.g. https://notes.example.com */
@@ -12,6 +18,8 @@ export interface Settings {
   /** what the Apple Pencil does when it touches typed text */
   pencilInText: PencilInTextMode
   theme: Theme
+  /** which dark theme, when the app is dark */
+  darkTheme: DarkTheme
   /** iOS app: recognise handwriting with Apple's on-device recognizer */
   deviceOcr: boolean
   /** "Convert to text": Apple's recognizer first (server models if it finds nothing), or the server's models first (Apple when offline or they fail) */
@@ -46,7 +54,7 @@ export interface Settings {
   version?: number
 }
 
-const KEY = 'reconnotes.settings'
+const KEY = 'nodaro.settings'
 
 function isPhone(): boolean {
   if (typeof matchMedia === 'undefined' || typeof screen === 'undefined') return false
@@ -54,7 +62,7 @@ function isPhone(): boolean {
 }
 
 function defaults(): Settings {
-  // When the web app is served by the Reconnotes server itself, sync with it.
+  // When the web app is served by the Nodaro server itself, sync with it.
   const sameOrigin =
     typeof location !== 'undefined' && /^https?:$/.test(location.protocol) && !import.meta.env.DEV ? location.origin : ''
   return {
@@ -64,6 +72,7 @@ function defaults(): Settings {
     fingerDrawing: isPhone(),
     pencilInText: 'scribble',
     theme: 'system',
+    darkTheme: 'recon',
     deviceOcr: true,
     deviceOcrCleanup: false,
     backgroundOcr: true,

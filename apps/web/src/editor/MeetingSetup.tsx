@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type * as Y from 'yjs'
 import { Mic, Users, X } from 'lucide-react'
-import { noteGroup } from '@reconnotes/core'
+import { noteGroup } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 import { applyMeetingSetup, meetingSetup, meetingStart, recentAttendees, splitNames } from '../lib/meeting'
 

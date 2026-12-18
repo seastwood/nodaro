@@ -20,7 +20,7 @@ import {
   folderRules,
   noteReadOnly,
   sortFolders,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { newNoteFromTemplate } from '../lib/templates'
 import { startMeeting } from '../lib/meeting'

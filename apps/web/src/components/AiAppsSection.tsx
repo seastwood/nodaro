@@ -169,9 +169,9 @@ export function AiAppsSection() {
 
   const live = data?.keys.filter((k) => !k.revokedAt) ?? []
   const off = data?.keys.filter((k) => k.revokedAt) ?? []
-  const cmd = added ? `claude mcp add --scope user --transport http reconnotes ${address}/mcp --header "Authorization: Bearer ${added.token}"` : ''
+  const cmd = added ? `claude mcp add --scope user --transport http nodaro ${address}/mcp --header "Authorization: Bearer ${added.token}"` : ''
   const desktop = added
-    ? JSON.stringify({ mcpServers: { reconnotes: { command: 'node', args: ['/Users/YOU/reconnotes-mcp.mjs', address, added.token] } } }, null, 2)
+    ? JSON.stringify({ mcpServers: { nodaro: { command: 'node', args: ['/Users/YOU/nodaro-mcp.mjs', address, added.token] } } }, null, 2)
     : ''
   const https = address.startsWith('https:')
 
@@ -334,7 +334,7 @@ export function AiAppsSection() {
           <h4>Claude Desktop</h4>
           <p className="hint">
             Save the small connector (it needs Node.js on the Mac):
-            <code className="device-key">curl -o ~/reconnotes-mcp.mjs {address}/mcp/bridge.mjs</code>
+            <code className="device-key">curl -o ~/nodaro-mcp.mjs {address}/mcp/bridge.mjs</code>
             then in Claude Desktop › Settings › Developer › Edit Config, add this (with your user name in place of YOU) and restart Claude:
           </p>
           <code className="device-key ai-app-json">{desktop}</code>
@@ -351,7 +351,7 @@ export function AiAppsSection() {
           {https && (
             <p className="hint">
               If your server uses its own private certificate (not Let’s Encrypt), the app has to trust it too: download it from <code>{address}/ca.crt</code> and
-              start the app with <code>NODE_EXTRA_CA_CERTS=/path/to/Reconnotes-CA.crt</code> (for Claude Desktop, as <code>"env"</code> in the config).
+              start the app with <code>NODE_EXTRA_CA_CERTS=/path/to/Nodaro-CA.crt</code> (for Claude Desktop, as <code>"env"</code> in the config).
             </p>
           )}
           <p className="hint">

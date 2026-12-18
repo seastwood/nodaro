@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Command, Link2, PenLine, Search, Sparkles, Hand,
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { isSyncConfigured } from '../lib/settings'
 
-const KEY = 'reconnotes.tourSeen'
+const KEY = 'nodaro.tourSeen'
 
 /** Show the tour on a device's first start (not to automated test browsers). */
 export function shouldShowTour(): boolean {
@@ -26,12 +26,12 @@ function cards(): Card[] {
   return [
     {
       icon: Sparkles,
-      title: 'Welcome to Reconnotes',
+      title: 'Welcome to Nodaro',
       lines: [
         'Type, write and draw in the same note. Everything works offline and syncs when you’re back online.',
         isSyncConfigured()
           ? 'This device is connected to your server: notes sync and back up on their own.'
-          : 'To sync between devices and back up, connect your Reconnotes server in Settings.',
+          : 'To sync between devices and back up, connect your Nodaro server in Settings.',
       ],
     },
     {

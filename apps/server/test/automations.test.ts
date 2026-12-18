@@ -89,7 +89,7 @@ describe('automations', () => {
 
   it('sees a run that only thought (qwen3:8b with the tools hidden)', () => {
     expect(didNothing('▶ Qwen3:8b – run by hand\nClaude Code 2.1 · qwen3:8b-ctx32k\n\nUsed: 15k tokens in (+15k from the cache), 798 out, 2 turns\n\n✓ success')).toBe(true)
-    expect(didNothing('→ reconnotes: list_tasks {}\n\n✓ success')).toBe(false)
+    expect(didNothing('→ nodaro: list_tasks {}\n\n✓ success')).toBe(false)
     expect(didNothing('Used: 1k tokens in\n\n✓ Nothing was ready for AI.')).toBe(false)
   })
 
@@ -107,12 +107,12 @@ describe('automations', () => {
   })
 
   it('builds the claude command for what it may do without asking', () => {
-    expect(claudeCommand("it's", 'notes')).toBe(`claude -p 'it'\\''s' --allowedTools 'mcp__reconnotes'`)
+    expect(claudeCommand("it's", 'notes')).toBe(`claude -p 'it'\\''s' --allowedTools 'mcp__nodaro' 'mcp__reconnotes'`)
     expect(claudeCommand('x', 'edit')).toContain('--permission-mode acceptEdits')
     expect(claudeCommand('x', 'all')).toContain('--dangerously-skip-permissions')
     // on your own model: Claude Code sent to Ollama's Anthropic-compatible API
     const local = claudeCommand('x', 'notes', { id: 'a', name: 'Ollama', model: 'qwen3-coder', baseUrl: 'http://127.0.0.1:11434' })
-    expect(local).toBe(`ANTHROPIC_BASE_URL='http://127.0.0.1:11434' ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= ANTHROPIC_DEFAULT_HAIKU_MODEL='qwen3-coder' ENABLE_TOOL_SEARCH=false claude --model 'qwen3-coder' -p 'x' --allowedTools 'mcp__reconnotes'`)
+    expect(local).toBe(`ANTHROPIC_BASE_URL='http://127.0.0.1:11434' ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= ANTHROPIC_DEFAULT_HAIKU_MODEL='qwen3-coder' ENABLE_TOOL_SEARCH=false claude --model 'qwen3-coder' -p 'x' --allowedTools 'mcp__nodaro' 'mcp__reconnotes'`)
   })
 
   it('won’t take an AI agent Claude Code can’t run on', () => {
@@ -196,7 +196,7 @@ describe('automations', () => {
 
   it('saved automations on the old default prompt get the one-to-do prompt', () => {
     const { a } = make()
-    const x = a.create({ projectId: 'p1', onReady: true, prompt: 'Work on the to-dos marked Ready for AI in this project’s Reconnotes notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.' })
+    const x = a.create({ projectId: 'p1', onReady: true, prompt: 'Work on the to-dos marked Ready for AI in this project’s Nodaro notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.' })
     expect(a.get(x.id).prompt).toBe(DEFAULT_PROMPT)
     const own = a.create({ projectId: 'p1', onReady: false, everyMinutes: 60, prompt: 'Check the build.' })
     expect(a.get(own.id).prompt).toBe('Check the build.')
@@ -314,7 +314,7 @@ describe('automations', () => {
 
   const hasTmux = spawnSync('bash', ['-c', 'command -v tmux']).status === 0
   it.skipIf(hasTmux)('shows Claude’s steps as they happen, and ends as Claude did', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-run-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-run-'))
     const bin = path.join(dir, 'bin')
     fs.mkdirSync(bin)
     // a stand-in for claude -p --output-format stream-json
@@ -322,7 +322,7 @@ describe('automations', () => {
       path.join(bin, 'claude'),
       `#!/bin/bash
 echo '{"type":"system","subtype":"init","model":"opus","claude_code_version":"9.0"}'
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at the to-dos."},{"type":"tool_use","name":"mcp__reconnotes__list_tasks","input":{}}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at the to-dos."},{"type":"tool_use","name":"mcp__nodaro__list_tasks","input":{}}]}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"no such note"}]}}'
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.25,"resetsAt":1796958600,"status":"allowed"}}}}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to-do.","num_turns":3,"total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":2000,"cache_read_input_tokens":50000,"cache_creation_input_tokens":12000},"modelUsage":{"claude-sonnet-5-5":{}}}'
@@ -335,7 +335,7 @@ exit 4
     expect(r.status).toBe(4)
     expect(r.stdout).toContain('▶ Work – a test')
     expect(r.stdout).toContain('Claude Code 9.0 · opus')
-    expect(r.stdout).toContain('→ reconnotes: list_tasks')
+    expect(r.stdout).toContain('→ nodaro: list_tasks')
     expect(r.stdout).toContain('✗ no such note')
     expect(r.stdout).toContain('Used: 12k tokens in (+50k from the cache), 2000 out, 3 turns')
     const used = takeUsage(r.stdout)
@@ -348,7 +348,7 @@ exit 4
   // the server restarted mid-run (its ssh to the run died; Claude didn't): the next run picks it up instead of starting over
   for (const withTmux of [false, true]) {
     it.skipIf(withTmux && !hasTmux)(`picks up a run still going from before a restart${withTmux ? ' (tmux)' : ' (no tmux)'}`, async () => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-pickup-'))
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-pickup-'))
       const bin = path.join(dir, 'bin')
       const sys = path.join(dir, 'sys')
       fs.mkdirSync(bin)
@@ -402,7 +402,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
   }
 
   it('runs on the Claude model chosen', () => {
-    expect(claudeCommand('x', 'notes', null, 'sonnet')).toBe(`claude --model 'sonnet' -p 'x' --allowedTools 'mcp__reconnotes'`)
+    expect(claudeCommand('x', 'notes', null, 'sonnet')).toBe(`claude --model 'sonnet' -p 'x' --allowedTools 'mcp__nodaro' 'mcp__reconnotes'`)
     const { a } = make()
     expect(() => a.create({ projectId: 'p1', model: 'gpt' as never })).toThrow(/Opus, Sonnet or Haiku/)
     expect(a.create({ projectId: 'p1', model: 'haiku' }).model).toBe('haiku')
@@ -437,8 +437,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-home-'))
     const show = () => spawnSync('bash', ['-c', `${OTHER_MACHINE}printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN"`], { env: { PATH: process.env.PATH, HOME: home }, encoding: 'utf8' }).stdout
     expect(show()).toBe('')
-    fs.mkdirSync(path.join(home, '.config/reconnotes'), { recursive: true })
-    fs.writeFileSync(path.join(home, '.config/reconnotes/claude-token'), 'sk-ant-oat01-abc\n')
+    fs.mkdirSync(path.join(home, '.config/nodaro'), { recursive: true })
+    fs.writeFileSync(path.join(home, '.config/nodaro/claude-token'), 'sk-ant-oat01-abc\n')
     expect(show()).toBe('sk-ant-oat01-abc')
     fs.rmSync(home, { recursive: true, force: true })
   })
@@ -450,18 +450,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
 
 describe('runs on your own model', () => {
   it('says where the run is (thinking, a tool) and keeps the steps in the output file', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-fmt-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))
     fs.writeFileSync(path.join(dir, 'fmt.js'), FORMATTER)
     const lines = [
       { type: 'system', subtype: 'init', model: 'qwen3:8b', claude_code_version: '2' },
       { type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'thinking' } } },
       { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'hmm' } } },
-      { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'Call list_tasks.' }, { type: 'tool_use', name: 'mcp__reconnotes__list_tasks', input: {} }] } },
+      { type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'Call list_tasks.' }, { type: 'tool_use', name: 'mcp__nodaro__list_tasks', input: {} }] } },
     ]
     const r = spawnSync(process.execPath, [path.join(dir, 'fmt.js'), path.join(dir, 'u.json'), path.join(dir, 'out'), path.join(dir, 'state')], { input: lines.map((l) => JSON.stringify(l)).join('\n') + '\n', encoding: 'utf8' })
     expect(r.stdout).toContain('💭 Call list_tasks.')
-    expect(fs.readFileSync(path.join(dir, 'out'), 'utf8')).toBe('Claude Code 2 · qwen3:8b\n💭 Call list_tasks.\n→ reconnotes: list_tasks {}\n')
-    expect(fs.readFileSync(path.join(dir, 'state'), 'utf8')).toMatch(/^(Waiting for qwen3:8b|Thinking|Running reconnotes: list_tasks)/)
+    expect(fs.readFileSync(path.join(dir, 'out'), 'utf8')).toBe('Claude Code 2 · qwen3:8b\n💭 Call list_tasks.\n→ nodaro: list_tasks {}\n')
+    expect(fs.readFileSync(path.join(dir, 'state'), 'utf8')).toMatch(/^(Waiting for qwen3:8b|Thinking|Running nodaro: list_tasks)/)
     fs.rmSync(dir, { recursive: true, force: true })
   })
 

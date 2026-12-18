@@ -8,7 +8,7 @@ import { useUndoManager, useUndoState } from '../editor/undo'
  * Apple Pencil side-button support.
  *
  * The iOS app forwards UIPencilInteraction events as a DOM event:
- *   window.dispatchEvent(new CustomEvent('reconnotes:pencil', { detail }))
+ *   window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail }))
  * where detail = { kind: 'tap' | 'squeeze', action, x?, y? } and `action` is
  * the user's system preference (Settings › Apple Pencil):
  *   switchEraser | switchPrevious | showColorPalette | showInkAttributes | ignore
@@ -48,11 +48,11 @@ export function usePencilInteractions() {
       // (before any drawing sees the touch, so the bottom toolbar never flashes up for it)
       if (!inkUi.get().pencilSeen) inkUi.set({ pencilSeen: true })
     }
-    window.addEventListener('reconnotes:pencil', onPencil)
+    window.addEventListener('nodaro:pencil', onPencil)
     window.addEventListener('pointermove', onMove, { passive: true })
     window.addEventListener('pointerdown', onMove, { capture: true, passive: true })
     return () => {
-      window.removeEventListener('reconnotes:pencil', onPencil)
+      window.removeEventListener('nodaro:pencil', onPencil)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerdown', onMove, { capture: true })
     }

@@ -1,4 +1,4 @@
-import type { FolderData } from '@reconnotes/core'
+import type { FolderData } from '@nodaro/core'
 import { api } from './api'
 import { isSyncConfigured } from './settings'
 import { Store, useStore } from './store'

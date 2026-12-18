@@ -364,7 +364,7 @@ export function folderRules(folders: FolderData[]): Map<string, FolderRule> {
   return out
 }
 
-/** Each live folder's path from the top: ['Coding', 'Projects', 'Reconnotes']. */
+/** Each live folder's path from the top: ['Coding', 'Projects', 'Nodaro']. */
 export function folderPaths(folders: FolderData[]): Map<string, string[]> {
   const byId = new Map(folders.filter((f) => !f.trashedAt).map((f) => [f.id, f]))
   const out = new Map<string, string[]>()

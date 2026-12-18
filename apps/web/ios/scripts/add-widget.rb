@@ -1,9 +1,9 @@
 #!/usr/bin/env ruby
 # Adds the "Quick capture" Home Screen / Lock Screen widget to the Xcode project:
-#   - a ReconNotesWidget target with Reconnotes' code (ios/App/Widget-src)
+#   - a NodaroWidget target with Nodaro' code (ios/App/Widget-src)
 #   - embedded in the app, built with it, signed with the app's team
 #
-# Run on the Mac (once):  npm run ios:add-extensions -w @reconnotes/web
+# Run on the Mac (once):  npm run ios:add-extensions -w @nodaro/web
 # Needs the xcodeproj gem: gem install --user-install xcodeproj
 # Safe to run again: it updates the existing target instead of adding another.
 require 'fileutils'
@@ -15,12 +15,12 @@ end
 
 IOS = File.expand_path('../App', __dir__)
 PROJECT = File.join(IOS, 'App.xcodeproj')
-NAME = 'ReconNotesWidget'
+NAME = 'NodaroWidget'
 
 project = Xcodeproj::Project.open(PROJECT)
 app = project.targets.find { |t| t.name == 'App' } or abort 'No "App" target in the Xcode project'
 app_settings = app.build_configurations.first.build_settings
-bundle_id = app_settings['PRODUCT_BUNDLE_IDENTIFIER'] || 'com.reconnotes.app'
+bundle_id = app_settings['PRODUCT_BUNDLE_IDENTIFIER'] || 'com.nodaro.app'
 # TEAM=ABCDE12345 sets the signing team (on the app too), e.g. after resetting the Xcode project
 team = ENV['TEAM'] || app.build_configurations.map { |c| c.build_settings['DEVELOPMENT_TEAM'] }.compact.first
 app.build_configurations.each { |c| c.build_settings['DEVELOPMENT_TEAM'] = team } if ENV['TEAM']
@@ -58,7 +58,7 @@ ext.build_configurations.each do |config|
   s['PRODUCT_BUNDLE_IDENTIFIER'] = "#{bundle_id}.Widget"
   s['INFOPLIST_FILE'] = "#{NAME}/Info.plist"
   s['GENERATE_INFOPLIST_FILE'] = 'YES'
-  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Reconnotes'
+  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Nodaro'
   s['CODE_SIGN_STYLE'] = 'Automatic'
   s['DEVELOPMENT_TEAM'] = team if team
   s['IPHONEOS_DEPLOYMENT_TARGET'] = '16.0'
@@ -72,4 +72,4 @@ end
 
 project.save
 puts "Widget ready (#{bundle_id}.Widget)."
-puts team ? "Signed with team #{team}." : 'Open Xcode and pick your team for the ReconNotesWidget target (Signing & Capabilities).'
+puts team ? "Signed with team #{team}." : 'Open Xcode and pick your team for the NodaroWidget target (Signing & Capabilities).'

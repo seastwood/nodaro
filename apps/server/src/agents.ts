@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { newId } from '@reconnotes/core'
+import { newId } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { log } from './log'
@@ -1307,7 +1307,7 @@ export async function probeAgent(agent: AgentConfig): Promise<ProbeResult> {
       const models = info.asr.flatMap((a) => a.models.map((m) => m.name))
       if (!info.asr.length)
         return { ok: false, message: "Connected, but this Wyoming server doesn't offer speech to text (it may be a text-to-speech or wake-word server).", models, warnings }
-      if (!(await hasFfmpeg())) warnings.push('ffmpeg isn\'t installed on the Reconnotes server, so only WAV files can be transcribed. Install it: sudo apt install ffmpeg')
+      if (!(await hasFfmpeg())) warnings.push('ffmpeg isn\'t installed on the Nodaro server, so only WAV files can be transcribed. Install it: sudo apt install ffmpeg')
       if (agent.model && models.length && !models.includes(agent.model)) warnings.push(`The server offers ${models.join(', ')} – "${agent.model}" will be ignored.`)
       return { ok: true, message: `Connected to ${info.asr.map((a) => a.name).join(', ')}${models.length ? ` (${models.join(', ')})` : ''}.`, models, warnings }
     }
@@ -1333,7 +1333,7 @@ export async function probeAgent(agent: AgentConfig): Promise<ProbeResult> {
           warnings.push(
             agent.think
               ? `"${agent.model}" is a thinking model, and "Let it think" is on: it reasons before each answer – better answers to questions about rules and manuals, but each takes longer (a minute or more on a small GPU). If it thinks too long, it answers without thinking instead.`
-              : `"${agent.model}" is a thinking model. Reconnotes asks it to answer without thinking (faster), and gives it extra room when it thinks anyway. Turn on "Let it think" for better reasoning – worth it for "Ask your notes", slower for everything else.`,
+              : `"${agent.model}" is a thinking model. Nodaro asks it to answer without thinking (faster), and gives it extra room when it thinks anyway. Turn on "Let it think" for better reasoning – worth it for "Ask your notes", slower for everything else.`,
           )
         if (info.capabilities && !info.capabilities.includes('vision') && agent.vision)
           warnings.push(`Ollama reports that "${agent.model}" can't read images, so it won't work for handwriting or images. Turn off "Reads images" or pick a vision model.`)
@@ -1432,7 +1432,7 @@ export class AgentRegistry {
   }
 
   /**
-   * Audio transcription used to be configured only with RECON_TRANSCRIBE_URL.
+   * Audio transcription used to be configured only with NODARO_TRANSCRIBE_URL.
    * Turn that into a speech-to-text agent once, so it shows up (and can be
    * changed) in Settings › AI agents.
    */
@@ -1453,7 +1453,7 @@ export class AgentRegistry {
     const s = this.settings()
     s.routing.audio = [agent.id]
     this.store.setSetting(SETTINGS_KEY, s)
-    log.info(`added speech-to-text agent for ${agent.baseUrl} (from RECON_TRANSCRIBE_URL); manage it in Settings › AI agents`)
+    log.info(`added speech-to-text agent for ${agent.baseUrl} (from NODARO_TRANSCRIBE_URL); manage it in Settings › AI agents`)
   }
 
   agents(): AgentConfig[] {

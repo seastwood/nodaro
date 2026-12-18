@@ -6,7 +6,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 /**
  * #tags in the text are shown as tag chips. Tapping one reports it (with
  * where it is on screen) so the editor can offer "show notes tagged #…".
- * Matches the rule in @reconnotes/core's extractTags.
+ * Matches the rule in @nodaro/core's extractTags.
  */
 const TAG = /(^|[\s(\[{,;:])#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu
 

@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import * as Y from 'yjs'
 import { ArrowDown, ArrowUp, Copy, GripVertical, Loader2, Palette, ScanText, Scissors, Sparkles, Trash2 } from 'lucide-react'
 import { copyBlock } from '../editor/blockClipboard'
-import { getStrokes, getTranscripts, inkHash, newId, tidyHandwriting, transcriptSourceKey } from '@reconnotes/core'
+import { getStrokes, getTranscripts, inkHash, newId, tidyHandwriting, transcriptSourceKey } from '@nodaro/core'
 import { DrawingCanvas } from './DrawingCanvas'
 import { DRAW_ORIGIN, useUndoManager } from '../editor/undo'
 import { inkUi, useInkUi } from './toolState'
@@ -138,8 +138,8 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
         .catch((err) => setError(errorText(err)))
         .finally(() => setBusy(false))
     }
-    window.addEventListener('reconnotes:convert-ink', on)
-    return () => window.removeEventListener('reconnotes:convert-ink', on)
+    window.addEventListener('nodaro:convert-ink', on)
+    return () => window.removeEventListener('nodaro:convert-ink', on)
   }, [ctx, drawingId, editor])
 
   if (!ctx || !drawingId) return <NodeViewWrapper className="drawing-block">Drawing unavailable</NodeViewWrapper>

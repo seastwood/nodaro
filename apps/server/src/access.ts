@@ -1,4 +1,4 @@
-import { WORKSPACE_DOC, effectiveFolderId, folderRules, listFolders } from '@reconnotes/core'
+import { WORKSPACE_DOC, effectiveFolderId, folderRules, listFolders } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**

@@ -1,5 +1,5 @@
-import { effectiveFolderId, folderPaths, getNotes, listFolders, readNote } from '@reconnotes/core'
-import { newId } from '@reconnotes/core'
+import { effectiveFolderId, folderPaths, getNotes, listFolders, readNote } from '@nodaro/core'
+import { newId } from '@nodaro/core'
 import type { JSONContent } from '@tiptap/core'
 import { noteFromMarkdown, type MadeLink } from './markdownNotes'
 import { workspaceDoc } from './workspace'

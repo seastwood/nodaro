@@ -1,3 +1,5 @@
+// first: moves what was saved under the app's old name (Reconnotes) before anything reads it
+import './lib/legacyStorage'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'

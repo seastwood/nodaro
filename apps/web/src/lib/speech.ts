@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { settings } from './settings'
-import { plausibleWordTimes, type TimedWord } from '@reconnotes/core'
+import { plausibleWordTimes, type TimedWord } from '@nodaro/core'
 
 /**
  * On-device speech recognition with Apple's Speech framework
@@ -56,4 +56,4 @@ export async function transcribeOnDevice(blob: Blob): Promise<{ text: string; wo
 }
 
 /** Speech recognisers return one long block of text (split with speechToParagraphs from core). */
-export { speechToParagraphs } from '@reconnotes/core'
+export { speechToParagraphs } from '@nodaro/core'

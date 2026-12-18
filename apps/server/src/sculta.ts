@@ -14,7 +14,7 @@ import { log } from './log'
  * picture of it. It has no AI of its own: an AI writes the script.
  *
  * It's a separate program (GPL-3.0), run here as a command – never built
- * into Reconnotes. RECON_SCULTA names a command to use (a native binary, say);
+ * into Nodaro. NODARO_SCULTA names a command to use (a native binary, say);
  * otherwise the npm package is installed into the data folder the first
  * time it's needed, and kept up to date from Settings › Add-ons.
  */
@@ -56,7 +56,7 @@ function exec(cmd: string, args: string[], opts: { cwd?: string; input?: string;
 }
 
 export interface ScultaStatus {
-  /** RECON_SCULTA: a command of your own – not managed here */
+  /** NODARO_SCULTA: a command of your own – not managed here */
   custom: boolean
   installed: string | null
   previous: string | null
@@ -122,9 +122,9 @@ export class Sculta {
     fs.renameSync(tmp, this.stateFile)
   }
 
-  /** The sculta command: RECON_SCULTA, or the version installed here (installed now if there's none). */
+  /** The sculta command: NODARO_SCULTA, or the version installed here (installed now if there's none). */
   async command(): Promise<string> {
-    if (process.env.RECON_SCULTA) return process.env.RECON_SCULTA
+    if (process.env.NODARO_SCULTA) return process.env.NODARO_SCULTA
     const cur = this.state().current
     if (cur) return cur.bin
     return (await this.install('latest')).bin
@@ -145,7 +145,7 @@ export class Sculta {
 
   async status(fresh = false): Promise<ScultaStatus> {
     const s = this.state()
-    const custom = Boolean(process.env.RECON_SCULTA)
+    const custom = Boolean(process.env.NODARO_SCULTA)
     return {
       custom,
       installed: custom ? null : (s.current?.version ?? null),
@@ -168,7 +168,7 @@ export class Sculta {
    * for rolling back). If anything fails, the one in use stays.
    */
   install(version: string): Promise<Installed> {
-    if (process.env.RECON_SCULTA) return Promise.reject(new Error('Sculta is your own command here (RECON_SCULTA): update it yourself.'))
+    if (process.env.NODARO_SCULTA) return Promise.reject(new Error('Sculta is your own command here (NODARO_SCULTA): update it yourself.'))
     if (version !== 'latest' && !/^\d+\.\d+\.\d+[\w.+-]*$/.test(version)) return Promise.reject(new Error('Not a version.'))
     this.installing ??= (async () => {
       const staging = path.join(this.root, `staging-${Date.now()}`)
@@ -224,7 +224,7 @@ export class Sculta {
   /** Once a day: with automatic updates on, a newer version is installed (tried first, as always). */
   startAutoUpdates() {
     const tick = async () => {
-      if (!this.settings?.get().auto || process.env.RECON_SCULTA || !this.state().current) return
+      if (!this.settings?.get().auto || process.env.NODARO_SCULTA || !this.state().current) return
       const latest = await this.latest(true)
       const st = this.state()
       // not the version rolled back from: only a newer one than that
@@ -258,7 +258,7 @@ export class Sculta {
 
   /** Build a script: the formats asked for, and Sculta's messages (strict, with its critique: what to fix). */
   async build(script: string, formats: Format[] = ['glb', 'png']): Promise<Built> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-sculta-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-sculta-'))
     try {
       // --scene: every part (seat, back, legs…) – without it only the last one comes out
       const args = ['eval', '--strict', '--scene']

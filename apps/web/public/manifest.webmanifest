@@ -1,6 +1,6 @@
 {
-  "name": "Reconnotes",
-  "short_name": "Reconnotes",
+  "name": "Nodaro",
+  "short_name": "Nodaro",
   "description": "Offline-first notes with Apple Pencil, sync and AI handwriting recognition.",
   "start_url": "/",
   "display": "standalone",

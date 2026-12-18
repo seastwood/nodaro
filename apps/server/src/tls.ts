@@ -14,7 +14,7 @@ import type { Config } from './config'
  * Let's Encrypt won't issue certificates for. So the server can be its own
  * small certificate authority:
  *
- *   reconnotes-server https-setup [address or name …]
+ *   nodaro-server https-setup [address or name …]
  *
  * makes (once) a private CA in <data>/tls/ca.crt + ca.key, and a server
  * certificate for the addresses given – by default every address this
@@ -24,7 +24,7 @@ import type { Config } from './config'
  * address or renew (the certificate lasts 825 days, Apple's limit); devices
  * keep trusting the same CA.
  *
- * Or bring your own certificate: RECON_TLS_CERT and RECON_TLS_KEY.
+ * Or bring your own certificate: NODARO_TLS_CERT and NODARO_TLS_KEY.
  */
 
 export function tlsDir(config: Config): string {
@@ -82,7 +82,7 @@ export function setupHttps(config: Config, names: string[]): { ca: string; cert:
       [
         'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
         '-keyout', 'ca.key', '-out', 'ca.crt', '-days', '3650',
-        '-subj', `/CN=Reconnotes private CA (${os.hostname()})`,
+        '-subj', `/CN=Nodaro private CA (${os.hostname()})`,
         '-addext', 'basicConstraints=critical,CA:TRUE',
         '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
       ],

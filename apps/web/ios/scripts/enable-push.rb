@@ -1,13 +1,13 @@
 #!/usr/bin/env ruby
 # Switches on push notifications for the app (notifications straight from your
-# Reconnotes server through Apple, like any other app):
+# Nodaro server through Apple, like any other app):
 #   - the Push Notifications capability (aps-environment) in App.entitlements
 #   - the App target signed with that entitlements file
 #
 # Needs a paid Apple Developer Program membership: Apple doesn't allow push
 # notifications for apps signed with a free (Personal Team) account.
 #
-# Run on the Mac (once):  npm run ios:enable-push -w @reconnotes/web
+# Run on the Mac (once):  npm run ios:enable-push -w @nodaro/web
 # Needs the xcodeproj gem: gem install --user-install xcodeproj  (or: sudo gem install xcodeproj)
 # Safe to run again. (By hand instead: Xcode › App target › Signing & Capabilities › + Capability › Push Notifications.)
 begin

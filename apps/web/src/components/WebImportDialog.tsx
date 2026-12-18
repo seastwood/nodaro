@@ -96,13 +96,13 @@ export function WebImportDialog({
 }) {
   // the tab and the kind of photos: as last time, unless asked for
   // (a new key: Auto is where everyone starts now, whichever tab was used before it existed)
-  const [tab, setTabState] = useState<ImportTab>(() => startOn?.tab ?? (initialUrl ? 'web' : safeLocalGet<ImportTab>('reconnotes.importTab2', 'auto')))
-  const setTab = (t: ImportTab) => (setTabState(t), safeLocalSet('reconnotes.importTab2', t))
+  const [tab, setTabState] = useState<ImportTab>(() => startOn?.tab ?? (initialUrl ? 'web' : safeLocalGet<ImportTab>('nodaro.importTab2', 'auto')))
+  const setTab = (t: ImportTab) => (setTabState(t), safeLocalSet('nodaro.importTab2', t))
   const server = isSyncConfigured()
   /** several links imported at once: how many were started (they carry on in Jobs) */
   const [started, setStarted] = useState(0)
-  const [kind, setKindState] = useState<PhotoKind>(() => startOn?.kind ?? safeLocalGet<PhotoKind>('reconnotes.importPhotoKind', 'auto'))
-  const setKind = (k: PhotoKind) => (setKindState(k), safeLocalSet('reconnotes.importPhotoKind', k))
+  const [kind, setKindState] = useState<PhotoKind>(() => startOn?.kind ?? safeLocalGet<PhotoKind>('nodaro.importPhotoKind', 'auto'))
+  const setKind = (k: PhotoKind) => (setKindState(k), safeLocalSet('nodaro.importPhotoKind', k))
   const kindInfo = PHOTO_KINDS.find((k) => k.kind === kind) ?? PHOTO_KINDS[0]
   const [url, setUrl] = useState(initialUrl)
   const [follow, setFollow] = useState(false)
@@ -110,10 +110,10 @@ export function WebImportDialog({
   /** a PDF: a note per chapter (in a folder) instead of one note */
   const [splitPdf, setSplitPdf] = useState(false)
   // remembered from last time: tidy with AI, and a recipe page's article under its card
-  const [tidy, setTidyState] = useState(() => safeLocalGet<boolean>('reconnotes.importTidy', false))
-  const setTidy = (v: boolean) => (setTidyState(v), safeLocalSet('reconnotes.importTidy', v))
-  const [recipeArticle, setRecipeArticleState] = useState(() => safeLocalGet<boolean>('reconnotes.importRecipeArticle', true))
-  const setRecipeArticle = (v: boolean) => (setRecipeArticleState(v), safeLocalSet('reconnotes.importRecipeArticle', v))
+  const [tidy, setTidyState] = useState(() => safeLocalGet<boolean>('nodaro.importTidy', false))
+  const setTidy = (v: boolean) => (setTidyState(v), safeLocalSet('nodaro.importTidy', v))
+  const [recipeArticle, setRecipeArticleState] = useState(() => safeLocalGet<boolean>('nodaro.importRecipeArticle', true))
+  const setRecipeArticle = (v: boolean) => (setRecipeArticleState(v), safeLocalSet('nodaro.importRecipeArticle', v))
   const [jobId, setJobId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const job = useJobs((s) => s.jobs.find((j) => j.id === jobId))
@@ -328,7 +328,7 @@ export function WebImportDialog({
             ) : !server ? (
               <>
                 <p className="hint">
-                  {tab === 'web' ? 'Importing web pages and PDFs' : 'Reading photos of pages'} is done by your Reconnotes server: connect one in Settings › Sync. Without one,
+                  {tab === 'web' ? 'Importing web pages and PDFs' : 'Reading photos of pages'} is done by your Nodaro server: connect one in Settings › Sync. Without one,
                   Auto still makes notes from pasted text, Markdown and tables, and Files reads Markdown and backups.
                 </p>
                 <div className="row">
@@ -809,7 +809,7 @@ function AutoTab({
           </div>
           <p className="hint">
             {PASTE_KINDS[kind].becomes}
-            {kind === 'links' && !server && ' Importing web pages needs your Reconnotes server: connect one in Settings, or paste the page’s text instead.'}
+            {kind === 'links' && !server && ' Importing web pages needs your Nodaro server: connect one in Settings, or paste the page’s text instead.'}
           </p>
           {kind !== 'links' && (
             <label className="import-title">
@@ -821,7 +821,7 @@ function AutoTab({
       ) : (
         <p className="hint">
           It works out what you paste or drop: web links become pages, a table stays a table, Markdown keeps its formatting. Documents (Word, Excel, PDF…) and photos
-          of pages {server ? 'are read by your server' : 'need your Reconnotes server; Markdown files and backups are read here'}.
+          of pages {server ? 'are read by your server' : 'need your Nodaro server; Markdown files and backups are read here'}.
         </p>
       )}
       {(message || error) && <p className={message?.startsWith('✅') ? 'hint import-result' : 'error-text import-result'}>{message ?? error}</p>}

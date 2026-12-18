@@ -23,15 +23,15 @@ describe('terminal pieces', () => {
   })
 
   it('switches it on in the env file, keeping the rest', () => {
-    expect(setEnvLines('RECON_TOKEN=abc\nRECON_TERMINAL=false\n', { RECON_TERMINAL: 'true', RECON_TERMINAL_USER: 'sam' })).toBe('RECON_TOKEN=abc\nRECON_TERMINAL=true\nRECON_TERMINAL_USER=sam\n')
+    expect(setEnvLines('NODARO_TOKEN=abc\nNODARO_TERMINAL=false\n', { NODARO_TERMINAL: 'true', NODARO_TERMINAL_USER: 'sam' })).toBe('NODARO_TOKEN=abc\nNODARO_TERMINAL=true\nNODARO_TERMINAL_USER=sam\n')
   })
 
   it('lets its key in from this machine only, replacing an older one of its own', () => {
-    const once = authorizedKeys('ssh-ed25519 AAAAmine me@laptop\n', 'ssh-ed25519 AAAAold reconnotes-terminal')
-    const twice = authorizedKeys(once, 'ssh-ed25519 AAAAnew reconnotes-terminal')
+    const once = authorizedKeys('ssh-ed25519 AAAAmine me@laptop\n', 'ssh-ed25519 AAAAold nodaro-terminal')
+    const twice = authorizedKeys(once, 'ssh-ed25519 AAAAnew nodaro-terminal')
     expect(twice).toContain('ssh-ed25519 AAAAmine me@laptop')
     expect(twice).not.toContain('AAAAold')
-    expect(twice).toContain('from="127.0.0.1,::1",no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAAnew reconnotes-terminal')
+    expect(twice).toContain('from="127.0.0.1,::1",no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAAnew nodaro-terminal')
   })
 })
 
@@ -74,7 +74,7 @@ describe('the terminal, end to end', () => {
     await new Promise<void>((r) => sshd.listen(0, '127.0.0.1', () => r()))
     const port = (sshd.address() as AddressInfo).port
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-term-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-term-'))
     dirs.push(dir)
     const p = terminalPaths(dir)
     fs.mkdirSync(p.dir, { recursive: true })
@@ -82,15 +82,15 @@ describe('the terminal, end to end', () => {
     fs.writeFileSync(p.hostKey, host.public)
     fs.writeFileSync(p.password, hashPassword('the terminal password'))
     app = createApp(
-      loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false', RECON_TERMINAL: 'true', RECON_TERMINAL_USER: 'sam', RECON_TERMINAL_PORT: String(port) }),
+      loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false', NODARO_TERMINAL: 'true', NODARO_TERMINAL_USER: 'sam', NODARO_TERMINAL_PORT: String(port) }),
       { backups: false },
     )
     await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
     base = `127.0.0.1:${(app.server.address() as AddressInfo).port}`
 
-    const offDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-termoff-'))
+    const offDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-termoff-'))
     dirs.push(offDir)
-    off = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: offDir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+    off = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: offDir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
     await new Promise<void>((r) => off.server.listen(0, '127.0.0.1', () => r()))
     offBase = `127.0.0.1:${(off.server.address() as AddressInfo).port}`
   })

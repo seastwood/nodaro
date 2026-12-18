@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { noteDocName, noteToMarkdown } from '@reconnotes/core'
+import { noteDocName, noteToMarkdown } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Ai } from './ai'

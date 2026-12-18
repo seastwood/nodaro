@@ -6,7 +6,7 @@ import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
  * searches it and its subfolders – even one left out of search.
  * 'none' = notes that aren't in a folder.
  */
-const KEY = 'reconnotes.searchFolders'
+const KEY = 'nodaro.searchFolders'
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 export const searchScope = new Store<{ folders: string[] }>({ folders: asList(safeLocalGet<string[]>(KEY, [])) })
 export const useSearchScope = () => useStore(searchScope, (s) => s.folders)

@@ -7,7 +7,7 @@ import { wapi } from '../../lib/workspaceApi'
  * ==============================================
  *
  * Whether Claude Code can run on the server or one of your computers from
- * Reconnotes, and fixing it in place: Install, or Sign in. Signing in runs
+ * Nodaro, and fixing it in place: Install, or Sign in. Signing in runs
  * `claude setup-token` there; you open claude.ai's page, approve, and tap Paste
  * for the code it shows. The server saves the token on that computer itself.
  * On a Mac this is what makes Claude work over SSH (the Keychain is shut there).
@@ -86,7 +86,7 @@ export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where:
   const paste = () =>
     void navigator.clipboard?.readText?.().then(
       (t) => (setCode(t.trim()), send(t)),
-      () => setError('The browser didn’t let Reconnotes read the clipboard: long-press the box and Paste, then Finish.'),
+      () => setError('The browser didn’t let Nodaro read the clipboard: long-press the box and Paste, then Finish.'),
     )
   const install = () => act('install', wapi<{ claude: ClaudeHere }>('POST', `/api/claude/${where}/install`), (r) => (setHere(r.claude), onChanged()))
 
@@ -153,7 +153,7 @@ export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where:
   if (!banner && here?.loggedIn && !signingIn)
     return (
       <p className="hint ws-claude-line">
-        Claude ✓ signed in{here.method === 'oauth_token' ? ' (Reconnotes’ sign-in)' : ''}{' '}
+        Claude ✓ signed in{here.method === 'oauth_token' ? ' (Nodaro’ sign-in)' : ''}{' '}
         <button className="text" disabled={!!busy} onClick={start}>
           Sign in again
         </button>
@@ -176,7 +176,7 @@ export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where:
         {here?.installed && !here.loggedIn && login.state === 'idle' && busy !== 'login' && (
           <p>
             Claude isn’t signed in on {name}
-            {where !== 'server' ? ' for Reconnotes (a Mac keeps its sign-in in the Keychain, which Reconnotes can’t open)' : ''}, so Automations and Ready for AI to-dos can’t
+            {where !== 'server' ? ' for Nodaro (a Mac keeps its sign-in in the Keychain, which Nodaro can’t open)' : ''}, so Automations and Ready for AI to-dos can’t
             run there.{' '}
             <button className="primary" disabled={!!busy} onClick={start}>
               <LogIn size={14} /> Sign in to Claude

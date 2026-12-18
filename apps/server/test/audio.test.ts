@@ -26,10 +26,10 @@ beforeAll(async () => {
   })
   await new Promise<void>((r) => whisper.listen(0, '127.0.0.1', () => r()))
   whisperUrl = `http://127.0.0.1:${(whisper.address() as AddressInfo).port}`
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-audio-'))
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-audio-'))
   // the old environment-variable setup is turned into an agent
   app = createApp(
-    loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_TRANSCRIBE_URL: whisperUrl, RECON_TRANSCRIBE_MODEL: 'Systran/faster-whisper-small', RECON_TRANSCRIBE_API_KEY: 'sk-test' }),
+    loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_TRANSCRIBE_URL: whisperUrl, NODARO_TRANSCRIBE_MODEL: 'Systran/faster-whisper-small', NODARO_TRANSCRIBE_API_KEY: 'sk-test' }),
     { backups: false },
   )
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
@@ -52,7 +52,7 @@ const api = async (method: string, p: string, body?: unknown) => {
 }
 
 describe('audio to text', () => {
-  it('turns RECON_TRANSCRIBE_URL into a speech-to-text agent', async () => {
+  it('turns NODARO_TRANSCRIBE_URL into a speech-to-text agent', async () => {
     const { body } = await api('GET', '/api/ai/agents')
     const agent = body.agents.find((a: { name: string }) => a.name === 'Speech to text')
     expect(agent).toBeTruthy()

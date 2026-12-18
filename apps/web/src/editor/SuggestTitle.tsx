@@ -14,7 +14,7 @@ import { isSyncConfigured } from '../lib/settings'
  * itself when a lot is pasted into an empty note). What comes back shows above the note –
  * "Use" puts the title at the top, "Add" the tags at the end; nothing changes until then.
  */
-const DISMISSED = 'reconnotes.suggestDismissed'
+const DISMISSED = 'nodaro.suggestDismissed'
 
 export async function suggestTitle(noteId: string) {
   await flushNote(noteId)

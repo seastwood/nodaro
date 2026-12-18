@@ -33,8 +33,8 @@ beforeAll(async () => {
     )
   })
   await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', () => r()))
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-think-'))
-  app = createApp(loadConfig({ RECON_TOKEN: 'test-token-0123456789abcdef', RECON_DATA_DIR: dir }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-think-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: 'test-token-0123456789abcdef', NODARO_DATA_DIR: dir }), { backups: false })
 })
 
 afterAll(async () => {

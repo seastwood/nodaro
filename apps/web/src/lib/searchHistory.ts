@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { getSettings, newId } from '@reconnotes/core'
+import { getSettings, newId } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
 import { workspaceDoc } from './workspace'
 
@@ -8,7 +8,7 @@ import { workspaceDoc } from './workspace'
  * devices, with the folders they search in).
  */
 
-const RECENT_KEY = 'reconnotes.recentSearches'
+const RECENT_KEY = 'nodaro.recentSearches'
 const recent = new Store<{ list: string[] }>({ list: safeLocalGet<string[]>(RECENT_KEY, []) })
 export const useRecentSearches = () => useStore(recent, (s) => s.list)
 export function addRecentSearch(q: string) {

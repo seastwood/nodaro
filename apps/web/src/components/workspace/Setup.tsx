@@ -28,7 +28,7 @@ interface Item {
   why?: string
   /** run this (on the server, or in a terminal tab) */
   command?: string
-  /** a guide in the Reconnotes Setup notes */
+  /** a guide in the Nodaro Setup notes */
   guide?: string
   optional?: boolean
 }
@@ -39,7 +39,7 @@ export function items(c: WorkspaceCheck): Item[] {
     return [
       {
         done: false,
-        title: 'Reconnotes runs in Docker: the workspace needs the plain Linux install',
+        title: 'Nodaro runs in Docker: the workspace needs the plain Linux install',
         why: 'The terminal and the workspace log in to the machine itself over SSH, which a container can’t do. Your notes can move over: see “Install the server”, option A.',
         guide: 'Install the server',
       },
@@ -49,15 +49,15 @@ export function items(c: WorkspaceCheck): Item[] {
     {
       done: c.enabled && c.ready,
       title: 'The terminal is set up on the server',
-      why: 'The workspace works through it: it logs in as a user of yours, with its own password. This command does the rest too: it makes the user, installs the SSH server and the tools below, and restarts Reconnotes, asking first.',
-      command: `sudo reconnotes-server terminal-setup ${c.user ?? 'yourname'}`,
+      why: 'The workspace works through it: it logs in as a user of yours, with its own password. This command does the rest too: it makes the user, installs the SSH server and the tools below, and restarts Nodaro, asking first.',
+      command: `sudo nodaro-server terminal-setup ${c.user ?? 'yourname'}`,
       guide: 'Terminal in the app',
     },
     {
       done: c.secure,
       title: 'This device connects over HTTPS',
       why: 'The terminal opens only over HTTPS. Make a certificate on the server, then change the address in Settings › Sync to https://…:8443.',
-      command: 'sudo reconnotes-server https-setup',
+      command: 'sudo nodaro-server https-setup',
       guide: 'HTTPS with a private certificate',
     },
     ...(c.ready

@@ -6,10 +6,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.reconnotes.app</string>
+			<string>com.nodaro.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>reconnotes</string>
+				<string>nodaro</string>
 			</array>
 		</dict>
 	</array>
@@ -20,7 +20,7 @@
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>
 			<key>NSUbiquitousContainerName</key>
-			<string>Reconnotes</string>
+			<string>Nodaro</string>
 			<key>NSUbiquitousContainerSupportedFolderLevels</key>
 			<string>Any</string>
 		</dict>
@@ -30,7 +30,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Reconnotes</string>
+        <string>Nodaro</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -97,8 +97,8 @@
 	<array>
 		<string>audio</string>
 	</array>
-	<key>ReconAppGroup</key>
-	<string>group.com.reconnotes.app</string>
+	<key>NodaroAppGroup</key>
+	<string>group.com.nodaro.app</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 	<key>CFBundleDocumentTypes</key>
@@ -129,7 +129,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save images from your notes to Photos.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sync your notes with your Reconnotes server on the local network.</string>
+	<string>Sync your notes with your Nodaro server on the local network.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Lets you sync with a self-hosted server over plain http on your LAN.

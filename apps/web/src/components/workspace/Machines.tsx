@@ -11,10 +11,10 @@ import { TmuxSetup } from './TmuxSetup'
  * Other computers a project can be on (your MacBook). Adding one takes three
  * steps, shown one at a time:
  *   1. its address and your user name there;
- *   2. let Reconnotes in: one line for ~/.ssh/authorized_keys (Remote Login on);
+ *   2. let Nodaro in: one line for ~/.ssh/authorized_keys (Remote Login on);
  *   3. confirm it's really that computer: its fingerprint, pinned from then on.
  * Then "Check" logs in and says what's there (tmux, git, claude, gh), and
- * whether Claude is signed in there for Reconnotes (Install / Sign in, in place).
+ * whether Claude is signed in there for Nodaro (Install / Sign in, in place).
  */
 
 export interface MachineInfo {
@@ -169,7 +169,7 @@ function MachineRow({ m, pub, onChanged }: { m: MachineInfo; pub: View['publicKe
       {!ready && (
         <ol className="ws-machine-steps">
           <li>
-            Let Reconnotes in: run this in Terminal on {m.name} (it adds Reconnotes’ own key, nothing else gets in):
+            Let Nodaro in: run this in Terminal on {m.name} (it adds Nodaro’ own key, nothing else gets in):
             <code className="ws-machine-cmd">{pub.command}</code>
             <button onClick={copy}>
               {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}

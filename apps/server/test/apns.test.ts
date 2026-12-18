@@ -51,7 +51,7 @@ const servers = [fakeApple('production'), fakeApple('sandbox')]
 beforeAll(async () => {
   for (const s of servers) await new Promise<void>((r) => s.listen(0, '127.0.0.1', () => r()))
   const url = (s: http2.Http2Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-apns-'))
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-apns-'))
   store = new Store(dir)
   apns = new Apns(store, { production: url(servers[0]), sandbox: url(servers[1]) })
 })
@@ -68,7 +68,7 @@ const TOKEN_B = 'b'.repeat(64)
 describe('push notifications through Apple', () => {
   it('checks the key and never shows it', () => {
     expect(() => apns.save({ keyId: 'abc', teamId: 'team', key: 'not a key' })).toThrow(/APNs key/)
-    apns.save({ keyId: 'abc123', teamId: 'team42', bundleId: 'com.reconnotes.app', key: PEM })
+    apns.save({ keyId: 'abc123', teamId: 'team42', bundleId: 'com.nodaro.app', key: PEM })
     const v = apns.view()
     expect(v).toMatchObject({ keyId: 'ABC123', teamId: 'TEAM42', hasKey: true, ready: true })
     expect(JSON.stringify(v)).not.toContain('PRIVATE KEY')
@@ -83,7 +83,7 @@ describe('push notifications through Apple', () => {
     expect(got.map((g) => g.env)).toEqual(['production', 'sandbox'])
     const last = got.at(-1)!
     expect(last.path).toBe(`/3/device/${TOKEN_A}`)
-    expect(last.headers['apns-topic']).toBe('com.reconnotes.app')
+    expect(last.headers['apns-topic']).toBe('com.nodaro.app')
     expect(last.headers['apns-push-type']).toBe('alert')
     expect(last.body).toEqual({ aps: { alert: { title: 'Hi', body: 'There' }, sound: 'default' }, noteId: 'n1' })
     // remembered: the next one goes straight to the sandbox

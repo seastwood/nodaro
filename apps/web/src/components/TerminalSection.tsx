@@ -35,7 +35,7 @@ export function TerminalSection() {
         <>
           <p className="hint">
             A shell on your server, in the app, and the <strong>workspace</strong>: your projects’ code, terminals that keep running, git and notes in one place, with Claude connected to
-            your notes. {s.enabled ? 'It’s switched on but not set up' : 'It’s off'}: on the server run <code>sudo reconnotes-server terminal-setup &lt;your user&gt;</code>. It asks
+            your notes. {s.enabled ? 'It’s switched on but not set up' : 'It’s off'}: on the server run <code>sudo nodaro-server terminal-setup &lt;your user&gt;</code>. It asks
             for a password of its own and offers to do the rest.
           </p>
           <div className="row">

@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { moveLegacyMeta } from './legacyStorage'
 
 /** Local IndexedDB for things that are not Yjs documents. */
 interface MetaDB extends DBSchema {
@@ -9,11 +10,15 @@ interface MetaDB extends DBSchema {
 let dbp: Promise<IDBPDatabase<MetaDB>> | null = null
 
 export function metaDb() {
-  dbp ??= openDB<MetaDB>('reconnotes-meta', 1, {
+  dbp ??= openDB<MetaDB>('nodaro-meta', 1, {
     upgrade(db) {
       db.createObjectStore('texts', { keyPath: 'id' })
       db.createObjectStore('blobs', { keyPath: 'id' })
     },
+  }).then(async (db) => {
+    // what this device kept under the app's old name (Reconnotes)
+    await moveLegacyMeta(db).catch((e) => console.warn('Couldn’t move the old local data', e))
+    return db
   })
   return dbp
 }

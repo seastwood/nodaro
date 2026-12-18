@@ -1,6 +1,6 @@
 import { stem, telling } from './listen'
 import { STOP } from './ask'
-import { dueMarkdown, parseTime } from '@reconnotes/core'
+import { dueMarkdown, parseTime } from '@nodaro/core'
 
 /**
  * Keeping meeting notes to what was said
@@ -331,7 +331,7 @@ export function normalizeMeetingNotes(text: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-export { attendeeNames } from '@reconnotes/core'
+export { attendeeNames } from '@nodaro/core'
 
 /**
  * The next meeting, when one was agreed ("let's meet again next Thursday", "catch up on the 22nd"):

@@ -27,7 +27,7 @@ Sizes are in millimetres unless you say otherwise.
 
 ## With Claude and other AI apps
 
-AI apps connected to Reconnotes (*AI apps (MCP)*) with permission to write can make and change models too. They can:
+AI apps connected to Nodaro (*AI apps (MCP)*) with permission to write can make and change models too. They can:
 
 - write the script themselves (`make_3d_model` with `script`; `get_3d_language` describes the language), or
 - describe the model and let your AI on the server write it, which costs them nothing.
@@ -40,7 +40,7 @@ They get a picture of the result back, or Sculta's errors to fix. Claude in the 
 
 - **Update:** the new version is installed next to the one in use and tried before it's used. If it doesn't work, nothing changes. The version before is kept, so you can go back to it.
 - **Update automatically:** once a day, tried the same way.
-- **Safety:** Sculta is installed without running any install scripts, as the server's own unprivileged user. To use your own copy instead (a native build, say), set `RECON_SCULTA` to its command in `/etc/reconnotes.env`.
+- **Safety:** Sculta is installed without running any install scripts, as the server's own unprivileged user. To use your own copy instead (a native build, say), set `NODARO_SCULTA` to its command in `/etc/nodaro.env`.
 
 ## If something goes wrong
 

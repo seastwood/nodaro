@@ -15,11 +15,11 @@ import { settings } from '../lib/settings'
  *
  * - Copying lists gives Markdown-style plain text ("- [ ] milk", "- [x] eggs",
  *   "- bread", "1. step"), which reads well anywhere and pastes back into
- *   Reconnotes, Obsidian, GitHub… as a real checklist. (Copying inside one
+ *   Nodaro, Obsidian, GitHub… as a real checklist. (Copying inside one
  *   line still gives just the text.)
  * - Pasting such plain text turns it back into a checklist / list.
  * - Press and hold a checkbox, then let go, to copy that item (and its
- *   sub-items) – with its pictures, for other apps as well as Reconnotes.
+ *   sub-items) – with its pictures, for other apps as well as Nodaro.
  */
 
 /** Blocks as Markdown-ish lines: lists keep their markers, the rest plain text. */
@@ -226,8 +226,8 @@ export const ChecklistClipboard = Extension.create<{ doc: Y.Doc | null }>({
               editor.chain().focus().insertContent(markdownToHtml(text)).run()
               return true
             }
-            // copied from Reconnotes with its blocks (blockClipboard.ts): pasted as they were
-            if (html && data.getData('text/html').includes('data-reconnotes-blocks')) return false
+            // copied from Nodaro with its blocks (blockClipboard.ts): pasted as they were
+            if (html && data.getData('text/html').includes('data-nodaro-blocks')) return false
             return pasteIntoItemLine(view, html ? slice : null, text)
           },
           handleDOMEvents: {

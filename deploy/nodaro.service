@@ -1,0 +1,34 @@
+# systemd unit for running Nodaro without Docker.
+#
+#   sudo useradd --system --home /var/lib/nodaro --create-home nodaro
+#   sudo mkdir -p /opt/nodaro && sudo cp -r . /opt/nodaro   # after `npm ci && npm run build`
+#   sudo cp deploy/nodaro.service /etc/systemd/system/
+#   sudo cp apps/server/.env.example /etc/nodaro.env   # then edit it
+#   sudo systemctl daemon-reload && sudo systemctl enable --now nodaro
+#   journalctl -u nodaro -f
+
+[Unit]
+Description=Nodaro sync server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nodaro
+WorkingDirectory=/opt/nodaro/apps/server
+EnvironmentFile=/etc/nodaro.env
+Environment=NODE_ENV=production
+Environment=NODARO_DATA_DIR=/var/lib/nodaro
+Environment=NODARO_WEB_DIR=/opt/nodaro/apps/web/dist
+ExecStart=/usr/bin/node dist/index.js serve
+Restart=on-failure
+RestartSec=5
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nodaro
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

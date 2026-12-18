@@ -4,10 +4,10 @@ import * as Y from 'yjs'
 import { findTextFor } from '../lib/findText'
 import { AlarmClock, CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat as RepeatIcon } from 'lucide-react'
 import { Popover } from './Popover'
-import { isoDate, occurrences, REPEAT_LABELS, type Repeat } from '@reconnotes/core'
+import { isoDate, occurrences, REPEAT_LABELS, type Repeat } from '@nodaro/core'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { refuseIfReadOnly } from '../lib/readOnly'
-import { addDueItem, completeDue, createNote, daysUntil, formatDue, formatTime, getContent, getNotes, newId, noteDocName, readNote, setDueDate } from '@reconnotes/core'
+import { addDueItem, completeDue, createNote, daysUntil, formatDue, formatTime, getContent, getNotes, newId, noteDocName, readNote, setDueDate } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
@@ -55,10 +55,10 @@ export function DueList({ activeNoteId, onOpen }: { activeNoteId: string | null;
         .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99')),
     [ws.notes],
   )
-  const [mode, setModeState] = useState<'list' | 'week' | 'calendar'>(() => safeLocalGet('reconnotes.dueMode', 'list'))
+  const [mode, setModeState] = useState<'list' | 'week' | 'calendar'>(() => safeLocalGet('nodaro.dueMode', 'list'))
   const setMode = (m: 'list' | 'week' | 'calendar') => {
     setModeState(m)
-    safeLocalSet('reconnotes.dueMode', m)
+    safeLocalSet('nodaro.dueMode', m)
   }
   const switcher = (
     <li className="due-mode">

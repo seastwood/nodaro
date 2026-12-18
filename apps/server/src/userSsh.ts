@@ -8,7 +8,7 @@ import { keyBlob, terminalPaths } from './terminal'
  * The terminal's user, for the workspace
  * ======================================
  *
- * The Reconnotes service is sandboxed: it can't see your home folder, your
+ * The Nodaro service is sandboxed: it can't see your home folder, your
  * projects or your git. The workspace (projects.ts) reaches them the way the
  * terminal does – logged in to this machine over SSH as the user set up for
  * the terminal (terminal-setup) – to list and read files, save them, and run
@@ -32,7 +32,7 @@ export function sshProblem(where: string, e: Error): string {
   const m = e.message
   if (/ECONNREFUSED/.test(m)) return `${where} refused the SSH connection: switch on Remote Login (on a Mac: System Settings › General › Sharing).`
   if (/EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EHOSTDOWN|ENOTFOUND|EAI_AGAIN|Timed out/i.test(m)) return `${where} is offline: it can’t be reached (asleep, or away from this network?).`
-  if (/authentication/i.test(m)) return `${where} turned down Reconnotes’ key: add its line to ~/.ssh/authorized_keys there (Workspace: ⋯ › Computers).`
+  if (/authentication/i.test(m)) return `${where} turned down Nodaro’ key: add its line to ~/.ssh/authorized_keys there (Workspace: ⋯ › Computers).`
   if (/host.*(verif|key)|Handshake failed/i.test(m)) return `${where} answered with a different host key than the one you confirmed. If you reinstalled it, remove the machine and add it again; otherwise something is in the way.`
   return `${where}: ${m}`
 }
@@ -82,9 +82,11 @@ export interface SshTarget {
  * Claude Code on a Mac keeps its sign-in in the Keychain, which a login over SSH usually can't open
  * ("Not logged in · Please run /login"): a token from `claude setup-token` saved in CLAUDE_TOKEN_FILE is used instead.
  */
-export const CLAUDE_TOKEN_FILE = '~/.config/reconnotes/claude-token'
+export const CLAUDE_TOKEN_FILE = '~/.config/nodaro/claude-token'
+/** Before the rename the folder was ~/.config/reconnotes: move it, and leave a link so old project hooks still find their keys. */
+export const LEGACY_CONFIG = `[ -d "$HOME/.config/reconnotes" ] && [ ! -L "$HOME/.config/reconnotes" ] && [ ! -e "$HOME/.config/nodaro" ] && mv "$HOME/.config/reconnotes" "$HOME/.config/nodaro" && ln -s nodaro "$HOME/.config/reconnotes"; `
 /** That token, when it's there (the file wins over an older one already in the environment, e.g. tmux's). */
-export const CLAUDE_TOKEN_ENV = `[ -s "$HOME/.config/reconnotes/claude-token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \\n\\r' < "$HOME/.config/reconnotes/claude-token")"; `
+export const CLAUDE_TOKEN_ENV = `${LEGACY_CONFIG}[ -s "$HOME/.config/nodaro/claude-token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \\n\\r' < "$HOME/.config/nodaro/claude-token")"; `
 export const OTHER_MACHINE = `export PATH="$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"; command -v timeout >/dev/null || { timeout() { if command -v gtimeout >/dev/null; then gtimeout "$@"; else shift; "$@"; fi; }; export -f timeout; }; ${CLAUDE_TOKEN_ENV}`
 
 /** The server itself, as terminal-setup left it. */
@@ -334,7 +336,7 @@ export class UserSsh {
     const target = await new Promise<string>((r) => sftp.realpath(file, (err, p) => r(err || !p ? file : p)))
     const mode = await new Promise<number | null>((r) => sftp.stat(target, (err, a) => r(err ? null : a.mode & 0o7777)))
     const inPlace = () => call((cb) => sftp.writeFile(target, data, mode === null ? {} : { mode }, cb))
-    const tmp = `${target}.reconnotes-${Date.now().toString(36)}.tmp`
+    const tmp = `${target}.nodaro-${Date.now().toString(36)}.tmp`
     try {
       await call((cb) => sftp.writeFile(tmp, data, { mode: mode ?? 0o644 }, cb))
     } catch {

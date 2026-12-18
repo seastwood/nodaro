@@ -8,22 +8,23 @@ import { defaultNames, suggestedAddress } from './tls'
 import { inDocker } from './workspaceCheck'
 
 /**
- * `sudo reconnotes-server terminal-setup <user>`: switch on the terminal in the app (terminal.ts).
+ * `sudo nodaro-server terminal-setup <user>`: switch on the terminal in the app (terminal.ts).
  *
  * As root, on the server: a key for the server to log in as <user> – usable
  * only from this machine – in <user>'s authorized_keys; this machine's host
- * key, pinned; the terminal's password; and RECON_TERMINAL=true with the user
- * in /etc/reconnotes.env. Then it tries logging in, so a problem shows now.
+ * key, pinned; the terminal's password; and NODARO_TERMINAL=true with the user
+ * in /etc/nodaro.env. Then it tries logging in, so a problem shows now.
  *
  * It offers to do the rest too, asking first: make the user, install the SSH
  * server, install what the workspace uses (tmux, git, gh, Claude Code) and
- * restart Reconnotes – so one command after installing gets it all going.
- * RECON_SETUP_YES=1 answers yes to all of that (for scripts).
+ * restart Nodaro – so one command after installing gets it all going.
+ * NODARO_SETUP_YES=1 answers yes to all of that (for scripts).
  */
 
-const ENV_FILE = '/etc/reconnotes.env'
+// (/etc/reconnotes.env on a server installed before the rename)
+const ENV_FILE = !fs.existsSync('/etc/nodaro.env') && fs.existsSync('/etc/reconnotes.env') ? '/etc/reconnotes.env' : '/etc/nodaro.env'
 const HOST_KEY = '/etc/ssh/ssh_host_ed25519_key.pub'
-const COMMENT = 'reconnotes-terminal'
+const COMMENT = 'nodaro-terminal'
 
 interface Passwd {
   uid: number
@@ -58,9 +59,9 @@ function askHidden(question: string): Promise<string> {
   })
 }
 
-/** A yes/no question; Enter takes the default. Without a terminal: RECON_SETUP_YES=1 means yes, otherwise no. */
+/** A yes/no question; Enter takes the default. Without a terminal: NODARO_SETUP_YES=1 means yes, otherwise no. */
 async function yes(question: string): Promise<boolean> {
-  if (process.env.RECON_SETUP_YES === '1') return true
+  if (process.env.NODARO_SETUP_YES === '1') return true
   if (!process.stdin.isTTY) return false
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
   const a = await new Promise<string>((r) => rl.question(`${question} [Y/n] `, r))
@@ -101,7 +102,7 @@ export function setEnvLines(text: string, values: Record<string, string>): strin
 
 /** authorized_keys with this key (and no older one of ours): usable only from this machine, for a shell and nothing else. */
 export function authorizedKeys(text: string, publicKey: string): string {
-  const kept = text.split('\n').filter((l) => l.trim() && !l.includes(COMMENT))
+  const kept = text.split('\n').filter((l) => l.trim() && !l.includes(COMMENT) && !l.includes('reconnotes-terminal'))
   return [...kept, `from="127.0.0.1,::1",no-port-forwarding,no-agent-forwarding,no-X11-forwarding ${publicKey.trim()}`, ''].join('\n')
 }
 
@@ -118,9 +119,9 @@ export async function setupTerminal(opts: { dataDir: string; user: string; passw
   const { user } = opts
   if (inDocker())
     throw new Error(
-      'Reconnotes is running in a Docker container: the terminal and the workspace log in to the machine itself over SSH, which a container can’t do. They need the plain Linux install (the guide “Install the server”, option A).',
+      'Nodaro is running in a Docker container: the terminal and the workspace log in to the machine itself over SSH, which a container can’t do. They need the plain Linux install (the guide “Install the server”, option A).',
     )
-  if (process.getuid?.() !== 0) throw new Error('Run it as root: sudo reconnotes-server terminal-setup <user>')
+  if (process.getuid?.() !== 0) throw new Error('Run it as root: sudo nodaro-server terminal-setup <user>')
   if (user === 'root') throw new Error('Choose your own user, not root: you can still use sudo in the terminal.')
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) throw new Error(`“${user}” isn’t a usable user name: lower-case letters, digits, - and _.`)
 
@@ -130,7 +131,7 @@ export async function setupTerminal(opts: { dataDir: string; user: string; passw
     if (!(await yes(`There's no user “${user}” on this machine. Make it now?`))) throw new Error(`Make the user first: sudo adduser ${user}`)
     console.log(`It asks for ${user}'s own password (for logging in and sudo) – a different one from the terminal's. The other questions (name, room number…) can be left empty.`)
     if (!run('adduser', ['--gecos', '', user]) || !known()) throw new Error(`Couldn't make the user ${user}.`)
-    if (await yes(`Let ${user} use sudo (to install things and update Reconnotes from the terminal)?`)) run('usermod', ['-aG', 'sudo', user])
+    if (await yes(`Let ${user} use sudo (to install things and update Nodaro from the terminal)?`)) run('usermod', ['-aG', 'sudo', user])
   }
   const who = account(user)
 
@@ -151,7 +152,7 @@ export async function setupTerminal(opts: { dataDir: string; user: string; passw
   // the password, first: nothing changes if it's left out
   let password = opts.password ?? ''
   if (!password) {
-    if (!process.stdin.isTTY) throw new Error('Give the password in RECON_TERMINAL_PASSWORD, or run this in a terminal.')
+    if (!process.stdin.isTTY) throw new Error('Give the password in NODARO_TERMINAL_PASSWORD, or run this in a terminal.')
     console.log('Now a password for the terminal: its own, asked each time it opens – at least 10 characters (a short phrase is good).')
     // asked again until it's long enough and typed the same twice
     for (let tries = 0; ; tries++) {
@@ -198,9 +199,9 @@ export async function setupTerminal(opts: { dataDir: string; user: string; passw
 
   let envNote: string
   if (fs.existsSync(ENV_FILE)) {
-    fs.writeFileSync(ENV_FILE, setEnvLines(fs.readFileSync(ENV_FILE, 'utf8'), { RECON_TERMINAL: 'true', RECON_TERMINAL_USER: user }))
-    envNote = `Switched on in ${ENV_FILE} (RECON_TERMINAL=true, RECON_TERMINAL_USER=${user}).`
-  } else envNote = `Add these to the server's configuration:\n  RECON_TERMINAL=true\n  RECON_TERMINAL_USER=${user}`
+    fs.writeFileSync(ENV_FILE, setEnvLines(fs.readFileSync(ENV_FILE, 'utf8'), { NODARO_TERMINAL: 'true', NODARO_TERMINAL_USER: user }))
+    envNote = `Switched on in ${ENV_FILE} (NODARO_TERMINAL=true, NODARO_TERMINAL_USER=${user}).`
+  } else envNote = `Add these to the server's configuration:\n  NODARO_TERMINAL=true\n  NODARO_TERMINAL_USER=${user}`
 
   let test: string
   try {
@@ -222,20 +223,21 @@ export async function setupTerminal(opts: { dataDir: string; user: string; passw
     claude = run('su', ['-', user, '-c', 'curl -fsSL https://claude.ai/install.sh | bash']) && userHas(user, 'claude')
   }
 
-  // switched on: Reconnotes reads its settings when it starts
+  // switched on: Nodaro reads its settings when it starts
   let restarted = false
-  const service = has('systemctl') && spawnSync('systemctl', ['cat', 'reconnotes'], { stdio: 'ignore' }).status === 0
-  if (service && (await yes('Restart Reconnotes now, to switch the terminal on?'))) restarted = run('systemctl', ['restart', 'reconnotes'])
+  // a server installed before the rename runs as the "reconnotes" service
+  const service = has('systemctl') ? ['nodaro', 'reconnotes'].find((s) => spawnSync('systemctl', ['cat', s], { stdio: 'ignore' }).status === 0) : undefined
+  if (service && (await yes('Restart Nodaro now, to switch the terminal on?'))) restarted = run('systemctl', ['restart', service])
 
   const address = `https://${suggestedAddress(defaultNames())}:${opts.httpsPort ?? 8443}`
   const steps = [
-    !restarted && 'Restart Reconnotes: sudo systemctl restart reconnotes',
+    !restarted && 'Restart Nodaro: sudo systemctl restart nodaro',
     opts.https === false
-      ? 'Give the server HTTPS – the terminal opens only over it: sudo reconnotes-server https-setup (the guide “HTTPS with a private certificate”)'
-      : `In Reconnotes, connect over HTTPS (Settings › Sync), e.g. ${address}`,
+      ? 'Give the server HTTPS – the terminal opens only over it: sudo nodaro-server https-setup (the guide “HTTPS with a private certificate”)'
+      : `In Nodaro, connect over HTTPS (Settings › Sync), e.g. ${address}`,
     'Open Workspace in the sidebar (or Settings › Sync › Terminal) and enter the terminal’s password.',
     !claude && `Install Claude Code as ${user}, in a terminal tab: curl -fsSL https://claude.ai/install.sh | bash`,
     `Sign in to Claude once, in a terminal tab: claude${has('gh') ? `  – and to GitHub, for private repositories: gh auth login` : ''}`,
   ].filter(Boolean)
-  console.log(`\nNext:\n${steps.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n\nThe app shows a checklist of what's still missing when you open the workspace.\nTo switch it off: RECON_TERMINAL=false in ${ENV_FILE}, then restart. Run this again to change the password or the user.`)
+  console.log(`\nNext:\n${steps.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n\nThe app shows a checklist of what's still missing when you open the workspace.\nTo switch it off: NODARO_TERMINAL=false in ${ENV_FILE}, then restart. Run this again to change the password or the user.`)
 }

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { utils } from 'ssh2'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, noteDocName, updateNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, createFolder, createNote, getContent, noteDocName, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { hashPassword, terminalPaths } from '../src/terminal'
@@ -31,7 +31,7 @@ describe('project pieces', () => {
   })
 
   it('gives up on an SSH server it can’t reach – and tries afresh next time, never hanging', async () => {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-ssh-'))
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-ssh-'))
     const p = terminalPaths(d)
     fs.mkdirSync(p.dir, { recursive: true })
     fs.writeFileSync(p.key, utils.generateKeyPairSync('ed25519').private)
@@ -106,14 +106,14 @@ describe('the workspace on the server', () => {
   const FOLDER = 'folderprojwork01'
 
   beforeAll(async () => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-proj-'))
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-proj-'))
     const p = terminalPaths(dir)
     fs.mkdirSync(p.dir, { recursive: true })
     const host = utils.generateKeyPairSync('ed25519')
     fs.writeFileSync(p.key, utils.generateKeyPairSync('ed25519').private)
     fs.writeFileSync(p.hostKey, host.public)
     fs.writeFileSync(p.password, hashPassword('the terminal password'))
-    app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false', RECON_TERMINAL: 'true', RECON_TERMINAL_USER: 'sam', RECON_TERMINAL_PORT: '1' }), { backups: false })
+    app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false', NODARO_TERMINAL: 'true', NODARO_TERMINAL_USER: 'sam', NODARO_TERMINAL_PORT: '1' }), { backups: false })
     await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   })
@@ -349,7 +349,7 @@ describe('moving a project to another computer (two "computers": folders here, r
     expect(r.messages.join('\n')).toMatch(/Cloned .*origin\.git into .* on MacBook/)
     expect(r.messages.join('\n')).toMatch(/1 uncommitted change and 1 unpushed commit/)
     expect(fs.readFileSync(path.join(there, '.claude/settings.local.json'), 'utf8')).toContain('127.0.0.1:9/mcp/context')
-    expect(fs.existsSync(path.join(root, 'mac/.config/reconnotes/p1.key'))).toBe(true)
+    expect(fs.existsSync(path.join(root, 'mac/.config/nodaro/p1.key'))).toBe(true)
   })
   it('just renames without touching the code or its key', async () => {
     const r = await projects.update('p1', { name: 'Site' })

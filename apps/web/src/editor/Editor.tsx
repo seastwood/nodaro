@@ -17,7 +17,7 @@ import { TableTools } from './tableTools'
 import { ColorMarks } from './colors'
 import { BlockClipboard } from './blockClipboard'
 import type * as Y from 'yjs'
-import { CONTENT_FIELD, getTranscripts, newId } from '@reconnotes/core'
+import { CONTENT_FIELD, getTranscripts, newId } from '@nodaro/core'
 import { DrawingNode, NoteContext } from '../drawing/DrawingNode'
 import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette } from '../drawing/PencilPalette'
@@ -177,8 +177,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           // a lot pasted into an empty note: a title and tags are suggested
           if (!files.length) suggestAfterPaste(noteId, event.clipboardData?.getData('text/plain') ?? '', view.state.doc.textContent.trim().length < 3)
           if (!files.length) return false
-          // copied from Reconnotes (a checklist item with its pictures…): the blocks, not just the picture
-          if (event.clipboardData?.getData('text/html').includes('data-reconnotes-blocks')) return false
+          // copied from Nodaro (a checklist item with its pictures…): the blocks, not just the picture
+          if (event.clipboardData?.getData('text/html').includes('data-nodaro-blocks')) return false
           event.preventDefault()
           void insertFiles(editorRef.current!, files)
           return true

@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { createNote, getContent, getNotes, noteDocName, readNote, updateNote } from '@reconnotes/core'
+import { createNote, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
 import { addAttachment } from './attachments'
 import { sync } from './sync'
 import { onWorkspaceChange, type WorkspaceSnapshot } from './workspace'
@@ -8,8 +8,8 @@ import { onRecentNotes, recentNoteIds } from './recentNotes'
 import { isMarkdownFile, noteFromMarkdown } from './markdownNotes'
 
 /**
- * Things shared to Reconnotes (iOS share sheet, or "Open in / Copy to
- * Reconnotes" from other apps) wait in a native inbox; when the app opens
+ * Things shared to Nodaro (iOS share sheet, or "Open in / Copy to
+ * Nodaro" from other apps) wait in a native inbox; when the app opens
  * each share becomes a new note: links, text, pictures, recordings, files –
  * or goes at the end of the note picked in the share sheet (it offers your
  * pinned and recent notes, kept up to date here with setTargets).
@@ -201,5 +201,5 @@ export function startShareInbox(openNote: (id: string) => void) {
   const run = () => void check(openNote)
   void sync.workspace.loaded.then(run)
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && run())
-  window.addEventListener('reconnotes:share-inbox', run)
+  window.addEventListener('nodaro:share-inbox', run)
 }

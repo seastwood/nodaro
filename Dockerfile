@@ -1,6 +1,6 @@
-# Reconnotes server + web app in one image.
-#   docker build -t reconnotes .
-#   docker run -d -p 8787:8787 -v reconnotes-data:/data -e RECON_TOKEN=... reconnotes
+# Nodaro server + web app in one image.
+#   docker build -t nodaro .
+#   docker run -d -p 8787:8787 -v nodaro-data:/data -e NODARO_TOKEN=... nodaro
 
 FROM node:22-bookworm-slim AS build
 WORKDIR /src
@@ -14,15 +14,15 @@ RUN npm run build
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production \
-    RECON_DATA_DIR=/data \
-    RECON_WEB_DIR=/app/web \
-    RECON_PORT=8787
+    NODARO_DATA_DIR=/data \
+    NODARO_WEB_DIR=/app/web \
+    NODARO_PORT=8787
 WORKDIR /app
 # ffmpeg converts recordings for Wyoming (Home Assistant) speech-to-text servers
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
 # Install only the server's runtime dependencies (core is bundled into dist/).
 COPY apps/server/package.json ./package.json
-RUN npm pkg delete devDependencies "dependencies.@reconnotes/core" scripts \
+RUN npm pkg delete devDependencies "dependencies.@nodaro/core" scripts \
  && npm install --omit=dev --no-audit --no-fund \
  && npm cache clean --force
 COPY --from=build /src/apps/server/dist ./dist

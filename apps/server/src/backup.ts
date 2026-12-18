@@ -9,7 +9,7 @@ import {
   noteDocName,
   noteToMarkdown,
   type TreeNode,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -23,9 +23,9 @@ import { checkIfDue } from './backupCheck'
  *
  * Each backup is a timestamped directory containing:
  *
- *   reconnotes.db   – a consistent copy of the database (restore = copy back)
+ *   nodaro.db   – a consistent copy of the database (restore = copy back)
  *   markdown/       – every note as a Markdown file in its folder structure,
- *                     readable without Reconnotes
+ *                     readable without Nodaro
  *   manifest.json
  *
  * Attachments are immutable, so they are stored once in a shared `blobs/`
@@ -37,7 +37,7 @@ export async function runBackup(config: Config, store: Store, sync: SyncEngine, 
   const dir = path.join(config.backupDir, stamp)
   fs.mkdirSync(dir, { recursive: true })
 
-  await store.db.backup(path.join(dir, 'reconnotes.db'))
+  await store.db.backup(path.join(dir, 'nodaro.db'))
 
   const blobsOut = path.join(config.backupDir, 'blobs')
   const copied = copyNewFiles(store.blobDir, blobsOut)

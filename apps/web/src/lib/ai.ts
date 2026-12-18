@@ -2,7 +2,7 @@ import type { Editor } from '@tiptap/core'
 import { generateJSON } from '@tiptap/core'
 import { marked } from './markdown'
 import * as Y from 'yjs'
-import { encodeWordTimes, getNotes, readNote, getStrokes, getTranscripts, heardByKey, inkHash, noteDocName, timingKey, transcriptSourceKey } from '@reconnotes/core'
+import { encodeWordTimes, getNotes, readNote, getStrokes, getTranscripts, heardByKey, inkHash, noteDocName, timingKey, transcriptSourceKey } from '@nodaro/core'
 import { preferServerOcr, recognizeDrawingOnDevice, recognizeImageOnDevice, renderStrokesForRecognition, useDeviceOcr } from './deviceOcr'
 import { apiUrl, authHeaders, isSyncConfigured, settings } from './settings'
 import { sync } from './sync'
@@ -290,7 +290,7 @@ export async function convertImage(editor: Editor, noteId: string, attachmentId:
     if (serverError) throw serverError
     if (!isSyncConfigured()) throw new Error('No text was recognised in this picture.')
   }
-  if (!isSyncConfigured()) throw new Error('Connect a Reconnotes server in Settings to use AI features.')
+  if (!isSyncConfigured()) throw new Error('Connect a Nodaro server in Settings to use AI features.')
   // the downscaled picture goes with the job, so it works before the upload finishes
   await flushNote(noteId)
   await runJob({ kind: 'convert-picture', noteId, input: { attachmentId, mime: image.type || 'image/jpeg' }, file: await toBase64(image) })
@@ -312,7 +312,7 @@ export async function transcribeAudio(noteId: string, attachmentId: string, doc:
     return heard
   }
   if (!isSyncConfigured()) {
-    if (!useDeviceSpeech()) throw new Error('Connect a Reconnotes server in Settings to transcribe audio.')
+    if (!useDeviceSpeech()) throw new Error('Connect a Nodaro server in Settings to transcribe audio.')
     // no server: kept in the note itself (it syncs once there is one)
     const { text, words } = await apple()
     const times = encodeWordTimes(words)

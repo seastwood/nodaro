@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, extractNote, folderRules, getFolders, getNotes, noteDocName, readFolder, readNote, type FolderData, type NoteData } from '@reconnotes/core'
+import { WORKSPACE_DOC, extractNote, folderRules, getFolders, getNotes, noteDocName, readFolder, readNote, type FolderData, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { COOK_SCRIPT, cookPage, recipeIn } from './shareCook'
@@ -11,7 +11,7 @@ import { SHARE_HEADERS, type Shares, drawingSvg, esc, noteHas, pageShell, shareP
  * The share port
  * ==============
  *
- * A port of its own (RECON_SHARE_PORT, 8790 unless set) that serves shared
+ * A port of its own (NODARO_SHARE_PORT, 8790 unless set) that serves shared
  * notes and folders – and nothing else: no app, no API, no sync, no AI, and
  * no device key is ever accepted on it. It's the one to make reachable for
  * the people you share with (on your network, over WireGuard, or through a
@@ -162,7 +162,7 @@ const folderItem = (link: string, r: Reach, f: FolderData) =>
   `<li><a href="/s/${link}/f/${esc(f.id)}"><div class="t">📁 ${esc(f.name || 'Untitled folder')}</div><div class="d">${count(r, f.id)} note${count(r, f.id) === 1 ? '' : 's'}</div></a></li>`
 const noteItem = (link: string, n: NoteData) =>
   `<li><a href="/s/${link}/n/${esc(n.id)}"><div class="t">${n.pinned ? '📌 ' : ''}${esc(n.title || 'Untitled')}</div>${n.snippet ? `<div class="s">${esc(n.snippet)}</div>` : ''}<div class="d">${day(n.updatedAt || n.createdAt)}</div></a></li>`
-const withWho = (who: string) => `<div class="meta">Shared from Reconnotes${who ? ` with ${esc(who)}` : ''} · read-only, always up to date</div>`
+const withWho = (who: string) => `<div class="meta">Shared from Nodaro${who ? ` with ${esc(who)}` : ''} · read-only, always up to date</div>`
 
 /** Everything shared with the person: their shared folders and notes. */
 function homePage(link: string, who: string, r: Reach): string {

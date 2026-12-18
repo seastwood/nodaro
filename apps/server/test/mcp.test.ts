@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, updateFolder, updateNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { AgentKeys } from '../src/agentKeys'
@@ -29,8 +29,8 @@ async function addNote(id: string, folderId: string | null, title: string, body:
 }
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-mcp-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-mcp-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   await app.sync.change(WORKSPACE_DOC, (ws) => {
@@ -110,7 +110,7 @@ describe('MCP for AI apps', () => {
   it('speaks MCP: initialize, tools/list, notifications', async () => {
     const init = await rpc(workKey, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
     expect(init.status).toBe(200)
-    expect(init.body.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'reconnotes' }, capabilities: { tools: {} } })
+    expect(init.body.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'nodaro' }, capabilities: { tools: {} } })
     const note = await fetch(`${base}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${workKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) })
     expect(note.status).toBe(202)
     const list = await rpc(workKey, 'tools/list')
@@ -192,7 +192,7 @@ describe('MCP for AI apps', () => {
     while (lines.length < 2 && Date.now() - start < 5000) await new Promise((r) => setTimeout(r, 20))
     child.kill()
     expect(lines).toHaveLength(2)
-    expect(JSON.parse(lines[0]).result.serverInfo.name).toBe('reconnotes')
+    expect(JSON.parse(lines[0]).result.serverInfo.name).toBe('nodaro')
     expect(JSON.parse(lines[1]).result.content[0].text).toContain('Garden zebra')
   })
 })

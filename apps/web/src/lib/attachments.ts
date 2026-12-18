@@ -1,4 +1,4 @@
-import { newId } from '@reconnotes/core'
+import { newId } from '@nodaro/core'
 import { metaDb } from './db'
 import { apiUrl, authHeaders, isSyncConfigured } from './settings'
 

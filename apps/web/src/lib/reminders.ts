@@ -4,7 +4,7 @@ import { findTextFor } from './findText'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { onWorkspaceChange, type WorkspaceSnapshot } from './workspace'
 import { settings } from './settings'
-import { formatTime } from '@reconnotes/core'
+import { formatTime } from '@nodaro/core'
 
 /**
  * Reminders for due items (iOS app): a notification at 9:00 on the day an
@@ -14,7 +14,7 @@ import { formatTime } from '@reconnotes/core'
 
 const HOUR = 9
 const MAX = 60
-const KEY = 'reconnotes.reminders'
+const KEY = 'nodaro.reminders'
 
 /** Notification ids must be numbers: a stable hash of the due item's id. */
 function numId(id: string): number {

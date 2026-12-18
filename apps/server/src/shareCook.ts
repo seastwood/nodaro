@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent } from '@reconnotes/core'
+import { getContent } from '@nodaro/core'
 import { esc } from './shares'
 
 /**

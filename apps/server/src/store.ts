@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { renameLegacyDb } from './legacyNames'
 import Database from 'better-sqlite3'
 
 export interface AttachmentRow {
@@ -40,7 +41,8 @@ export class Store {
     fs.mkdirSync(dataDir, { recursive: true })
     this.blobDir = path.join(dataDir, 'blobs')
     fs.mkdirSync(this.blobDir, { recursive: true })
-    this.db = new Database(path.join(dataDir, 'reconnotes.db'))
+    renameLegacyDb(dataDir)
+    this.db = new Database(path.join(dataDir, 'nodaro.db'))
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('synchronous = NORMAL')
     this.migrate()

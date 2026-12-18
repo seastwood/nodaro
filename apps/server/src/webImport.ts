@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -62,7 +62,7 @@ export interface WebImportResult {
   changed?: number
 }
 
-const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15 Reconnotes'
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15 Nodaro'
 const MAX_HTML = 15 * 1024 * 1024
 const MAX_PICTURE = 25 * 1024 * 1024
 const MAX_PICTURES = 600
@@ -790,7 +790,7 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
   let start: URL
   try {
     // a PDF from this device has no address of its own
-    start = opts.pdfAttachmentId ? new URL('https://pdf.reconnotes/upload') : new URL(unwrapLink(opts.url.trim()))
+    start = opts.pdfAttachmentId ? new URL('https://pdf.nodaro/upload') : new URL(unwrapLink(opts.url.trim()))
   } catch {
     throw new Error('That isn’t a web address – it should start with https://')
   }
@@ -812,7 +812,7 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
     const att = store.getAttachment(opts.pdfAttachmentId)
     if (!att || !store.hasBlob(att.id)) throw new Error('The PDF hasn’t reached the server yet – try again in a moment.')
     const data = fs.readFileSync(store.blobPath(att.id))
-    const split = await pdfPages(data, new URL(`https://pdf.reconnotes/${encodeURIComponent(att.name || 'Document.pdf')}`), Boolean(opts.splitPdf))
+    const split = await pdfPages(data, new URL(`https://pdf.nodaro/${encodeURIComponent(att.name || 'Document.pdf')}`), Boolean(opts.splitPdf))
     pdf = { name: att.name || 'Document.pdf', data, attachmentId: att.id }
     pages.push(...split)
     queue.length = 0
@@ -1311,7 +1311,7 @@ export async function adoptImport(store: Store, sync: SyncEngine, noteId: string
   } catch {
     return null
   }
-  if (!/^https?:$/.test(url.protocol) || url.host === 'pdf.reconnotes') return null
+  if (!/^https?:$/.test(url.protocol) || url.host === 'pdf.nodaro') return null
   const record: WebImportRecord = {
     id: newId(),
     url: url.href,
@@ -1329,7 +1329,7 @@ export async function adoptImport(store: Store, sync: SyncEngine, noteId: string
 
 /** Check an import for updates: fetch its pages again; write what changed. */
 export async function refreshImport(config: Config, store: Store, ai: Ai, sync: SyncEngine, r: WebImportRecord): Promise<WebImportResult> {
-  if (new URL(r.url).host === 'pdf.reconnotes') throw new Error('This PDF came from your device, so there’s nowhere to check for a newer version – import the new PDF instead.')
+  if (new URL(r.url).host === 'pdf.nodaro') throw new Error('This PDF came from your device, so there’s nowhere to check for a newer version – import the new PDF instead.')
   return importWebPages(config, store, ai, sync, { url: r.url, follow: r.follow, maxPages: r.maxPages, folderId: r.folderId, splitPdf: r.splitPdf ?? Object.keys(r.pages).length > 1, update: r })
 }
 
@@ -1483,7 +1483,7 @@ export function linkContents(doc: Document): void {
 
 /** "the PDF at …" for a source line: a link to it, unless it came from this device. */
 function pdfSource(url: URL, name: string): string {
-  if (url.host === 'pdf.reconnotes') return esc(name)
+  if (url.host === 'pdf.nodaro') return esc(name)
   const u = new URL(url.href)
   u.searchParams.delete('rnsection')
   return `[${esc(name)}](<${u.href}>)`

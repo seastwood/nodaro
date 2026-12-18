@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Folder, Inbox, X } from 'lucide-react'
-import { buildTree, descendantFolderIds, moveFolder, type TreeNode } from '@reconnotes/core'
+import { buildTree, descendantFolderIds, moveFolder, type TreeNode } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { moveNotes } from '../lib/noteActions'
 

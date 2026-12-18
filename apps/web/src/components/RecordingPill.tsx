@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Mic, Square } from 'lucide-react'
 import { stopRecording, useRecording } from '../lib/recorder'
-import { getNotes, readNote } from '@reconnotes/core'
+import { getNotes, readNote } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 
 /**

@@ -49,8 +49,8 @@ export function ServerVersionSection() {
         <p className="status">
           {/not found|404/i.test(failed) ? (
             <>
-              This server is too old to say which version it runs. Update it once on the server with <code>cd /opt/reconnotes && sudo git pull && sudo bash scripts/update.sh</code>; after that it’s{' '}
-              <code>sudo reconnotes-update</code>.
+              This server is too old to say which version it runs. Update it once on the server with <code>cd /opt/nodaro && sudo git pull && sudo bash scripts/update.sh</code>; after that it’s{' '}
+              <code>sudo nodaro-update</code>.
             </>
           ) : (
             `❌ ${failed}`
@@ -78,7 +78,7 @@ export function ServerVersionSection() {
                   <Copy size={14} /> {copied ? 'Copied' : 'Copy'}
                 </button>
               </div>
-              <p className="hint">It gets the newest code, builds it, restarts the server and checks it came back. Your notes aren’t touched. If the server says it doesn’t know that command, run <code>sudo bash /opt/reconnotes/scripts/update.sh</code> once.</p>
+              <p className="hint">It gets the newest code, builds it, restarts the server and checks it came back. Your notes aren’t touched. If the server says it doesn’t know that command, run <code>sudo bash /opt/nodaro/scripts/update.sh</code> once.</p>
             </>
           )}
         </>

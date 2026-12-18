@@ -35,7 +35,7 @@ import {
   type TrackerField,
   type TrackerSet,
   type TrackerValue,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import { workspaceDoc, useWorkspace } from '../lib/workspace'
 import { showToast } from '../lib/toast'
 import { NoteContext } from '../drawing/DrawingNode'

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { getStrokes, noteDocName } from '@reconnotes/core'
+import { getStrokes, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 
@@ -73,8 +73,8 @@ beforeAll(async () => {
   })
   await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', () => r()))
   ollamaUrl = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-hw-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-hw-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   app.ai.agents.save({ name: 'OCR', kind: 'ollama', baseUrl: ollamaUrl, model: 'strike-ocr' })
@@ -214,7 +214,7 @@ describe('compiling a note with pictures', () => {
     })
     expect(put.status).toBe(201)
     const Y = await import('yjs')
-    const { getContent } = await import('@reconnotes/core')
+    const { getContent } = await import('@nodaro/core')
     await app.sync.change(noteDocName(noteId), (doc) => {
       const p = new Y.XmlElement('paragraph')
       p.insert(0, [new Y.XmlText('Meeting notes #work')])

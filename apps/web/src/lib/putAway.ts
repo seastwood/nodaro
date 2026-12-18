@@ -17,7 +17,7 @@ import {
   trashFolder,
   updateNote,
   type AiTask,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import { sync } from './sync'
 import { workspaceDoc } from './workspace'
 import { refuseIfReadOnly } from './readOnly'

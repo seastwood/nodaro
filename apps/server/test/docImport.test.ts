@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { convertDocuments, parseCsv } from '../src/docImport'
 import { writeZip } from '../src/zip'
 
-process.env.RECON_SOFFICE = 'off'
+process.env.NODARO_SOFFICE = 'off'
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 const zip = (files: Record<string, string>) => writeZip(Object.entries(files).map(([name, s]) => ({ name, data: Buffer.from(s) })))
 const md = async (path: string, data: Buffer) => {

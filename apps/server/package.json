@@ -1,11 +1,11 @@
 {
-  "name": "@reconnotes/server",
+  "name": "@nodaro/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Self-hosted sync, backup, search and AI server for Reconnotes.",
+  "description": "Self-hosted sync, backup, search and AI server for Nodaro.",
   "bin": {
-    "reconnotes-server": "dist/index.js"
+    "nodaro-server": "dist/index.js"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -18,7 +18,7 @@
     "@anthropic-ai/sdk": "^0.131.0",
     "@hocuspocus/server": "^4.7.0",
     "@napi-rs/canvas": "^0.1.100",
-    "@reconnotes/core": "*",
+    "@nodaro/core": "*",
     "@resvg/resvg-js": "^2.6.2",
     "better-sqlite3": "^13.0.0",
     "linkedom": "^0.18.12",

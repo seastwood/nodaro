@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import * as Y from 'yjs'
-import { getContent, newId, noteDocName } from '@reconnotes/core'
+import { getContent, newId, noteDocName } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Jobs } from './jobs'
 import { JobCancelledError, jobSignal, reportAgent, reportProgress } from './jobs'

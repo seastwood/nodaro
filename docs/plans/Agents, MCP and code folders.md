@@ -31,28 +31,28 @@ iPhone (Tauri + Rust, SQLite). Its AI side, as its README describes it:
   and a web clipper.
 - **Licence: FSL-1.1-MIT** (MIT two years after each release, before that only non-competing
   use). **We take ideas, not code.** Everything below is our own design. That fits anyway:
-  devot is Rust/SQLite and Reconnotes is TypeScript/Yjs.
+  devot is Rust/SQLite and Nodaro is TypeScript/Yjs.
 
-What Reconnotes already has that devot doesn't: a server that is always on, a job queue, AI
+What Nodaro already has that devot doesn't: a server that is always on, a job queue, AI
 agents with fallbacks, version history with restore, and *Edit* with *Revert* in the chat. Its MCP
 server can therefore do more than devot's.
 
 ---
 
-## 2. MCP in Reconnotes
+## 2. MCP in Nodaro
 
 ### How MCP works, briefly
 
 MCP (Model Context Protocol) is a standard way for an AI app (Claude Code, Claude Desktop,
-claude.ai, others) to call tools that another program offers. Reconnotes would be the program:
+claude.ai, others) to call tools that another program offers. Nodaro would be the program:
 it says "I have `search_notes`, `read_note`, `claim_task`…" and the AI calls them while it works.
-The AI's own subscription or tokens pay for the thinking. Reconnotes only answers the calls.
+The AI's own subscription or tokens pay for the thinking. Nodaro only answers the calls.
 
 ### The server side
 
-- An **MCP endpoint on the Reconnotes server** (`/mcp`, Streamable HTTP), served from the same
+- An **MCP endpoint on the Nodaro server** (`/mcp`, Streamable HTTP), served from the same
   process, with the same TLS and auth as the app.
-- A tiny **stdio bridge** (`reconnotes mcp`, an npm/npx command) for clients that only speak stdio.
+- A tiny **stdio bridge** (`nodaro mcp`, an npm/npx command) for clients that only speak stdio.
   It forwards to the server.
 - **One key per agent**, as *Settings › Devices* already does for devices. Each agent key gets:
   - the **folders it can see** (like devot's *Allow AI Access*, but per agent). Sub-folders
@@ -75,7 +75,7 @@ The AI's own subscription or tokens pay for the thinking. Reconnotes only answer
 
 | Client | How it reaches your server |
 |---|---|
-| **Claude Code** (with Pro/Max login or API key) | `claude mcp add --transport http reconnotes https://<server>/mcp --header "Authorization: Bearer <agent key>"`. Works on your LAN or VPN. |
+| **Claude Code** (with Pro/Max login or API key) | `claude mcp add --transport http nodaro https://<server>/mcp --header "Authorization: Bearer <agent key>"`. Works on your LAN or VPN. |
 | **Claude Desktop** | Its config runs the stdio bridge, or it adds the server as a connector. On LAN/VPN the stdio bridge is the reliable way. |
 | **claude.ai** (web/phone, custom connector) | The connector is called **from Anthropic's servers**, so your server must be reachable from the internet over HTTPS with OAuth. Your server is VPN-only today, so this needs a deliberate choice (see Decide). |
 | **Your own agents** (Ollama etc.) | They don't need MCP. They already run inside the job queue. |
@@ -104,14 +104,14 @@ Each item gets a small status pill, in the same place as the due-date chip:
 
 **Who does the work, and who pays:**
 
-1. **Your self-hosted agent.** Reconnotes runs the item as a job in its own queue, with your
+1. **Your self-hosted agent.** Nodaro runs the item as a job in its own queue, with your
    Ollama models. Free, private, one at a time on the GPU.
 2. **Claude with an API key** (tokens). Also a server job, using the existing Claude agent and
    its monthly spending cap.
-3. **Your Claude Pro/Max subscription.** Reconnotes **can't** start work on a subscription by
+3. **Your Claude Pro/Max subscription.** Nodaro **can't** start work on a subscription by
    itself. Subscriptions are for Anthropic's apps, not for third-party servers to call. Instead
    the Claude app *pulls* work: Claude Code (logged in with your subscription) connects over MCP
-   and is told "take the Ready tasks in *Projects › Reconnotes*", by you, or on a schedule with
+   and is told "take the Ready tasks in *Projects › Nodaro*", by you, or on a schedule with
    `claude -p` from cron or a Claude Code routine on your Mac. This is within the subscription's
    terms and uses its limits, not tokens.
 
@@ -125,7 +125,7 @@ A note is a Yjs document. It syncs to every device, is kept offline, and goes in
 search. A repository with 40,000 files and `node_modules` would swamp all of that. Code also has
 to stay **plain files on disk**, or git, Xcode and compilers can't use it. So a project is a new
 kind of folder, a **code folder**, whose files live on the server's disk as ordinary files.
-Reconnotes shows and edits them there, and doesn't turn them into notes.
+Nodaro shows and edits them there, and doesn't turn them into notes.
 
 ### Three ways to get one
 
@@ -133,7 +133,7 @@ Reconnotes shows and edits them there, and doesn't turn them into notes.
    a token kept on the server. Lists your repositories.
 2. **Drag in a folder or a zip**: uploaded in the background and resumable, with a progress bar.
 3. **Link an outside folder**: any path on the server (a bind mount, a NAS share, a Syncthing
-   folder). Reconnotes doesn't own it: it watches it and edits it in place.
+   folder). Nodaro doesn't own it: it watches it and edits it in place.
 
 In the sidebar it looks like a folder with a `</>` badge. Open it and the note list becomes the
 file tree. Tap a file and the note pane becomes the editor.
@@ -161,10 +161,10 @@ The plan:
   full disk never leaves half a file.
 - **A file watcher** (inotify) reloads open files that changed outside and shows a quiet
   "Updated from disk".
-- **Advisory locks** while a file has unsaved edits in Reconnotes. They're shown to other
-  Reconnotes devices and agents. Agents' writes go through the same conditional saves.
-- **Git is the safety net.** Before an agent edits a project, Reconnotes commits or stashes a
-  checkpoint (`reconnotes: before <task>`), so any agent change can be undone with one tap.
+- **Advisory locks** while a file has unsaved edits in Nodaro. They're shown to other
+  Nodaro devices and agents. Agents' writes go through the same conditional saves.
+- **Git is the safety net.** Before an agent edits a project, Nodaro commits or stashes a
+  checkpoint (`nodaro: before <task>`), so any agent change can be undone with one tap.
   Plain folders without git get a lightweight snapshot instead.
 - Excluded from backups by default (git is the backup), with an opt-in.
 

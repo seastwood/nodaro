@@ -18,7 +18,7 @@ import { ChatModel3d, type ChatModel } from './ChatModel3d'
 import { SaveAsNoteDialog } from './SaveAsNoteDialog'
 import { useNoteReadOnly } from '../lib/readOnly'
 import { api } from '../lib/api'
-import { asksFor3dModel, chatCommand, FROM_NOTES } from '@reconnotes/core'
+import { asksFor3dModel, chatCommand, FROM_NOTES } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { lastMaker } from '../lib/makers'
 import type { TurnToSave } from '../lib/askToNote'
@@ -87,9 +87,9 @@ export function AskChatHost({
   return createPortal(inner, document.body)
 }
 
-const DOCK_WIDTH = 'reconnotes.chatWidth'
+const DOCK_WIDTH = 'nodaro.chatWidth'
 /** how the list of chats is sorted (kept on this device) */
-const CHAT_SORT = 'reconnotes.chatSort'
+const CHAT_SORT = 'nodaro.chatSort'
 type ChatSort = 'subject' | 'recent' | 'oldest' | 'unread'
 
 const clampDock = (w: number) => Math.round(Math.max(320, Math.min(w, innerWidth * 0.6)))
@@ -358,7 +358,7 @@ function AskChat({
       }
   const send = async (question: string, as: 'notes' | 'general' | 'edit' = edit ? 'edit' : mode) => {
     setError(null)
-    if (!isSyncConfigured()) return setError('Asking uses the AI agents on your Reconnotes server – connect one in Settings.')
+    if (!isSyncConfigured()) return setError('Asking uses the AI agents on your Nodaro server – connect one in Settings.')
     // the chat so far, so a follow-up can say "it" and "that" (a model made in it: what it is, and its script)
     const modelText = (m: ChatModel) => `Made a 3D model: ${m.title}. Its Sculta script:\n${m.script.slice(0, 4000)}`
     const turns = [
@@ -746,7 +746,7 @@ const handedTo = (j: Job) => (j.status === 'done' && typeof j.result?.handedTo =
 const isChatJob = (j: Job) => j.kind === 'ask' || (j.kind === 'model3d' && j.input.chat === true)
 
 /** what each chat window answers from (by its key): 'notes' or 'general' */
-const MODES = 'reconnotes.askMode'
+const MODES = 'nodaro.askMode'
 /** a request to change the note, not a question about it ("turn this into a checklist", "sort the list") */
 const CHANGE_REQUEST =
   /^\s*(?:please\s+|can you\s+|could you\s+|would you\s+)*(?:make|turn|convert|change|format|reformat|rewrite|reword|organi[sz]e|reorgani[sz]e|sort|alphabeti[sz]e|put|move|add|insert|remove|delete|fix|correct|clean up|tidy|split|merge|combine|group|number|bullet|bold|highlight|rename|replace|translate|shorten|expand)\b/i
@@ -764,7 +764,7 @@ const QUICK_EDITS = [
 ]
 
 /** the chat windows set to Edit (by key) */
-const EDITS = 'reconnotes.askEdit'
+const EDITS = 'nodaro.askEdit'
 
 /** A change's Markdown as it looks in the note: checkboxes and round checks for "- [ ] ", no list markers. */
 function readable(md: string): string {

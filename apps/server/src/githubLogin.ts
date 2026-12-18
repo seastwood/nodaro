@@ -129,7 +129,7 @@ export class GithubLoginFlow {
     if (r.code !== 0) return { state: 'failed', error: `gh couldn’t save the sign-in: ${(r.stdout + r.stderr).trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'it failed'}` }
     let login: string | null = null
     let identity: string | null = null
-    const user = await this.http('https://api.github.com/user', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'reconnotes' }, signal: AbortSignal.timeout(15_000) })
+    const user = await this.http('https://api.github.com/user', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'nodaro' }, signal: AbortSignal.timeout(15_000) })
       .then((x) => (x.ok ? (x.json() as Promise<{ id?: number; login?: string; name?: string | null }>) : null))
       .catch(() => null)
     login = user?.login ?? null

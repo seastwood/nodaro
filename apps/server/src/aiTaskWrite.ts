@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ANSWER_MARK, WORKSPACE_DOC, createFolder, createNote, extractNote, listFolders, moveNote, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@reconnotes/core'
+import { ANSWER_MARK, WORKSPACE_DOC, createFolder, createNote, extractNote, listFolders, moveNote, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -194,7 +194,7 @@ export async function writeOutcome(
       if (o.status === 'done') t.el.setAttribute('checked', true as unknown as string)
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
-    // stamped with who did it: the AI that really worked on it ("qwen3:8b – reconnotes"), so every answer says so
+    // stamped with who did it: the AI that really worked on it ("qwen3:8b – nodaro"), so every answer says so
     t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link))
   })
   await refreshMeta(ctx, note.id)
@@ -202,7 +202,7 @@ export async function writeOutcome(
     {
       title: asked && o.status === 'done' ? `${o.by} answered: ${item}` : o.status === 'done' ? `Done: ${item}` : o.status === 'dropped' ? `Dropped: ${item}` : `${o.by} has a question`,
       message: (o.status === 'question' ? `${item}: ${o.words}` : o.words).slice(0, 400),
-      link: `reconnotes://open?note=${note.id}`,
+      link: `nodaro://open?note=${note.id}`,
       failed: false,
     },
     note.id,

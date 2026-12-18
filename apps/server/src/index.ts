@@ -1,3 +1,4 @@
+import { DEFAULT_DATA_DIRS, SERVICE_FILES } from './legacyNames'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
@@ -12,15 +13,15 @@ import { tesseractAvailable } from './printReader'
 import { setupTerminal } from './terminalSetup'
 import { copyData } from './copyData'
 
-const HELP = `Reconnotes server ${VERSION}
+const HELP = `Nodaro server ${VERSION}
 
-Usage: reconnotes-server [command]
+Usage: nodaro-server [command]
 
 Commands:
   serve       Run the sync server (default)
   backup      Write a backup now (and its offsite copy) and exit
   decrypt     Decrypt an encrypted offsite backup: decrypt <file or folder>
-              (the passphrase from RECON_BACKUP_PASSPHRASE)
+              (the passphrase from NODARO_BACKUP_PASSPHRASE)
   reindex     Rebuild the search index and exit
   copy-data <folder>
               Copy the whole server (database, attachments, settings,
@@ -34,7 +35,7 @@ Commands:
               Switch on the terminal and the workspace in the app,
               logging in as <user>; asks for its password. Offers to
               make the user, install the SSH server, tmux, git, gh and
-              Claude Code, and restart Reconnotes. Run with sudo.
+              Claude Code, and restart Nodaro. Run with sudo.
 
 Configuration is read from environment variables; see .env.example.
 `
@@ -46,9 +47,9 @@ async function main() {
 
   if (cmd === 'decrypt') {
     const target = process.argv[3]
-    const pass = process.env.RECON_BACKUP_PASSPHRASE
+    const pass = process.env.NODARO_BACKUP_PASSPHRASE
     if (!target || !pass) {
-      console.error('Usage: RECON_BACKUP_PASSPHRASE=… reconnotes-server decrypt <file.enc or folder>')
+      console.error('Usage: NODARO_BACKUP_PASSPHRASE=… nodaro-server decrypt <file.enc or folder>')
       process.exit(1)
     }
     return void console.log(`${decryptPath(target, pass)} file(s) decrypted`)
@@ -56,14 +57,14 @@ async function main() {
 
   if (cmd === 'terminal-setup') {
     const user = process.argv[3]
-    if (!user) throw new Error('Usage: sudo reconnotes-server terminal-setup <user>   (the user the terminal logs in as)')
-    const config = loadConfig({ ...process.env, RECON_DATA_DIR: process.env.RECON_DATA_DIR || serviceDataDir() })
-    return setupTerminal({ dataDir: config.dataDir, user, password: process.env.RECON_TERMINAL_PASSWORD, host: config.terminalHost, port: config.terminalPort, httpsPort: config.httpsPort, https: !!loadTls(config) })
+    if (!user) throw new Error('Usage: sudo nodaro-server terminal-setup <user>   (the user the terminal logs in as)')
+    const config = loadConfig({ ...process.env, NODARO_DATA_DIR: process.env.NODARO_DATA_DIR || serviceDataDir() })
+    return setupTerminal({ dataDir: config.dataDir, user, password: process.env.NODARO_TERMINAL_PASSWORD, host: config.terminalHost, port: config.terminalPort, httpsPort: config.httpsPort, https: !!loadTls(config) })
   }
 
   if (cmd === 'https-setup') {
     // the server's own data folder, so the certificate lands where the server looks (no variable to type)
-    const config = loadConfig({ ...process.env, RECON_DATA_DIR: process.env.RECON_DATA_DIR || serviceDataDir() })
+    const config = loadConfig({ ...process.env, NODARO_DATA_DIR: process.env.NODARO_DATA_DIR || serviceDataDir() })
     const r = setupHttps(config, process.argv.length > 3 ? process.argv.slice(3) : defaultNames())
     const ip = suggestedAddress(r.names)
     console.log(`Certificate made for: ${r.names.join(', ')} (valid 825 days)
@@ -71,24 +72,24 @@ Saved in ${path.dirname(r.cert)}
 ${r.newCa ? 'A new private certificate authority was made' : 'Signed by your existing private certificate authority'}: ${r.ca}
 
 Next:
-1. Restart the server (sudo systemctl restart reconnotes). It serves https on port ${config.httpsPort}.
+1. Restart the server (sudo systemctl restart nodaro). It serves https on port ${config.httpsPort}.
 2. On each device, install the authority once – open http://${ip}:${config.port}/ca.crt
    iPhone / iPad: Allow → Settings › General › VPN & Device Management ›
-   Reconnotes private CA › Install, then Settings › General › About ›
-   Certificate Trust Settings › turn on “Reconnotes private CA”.
+   Nodaro private CA › Install, then Settings › General › About ›
+   Certificate Trust Settings › turn on “Nodaro private CA”.
    Mac: open it in Keychain Access, double-click it › Trust › Always Trust.
-3. In Reconnotes › Settings, change the server address to https://${ip}:${config.httpsPort}
+3. In Nodaro › Settings, change the server address to https://${ip}:${config.httpsPort}
 ${r.newCa ? '' : '\nDevices that already trust the authority need nothing new.'}`)
     return
   }
 
   if (cmd === 'copy-data') {
     const target = process.argv[3]
-    if (!target) throw new Error('Usage: reconnotes-server copy-data <folder>   (e.g. /mnt/nas/reconnotes-data)')
-    const config = loadConfig({ ...process.env, RECON_DATA_DIR: process.env.RECON_DATA_DIR || serviceDataDir() })
+    if (!target) throw new Error('Usage: nodaro-server copy-data <folder>   (e.g. /mnt/nas/nodaro-data)')
+    const config = loadConfig({ ...process.env, NODARO_DATA_DIR: process.env.NODARO_DATA_DIR || serviceDataDir() })
     const r = await copyData(config.dataDir, target, { backupDir: config.backupDir })
     console.log(`Copied ${config.dataDir} → ${r.dir}: ${r.files} file(s), ${(r.bytes / 1e6).toFixed(1)} MB${r.skipped ? ` (${r.skipped} already there)` : ''}.
-To run from it: set RECON_DATA_DIR=${r.dir} (or copy it to the new machine's data folder) and start the server.`)
+To run from it: set NODARO_DATA_DIR=${r.dir} (or copy it to the new machine's data folder) and start the server.`)
     return
   }
 
@@ -117,10 +118,10 @@ To run from it: set RECON_DATA_DIR=${r.dir} (or copy it to the new machine's dat
   // shared notes and folders – and nothing else – on a port of their own (the one to open up for the people you share with)
   if (config.sharePort) {
     app.shareServer.listen(config.sharePort, config.host, () => log.info(`share links on http://${config.host}:${config.sharePort} (shared notes and folders only)`))
-    app.shareServer.on('error', (err) => log.error(`The share port ${config.sharePort} couldn't start: ${err.message} (set RECON_SHARE_PORT to another port, or 0 for none)`))
+    app.shareServer.on('error', (err) => log.error(`The share port ${config.sharePort} couldn't start: ${err.message} (set NODARO_SHARE_PORT to another port, or 0 for none)`))
   }
   app.server.listen(config.port, config.host, () => {
-    log.info(`Reconnotes server ${VERSION} listening on http://${config.host}:${config.port}`)
+    log.info(`Nodaro server ${VERSION} listening on http://${config.host}:${config.port}`)
     log.info(`data: ${config.dataDir}  backups: ${config.backupDir}`)
     log.info(
       `AI agents: ${app.ai.enabled ? app.ai.describe() : 'none yet – add them in the app under Settings › AI agents'}`,
@@ -139,17 +140,17 @@ To run from it: set RECON_DATA_DIR=${r.dir} (or copy it to the new machine's dat
   process.on('SIGTERM', shutdown)
 }
 
-/** RECON_DATA_DIR as the installed service sets it (systemd unit or env file), else /var/lib/reconnotes when it exists. */
+/** NODARO_DATA_DIR as the installed service sets it (systemd unit or env file), else /var/lib/nodaro (or the old /var/lib/reconnotes) when it exists. */
 function serviceDataDir(): string | undefined {
-  for (const f of ['/etc/systemd/system/reconnotes.service', '/etc/reconnotes.env']) {
+  for (const f of SERVICE_FILES) {
     try {
-      const m = /^\s*(?:Environment=)?["']?RECON_DATA_DIR=([^\s"']+)/m.exec(fs.readFileSync(f, 'utf8'))
+      const m = /^\s*(?:Environment=)?["']?(?:NODARO|RECON)_DATA_DIR=([^\s"']+)/m.exec(fs.readFileSync(f, 'utf8'))
       if (m) return m[1]
     } catch {
       /* not installed that way */
     }
   }
-  return fs.existsSync('/var/lib/reconnotes') ? '/var/lib/reconnotes' : undefined
+  return DEFAULT_DATA_DIRS.find((d) => fs.existsSync(d))
 }
 
 main().catch((err) => {

@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import { navigateToNote, useRunningAutomations } from '../../lib/jobs'
 import { useWorkspace } from '../../lib/workspace'
-import { Pencil, Play, Plus, RotateCw, SquareTerminal, Trash2, Zap } from 'lucide-react'
+import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, SquareTerminal, Trash2, Zap } from 'lucide-react'
 import { api } from '../../lib/api'
 import { wapi } from '../../lib/workspaceApi'
+import { safeLocalGet, safeLocalSet } from '../../lib/store'
+
+/** the automations opened up to show everything (the rest show one line); folded by default */
+const OPEN_KEY = 'nodaro.automationsOpen'
 
 /**
  * Automations (server: automations.ts): Claude run by itself in a project –
@@ -96,7 +100,7 @@ export interface AutomationList {
 }
 
 export const PERMISSIONS: Record<Permission, { label: string; hint: string }> = {
-  notes: { label: 'Only your notes', hint: 'Reconnotes’ tools: read notes, work on to-dos, write results. Nothing on the server.' },
+  notes: { label: 'Only your notes', hint: 'Nodaro’ tools: read notes, work on to-dos, write results. Nothing on the server.' },
   edit: { label: 'Notes, and edit the project’s files', hint: 'Also change files in the project’s folder. No commands.' },
   all: { label: 'Anything (commands too)', hint: 'Runs commands without asking – tests, git, installs. Only for a project you trust it with.' },
 }
@@ -181,6 +185,13 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
   const [editing, setEditing] = useState<Partial<Automation> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [openRun, setOpenRun] = useState<string | null>(null)
+  const [opened, setOpened] = useState<string[]>(() => safeLocalGet<string[]>(OPEN_KEY, []))
+  const toggle = (id: string) =>
+    setOpened((o) => {
+      const next = o.includes(id) ? o.filter((x) => x !== id) : [...o, id]
+      safeLocalSet(OPEN_KEY, next)
+      return next
+    })
   const load = () => api<AutomationList>('GET', '/api/automations').then(setData, (e: Error) => setError(e.message))
   useEffect(() => {
     void load()
@@ -227,6 +238,7 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
           const now = runs.find((r) => r.ok === null)
           const whenText = a.onReady && a.todosGoTo ? [`Stands in for “${a.todosGoTo}”: takes Ready for AI to-dos only while that one is off`, when({ onReady: false, everyMinutes: a.everyMinutes })].filter(Boolean).join(', and ') : when(a)
           const takesTodos = a.onReady && !a.todosGoTo && a.enabled && mine.some((x) => x.id !== a.id && x.onReady)
+          const open = opened.includes(a.id)
           return (
             <div key={a.id} className={`ws-auto-item${a.enabled ? '' : ' off'}`}>
               <div className="ws-auto-head">
@@ -234,14 +246,25 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
                   <input type="checkbox" checked={a.enabled} onChange={(e) => void act(wapi('PATCH', `/api/automations/${a.id}`, { enabled: e.target.checked }))} />
                   <span />
                 </label>
-                <strong>{a.name}</strong>
+                <button className="ws-auto-fold" onClick={() => toggle(a.id)} aria-expanded={open} title={open ? 'Fold it' : 'Show all: what it does, its buttons and its last runs'}>
+                  <strong>{a.name}</strong>
+                  {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                </button>
               </div>
-              {takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
+              {!open && !a.running && (
+                <p className="ws-auto-brief">
+                  {a.lastRun ? `Last ran ${ago(a.lastRun)}` : 'Hasn’t run yet'}
+                  {runs[0] && runs[0].ok !== null ? (runs[0].ok ? ' · ✓' : ' · ✗ failed') : ''}
+                </p>
+              )}
+              {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
+              {open && (
               <p>
                 {whenText} · {PERMISSIONS[a.permission].label}
                 {a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}` : a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}
                 {a.running ? '' : a.lastRun ? ` · last ran ${ago(a.lastRun)}` : ''}
               </p>
+              )}
               {a.running && (
                 <p className="ws-auto-now">
                   ⏳ Running now{now?.tasks?.length ? `: working on “${clip(now.tasks[0].text)}”${now.tasks.length > 1 ? ` and ${now.tasks.length - 1} more` : ''}` : now ? ` (${now.why})` : '…'}
@@ -257,6 +280,14 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
                     : null}
                 </p>
               )}
+              {!open && a.running && (
+                <div className="ws-auto-actions">
+                  <button onClick={() => onWatch(a.session)} title="Its terminal: watch it work">
+                    <SquareTerminal size={13} /> Watch
+                  </button>
+                </div>
+              )}
+              {open && (
               <div className="ws-auto-actions">
                 <button onClick={() => void act(wapi('POST', `/api/automations/${a.id}/run`))} disabled={a.running}>
                   <Play size={13} /> Run now
@@ -278,7 +309,8 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
                   <Trash2 size={13} />
                 </button>
               </div>
-              {runs.length > 0 && (
+              )}
+              {open && runs.length > 0 && (
                 <ul className="ws-auto-runs">
                   {runs.map((r) => (
                     <li key={r.id}>

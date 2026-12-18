@@ -1,4 +1,4 @@
-import { WORKSPACE_DOC, effectiveFolderId, folderPaths, foldersNamedIn, listFolders, noteDocName, noteToMarkdown } from '@reconnotes/core'
+import { WORKSPACE_DOC, effectiveFolderId, folderPaths, foldersNamedIn, listFolders, noteDocName, noteToMarkdown } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Ai } from './ai'

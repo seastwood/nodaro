@@ -1,4 +1,4 @@
-// Bundle the server (and @reconnotes/core) into a single ESM file.
+// Bundle the server (and @nodaro/core) into a single ESM file.
 // Native / heavy modules stay external and are installed from package.json.
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'

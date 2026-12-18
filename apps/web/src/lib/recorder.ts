@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import * as Y from 'yjs'
-import { getContent, noteDocName } from '@reconnotes/core'
+import { getContent, noteDocName } from '@nodaro/core'
 import { addAttachment } from './attachments'
 import { Store, useStore } from './store'
 import { sync } from './sync'

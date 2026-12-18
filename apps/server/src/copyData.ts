@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { dbFileIn } from './legacyNames'
 import Database from 'better-sqlite3'
 
 /**
- * Moving the whole server (reconnotes-server copy-data <folder>)
+ * Moving the whole server (nodaro-server copy-data <folder>)
  * ===============================================================
  *
  * Everything the server keeps is its data folder: one SQLite database, the
@@ -12,19 +13,19 @@ import Database from 'better-sqlite3'
  * complete data folder somewhere else, safely while the server runs:
  *
  * - the database through SQLite's backup API (a consistent copy, even mid-edit;
- *   copying reconnotes.db by hand while it runs can catch it half-written)
+ *   copying nodaro.db by hand while it runs can catch it half-written)
  * - attachments never change, so only new ones are copied (run it again and
  *   it just tops up)
  * - backups/ and tools/ are left out (backups are copies already; tools are
  *   downloaded again)
  *
- * Point RECON_DATA_DIR at the copy (or copy it to /var/lib/reconnotes) on the
+ * Point NODARO_DATA_DIR at the copy (or copy it to /var/lib/nodaro) on the
  * new machine and start the server: every note, setting, share and device
  * login is there. Keep the live data folder on a local disk – SQLite on a
  * network share (NFS/SMB) can corrupt; the NAS is the place for copies.
  */
 
-const SKIP = new Set(['backups', 'tools', 'reconnotes.db', 'reconnotes.db-wal', 'reconnotes.db-shm', 'reconnotes.db-journal'])
+const SKIP = new Set(['backups', 'tools', 'nodaro.db', 'nodaro.db-wal', 'nodaro.db-shm', 'nodaro.db-journal', 'reconnotes.db', 'reconnotes.db-wal', 'reconnotes.db-shm'])
 
 const MTIME_SLACK_MS = 2000
 
@@ -39,14 +40,14 @@ export async function copyData(dataDir: string, target: string, opts: { backupDi
   const from = path.resolve(dataDir)
   const to = path.resolve(target)
   if (to === from || to.startsWith(from + path.sep)) throw new Error(`Copy to a folder outside the data folder (${from}).`)
-  const db = path.join(from, 'reconnotes.db')
-  if (!fs.existsSync(db)) throw new Error(`No database in ${from} – is RECON_DATA_DIR right?`)
+  const db = dbFileIn(from)
+  if (!fs.existsSync(db)) throw new Error(`No database in ${from} – is NODARO_DATA_DIR right?`)
   fs.mkdirSync(to, { recursive: true })
   const res: CopyResult = { dir: to, files: 0, skipped: 0, bytes: 0 }
 
   // the database: a consistent copy, written beside and then put in place (a copy cut short never looks whole)
   const src = new Database(db, { readonly: true, fileMustExist: true })
-  const tmp = path.join(to, 'reconnotes.db.copying')
+  const tmp = path.join(to, 'nodaro.db.copying')
   try {
     await src.backup(tmp)
   } finally {
@@ -59,10 +60,10 @@ export async function copyData(dataDir: string, target: string, opts: { backupDi
   } finally {
     check.close()
   }
-  for (const f of ['reconnotes.db-wal', 'reconnotes.db-shm']) fs.rmSync(path.join(to, f), { force: true })
-  fs.renameSync(tmp, path.join(to, 'reconnotes.db'))
+  for (const f of ['nodaro.db-wal', 'nodaro.db-shm']) fs.rmSync(path.join(to, f), { force: true })
+  fs.renameSync(tmp, path.join(to, 'nodaro.db'))
   res.files++
-  res.bytes += fs.statSync(path.join(to, 'reconnotes.db')).size
+  res.bytes += fs.statSync(path.join(to, 'nodaro.db')).size
 
   // everything else: new or changed files only
   const backupDir = opts.backupDir ? path.resolve(opts.backupDir) : null

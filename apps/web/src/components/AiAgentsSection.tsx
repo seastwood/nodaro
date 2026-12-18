@@ -537,7 +537,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
             {kind === 'ollama'
               ? 'The Ollama machine, e.g. http://192.168.1.50:11434. Use the IP address if the name doesn’t work.'
               : kind === 'wyoming'
-                ? 'The Wyoming Whisper server, e.g. tcp://192.168.1.50:10300 (10300 is the usual port). The Reconnotes server needs ffmpeg to send it recordings.'
+                ? 'The Wyoming Whisper server, e.g. tcp://192.168.1.50:10300 (10300 is the usual port). The Nodaro server needs ffmpeg to send it recordings.'
                 : 'Usually ends in /v1, e.g. http://192.168.1.50:1234/v1 or https://openrouter.ai/api/v1'}
           </span>
         </label>
@@ -773,13 +773,13 @@ function LoadProblem({ error, onRetry }: { error: ApiError; onRetry: () => void 
     body = (
       <>
         The app is newer than the server it's connected to, which doesn't support AI agents yet. On the server, run:
-        <pre>cd /opt/reconnotes && git pull && npm ci && npm run build && systemctl restart reconnotes</pre>
+        <pre>cd /opt/nodaro && git pull && npm ci && npm run build && systemctl restart nodaro</pre>
         Then press Retry.
       </>
     )
   } else if (error.status === 401) {
     title = 'The server rejected your access token'
-    body = <>Check the access token above (it's RECON_TOKEN in /etc/reconnotes.env on the server), then press Save &amp; connect.</>
+    body = <>Check the access token above (it's NODARO_TOKEN in /etc/nodaro.env on the server), then press Save &amp; connect.</>
   } else if (error.status === 0) {
     title = "Can't reach your server"
     body = <>{error.message} Check the server address above and that the server is running, then press Retry.</>

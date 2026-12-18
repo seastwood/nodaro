@@ -18,12 +18,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
-        window?.rootViewController = ReconBridgeViewController()
+        window?.rootViewController = NodaroBridgeViewController()
         window?.makeKeyAndVisible()
 
-        // Opened with a file ("Open in Reconnotes" / "Copy to Reconnotes") while not running
+        // Opened with a file ("Open in Nodaro" / "Copy to Nodaro") while not running
         ShareInboxPlugin.importFiles(connectionOptions.urlContexts.map(\.url).filter(\.isFileURL))
-        // …or with a reconnotes:// link (widget, Shortcuts, setup link)
+        // …or with a nodaro:// link (widget, Shortcuts, setup link)
         connectionOptions.urlContexts.map(\.url).filter { !$0.isFileURL }.forEach(AppLinksPlugin.open)
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
@@ -33,7 +33,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let files = URLContexts.map(\.url).filter(\.isFileURL)
         if !files.isEmpty {
             ShareInboxPlugin.importFiles(files)
-            (window?.rootViewController as? CAPBridgeViewController)?.bridge?.triggerWindowJSEvent(eventName: "reconnotes:share-inbox")
+            (window?.rootViewController as? CAPBridgeViewController)?.bridge?.triggerWindowJSEvent(eventName: "nodaro:share-inbox")
         }
         URLContexts.map(\.url).filter { !$0.isFileURL }.forEach(AppLinksPlugin.open)
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
@@ -44,21 +44,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-/// Hosts the Reconnotes web app and forwards Apple Pencil side-button gestures to it.
+/// Hosts the Nodaro web app and forwards Apple Pencil side-button gestures to it.
 ///
 /// Web pages can't see Apple Pencil double-tap (2nd gen / USB-C) or squeeze
 /// (Pencil Pro), so we attach a UIPencilInteraction to the web view and
 /// re-dispatch each gesture as a DOM event:
 ///
-///     window.dispatchEvent(new CustomEvent('reconnotes:pencil', { detail }))
+///     window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail }))
 ///
 /// with detail = { kind: 'tap' | 'squeeze', action: <user preference>, x?, y? }.
 /// `action` is the user's choice in Settings › Apple Pencil, and x/y is where
 /// the pencil is hovering (in CSS pixels), so the palette can open next to it.
-class ReconBridgeViewController: CAPBridgeViewController, UIPencilInteractionDelegate, UIScribbleInteractionDelegate {
+class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDelegate, UIScribbleInteractionDelegate {
 
     /// The app's bridge view controller, for the Scribble plugin.
-    static weak var current: ReconBridgeViewController?
+    static weak var current: NodaroBridgeViewController?
     /// Whether iPadOS Scribble (handwriting → typed text) may run. Off by
     /// default so Pencil writing stays ink; the web app turns it on when the
     /// user picks "Use Scribble" and no drawing is being edited.
@@ -74,14 +74,14 @@ class ReconBridgeViewController: CAPBridgeViewController, UIPencilInteractionDel
         bridge?.registerPluginInstance(SpeechRecognitionPlugin())
         // Turn a note into a PDF and open the share sheet (see PdfSharePlugin below).
         bridge?.registerPluginInstance(PdfSharePlugin())
-        // Things shared to Reconnotes (share sheet / Open in…), see ShareInboxPlugin below.
+        // Things shared to Nodaro (share sheet / Open in…), see ShareInboxPlugin below.
         bridge?.registerPluginInstance(ShareInboxPlugin())
         // Open attached files in Quick Look / share them (see FilePreviewPlugin below).
         bridge?.registerPluginInstance(FilePreviewPlugin())
         bridge?.registerPluginInstance(ScribblePlugin())
         // Scan paper documents with the camera (see DocumentScannerPlugin below).
         bridge?.registerPluginInstance(DocumentScannerPlugin())
-        // reconnotes:// links from the widget, Siri / Shortcuts and setup links (see AppLinksPlugin below).
+        // nodaro:// links from the widget, Siri / Shortcuts and setup links (see AppLinksPlugin below).
         bridge?.registerPluginInstance(AppLinksPlugin())
         // Recordings that keep going with the screen locked (see AudioRecorderPlugin below).
         bridge?.registerPluginInstance(AudioRecorderPlugin())
@@ -227,7 +227,7 @@ class ReconBridgeViewController: CAPBridgeViewController, UIPencilInteractionDel
         }
         guard let data = try? JSONSerialization.data(withJSONObject: detail),
               let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('reconnotes:pencil', { detail: \(json) }))")
+        webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail: \(json) }))")
     }
 }
 
@@ -349,7 +349,7 @@ public class SpeechRecognitionPlugin: CAPPlugin, CAPBridgedPlugin {
             DispatchQueue.main.async {
                 guard status == .authorized else {
                     cleanup()
-                    call.reject("Speech recognition is turned off for Reconnotes. Allow it in Settings › Privacy & Security › Speech Recognition.")
+                    call.reject("Speech recognition is turned off for Nodaro. Allow it in Settings › Privacy & Security › Speech Recognition.")
                     return
                 }
                 let locale = call.getString("locale").map { Locale(identifier: $0) } ?? Locale.current
@@ -507,9 +507,9 @@ public class PdfSharePlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate {
     }
 }
 
-/// Things shared to Reconnotes wait in an inbox until the app turns them
+/// Things shared to Nodaro wait in an inbox until the app turns them
 /// into a note: from the Share Extension (via the App Group container) and
-/// from "Open in / Copy to Reconnotes" (the app's own Library folder).
+/// from "Open in / Copy to Nodaro" (the app's own Library folder).
 ///
 /// Each share is a folder holding `share.json` and any files:
 ///     { id, createdAt, title?, items: [{ kind: "url" | "text" | "file", url?, text?, name?, mime?, file? }] }
@@ -530,7 +530,7 @@ public class ShareInboxPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     static var appGroup: String {
-        Bundle.main.object(forInfoDictionaryKey: "ReconAppGroup") as? String ?? "group.com.reconnotes.app"
+        Bundle.main.object(forInfoDictionaryKey: "NodaroAppGroup") as? String ?? "group.com.nodaro.app"
     }
 
     static var localInbox: URL {
@@ -562,7 +562,7 @@ public class ShareInboxPlugin: CAPPlugin, CAPBridgedPlugin {
                 let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
                 items.append(["kind": "file", "name": name, "mime": mime, "file": name])
             } catch {
-                NSLog("Reconnotes: couldn't import \(url): \(error)")
+                NSLog("Nodaro: couldn't import \(url): \(error)")
             }
         }
         let share: [String: Any] = ["id": id, "createdAt": Date().timeIntervalSince1970 * 1000, "items": items]
@@ -743,7 +743,7 @@ public class ScribblePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setEnabled(_ call: CAPPluginCall) {
         let enabled = call.getBool("enabled") ?? false
         DispatchQueue.main.async {
-            ReconBridgeViewController.current?.setScribbleEnabled(enabled)
+            NodaroBridgeViewController.current?.setScribbleEnabled(enabled)
             call.resolve()
         }
     }
@@ -821,14 +821,14 @@ public class DocumentScannerPlugin: CAPPlugin, CAPBridgedPlugin, VNDocumentCamer
 }
 
 
-// MARK: - reconnotes:// links, Siri and Shortcuts
+// MARK: - nodaro:// links, Siri and Shortcuts
 
 /// Links that start something in the app – from the Home Screen widget,
 /// Siri / the Shortcuts app, or a setup link:
 ///
-///     reconnotes://new[?text=…]   reconnotes://record   reconnotes://scan
-///     reconnotes://open?note=<id> reconnotes://search?q=…
-///     reconnotes://connect?data=…
+///     nodaro://new[?text=…]   nodaro://record   nodaro://scan
+///     nodaro://open?note=<id> nodaro://search?q=…
+///     nodaro://connect?data=…
 ///
 /// They wait here until the web app takes them (it may still be starting),
 /// and the web app is told when one arrives.
@@ -859,12 +859,12 @@ public class AppLinksPlugin: CAPPlugin, CAPBridgedPlugin {
     private static let lock = NSLock()
 
     static func open(_ url: URL) {
-        guard url.scheme?.lowercased() == "reconnotes" else { return }
+        guard url.scheme?.lowercased() == "nodaro" else { return }
         lock.lock()
         pending.append(url.absoluteString)
         lock.unlock()
         DispatchQueue.main.async {
-            ReconBridgeViewController.current?.bridge?.triggerWindowJSEvent(eventName: "reconnotes:app-link")
+            NodaroBridgeViewController.current?.bridge?.triggerWindowJSEvent(eventName: "nodaro:app-link")
         }
     }
 
@@ -877,12 +877,12 @@ public class AppLinksPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-/// "New note in Reconnotes", "Record a Reconnotes voice note", "Scan into
-/// Reconnotes" – for Siri, Spotlight, the Action button and the Shortcuts app.
+/// "New note in Nodaro", "Record a Nodaro voice note", "Scan into
+/// Nodaro" – for Siri, Spotlight, the Action button and the Shortcuts app.
 @available(iOS 16.0, *)
 struct NewNoteIntent: AppIntent {
     static var title: LocalizedStringResource = "New Note"
-    static var description = IntentDescription("Start a new note in Reconnotes, optionally with some text in it.")
+    static var description = IntentDescription("Start a new note in Nodaro, optionally with some text in it.")
     static var openAppWhenRun: Bool = true
 
     @Parameter(title: "Text")
@@ -890,7 +890,7 @@ struct NewNoteIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        var link = URLComponents(string: "reconnotes://new")!
+        var link = URLComponents(string: "nodaro://new")!
         if let text = text, !text.isEmpty { link.queryItems = [URLQueryItem(name: "text", value: text)] }
         if let url = link.url { AppLinksPlugin.open(url) }
         return .result()
@@ -905,7 +905,7 @@ struct RecordVoiceNoteIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppLinksPlugin.open(URL(string: "reconnotes://record")!)
+        AppLinksPlugin.open(URL(string: "nodaro://record")!)
         return .result()
     }
 }
@@ -918,13 +918,13 @@ struct ScanDocumentIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppLinksPlugin.open(URL(string: "reconnotes://scan")!)
+        AppLinksPlugin.open(URL(string: "nodaro://scan")!)
         return .result()
     }
 }
 
 @available(iOS 16.0, *)
-struct ReconNotesShortcuts: AppShortcutsProvider {
+struct NodaroShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: NewNoteIntent(),
@@ -989,7 +989,7 @@ public class AudioRecorderPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioRecorderDe
         }
         askPermission { granted in
             guard granted else {
-                return call.reject("Microphone access was denied. Allow it in Settings › Reconnotes › Microphone.", "denied")
+                return call.reject("Microphone access was denied. Allow it in Settings › Nodaro › Microphone.", "denied")
             }
             do {
                 let session = AVAudioSession.sharedInstance()
@@ -1080,7 +1080,7 @@ public class BiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
     ]
-    private static let service = "com.reconnotes.folder-lock"
+    private static let service = "com.nodaro.folder-lock"
 
     private func query(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: key]
@@ -1151,7 +1151,7 @@ public class BiometricPlugin: CAPPlugin, CAPBridgedPlugin {
 
 /// Puts text (plain + rich) and pictures on the clipboard at once, like
 /// copying from Notes: a web page can only do that during a tap, and only
-/// one picture. The first item is the text (with Reconnotes' own copy of the
+/// one picture. The first item is the text (with Nodaro' own copy of the
 /// note content in its HTML, for pasting back into a note); each picture is
 /// an item of its own, so Notes, Messages and Mail paste them too.
 ///
@@ -1189,7 +1189,7 @@ public class NativeClipboardPlugin: CAPPlugin, CAPBridgedPlugin {
 
 // MARK: - iCloud Drive backups
 
-/// Backups in the app's own iCloud Drive folder (Files › iCloud Drive › Reconnotes › Backups):
+/// Backups in the app's own iCloud Drive folder (Files › iCloud Drive › Nodaro › Backups):
 /// the "Export everything" zip, made by the web app once a day (lib/icloudBackup.ts), the
 /// newest few kept. On a new device signed in to the same Apple account, "Restore from
 /// iCloud" reads one back. Needs the iCloud capability (iCloud Documents, container
@@ -1213,7 +1213,7 @@ public class ICloudBackupPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     /// all file work off the main thread, one thing at a time
-    private let queue = DispatchQueue(label: "com.reconnotes.icloud-backup")
+    private let queue = DispatchQueue(label: "com.nodaro.icloud-backup")
     /// the backup being written: a temporary file, moved into iCloud Drive when it's complete
     private var pending: (name: String, url: URL, handle: FileHandle)?
     /// keeps the app running a little after it leaves the screen, so a backup under way can finish

@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { ArrowLeft, FolderCode, PanelLeft, X } from 'lucide-react'
-import { getNotes, readNote } from '@reconnotes/core'
+import { getNotes, readNote } from '@nodaro/core'
 import { Sidebar, type View } from './components/Sidebar'
 import { NoteList } from './components/NoteList'
 import { setJobNavigator, useRunningAutomations } from './lib/jobs'
@@ -39,13 +39,13 @@ import { CommandPalette } from './components/CommandPalette'
 import { shouldShowTour } from './components/Tour'
 import { noteOpened } from './lib/recentNotes'
 import { registerCommands } from './lib/commands'
-import { createFolder, createNote, listNotes, updateNote } from '@reconnotes/core'
+import { createFolder, createNote, listNotes, updateNote } from '@nodaro/core'
 import { pinNotes, trashNotes } from './lib/noteActions'
 import { newNoteFromTemplate } from './lib/templates'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
-import { getContent, noteDocName } from '@reconnotes/core'
+import { getContent, noteDocName } from '@nodaro/core'
 import { sync } from './lib/sync'
 import { useMedia } from './lib/media'
 import { startMeeting } from './lib/meeting'
@@ -61,13 +61,18 @@ const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.To
 
 function useTheme() {
   const theme = useSettings((s) => s.theme)
+  const darkTheme = useSettings((s) => s.darkTheme)
   const checklistStyle = useSettings((s) => s.checklistStyle)
   useEffect(() => {
     document.documentElement.classList.toggle('checklist-bubbles', checklistStyle !== 'plain')
   }, [checklistStyle])
   const systemDark = useMedia('(prefers-color-scheme: dark)')
   useEffect(() => {
-    document.documentElement.dataset.theme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
+    const mode = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
+    document.documentElement.dataset.theme = mode
+    // which dark theme (data-theme stays "dark" for both, so everything dark-aware keeps working)
+    if (mode === 'dark' && darkTheme === 'nodaro') document.documentElement.dataset.palette = 'nodaro'
+    else delete document.documentElement.dataset.palette
     // Safari (and the home-screen app) colour the status bar and toolbar areas with
     // the theme colour: follow the app's appearance, not just the phone's
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
@@ -77,7 +82,7 @@ function useTheme() {
     const meta = metas[0] ?? document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }))
     meta.removeAttribute('media')
     meta.content = bg
-  }, [theme, systemDark])
+  }, [theme, systemDark, darkTheme])
 }
 
 /**
@@ -343,13 +348,13 @@ export function App() {
   // tablets and computers: folders, notes and the note side by side (the
   // columns get narrower on smaller screens); phones show one at a time
   const wide = !narrow
-  const [nav, setNavState] = useState<Nav>(() => safeLocalGet<Nav>('reconnotes.nav', { view: { kind: 'all' }, noteId: null }))
+  const [nav, setNavState] = useState<Nav>(() => safeLocalGet<Nav>('nodaro.nav', { view: { kind: 'all' }, noteId: null }))
   const [pane, setPane] = useState<'folders' | 'list' | 'note'>(nav.noteId ? 'note' : 'folders')
   /** iPad/desktop: 3 = folders + notes + note, 2 = notes + note, 1 = note only (full screen) */
-  const [layout, setLayoutState] = useState<1 | 2 | 3>(() => safeLocalGet<{ v: 1 | 2 | 3 }>('reconnotes.layout', { v: 3 }).v)
+  const [layout, setLayoutState] = useState<1 | 2 | 3>(() => safeLocalGet<{ v: 1 | 2 | 3 }>('nodaro.layout', { v: 3 }).v)
   const setLayout = (v: 1 | 2 | 3) => {
     setLayoutState(v)
-    safeLocalSet('reconnotes.layout', { v })
+    safeLocalSet('nodaro.layout', { v })
   }
   /** medium screens: the folder list slides over the notes */
   const [overlay, setOverlay] = useState(false)
@@ -359,13 +364,13 @@ export function App() {
   const [terminalOpen, setTerminalOpen] = useState(false)
   useEffect(() => {
     const open = () => (setSettingsOpen(false), setTerminalOpen(true))
-    window.addEventListener('reconnotes:terminal', open)
+    window.addEventListener('nodaro:terminal', open)
     // a page of Settings asked for from elsewhere (the sync badge's "Set up a server…")
     const settingsTab = (e: Event) => setSettingsOpen(((e as CustomEvent<SettingsTab | undefined>).detail as SettingsTab) ?? true)
-    window.addEventListener('reconnotes:settings', settingsTab)
+    window.addEventListener('nodaro:settings', settingsTab)
     return () => {
-      window.removeEventListener('reconnotes:terminal', open)
-      window.removeEventListener('reconnotes:settings', settingsTab)
+      window.removeEventListener('nodaro:terminal', open)
+      window.removeEventListener('nodaro:settings', settingsTab)
     }
   }, [])
   // the workspace (projects: code, terminals and notes): open; hidden behind a note opened from it; or closed – still
@@ -405,8 +410,8 @@ export function App() {
   }, [])
   useEffect(() => {
     const open = () => (setSettingsOpen(false), setWorkspace('open'))
-    window.addEventListener('reconnotes:workspace', open)
-    return () => window.removeEventListener('reconnotes:workspace', open)
+    window.addEventListener('nodaro:workspace', open)
+    return () => window.removeEventListener('nodaro:workspace', open)
   }, [])
   const [paletteOpen, setPaletteOpen] = useState(false)
   /** Import a web page (from ⌘K): the folder it goes in */
@@ -416,7 +421,7 @@ export function App() {
 
   const setNav = (n: Nav) => {
     setNavState(n)
-    safeLocalSet('reconnotes.nav', n)
+    safeLocalSet('nodaro.nav', n)
   }
 
   // If the open note was deleted (here or on another device), close it.
@@ -449,7 +454,7 @@ export function App() {
   useEffect(() => noteOpened(nav.noteId), [nav.noteId])
   // iOS app: tapping a notification from the server opens what it's about
   useEffect(() => startPush({ note: (id) => openFromReminder.current(id), search: (q) => appRef.current.showSearch(q) }), [])
-  // iOS app: things shared to Reconnotes become notes
+  // iOS app: things shared to Nodaro become notes
   useEffect(() => startShareInbox((id) => openFromReminder.current(id)), [])
   // widget, Siri / Shortcuts and home-screen shortcuts: new note, record, scan…
   const onLink = useRef<(a: LinkAction) => void>(() => undefined)
@@ -612,10 +617,10 @@ export function App() {
   const sidebarInline = !narrow && wide && layout === 3
   const sidebarVisible = narrow ? pane === 'folders' : sidebarInline || overlay
   // computer / iPad, with the folders showing: the notes list can be put away on its own
-  const [listHidden, setListHiddenState] = useState(() => safeLocalGet<{ v: boolean }>('reconnotes.listHidden', { v: false }).v)
+  const [listHidden, setListHiddenState] = useState(() => safeLocalGet<{ v: boolean }>('nodaro.listHidden', { v: false }).v)
   const setListHidden = (v: boolean) => {
     setListHiddenState(v)
-    safeLocalSet('reconnotes.listHidden', { v })
+    safeLocalSet('nodaro.listHidden', { v })
   }
   const listAway = listHidden && sidebarInline
   const listVisible = narrow ? pane === 'list' : layout >= 2 && !listAway
@@ -721,10 +726,10 @@ export function App() {
   const roomForChat = useMedia(DOCK_MEDIA)
   const chatDocked = chatOpen && roomForChat && !narrow
   // (kept across restarts: closed in the meantime, the columns still come back)
-  const madeRoomFrom = useRef<1 | 2 | 3 | null>(safeLocalGet<{ v: 1 | 2 | 3 | null }>('reconnotes.layoutBeforeChat', { v: null }).v)
+  const madeRoomFrom = useRef<1 | 2 | 3 | null>(safeLocalGet<{ v: 1 | 2 | 3 | null }>('nodaro.layoutBeforeChat', { v: null }).v)
   const roomFrom = (v: 1 | 2 | 3 | null) => {
     madeRoomFrom.current = v
-    safeLocalSet('reconnotes.layoutBeforeChat', { v })
+    safeLocalSet('nodaro.layoutBeforeChat', { v })
   }
   useLayoutEffect(() => {
     if (!chatDocked) {
@@ -879,6 +884,8 @@ export function App() {
       { id: 'theme-light', label: 'Light appearance', section: 'App', keywords: 'theme', run: () => a().setTheme('light') },
       { id: 'theme-dark', label: 'Dark appearance', section: 'App', keywords: 'theme night', run: () => a().setTheme('dark') },
       { id: 'theme-system', label: 'Match system appearance', section: 'App', keywords: 'theme auto', run: () => a().setTheme('system') },
+      { id: 'theme-recon-dark', label: 'Recon Dark theme', section: 'App', keywords: 'theme dark colors yellow warm', run: () => settings.set({ darkTheme: 'recon' }) },
+      { id: 'theme-nodaro-dark', label: 'Nodaro Dark theme', section: 'App', keywords: 'theme dark colors blue cool', run: () => settings.set({ darkTheme: 'nodaro' }) },
       { id: 'back', label: 'Back to the previous note', section: G, shortcut: '⌘[', run: () => void stepRef.current('back') },
       { id: 'forward', label: 'Forward', section: G, shortcut: '⌘]', run: () => void stepRef.current('forward') },
     ]

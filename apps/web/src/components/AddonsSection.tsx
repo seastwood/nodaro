@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { unlockState, wapi } from '../lib/workspaceApi'
 
 /**
- * Settings › Sync › Add-ons: programs the server uses beside Reconnotes, kept
+ * Settings › Sync › Add-ons: programs the server uses beside Nodaro, kept
  * up to date. Sculta (3D models): its version and the newest, Update (the new
  * one is tried before it's used, and the one before kept), Roll back, and
  * automatic updates (once a day, tried the same way). Claude Code for the
@@ -48,13 +48,13 @@ export function AddonsSection() {
   return (
     <section>
       <h3>Add-ons</h3>
-      <p className="hint">Programs your server uses beside Reconnotes. Updates are tried before they’re used, and the version before is kept, so an update can’t leave something broken.</p>
+      <p className="hint">Programs your server uses beside Nodaro. Updates are tried before they’re used, and the version before is kept, so an update can’t leave something broken.</p>
       <div className="addon">
         <div className="addon-head">
           <Box size={16} /> <strong>Sculta</strong> <span className="muted">– builds 3D models</span>
         </div>
         {sc.custom ? (
-          <p className="hint">Your own command (RECON_SCULTA): keep it up to date yourself.</p>
+          <p className="hint">Your own command (NODARO_SCULTA): keep it up to date yourself.</p>
         ) : (
           <>
             <p className="hint">

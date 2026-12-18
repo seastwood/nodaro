@@ -451,10 +451,10 @@ export function trackerLinesFor(ws: Y.Doc | null | undefined, maxSessions = 20):
  *
  * A tracker's history lives in the workspace, not in its notes, so "Export everything" also writes
  * TRACKERS_FILE (every tracker, every set) and marks each tracker block in the Markdown with
- * `<!-- reconnotes:tracker ID -->`. Importing the zip restores the trackers (merged: sets already
+ * `<!-- nodaro:tracker ID -->`. Importing the zip restores the trackers (merged: sets already
  * there are kept, missing ones added) and turns each marked section back into a tracker block.
  */
-export const TRACKERS_FILE = '_reconnotes/trackers.json'
+export const TRACKERS_FILE = '_nodaro/trackers.json'
 
 export interface TrackerExport extends TrackerData {
   sets: TrackerSet[]
@@ -518,7 +518,7 @@ export function trackerLinesForExport(ws: Y.Doc): (id: string) => string[] | nul
   const lines = trackerLinesFor(ws, Infinity)
   return (id) => {
     const l = lines(id)
-    return l ? [`<!-- reconnotes:tracker ${id} -->`, ...l] : null
+    return l ? [`<!-- nodaro:tracker ${id} -->`, ...l] : null
   }
 }
 
@@ -527,7 +527,7 @@ export function trackerLinesForExport(ws: Y.Doc): (id: string) => string[] | nul
  * its history lines) → `⟦B<n>⟧`, with a tracker block pushed onto `blocks` (only for trackers there now).
  */
 export function trackerBlocksFromMarkdown(md: string, has: (id: string) => string | null, blocks: { type: string; attrs?: Record<string, unknown> }[]): string {
-  return md.replace(/^[ \t]*<!-- reconnotes:tracker ([A-Za-z0-9_-]{1,64}) -->[ \t]*\r?\n(?:[ \t]*📈[^\n]*(?:\r?\n|$))?(?:[ \t]*- [^\n]*(?:\r?\n|$))*/gm, (all, id: string) => {
+  return md.replace(/^[ \t]*<!-- nodaro:tracker ([A-Za-z0-9_-]{1,64}) -->[ \t]*\r?\n(?:[ \t]*📈[^\n]*(?:\r?\n|$))?(?:[ \t]*- [^\n]*(?:\r?\n|$))*/gm, (all, id: string) => {
     const name = has(id)
     if (name === null) return all
     blocks.push({ type: 'tracker', attrs: { trackerId: id, name } })

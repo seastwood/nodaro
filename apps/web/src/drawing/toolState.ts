@@ -1,4 +1,4 @@
-import type { DrawnShape, Tool } from '@reconnotes/core'
+import type { DrawnShape, Tool } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet, useStore } from '../lib/store'
 
 export type DrawTool = Tool | 'eraser' | 'lasso' | 'shape'
@@ -23,7 +23,7 @@ export const PALETTE = ['#000000', '#5b5b5b', '#1d4ed8', '#0891b2', '#16a34a', '
 export const HIGHLIGHT_PALETTE = ['#facc15', '#4ade80', '#38bdf8', '#f472b6', '#fb923c']
 export const SIZES = [1.5, 3, 5, 8, 12]
 
-const KEY = 'reconnotes.tools'
+const KEY = 'nodaro.tools'
 
 export const toolState = new Store<ToolState>(
   safeLocalGet<ToolState>(KEY, {

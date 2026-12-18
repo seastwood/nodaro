@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, PanelBottomClose, PanelBottomOpen, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PanelTopClose, PanelTopOpen, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
@@ -43,8 +43,16 @@ type Side = 'files' | 'git' | 'notes' | 'auto'
 type Engine = { id: string; name: string; model: string; command: string }
 type PhoneView = Side | 'tabs'
 
-const LAST = 'reconnotes.workspaceProject'
-const TABS = 'reconnotes.workspaceTabs'
+const LAST = 'nodaro.workspaceProject'
+/** big screens: the side panel (Files, Git, Notes, Auto) shown or hidden */
+const SIDE_OPEN_KEY = 'nodaro.workspaceSideOpen'
+const SIDE_ICONS = {
+  left: [PanelLeftClose, PanelLeftOpen],
+  right: [PanelRightClose, PanelRightOpen],
+  top: [PanelTopClose, PanelTopOpen],
+  bottom: [PanelBottomClose, PanelBottomOpen],
+} as const
+const TABS = 'nodaro.workspaceTabs'
 /** the tabs open in each project, kept so they come back (a terminal tab reattaches to its tmux session) */
 type SavedTabs = { tabsBy: Record<string, Tab[]>; activeBy: Record<string, string | null>; splitBy?: Record<string, string[]> }
 function savedTabs(): SavedTabs {
@@ -58,7 +66,7 @@ function savedTabs(): SavedTabs {
 }
 /** a tab dragged over the tabs' area: the pane it would go beside, and on which side */
 type DropAt = { target: string; after: boolean; box: { left: number; top: number; width: number; height: number } }
-const TAB_MIME = 'application/x-reconnotes-tab'
+const TAB_MIME = 'application/x-nodaro-tab'
 const uid = () => Math.random().toString(36).slice(2, 10)
 const base = (p: string) => p.split('/').pop() || p
 
@@ -126,7 +134,12 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       /* private mode */
     }
   }, [tabsBy, activeBy, splitBy])
-  const [side, setSide] = useState<Side>('files')
+  const [side, setSideOnly] = useState<Side>('files')
+  /** big screens: hide the side panel to give the tabs all the room */
+  const [sideOpen, setSideOpenState] = useState(() => safeLocalGet<{ v: boolean }>(SIDE_OPEN_KEY, { v: true }).v)
+  const setSideOpen = (v: boolean) => (setSideOpenState(v), safeLocalSet(SIDE_OPEN_KEY, { v }), setTimeout(() => window.dispatchEvent(new Event('resize'))))
+  /** picking a side tab (Auto, after a run…) shows the side panel again */
+  const setSide = (s: Side) => (setSideOnly(s), sideOpen || setSideOpen(true))
   const [view, setView] = useState<PhoneView>('files')
   const [newOpen, setNewOpen] = useState(false)
   /** the project being edited (name, computer, folder, notes) */
@@ -159,7 +172,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   useEffect(() => {
     void loadCheck()
   }, [])
-  /** a guide from the Reconnotes Setup notes */
+  /** a guide from the Nodaro Setup notes */
   const openGuide = (title: string) => {
     const n = ws.notes.find((x) => !x.trashedAt && x.title === title)
     if (n) onOpenNote(n.id)
@@ -197,8 +210,8 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       if (w) setWatch(w)
     }
     on() // asked for before this opened
-    window.addEventListener('reconnotes:watch-ai', on)
-    return () => window.removeEventListener('reconnotes:watch-ai', on)
+    window.addEventListener('nodaro:watch-ai', on)
+    return () => window.removeEventListener('nodaro:watch-ai', on)
   }, [])
   useEffect(() => {
     if (!watch || !token || !projects) return
@@ -434,7 +447,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           {checkError ? (
             <p className="ws-empty">
               ❌ {checkError}
-              {/not found/i.test(checkError) && ' – the server is older than the workspace: update it with sudo reconnotes-update.'}
+              {/not found/i.test(checkError) && ' – the server is older than the workspace: update it with sudo nodaro-update.'}
             </p>
           ) : !check ? (
             <p className="ws-empty">Looking at the server…</p>
@@ -670,7 +683,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       )}
       {!newOpen && !showSetup && !machinesOpen && project && (
         <div className="ws-body">
-          {(!phone || view !== 'tabs') && (
+          {(phone ? view !== 'tabs' : sideOpen) && (
             <aside className="ws-side">
               {!phone && (
                 <div className="ws-side-tabs">
@@ -688,6 +701,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           )}
           <main className="ws-main" style={{ display: phone && view !== 'tabs' ? 'none' : undefined }}>
             <div className="ws-tabs">
+              {!phone && <SideToggle open={sideOpen} at={sidePlace} onToggle={() => setSideOpen(!sideOpen)} />}
               {/* only the tabs scroll: a scrolling box would clip the + menu that drops below it */}
               <div className="ws-tab-list">
               {tabs.map((t) => (
@@ -913,7 +927,7 @@ interface MachineBrief {
   claude?: ClaudeHere | null
 }
 
-/** Claude can't run where this project is (not installed, or not signed in for Reconnotes): say so, with the fix in place */
+/** Claude can't run where this project is (not installed, or not signed in for Nodaro): say so, with the fix in place */
 function ProjectClaude({ project, info, onChanged }: { project: Project; info: { machines: MachineBrief[]; claude: ClaudeHere | null }; onChanged: () => void }) {
   const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
   if (project.machineId && (!m || !m.ready || m.online === false)) return null
@@ -1090,8 +1104,8 @@ function NewProject({
  * bottom), dragged at its edge toward the notes (double-click: half the screen
  * again), kept on this device. The notes keep at least 420px wide / 200px high.
  */
-const DOCK_KEY = 'reconnotes.workspaceDockWidth'
-const DOCK_H_KEY = 'reconnotes.workspaceDockHeight'
+const DOCK_KEY = 'nodaro.workspaceDockWidth'
+const DOCK_H_KEY = 'nodaro.workspaceDockHeight'
 function setVar(name: string, v: number | null) {
   if (v == null) document.documentElement.style.removeProperty(name)
   else document.documentElement.style.setProperty(name, `${v}px`)
@@ -1156,7 +1170,18 @@ function DockResizer({ place }: { place: WsPlace }) {
 }
 
 /** the side panel above or below the tabs: its height, dragged at its edge toward them (double-click: the usual) */
-const SIDE_H_KEY = 'reconnotes.workspaceSideHeight'
+/** the button at the start of the tab bar that hides or shows the side panel */
+function SideToggle({ open, at, onToggle }: { open: boolean; at: WsSide; onToggle: () => void }) {
+  const Icon = SIDE_ICONS[at][open ? 0 : 1]
+  const label = open ? 'Hide the side panel' : 'Show the side panel (Files, Git, Notes, Auto)'
+  return (
+    <button className="ws-tab-plus ws-side-toggle" onClick={onToggle} aria-label={label} aria-pressed={open} title={label}>
+      <Icon size={15} />
+    </button>
+  )
+}
+
+const SIDE_H_KEY = 'nodaro.workspaceSideHeight'
 function SideResizer({ at }: { at: 'top' | 'bottom' }) {
   useEffect(() => {
     const h = safeLocalGet<{ v: number | null }>(SIDE_H_KEY, { v: null }).v

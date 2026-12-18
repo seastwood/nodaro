@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, extractNote, getContent, noteDocName, noteToMarkdown, updateNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, extractNote, getContent, noteDocName, noteToMarkdown, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { designModel, layoutIssues, partBoxes, sameScript, spreadRadial, dropProse, findModel, fixAssembly, fixParts, fixSweeps, fixTubes, dropEmptyBevel, readModel, modelsIn, scriptFrom, scriptPrompt, tidyScript, titleOf, withLine } from '../src/models3d'
@@ -97,7 +97,7 @@ describe('3D models in a note', () => {
   const NOTE = 'notemodel3d00001'
 
   beforeAll(async () => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-3d-'))
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-3d-'))
     // a stand-in for Sculta: writes the files it's asked for (or fails on "broken")
     const fake = path.join(dir, 'fake-sculta.sh')
     fs.writeFileSync(
@@ -113,8 +113,8 @@ done
 `,
       { mode: 0o755 },
     )
-    process.env.RECON_SCULTA = fake
-    app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+    process.env.NODARO_SCULTA = fake
+    app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
     await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
     await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id: NOTE, title: 'Stand' }))
@@ -125,7 +125,7 @@ done
     })
   })
   afterAll(async () => {
-    delete process.env.RECON_SCULTA
+    delete process.env.NODARO_SCULTA
     await app.close()
     fs.rmSync(dir, { recursive: true, force: true })
   })
@@ -275,7 +275,7 @@ done
     }
   })
 
-  it('leaves a command of your own (RECON_SCULTA) alone', async () => {
+  it('leaves a command of your own (NODARO_SCULTA) alone', async () => {
     const r = await fetch(`${base}/api/addons`, { headers: { Authorization: `Bearer ${TOKEN}` } })
     expect((await r.json()).sculta).toMatchObject({ custom: true, installed: null })
   })

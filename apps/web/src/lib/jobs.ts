@@ -1,6 +1,6 @@
 import { chatRefOf, openChatRef } from './askChat'
 import { Capacitor } from '@capacitor/core'
-import { newId } from '@reconnotes/core'
+import { newId } from '@nodaro/core'
 import { Store, useStore } from './store'
 import { apiUrl, authHeaders, isSyncConfigured, settings } from './settings'
 import { showActionToast } from './toast'
@@ -162,7 +162,7 @@ export const FINISHED: JobStatus[] = ['done', 'failed', 'cancelled']
 export const isFinished = (j: Job) => FINISHED.includes(j.status)
 
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  if (!isSyncConfigured()) throw new Error('Connect a Reconnotes server in Settings to use AI features.')
+  if (!isSyncConfigured()) throw new Error('Connect a Nodaro server in Settings to use AI features.')
   const res = await fetch(apiUrl(path), {
     method,
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },

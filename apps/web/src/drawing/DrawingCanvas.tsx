@@ -22,7 +22,7 @@ import {
   type Rect,
   type Stroke,
   type Tool,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import { DRAW_ORIGIN } from '../editor/undo'
 import { inkUi, selectTool, toolState, useInkUi, useTools } from './toolState'
 import { inkClipboard } from './inkClipboard'
@@ -697,7 +697,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
   const convertSelection = () => {
     const sel = selectionRef.current
-    if (sel) window.dispatchEvent(new CustomEvent('reconnotes:convert-ink', { detail: { drawingId, strokeIds: [...sel.ids] } }))
+    if (sel) window.dispatchEvent(new CustomEvent('nodaro:convert-ink', { detail: { drawingId, strokeIds: [...sel.ids] } }))
   }
 
   const deleteSelection = () => {
@@ -741,8 +741,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
       if (action === 'paste') pasteInk()
       if (action === 'convert-selection') convertSelection()
     }
-    window.addEventListener('reconnotes:ink-action', onAction)
-    return () => window.removeEventListener('reconnotes:ink-action', onAction)
+    window.addEventListener('nodaro:ink-action', onAction)
+    return () => window.removeEventListener('nodaro:ink-action', onAction)
   })
 
   // keyboard (iPad keyboard, Mac): ⌘C ⌘X ⌘V ⌘D, Delete – while this drawing is open and nothing typed has focus
@@ -769,9 +769,9 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
 
   useEffect(() => {
     if (!selection) return
-    window.dispatchEvent(new CustomEvent('reconnotes:ink-selection', { detail: { drawingId, count: selection.ids.size } }))
+    window.dispatchEvent(new CustomEvent('nodaro:ink-selection', { detail: { drawingId, count: selection.ids.size } }))
     return () => {
-      window.dispatchEvent(new CustomEvent('reconnotes:ink-selection', { detail: { drawingId, count: 0 } }))
+      window.dispatchEvent(new CustomEvent('nodaro:ink-selection', { detail: { drawingId, count: 0 } }))
     }
   }, [selection, drawingId])
 

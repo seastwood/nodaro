@@ -240,8 +240,8 @@ let office: Promise<string | null> | null = null
 /** where LibreOffice is (null: not installed) */
 function sofficePath(): Promise<string | null> {
   office ??= (async () => {
-    if (process.env.RECON_SOFFICE === 'off') return null
-    const found = [process.env.RECON_SOFFICE, '/usr/bin/soffice', '/usr/local/bin/soffice', '/usr/lib/libreoffice/program/soffice', '/opt/homebrew/bin/soffice', '/Applications/LibreOffice.app/Contents/MacOS/soffice'].find(
+    if (process.env.NODARO_SOFFICE === 'off') return null
+    const found = [process.env.NODARO_SOFFICE, '/usr/bin/soffice', '/usr/local/bin/soffice', '/usr/lib/libreoffice/program/soffice', '/opt/homebrew/bin/soffice', '/Applications/LibreOffice.app/Contents/MacOS/soffice'].find(
       (p) => p && fs.existsSync(p),
     )
     return found ?? null
@@ -293,7 +293,7 @@ async function applePreview(data: Buffer, name: string, pictures: Pictures, html
   const jpg = entries.find((e) => /(^|\/)(preview\.jpg|QuickLook\/Thumbnail\.jpg)$/i.test(e.name))
   const pic = jpg ? pictures.add('preview.jpg', jpg.data()) : null
   if (!pic) return null
-  return `![](${pic})\n\nOnly the first page's preview could be read from ${escapeText(name)}. For all of its text, export it as Word, Excel or PowerPoint (File › Export To) and import that – or install LibreOffice on your Reconnotes server.\n`
+  return `![](${pic})\n\nOnly the first page's preview could be read from ${escapeText(name)}. For all of its text, export it as Word, Excel or PowerPoint (File › Export To) and import that – or install LibreOffice on your Nodaro server.\n`
 }
 
 // --- XML helpers -----------------------------------------------------------------

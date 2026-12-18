@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as Y from 'yjs'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { findWordBoxes, getStrokes, getTranscripts, parsePictureWords, wordsInInk, wordsKey, type Rect } from '@reconnotes/core'
+import { findWordBoxes, getStrokes, getTranscripts, parsePictureWords, wordsInInk, wordsKey, type Rect } from '@nodaro/core'
 import { findKey } from './find'
 
 /**

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, FilePlus2, Folder, Inbox, Sparkles, X } from 'lucide-react'
-import { buildTree, type TreeNode } from '@reconnotes/core'
+import { buildTree, type TreeNode } from '@nodaro/core'
 import { useWorkspace } from '../lib/workspace'
 import { folderLabel, saveChatAsNote, suggestFolder, type TurnToSave } from '../lib/askToNote'
 import { showActionToast, showToast } from '../lib/toast'

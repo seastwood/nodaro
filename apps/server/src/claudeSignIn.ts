@@ -8,7 +8,7 @@ import type { ExecResult, PtyChannel } from './userSsh'
  * computer (machines.ts). On a Mac that fails even when you're signed in at the
  * Mac itself: Claude keeps its sign-in in the Keychain, which an SSH login can't
  * open. The fix is a long-lived token (`claude setup-token`) in
- * ~/.config/reconnotes/claude-token, which every Reconnotes command there loads
+ * ~/.config/nodaro/claude-token, which every Nodaro command there loads
  * (userSsh.ts, CLAUDE_TOKEN_ENV).
  *
  * Instead of you running that in Terminal and copying the token around, the
@@ -48,7 +48,7 @@ export interface SignInSsh {
   pty(command: string, size?: { cols: number; rows: number }): Promise<PtyChannel>
 }
 
-export const TOKEN_FILE = '"$HOME/.config/reconnotes/claude-token"'
+export const TOKEN_FILE = '"$HOME/.config/nodaro/claude-token"'
 const STATUS = 'command -v claude >/dev/null 2>&1 || { echo NO-CLAUDE; exit 0; }; claude auth status --json 2>&1 </dev/null'
 /** (CLAUDE_CODE_OAUTH_TOKEN off: an old saved token mustn't get in the way of making a new one) */
 const SETUP = 'BROWSER=true env -u CLAUDE_CODE_OAUTH_TOKEN claude setup-token'
@@ -264,7 +264,7 @@ export class ClaudeSignIn {
     return f.s
   }
 
-  /** Keep the token where every Reconnotes command there loads it (only that user can read it), then look again. */
+  /** Keep the token where every Nodaro command there loads it (only that user can read it), then look again. */
   private async save(where: string, f: Flow, token: string) {
     if (f.saving) return
     f.saving = true
@@ -273,7 +273,7 @@ export class ClaudeSignIn {
     f.ch?.close()
     try {
       const ssh = this.sshFor(where)
-      const w = await ssh.exec(`umask 077 && mkdir -p "$HOME/.config/reconnotes" && cat > ${TOKEN_FILE} && chmod 600 ${TOKEN_FILE}`, { input: token + '\n', timeoutMs: 20_000 })
+      const w = await ssh.exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > ${TOKEN_FILE} && chmod 600 ${TOKEN_FILE}`, { input: token + '\n', timeoutMs: 20_000 })
       if (w.code !== 0) throw new Error(`Couldn’t save the token there: ${(w.stderr || w.stdout).trim().slice(0, 200)}`)
       const k = await this.check(where)
       if (this.flows.get(where) !== f) return

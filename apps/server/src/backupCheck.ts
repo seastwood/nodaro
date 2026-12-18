@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { dbFileIn } from './legacyNames'
 import Database from 'better-sqlite3'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, getNotes, noteDocName, noteToMarkdown, readNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, getNotes, noteDocName, noteToMarkdown, readNote } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { listBackups } from './backup'
@@ -50,7 +51,7 @@ export function checkBackup(config: Config, store: Store, name = listBackups(con
     return done()
   }
   const dir = path.join(config.backupDir, name)
-  const file = path.join(dir, 'reconnotes.db')
+  const file = dbFileIn(dir)
   if (!fs.existsSync(file)) {
     out.problems.push('The backup has no database copy.')
     return done()
@@ -92,7 +93,7 @@ export function checkBackup(config: Config, store: Store, name = listBackups(con
       if (!fs.existsSync(path.join(blobs, id.slice(-2), id))) out.missingAttachments++
     }
     if (out.missingAttachments) out.problems.push(`${out.missingAttachments} attachment${out.missingAttachments === 1 ? ' is' : 's are'} missing from the backup.`)
-    // the Markdown copy, readable without Reconnotes
+    // the Markdown copy, readable without Nodaro
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as { notes?: number }
       const written = countFiles(path.join(dir, 'markdown'), '.md')

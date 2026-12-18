@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { CalendarDays, Repeat as RepeatIcon, X } from 'lucide-react'
 import { Plugin } from '@tiptap/pm/state'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
-import { REPEAT_LABELS, daysUntil, formatDue, formatTime, isoDate, newId, nextDue, parseDue, parseRepeat, parseTime, type Repeat } from '@reconnotes/core'
+import { REPEAT_LABELS, daysUntil, formatDue, formatTime, isoDate, newId, nextDue, parseDue, parseRepeat, parseTime, type Repeat } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { Popover } from '../components/Popover'
 

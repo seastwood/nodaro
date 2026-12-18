@@ -1,4 +1,4 @@
-import { fullRef, noteDocName, priorityRank, taskNodes, type NoteData, type Priority, type TaskNode } from '@reconnotes/core'
+import { fullRef, noteDocName, priorityRank, taskNodes, type NoteData, type Priority, type TaskNode } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**

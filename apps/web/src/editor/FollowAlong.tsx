@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { alignWordTimes, parseWordTimes, spanAt, speakerAt, speakerName, type SpeakerSegment } from '@reconnotes/core'
+import { alignWordTimes, parseWordTimes, spanAt, speakerAt, speakerName, type SpeakerSegment } from '@nodaro/core'
 
 /**
  * A recording's transcript that follows along as it plays: the word being

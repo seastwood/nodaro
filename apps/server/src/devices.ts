@@ -6,7 +6,7 @@ import { safeEqual } from './sync'
  * Device keys
  * ===========
  *
- * Besides the server's main key (RECON_TOKEN), each device can have a key
+ * Besides the server's main key (NODARO_TOKEN), each device can have a key
  * of its own. A lost or sold device is then switched off on its own –
  * revoking its key disconnects it at once – and the other devices carry on.
  * Only a hash of each key is stored.

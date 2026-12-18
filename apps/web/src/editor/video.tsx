@@ -3,7 +3,7 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { ExternalLink, Play } from 'lucide-react'
-import { videoInfo } from '@reconnotes/core'
+import { videoInfo } from '@nodaro/core'
 import { NoteContext } from '../drawing/DrawingNode'
 import { BlockCopyButtons, tap } from './nodes'
 

@@ -1,19 +1,19 @@
 # docker compose up -d
-# Put RECON_TOKEN (and optionally ANTHROPIC_API_KEY / RECON_OLLAMA_URL) in a .env file next to this one.
+# Put NODARO_TOKEN (and optionally ANTHROPIC_API_KEY / NODARO_OLLAMA_URL) in a .env file next to this one.
 services:
-  reconnotes:
+  nodaro:
     build: .
-    image: reconnotes:latest
+    image: nodaro:latest
     restart: unless-stopped
     ports:
       - "8787:8787"
       # shared folders and notes only (see docs/setup/Sharing folders.md)
       - "8790:8790"
-      - "8443:8443"   # https, after: docker compose exec reconnotes node dist/index.js https-setup <address>
+      - "8443:8443"   # https, after: docker compose exec nodaro node dist/index.js https-setup <address>
     env_file: .env
     environment:
-      RECON_DATA_DIR: /data
-      RECON_BACKUP_DIR: /backups
+      NODARO_DATA_DIR: /data
+      NODARO_BACKUP_DIR: /backups
     volumes:
       - ./data:/data
       - ./backups:/backups

@@ -2,8 +2,9 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Check, Copy, Download, FileUp, Layers, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Shuffle, Sparkles, Trash2, X } from 'lucide-react'
-import { answer, cardsToTsv, isDue, newId, parseCards, readCards, resetCards, writeCards, type Flashcard } from '@reconnotes/core'
+import { answer, cardsToTsv, isDue, newId, parseCards, readCards, resetCards, writeCards, type Flashcard } from '@nodaro/core'
 import { api } from '../lib/api'
+import { errorText, trackJob, waitJob } from '../lib/jobs'
 import { saveBlob } from '../lib/files'
 import { isSyncConfigured } from '../lib/settings'
 import { unlockedFolders, useWorkspace } from '../lib/workspace'
@@ -418,14 +419,19 @@ function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[
     setErr(null)
     setBusy(true)
     try {
-      const r = await api<{ cards: Flashcard[] }>('POST', '/api/ai/flashcards', {
+      // the server starts a job and answers at once; waiting on the job (polls up to 50 s each)
+      // means a long note on a slow model can't outlast a proxy's timeout (a 504)
+      const { jobId } = await api<{ jobId: string }>('POST', '/api/ai/flashcards', {
         topic: topic.trim(),
         count,
         avoid,
         ...(from === 'note' ? { noteId: ctx?.noteId } : from === 'other' ? { noteId: other?.id } : from === 'folder' ? { folderId } : {}),
         unlocked: [...unlockedFolders.get().ids],
+        background: true,
       })
-      const n = add(r.cards)
+      trackJob(jobId)
+      const job = await waitJob(jobId)
+      const n = add(Array.isArray(job.result?.cards) ? (job.result.cards as Flashcard[]) : [])
       if (!n) setErr('Your AI only came up with cards the deck already has.')
       else {
         if (from === 'topic' && topic.trim()) setTitle(topic.trim().slice(0, 80))
@@ -434,13 +440,13 @@ function MakeWithAi({ add, avoid, title, setTitle, done }: { add: (c: Flashcard[
         done()
       }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
+      setErr(errorText(e))
     } finally {
       setBusy(false)
     }
   }
 
-  if (!isSyncConfigured()) return <p className="fc-muted">Making cards with AI uses your Reconnotes server – connect one in Settings first. You can still write or import cards.</p>
+  if (!isSyncConfigured()) return <p className="fc-muted">Making cards with AI uses your Nodaro server – connect one in Settings first. You can still write or import cards.</p>
   return (
     <div className="fc-ai">
       <div className="fc-seg" role="radiogroup" aria-label="Make cards from">

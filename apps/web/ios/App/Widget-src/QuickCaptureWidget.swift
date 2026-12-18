@@ -2,11 +2,11 @@ import WidgetKit
 import SwiftUI
 
 /// Home Screen and Lock Screen widget: start a note, a recording or a scan
-/// in one tap. Each button opens a reconnotes:// link in the app.
+/// in one tap. Each button opens a nodaro:// link in the app.
 
-private let newNote = URL(string: "reconnotes://new")!
-private let record = URL(string: "reconnotes://record")!
-private let scan = URL(string: "reconnotes://scan")!
+private let newNote = URL(string: "nodaro://new")!
+private let record = URL(string: "nodaro://record")!
+private let scan = URL(string: "nodaro://scan")!
 private let accent = Color(red: 0.88, green: 0.66, blue: 0.0)
 
 struct CaptureEntry: TimelineEntry {
@@ -58,7 +58,7 @@ struct QuickCaptureView: View {
             HStack(spacing: 8) {
                 Image(systemName: "square.and.pencil").font(.title3)
                 VStack(alignment: .leading) {
-                    Text("Reconnotes").font(.headline)
+                    Text("Nodaro").font(.headline)
                     Text("New note").font(.caption)
                 }
             }
@@ -71,14 +71,14 @@ struct QuickCaptureView: View {
                     .foregroundStyle(accent)
                 Spacer()
                 Text("New note").font(.headline)
-                Text("Reconnotes").font(.caption).foregroundStyle(.secondary)
+                Text("Nodaro").font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .widgetURL(newNote)
             .widgetBackground(Color(.systemBackground))
         default:
             VStack(alignment: .leading, spacing: 10) {
-                Text("Reconnotes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Nodaro").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     CaptureButton(url: newNote, symbol: "square.and.pencil", label: "Note")
                     CaptureButton(url: record, symbol: "mic.fill", label: "Record")
@@ -113,7 +113,7 @@ struct QuickCaptureWidget: Widget {
 }
 
 @main
-struct ReconNotesWidgets: WidgetBundle {
+struct NodaroWidgets: WidgetBundle {
     var body: some Widget {
         QuickCaptureWidget()
     }

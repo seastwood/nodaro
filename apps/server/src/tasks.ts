@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, completeDue, extractTasks, getContent, listFolders, folderPaths, effectiveFolderId, noteDocName, setTaskDone, type Repeat, type TaskItem } from '@reconnotes/core'
+import { WORKSPACE_DOC, completeDue, extractTasks, getContent, listFolders, folderPaths, effectiveFolderId, noteDocName, setTaskDone, type Repeat, type TaskItem } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 
@@ -105,20 +105,20 @@ export class Tasks {
       return n.toISOString().slice(0, 10).replace(/-/g, '')
     }
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Reconnotes//Due dates//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Reconnotes', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H']
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Nodaro//Due dates//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Nodaro', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H']
     for (const t of this.list(allowed, { done: false })) {
       if (!t.due) continue
       const uid = crypto.createHash('sha1').update(`${t.noteId}|${t.i}|${t.text}`).digest('hex').slice(0, 24)
       lines.push(
         'BEGIN:VEVENT',
-        `UID:${uid}@reconnotes`,
+        `UID:${uid}@nodaro`,
         `DTSTAMP:${stamp}`,
         // with a time: at that time (the calendar's own time zone – "floating"), with an alert; else all day
         ...(t.time
           ? [`DTSTART:${day(t.due)}T${t.time.replace(':', '')}00`, 'DURATION:PT30M']
           : [`DTSTART;VALUE=DATE:${day(t.due)}`, `DTEND;VALUE=DATE:${nextDay(t.due)}`]),
         `SUMMARY:${esc(t.text)}`,
-        `DESCRIPTION:${esc(`From “${t.title || 'Untitled'}”${t.folder.length ? ` in ${t.folder.join(' › ')}` : ''}\nOpen it in the app: reconnotes://open?note=${t.noteId}&find=${encodeURIComponent(findText(t.text))}`)}`,
+        `DESCRIPTION:${esc(`From “${t.title || 'Untitled'}”${t.folder.length ? ` in ${t.folder.join(' › ')}` : ''}\nOpen it in the app: nodaro://open?note=${t.noteId}&find=${encodeURIComponent(findText(t.text))}`)}`,
         // (opening it lands on the item in the note)
         `URL:${appUrl}/#note=${t.noteId}&find=${encodeURIComponent(findText(t.text))}`,
         ...(t.repeat ? [`RRULE:${RRULE[t.repeat]}`] : []),

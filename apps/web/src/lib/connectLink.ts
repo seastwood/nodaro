@@ -4,7 +4,7 @@ import { settings } from './settings'
  * Setup links: one tap connects a new device to the server with its own key.
  *
  *   https://notes.example.com/#connect=<data>   (opens the web app)
- *   reconnotes://connect?data=<data>             (opens the iOS app)
+ *   nodaro://connect?data=<data>             (opens the iOS app)
  *
  * <data> is base64url JSON { u: server address, t: device key }.
  */
@@ -13,7 +13,7 @@ const encode = (u: string, t: string) => btoa(JSON.stringify({ u, t })).replace(
 
 export function setupLinks(serverUrl: string, token: string): { web: string; app: string } {
   const data = encode(serverUrl.replace(/\/$/, ''), token)
-  return { web: `${serverUrl.replace(/\/$/, '')}/#connect=${data}`, app: `reconnotes://connect?data=${data}` }
+  return { web: `${serverUrl.replace(/\/$/, '')}/#connect=${data}`, app: `nodaro://connect?data=${data}` }
 }
 
 export function parseConnectData(data: string): { u: string; t: string } | null {
@@ -32,7 +32,7 @@ export function applyConnectData(data: string): boolean {
   const s = settings.get()
   if (s.serverUrl === c.u && s.token === c.t) return true
   const replacing = s.serverUrl && s.token ? `\n\nThis replaces the connection to ${s.serverUrl}.` : ''
-  if (!confirm(`Connect this device to your Reconnotes server at ${c.u}?${replacing}`)) return false
+  if (!confirm(`Connect this device to your Nodaro server at ${c.u}?${replacing}`)) return false
   settings.set({ serverUrl: c.u, token: c.t })
   return true
 }

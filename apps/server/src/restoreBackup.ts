@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { dbFileIn } from './legacyNames'
 import Database from 'better-sqlite3'
 import * as Y from 'yjs'
 import {
@@ -11,7 +12,7 @@ import {
   readNote,
   restoreNoteContent,
   type FolderData,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -48,7 +49,7 @@ const NAME = /^\d{4}-\d{2}-\d{2}T[\d-]+Z$/
 
 function backupDb(config: Config, name: string): Database.Database {
   if (!NAME.test(name)) throw new Error('unknown backup')
-  const file = path.join(config.backupDir, name, 'reconnotes.db')
+  const file = dbFileIn(path.join(config.backupDir, name))
   if (!fs.existsSync(file)) throw new Error('unknown backup')
   return new Database(file, { readonly: true, fileMustExist: true })
 }

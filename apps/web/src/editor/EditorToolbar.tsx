@@ -76,7 +76,7 @@ import {
   RotateCcw,
   Tag, Box, Archive, Layers, TrendingUp } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
-import { getNotes, readNote, updateNote } from '@reconnotes/core'
+import { getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
 import { checklistInfo, setChecklistKind, uncheckAll } from './checklistKind'
 import { HIGHLIGHTS, TEXT_COLORS, highlight, highlightColor, lastHighlight, setTextColor, textColor } from './colors'

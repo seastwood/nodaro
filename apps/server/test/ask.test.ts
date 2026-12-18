@@ -5,13 +5,13 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, updateFolder, getContent, getNotes, noteDocName } from '@reconnotes/core'
+import { WORKSPACE_DOC, createFolder, createNote, updateFolder, getContent, getNotes, noteDocName } from '@nodaro/core'
 import { annotateDates, findDates, timeRange } from '../src/timeRange'
 import { setAskRefs } from '../src/askHistory'
 import { findReferences, setIgnoredRef } from '../src/references'
 import { unwrapLink } from '../src/webImport'
 import { markdownToNodes } from '../src/importNotes'
-import { updateNote } from '@reconnotes/core'
+import { updateNote } from '@nodaro/core'
 import { needsOverview, makeOverview, overviewInput } from '../src/overview'
 import { askNotes, needsReasoning, figuresIn, noteContext, namesIn, reciteByFigures, unciteAbsence, autoCite, citeByNumber, citeFinds, labelRefs, markInference, onlyRules, pointedRules, recite, reciteByWords, sectionItems } from '../src/ask'
 import { findIn, keyLines, scoreSections, splitSections } from '../src/sections'
@@ -41,8 +41,8 @@ beforeAll(async () => {
     res.end(JSON.stringify({ choices: [{ message: { content: 'Team A sorts the T8 bins on Monday [1].' } }] }))
   })
   await new Promise<void>((r) => llm.listen(0, '127.0.0.1', () => r()))
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-ask-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-ask-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   app.ai.agents.save({ name: 'Gen', kind: 'openai', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}/v1`, model: 'gen', vision: false })
@@ -855,7 +855,7 @@ describe('a note that refers to another (its manual)', () => {
     await mk('splitchapter71', '7 Robot Construction', 'R301 Wires must be labelled.\n\nR402 *BUMPERS must be constructed as follows:\n\nA. Padding: pool noodles of 2 1/2 in. diameter.\n\nB. Backing: 3/4 in. plywood.')
     await mk('splitchapter81', '8 Inspection', 'R501 Every robot is inspected before it plays.')
     app.store.setSetting('webImports', {
-      split1: { id: 'split1', url: 'https://pdf.reconnotes/2025GameManual.pdf', follow: false, maxPages: 1, splitPdf: true, folderId: null, contentsNoteId: 'splitcontents1', at: 0, pages: {
+      split1: { id: 'split1', url: 'https://pdf.nodaro/2025GameManual.pdf', follow: false, maxPages: 1, splitPdf: true, folderId: null, contentsNoteId: 'splitcontents1', at: 0, pages: {
         a: { noteId: 'splitchapter71', hash: '', at: 0, importedOn: '', title: '7 Robot Construction' },
         b: { noteId: 'splitchapter81', hash: '', at: 0, importedOn: '', title: '8 Inspection' },
       } },
@@ -1004,7 +1004,7 @@ describe('what a note refers to', () => {
     )
     await mk('refsfrc0000001', '2025 FRC Game Manual', 'R401 BUMPERS all around.\n\nR402 BUMPER construction. Padding at least 2 1/4 in.')
     // the manual was uploaded from a device: the same PDF
-    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, 'refsfrc0000001', { source: 'https://pdf.reconnotes/2025GameManual.pdf' }))
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, 'refsfrc0000001', { source: 'https://pdf.nodaro/2025GameManual.pdf' }))
     const r = findReferences(app.store, app.sync, 'refsmain000001')
     expect(r.documents.map((d) => [d.name, d.found.map((f) => f.noteId)])).toEqual([['FRC 2025 Game Manual', ['refsfrc0000001']]])
     expect(r.suggestions[0]).toEqual({ noteId: 'refsfrc0000001', title: '2025 FRC Game Manual', reasons: ['linked as “FRC 2025 Game Manual”', 'defines R402'], find: 'FRC 2025 Game Manual' })

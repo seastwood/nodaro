@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Lock } from 'lucide-react'
-import { getFolders, readFolder } from '@reconnotes/core'
+import { getFolders, readFolder } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 import { PasswordDialog } from './PasswordDialog'
 import { hasBiometricPassword } from '../lib/biometric'

@@ -20,7 +20,7 @@ interface ServerNotify {
 
 const HELP: Record<ServerNotify['kind'], string> = {
   off: '',
-  ntfy: 'Install the free ntfy app, subscribe to a topic with a hard-to-guess name, and enter its URL here (e.g. https://ntfy.sh/reconnotes-k3x9q2, or your own ntfy server). Tapping a notification opens the note.',
+  ntfy: 'Install the free ntfy app, subscribe to a topic with a hard-to-guess name, and enter its URL here (e.g. https://ntfy.sh/nodaro-k3x9q2, or your own ntfy server). Tapping a notification opens the note.',
   homeassistant:
     'Uses the Home Assistant companion app on your phone. Enter Home Assistant’s address, a long-lived access token (your profile › Security), and the notify service for your phone, e.g. mobile_app_seths_iphone.',
   webhook: 'Sends JSON { title, message, link, failed } to this URL (Gotify, n8n, Node-RED…). An optional token is sent as a Bearer token.',
@@ -90,7 +90,7 @@ export function NotificationsSection() {
             <input type="checkbox" checked={local} onChange={(e) => void toggleLocal(e.target.checked)} />
             Notify me when a job I started here finishes or fails while the app is in the background
           </label>
-          {denied && <p className="hint">Notifications are blocked. Allow them for Reconnotes in {native ? 'the iPhone’s Settings › Notifications' : 'your browser’s site settings'}, then try again.</p>}
+          {denied && <p className="hint">Notifications are blocked. Allow them for Nodaro in {native ? 'the iPhone’s Settings › Notifications' : 'your browser’s site settings'}, then try again.</p>}
           {native && (
             <p className="hint">
               iOS pauses the app soon after you leave it, so for jobs that finish later (or with the app closed) let your server send the
@@ -259,7 +259,7 @@ function PushSection() {
       )}
       {!app && v.ready && (
         <p className="hint">
-          Ready. Turn notifications on in the Reconnotes app on each iPhone / iPad (Settings › Notifications).
+          Ready. Turn notifications on in the Nodaro app on each iPhone / iPad (Settings › Notifications).
           {v.devices.length > 0 && ` Registered: ${v.devices.map((d) => d.name).join(', ')}.`}
         </p>
       )}
@@ -272,7 +272,7 @@ function PushSection() {
           <ol className="hint">
             <li>developer.apple.com › Certificates, IDs &amp; Profiles › Keys › ＋, tick “Apple Push Notifications service (APNs)”, and download the .p8 file.</li>
             <li>Enter its Key ID, your Team ID (top right of the developer site) and paste the .p8 file’s contents below.</li>
-            <li>On the Mac, switch push on for the app once: <code>npm run ios:enable-push -w @reconnotes/web</code>, then build and run from Xcode.</li>
+            <li>On the Mac, switch push on for the app once: <code>npm run ios:enable-push -w @nodaro/web</code>, then build and run from Xcode.</li>
           </ol>
           <label>
             Key ID
@@ -284,7 +284,7 @@ function PushSection() {
           </label>
           <label>
             App bundle id
-            <input value={form.bundleId} placeholder="com.reconnotes.app" autoCapitalize="off" onChange={(e) => setForm({ ...form, bundleId: e.target.value })} />
+            <input value={form.bundleId} placeholder="com.nodaro.app" autoCapitalize="off" onChange={(e) => setForm({ ...form, bundleId: e.target.value })} />
           </label>
           <label>
             APNs key (.p8)

@@ -14,13 +14,13 @@ import { fileURLToPath } from 'node:url'
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-const SHOTS = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-shots-'))
+const SHOTS = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-shots-'))
 fs.mkdirSync(SHOTS, { recursive: true })
-const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-e2e-'))
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-e2e-'))
 const TOKEN = 'e2e-token-0123456789abcdef'
 const PORT = 8811
 const startServer = () => spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
-  env: { ...process.env, RECON_TOKEN: TOKEN, RECON_DATA_DIR: DATA, RECON_PORT: String(PORT), RECON_WEB_DIR: path.join(ROOT, 'apps/web/dist'), RECON_BACKUP_INTERVAL_HOURS: '0' },
+  env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
   stdio: 'inherit',
 })
 let server = startServer()
@@ -36,9 +36,9 @@ async function device(name, viewport) {
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name} console: ${m.text()}`))
   await page.goto(URL)
   await page.evaluate(([u, t]) => {
-    localStorage.setItem('reconnotes.settings', JSON.stringify({ serverUrl: u, token: t }))
+    localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: u, token: t }))
     // big screens open the workspace on first use, docked along the bottom: it would cover the note being tested
-    localStorage.setItem('reconnotes.workspaceShown', JSON.stringify({ v: false }))
+    localStorage.setItem('nodaro.workspaceShown', JSON.stringify({ v: false }))
   }, [URL.slice(0, -1), TOKEN])
   await page.reload()
   await page.waitForSelector('.app')

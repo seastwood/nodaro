@@ -1,4 +1,4 @@
-import { descendantFolderIds, extractNote, listFolders, listNotes, noteDocName } from '@reconnotes/core'
+import { descendantFolderIds, extractNote, listFolders, listNotes, noteDocName } from '@nodaro/core'
 import { metaDb } from './db'
 import { apiUrl, authHeaders, isSyncConfigured } from './settings'
 import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
@@ -16,7 +16,7 @@ import { workspaceDoc } from './workspace'
  * The choice is per device.
  */
 
-const KEY = 'reconnotes.offlineFolders'
+const KEY = 'nodaro.offlineFolders'
 
 export interface OfflineState {
   folders: string[]

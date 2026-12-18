@@ -81,8 +81,8 @@ describe('machines: projects on another computer', () => {
   const inUse = new Set<string>()
 
   beforeAll(async () => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-machines-'))
-    notes = http.createServer((_req, res) => res.end('reconnotes here'))
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-machines-'))
+    notes = http.createServer((_req, res) => res.end('nodaro here'))
     await new Promise<void>((r) => notes.listen(0, '127.0.0.1', r))
     notesPort = (notes.address() as AddressInfo).port
     machines = new Machines({ store: memStore(), dataDir: dir, localPort: notesPort, localHost: '127.0.0.1', inUse: () => inUse })
@@ -121,9 +121,9 @@ describe('machines: projects on another computer', () => {
     machines.remove(b.id)
   })
 
-  it('makes a key only Reconnotes has, with a line to paste on the machine', () => {
+  it('makes a key only Nodaro has, with a line to paste on the machine', () => {
     const k = machines.publicKey()
-    expect(k.line).toMatch(/^ssh-ed25519 \S+ reconnotes-workspace$/)
+    expect(k.line).toMatch(/^ssh-ed25519 \S+ nodaro-workspace$/)
     expect(k.command).toContain('authorized_keys')
     expect(fs.statSync(path.join(dir, 'machines', 'id_ed25519')).mode & 0o777).toBe(0o600)
     // the same key each time
@@ -149,7 +149,7 @@ describe('machines: projects on another computer', () => {
     await new Promise((res) => setTimeout(res, 200))
     expect(machines.view().machines[0].status).toMatchObject({ online: true, tunnel: true })
     const said = await machines.sshFor(m.id).exec(`exec 3<>/dev/tcp/127.0.0.1/${tunnelPort}; printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3; cat <&3`)
-    expect(said.stdout).toContain('reconnotes here')
+    expect(said.stdout).toContain('nodaro here')
     expect(machines.mcpUrl(m.id)).toBe(`http://127.0.0.1:${tunnelPort}/mcp`)
   })
 
@@ -164,7 +164,7 @@ describe('machines: projects on another computer', () => {
   it('a project on a machine works there: its files, and terminal tabs with the Mac’s PATH', async () => {
     const m = machines.list()[0]
     const store = memStore() as unknown as { setSetting: (k: string, v: unknown) => void }
-    const code = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-mac-project-'))
+    const code = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-mac-project-'))
     fs.writeFileSync(path.join(code, 'hello.txt'), 'from the mac')
     store.setSetting('projects', [{ id: 'p1', name: 'Nokcandu', dir: code, machineId: m.id, folderId: null, memoryNoteId: null, keyId: null, createdAt: 1 }])
     const server = { exec: async () => ({ code: 1, stdout: '', stderr: 'the server, not the machine' }) } as never

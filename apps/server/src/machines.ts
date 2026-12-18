@@ -16,12 +16,12 @@ import { OTHER_MACHINE, UserSsh, sh, sshProblem, type SshTarget } from './userSs
  * the workspace (userSsh.ts): its files, git, terminal tabs (tmux there) and
  * Automation runs all happen on that machine.
  *
- *   - A key only Reconnotes has (in the server's data folder). You add its one
+ *   - A key only Nodaro has (in the server's data folder). You add its one
  *     public line to ~/.ssh/authorized_keys on the machine: nothing else gets in.
- *   - The machine's host key is pinned the first time: Reconnotes shows its
+ *   - The machine's host key is pinned the first time: Nodaro shows its
  *     fingerprint, you confirm it, and from then on only that machine is trusted.
  *   - Claude on the machine reaches your notes through a tunnel inside the same
- *     SSH connection: 127.0.0.1:<tunnelPort> on the machine is the Reconnotes
+ *     SSH connection: 127.0.0.1:<tunnelPort> on the machine is the Nodaro
  *     server. No certificates, no firewall rules. While a machine has projects
  *     its connection is kept open (and made again when it comes back online).
  *   - Asleep or away: its projects say "MacBook is offline" until it's back.
@@ -122,12 +122,12 @@ export class Machines {
     this.ctx.store.setSetting(SETTING, list)
   }
 
-  /** Reconnotes' own key for machines: made the first time it's needed. */
+  /** Nodaro' own key for machines: made the first time it's needed. */
   private key(): { privateKey: Buffer; publicLine: string } {
     const priv = path.join(this.keyDir, 'id_ed25519')
     const pub = `${priv}.pub`
     if (!fs.existsSync(priv) || !fs.existsSync(pub)) {
-      const k = ssh2.utils.generateKeyPairSync('ed25519', { comment: 'reconnotes-workspace' })
+      const k = ssh2.utils.generateKeyPairSync('ed25519', { comment: 'nodaro-workspace' })
       fs.mkdirSync(this.keyDir, { recursive: true, mode: 0o700 })
       fs.writeFileSync(priv, k.private, { mode: 0o600 })
       fs.writeFileSync(pub, `${k.public.trim()}\n`, { mode: 0o644 })

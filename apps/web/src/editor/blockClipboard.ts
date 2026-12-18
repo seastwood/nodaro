@@ -4,7 +4,7 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import * as Y from 'yjs'
-import { getDrawingMeta, getStrokes, getTranscripts, newId, transcriptSourceKey, wordsKey, type Stroke } from '@reconnotes/core'
+import { getDrawingMeta, getStrokes, getTranscripts, newId, transcriptSourceKey, wordsKey, type Stroke } from '@nodaro/core'
 import { blocksToText } from './checklistCopy'
 import { showToast } from '../lib/toast'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -24,7 +24,7 @@ import { attachmentBlob } from '../lib/attachments'
  */
 
 const ATOMS = new Set(['drawing', 'image', 'audio', 'file'])
-const MARK = 'data-reconnotes-blocks'
+const MARK = 'data-nodaro-blocks'
 
 interface InkCopy {
   strokes: Stroke[]
@@ -92,7 +92,7 @@ const decode = (s: string): Payload | null => {
   }
 }
 
-/** The clipboard contents: normal HTML and text for other apps, plus the payload for Reconnotes. */
+/** The clipboard contents: normal HTML and text for other apps, plus the payload for Nodaro. */
 function clipboardContent(view: EditorView, slice: Slice, doc: Y.Doc): { html: string; text: string } {
   const { dom } = view.serializeForClipboard(slice)
   const wrap = document.createElement('div')
@@ -211,7 +211,7 @@ async function inlinePictures(html: string, blobs: Map<string, Blob>): Promise<s
 }
 
 /**
- * Copy some blocks with their pictures: the text (and Reconnotes' own copy,
+ * Copy some blocks with their pictures: the text (and Nodaro' own copy,
  * to paste back as a checklist with its pictures), and the pictures as
  * pictures for other apps. Call it straight from a tap / release: browsers
  * only allow the clipboard then. Resolves to whether it worked.

@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, effectiveFolderId, folderPaths, folderRules, listFolders, noteDocName, noteToMarkdown, plainOf, type NoteData } from '@reconnotes/core'
+import { WORKSPACE_DOC, effectiveFolderId, folderPaths, folderRules, listFolders, noteDocName, noteToMarkdown, plainOf, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { STOP, excerpt } from './ask'

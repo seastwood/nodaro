@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
-import { readingOrderText } from '@reconnotes/core'
+import { readingOrderText } from '@nodaro/core'
 import type { Ai } from './ai'
 import { colourBands, decodeImage, grayPng, imageSize } from './images'
 import { log } from './log'
@@ -24,12 +24,12 @@ import { log } from './log'
  * if every other word on the line is unchanged.
  */
 
-const LANG = () => process.env.RECON_TESSERACT_LANG || 'eng'
+const LANG = () => process.env.NODARO_TESSERACT_LANG || 'eng'
 
 let found: Promise<boolean> | null = null
-/** Is Tesseract installed (and not switched off with RECON_TESSERACT=off)? */
+/** Is Tesseract installed (and not switched off with NODARO_TESSERACT=off)? */
 export function tesseractAvailable(): Promise<boolean> {
-  if (process.env.RECON_TESSERACT === 'off') return Promise.resolve(false)
+  if (process.env.NODARO_TESSERACT === 'off') return Promise.resolve(false)
   found ??= new Promise((resolve) => execFile('tesseract', ['--version'], { timeout: 10_000 }, (err) => resolve(!err)))
   return found
 }
@@ -129,7 +129,7 @@ function enlarged(data: Buffer, mime: string, file: string): boolean {
 /** Tesseract's reading of a photo: its lines with where they are, or null (not installed, failed). */
 export async function tesseractLines(data: Buffer, mime: string): Promise<PrintLine[] | null> {
   if (!(await tesseractAvailable()) || !/^image\/(png|jpeg|jpg|webp|gif|bmp|tiff)$/.test(mime)) return null
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recon-ocr-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-ocr-'))
   const file = path.join(dir, 'page.png')
   try {
     if (!enlarged(data, mime, file)) return null

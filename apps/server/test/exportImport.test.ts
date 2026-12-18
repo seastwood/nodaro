@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, extractNote, getContent, getNotes, getStrokes, listFolders, noteDocName, readNote } from '@reconnotes/core'
+import { WORKSPACE_DOC, createFolder, createNote, extractNote, getContent, getNotes, getStrokes, listFolders, noteDocName, readNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { readZip, writeZip } from '../src/zip'
@@ -15,8 +15,8 @@ let base: string
 let dir: string
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-export-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-export-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
 })
@@ -57,10 +57,10 @@ describe('export and import', () => {
     expect(res.headers.get('content-type')).toBe('application/zip')
     const entries = readZip(Buffer.from(await res.arrayBuffer()))
     const names = entries.map((e) => e.name)
-    expect(names).toContain('Reconnotes/Robotics/Build log.md')
-    expect(names.some((n) => /^Reconnotes\/_files\/exportpi-robot\.png$/.test(n))).toBe(true)
-    expect(names).toContain('Reconnotes/_drawings/exportdraw01.png')
-    const md = entries.find((e) => e.name === 'Reconnotes/Robotics/Build log.md')!.data().toString()
+    expect(names).toContain('Nodaro/Robotics/Build log.md')
+    expect(names.some((n) => /^Nodaro\/_files\/exportpi-robot\.png$/.test(n))).toBe(true)
+    expect(names).toContain('Nodaro/_drawings/exportdraw01.png')
+    const md = entries.find((e) => e.name === 'Nodaro/Robotics/Build log.md')!.data().toString()
     expect(md).toContain('![](../_files/exportpi-robot.png)')
     expect(md).toContain('![Drawing](../_drawings/exportdraw01.png)')
   })

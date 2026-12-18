@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@nodaro/core'
 import { askNotes } from '../src/ask'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
@@ -32,14 +32,14 @@ beforeAll(async () => {
     res.end(JSON.stringify(reply) + '\n')
   })
   await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', () => r()))
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-think-'))
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-think-'))
   app = createApp(
     loadConfig({
-      RECON_TOKEN: 'test-token-0123456789abcdef',
-      RECON_DATA_DIR: dir,
-      RECON_OLLAMA_URL: `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`,
-      RECON_OLLAMA_MODEL: 'qwen3:8b',
-      RECON_AUTO_HANDWRITING: 'false',
+      NODARO_TOKEN: 'test-token-0123456789abcdef',
+      NODARO_DATA_DIR: dir,
+      NODARO_OLLAMA_URL: `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`,
+      NODARO_OLLAMA_MODEL: 'qwen3:8b',
+      NODARO_AUTO_HANDWRITING: 'false',
     }),
     { backups: false },
   )

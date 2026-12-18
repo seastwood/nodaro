@@ -1,4 +1,4 @@
-import { encodeWordTimes, parseWordTimes } from '@reconnotes/core'
+import { encodeWordTimes, parseWordTimes } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Vocabulary } from './vocabulary'

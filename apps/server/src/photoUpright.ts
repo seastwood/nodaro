@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { newId } from '@reconnotes/core'
+import { newId } from '@nodaro/core'
 import type { Store } from './store'
 import type { Ai } from './ai'
 import { reportProgress } from './jobs'

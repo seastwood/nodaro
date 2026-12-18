@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 
@@ -35,8 +35,8 @@ beforeAll(async () => {
   })
   await new Promise<void>((r) => fake.listen(0, '127.0.0.1', () => r()))
   fakeUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-notify-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_AUTO_HANDWRITING: 'false' }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-notify-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   const agent = app.ai.agents.save({ name: 'Local', kind: 'ollama', baseUrl: fakeUrl, model: 'qwen2.5:7b' })
@@ -90,7 +90,7 @@ describe('notifications when jobs finish', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(pushes).toHaveLength(1)
     expect(pushes[0].headers.title).toBe('Summary finished')
-    expect(pushes[0].headers.click).toBe(`reconnotes://open?note=${NOTE}`)
+    expect(pushes[0].headers.click).toBe(`nodaro://open?note=${NOTE}`)
     expect(pushes[0].body).toBe('Plans')
   })
 
@@ -108,7 +108,7 @@ describe('notifications when jobs finish', () => {
     expect((await api('POST', '/api/notify/test')).status).toBe(200)
     expect(pushes[0].url).toBe('/api/services/notify/mobile_app_phone')
     expect(pushes[0].headers.authorization).toBe('Bearer ha_token')
-    expect(JSON.parse(pushes[0].body).data.url).toBe('reconnotes://open')
+    expect(JSON.parse(pushes[0].body).data.url).toBe('nodaro://open')
   })
 })
 

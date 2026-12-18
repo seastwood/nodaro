@@ -1,6 +1,6 @@
 # Backups and offsite copies
 
-The server backs up every note once a day (set by `RECON_BACKUP_INTERVAL_HOURS`) and keeps the last 14 (`RECON_BACKUP_KEEP`). Each backup is a copy of the database plus every note as a plain Markdown file, in `/var/lib/reconnotes/backups`.
+The server backs up every note once a day (set by `NODARO_BACKUP_INTERVAL_HOURS`) and keeps the last 14 (`NODARO_BACKUP_KEEP`). Each backup is a copy of the database plus every note as a plain Markdown file, in `/var/lib/nodaro/backups`.
 
 ## Restoring
 
@@ -12,7 +12,7 @@ One disk can fail, so send each backup somewhere else too: **Settings › Backup
 
 | Destination | Setup |
 | --- | --- |
-| Another disk | A NAS share or USB drive mounted on the server, e.g. `/mnt/nas/reconnotes`; the server must be able to write there. |
+| Another disk | A NAS share or USB drive mounted on the server, e.g. `/mnt/nas/nodaro`; the server must be able to write there. |
 | Cloud (S3) | Backblaze B2, Wasabi, Cloudflare R2, MinIO or AWS S3: endpoint, bucket and a key that can only write to that bucket. |
 
 1. Fill in the destination and press **Test**.
@@ -22,7 +22,7 @@ One disk can fail, so send each backup somewhere else too: **Settings › Backup
 Attachments are sent once, and the last copies are kept (14 by default). To open an encrypted copy:
 
 ```bash
-RECON_BACKUP_PASSPHRASE='your passphrase' node /opt/reconnotes/apps/server/dist/index.js decrypt <folder>
+NODARO_BACKUP_PASSPHRASE='your passphrase' node /opt/nodaro/apps/server/dist/index.js decrypt <folder>
 ```
 
 ## Taking everything with you
@@ -31,20 +31,20 @@ RECON_BACKUP_PASSPHRASE='your passphrase' node /opt/reconnotes/apps/server/dist/
 
 ## Moving to another machine, or keeping a ready-to-run copy on a NAS
 
-Everything the server keeps is in its data folder (`/var/lib/reconnotes`): the database, attachments, settings, shares, device logins and certificates. To copy it all somewhere else, **while the server keeps running**:
+Everything the server keeps is in its data folder (`/var/lib/nodaro`): the database, attachments, settings, shares, device logins and certificates. To copy it all somewhere else, **while the server keeps running**:
 
 ```bash
-sudo node /opt/reconnotes/apps/server/dist/index.js copy-data /mnt/nas/reconnotes-data
+sudo node /opt/nodaro/apps/server/dist/index.js copy-data /mnt/nas/nodaro-data
 ```
 
 The database is copied consistently, mid-edit or not, and checked. Attachments never change, so running the command again only copies what's new. Old backups and downloaded tools are left out.
 
-On the new machine, install Reconnotes, copy that folder to `/var/lib/reconnotes` (or set `RECON_DATA_DIR` to it) and start the server. Your devices just need the new address in **Settings › Sync**.
+On the new machine, install Nodaro, copy that folder to `/var/lib/nodaro` (or set `NODARO_DATA_DIR` to it) and start the server. Your devices just need the new address in **Settings › Sync**.
 
 To keep a fresh copy on the NAS every night, add a cron job (`sudo crontab -e`):
 
 ```
-30 3 * * * node /opt/reconnotes/apps/server/dist/index.js copy-data /mnt/nas/reconnotes-data
+30 3 * * * node /opt/nodaro/apps/server/dist/index.js copy-data /mnt/nas/nodaro-data
 ```
 
 **Keep the live data folder on the server's own disk.** SQLite over a network share (NFS or SMB) can corrupt the database. The NAS is the place for copies: this one, and the offsite backups above.

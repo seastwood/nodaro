@@ -1,7 +1,7 @@
 import type { Editor, JSONContent } from '@tiptap/core'
 import type * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getDrawingHeight, getNotes, getStrokes, getTranscripts, readNote, strokeOpacity, strokePath, unionBounds, DRAWING_WIDTH } from '@reconnotes/core'
+import { getDrawingHeight, getNotes, getStrokes, getTranscripts, readNote, strokeOpacity, strokePath, unionBounds, DRAWING_WIDTH } from '@nodaro/core'
 import { attachmentBlob } from './attachments'
 import { workspaceDoc } from './workspace'
 

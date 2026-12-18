@@ -13,7 +13,7 @@ import {
   getStrokes,
   getTranscripts,
   noteDocName,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { runBackup } from '../src/backup'
@@ -26,8 +26,8 @@ let wsUrl: string
 let dir: string
 
 beforeAll(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-'))
-  const config = loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir, RECON_BACKUP_INTERVAL_HOURS: '0' })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-'))
+  const config = loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_BACKUP_INTERVAL_HOURS: '0' })
   app = createApp(config, { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   const port = (app.server.address() as AddressInfo).port
@@ -179,7 +179,7 @@ describe('attachments', () => {
 describe('backups', () => {
   it('writes a database copy and a markdown export', async () => {
     const out = await runBackup(app.config, app.store, app.sync)
-    expect(fs.existsSync(path.join(out, 'reconnotes.db'))).toBe(true)
+    expect(fs.existsSync(path.join(out, 'nodaro.db'))).toBe(true)
     const md = fs.readdirSync(path.join(out, 'markdown'))
     expect(md.some((f) => f.startsWith('Meeting notes'))).toBe(true)
   })

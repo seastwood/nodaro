@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpDown, FileText, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
-import { buildTree, effectiveFolderId, folderPaths, foldersNamedIn, type FolderData, type NoteData, type TreeNode } from '@reconnotes/core'
+import { buildTree, effectiveFolderId, folderPaths, foldersNamedIn, type FolderData, type NoteData, type TreeNode } from '@nodaro/core'
 import { localText, searchNotes, type SearchResult } from '../lib/search'
 import { parseQuery, textPasses, type ParsedQuery } from '../lib/searchQuery'
 import { addRecentSearch, clearRecentSearches, findSaved, pinSavedSearch, removeSavedSearch, saveSearch, useRecentSearches, useSavedSearches } from '../lib/searchHistory'
@@ -43,7 +43,7 @@ interface Options {
   related: boolean
 }
 const DEFAULTS: Options = { sort: 'best', edited: 'any', tag: '', related: true }
-const KEY = 'reconnotes.searchOptions'
+const KEY = 'nodaro.searchOptions'
 
 /** Notes matching the search text (and "Ask your notes" for it), updated as you type. */
 export function SearchResults({ query, activeNoteId, onOpen }: { query: string; activeNoteId: string | null; onOpen: (noteId: string, findText?: string) => void }) {

@@ -25,7 +25,7 @@ export interface ColumnLayout {
   weights: Partial<Record<PanelId, number>>
 }
 
-const KEY = 'reconnotes.columnLayout'
+const KEY = 'nodaro.columnLayout'
 export const DEFAULT_LAYOUT: ColumnLayout = { left: [['folders'], ['notes']], weights: {} }
 export const PANEL_NAME: Record<PanelId, string> = { folders: 'Folders', notes: 'Notes', chat: 'Chat' }
 

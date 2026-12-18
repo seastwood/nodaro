@@ -47,7 +47,7 @@ import {
   type TreeNode,
   daysUntil,
   effectiveFolderId,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
 import { moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
@@ -69,7 +69,7 @@ import { aiAccessTo, refreshAiApps, useAiApps, type FolderAccess } from '../lib/
 import type { SettingsTab } from './settingsTabs'
 import { ShareWithDialog } from './ShareWithDialog'
 import { setFolderReadOnly } from '../lib/readOnly'
-import { folderRules } from '@reconnotes/core'
+import { folderRules } from '@nodaro/core'
 
 export type View =
   | { kind: 'all' }
@@ -105,7 +105,7 @@ interface Props {
 
 export { SORT_LABELS } from './SortChoices'
 
-const DND_TYPE = 'application/x-reconnotes'
+const DND_TYPE = 'application/x-nodaro'
 
 export interface DragPayload {
   kind: 'folder' | 'note'
@@ -160,7 +160,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
   const scopeName = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
   const scopeLabel = scope.length === 1 ? `Search in ${scopeName(scope[0])}` : scope.length ? `Search in ${scope.length} folders` : 'Search everything'
   const tree = useMemo(() => buildTree(ws.folders, ws.rootSort, ws.rootSortReverse), [ws.folders, ws.rootSort, ws.rootSortReverse])
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => safeLocalGet('reconnotes.collapsed', {}))
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => safeLocalGet('nodaro.collapsed', {}))
   const searchBox = useRef<HTMLTextAreaElement>(null)
   /** the search box has the cursor: show saved and recent searches under it */
   const [searchFocus, setSearchFocus] = useState(false)
@@ -285,7 +285,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
   const toggle = (id: string) => {
     const next = { ...collapsed, [id]: !collapsed[id] }
     setCollapsed(next)
-    safeLocalSet('reconnotes.collapsed', next)
+    safeLocalSet('nodaro.collapsed', next)
   }
 
   const newFolder = (parentId: string | null) => {
@@ -555,7 +555,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     <aside className={`sidebar${overlay ? ' overlay' : ''}`}>
       <header className="sidebar-head">
         <h1 className="app-name">
-          Reconnotes
+          Nodaro
         </h1>
         <SyncBadge />
         <button className="icon" onClick={() => onSettings()} aria-label="Settings">
@@ -811,10 +811,10 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
 function JobsRow({ active, onClick }: { active: boolean; onClick: () => void }) {
   const counts = useJobs((s) => s.counts)
   const lastFailed = useJobs((s) => Math.max(0, ...s.jobs.filter((j) => j.status === 'failed' && j.origin !== 'auto').map((j) => j.finishedAt ?? 0)))
-  const [seen, setSeen] = useState(() => safeLocalGet<number>('reconnotes.jobsSeen', 0))
+  const [seen, setSeen] = useState(() => safeLocalGet<number>('nodaro.jobsSeen', 0))
   if (active && lastFailed > seen) {
     setSeen(lastFailed)
-    safeLocalSet('reconnotes.jobsSeen', lastFailed)
+    safeLocalSet('nodaro.jobsSeen', lastFailed)
   }
   const waiting = counts.queued + counts.paused + counts.running
   return (

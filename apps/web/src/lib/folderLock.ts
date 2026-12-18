@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { effectiveFolderId, folderRules, getFolders, readFolder, updateFolder, type FolderData, type FolderLock, type NoteData } from '@reconnotes/core'
+import { effectiveFolderId, folderRules, getFolders, readFolder, updateFolder, type FolderData, type FolderLock, type NoteData } from '@nodaro/core'
 import { useStore } from './store'
 import { unlockedFolders as unlocked, useWorkspace, workspaceDoc } from './workspace'
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BookOpen, Check, ChevronDown, ChevronRight, CornerLeftUp, Download, Eye, EyeOff, FileText, Folder, Loader2, Plus, RotateCcw, Sparkles, X } from 'lucide-react'
-import { getNotes, listFolders, readNote } from '@reconnotes/core'
+import { getNotes, listFolders, readNote } from '@nodaro/core'
 import { api } from '../lib/api'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isFinished, submitJob, useJobs } from '../lib/jobs'

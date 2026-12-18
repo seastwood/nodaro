@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { IndexeddbPersistence } from 'y-indexeddb'
+import { dropLegacyDb, legacyDocDb } from './legacyStorage'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import {
   WORKSPACE_DOC,
@@ -9,7 +10,7 @@ import {
   noteDocName,
   noteIdFromDocName,
   updateNote,
-} from '@reconnotes/core'
+} from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet } from './store'
 import { isSyncConfigured, settings, syncUrl } from './settings'
 import { saveNoteText } from './search'
@@ -41,8 +42,8 @@ export interface SyncStatus {
 }
 
 /** documents changed here that the server hasn't confirmed (by name), and when all was last in step */
-const UNSYNCED = 'reconnotes.unsynced'
-const LAST_SYNCED = 'reconnotes.lastSynced'
+const UNSYNCED = 'nodaro.unsynced'
+const LAST_SYNCED = 'nodaro.lastSynced'
 const unsynced = new Set(safeLocalGet<string[]>(UNSYNCED, []))
 
 export const syncStatus = new Store<SyncStatus>({
@@ -79,11 +80,21 @@ class DocHandle {
     readonly name: string,
     private manager: SyncManager,
   ) {
-    this.idb = new IndexeddbPersistence(`reconnotes:${name}`, this.doc)
-    this.loaded = this.idb.whenSynced.then(() => undefined)
+    this.idb = new IndexeddbPersistence(`nodaro:${name}`, this.doc)
+    // this device's copy from when the app was called Reconnotes: read into the new one, then dropped
+    let legacy: IndexeddbPersistence | null = null
+    const fromLegacy = legacyDocDb(name).then(async (old) => {
+      if (!old) return
+      await this.idb.whenSynced // the new copy stores updates only once it's open
+      legacy = new IndexeddbPersistence(old, this.doc)
+      await legacy.whenSynced
+      await legacy.destroy()
+      dropLegacyDb(old)
+    })
+    this.loaded = Promise.all([this.idb.whenSynced, fromLegacy.catch(() => {})]).then(() => undefined)
     // a change made here (not one from the server or read back from this device's copy)
     this.doc.on('update', (_u: Uint8Array, origin: unknown) => {
-      if (origin !== this.provider && origin !== this.idb) changedHere(name)
+      if (origin !== this.provider && origin !== this.idb && (!legacy || origin !== legacy)) changedHere(name)
     })
   }
 

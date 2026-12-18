@@ -63,6 +63,25 @@ export const ANSWER_MARK = '💡'
 /** The line a message to the agent starts with, written under its to-do from the box in the note. */
 export const MESSAGE_PREFIX = '💬 Message:'
 
+/**
+ * Following up on a finished to-do: your follow-up goes under the same item as a 💬 Follow-up line, and it's Ready
+ * for AI again – one to-do, one thread (prompt → ✅ result → 💬 follow-up → ✅ …), instead of a new item quoting it.
+ */
+export const FOLLOW_UP_PREFIX = '💬 Follow-up:'
+const DONE_MARK = /^(✅|🚫)/
+
+/** The latest 💬 Follow-up under a to-do, when it came after the AI's last ✅/🚫 there (so it's still to do), else null. */
+export function followUpOf(el: Y.XmlElement): string | null {
+  let out: string | null = null
+  for (const c of el.toArray()) {
+    if (!(c instanceof Y.XmlElement) || c.nodeName !== 'paragraph') continue
+    const t = plainOf(c).trim()
+    if (t.startsWith(FOLLOW_UP_PREFIX)) out = t.slice(FOLLOW_UP_PREFIX.length).trim() || '(see the pictures under it)'
+    else if (DONE_MARK.test(t)) out = null
+  }
+  return out
+}
+
 /** Your messages under a to-do (its own 💬 Message lines, not those of the items inside it), in order. */
 export function messagesOf(el: Y.XmlElement): string[] {
   const out: string[] = []
@@ -157,7 +176,7 @@ export function taskNodes(doc: Y.Doc): TaskNode[] {
 
 const readPriority = (v: unknown): Priority | null => ((PRIORITIES as readonly unknown[]).includes(v) ? (v as Priority) : null)
 
-/** `aiFor` for a to-do meant for the AI models on your own Reconnotes server */
+/** `aiFor` for a to-do meant for the AI models on your own Nodaro server */
 export const YOUR_AI = 'your-ai'
 /** the name it works under (in the note's tag) */
 export const YOUR_AI_NAME = 'Your AI'
@@ -195,6 +214,8 @@ export interface AiTask {
   from: string | null
   /** only a question about it: answer, don't do it (see ASK_PREFIX) */
   ask: boolean
+  /** done before; the user's latest 💬 Follow-up under it is what's to do now (see FOLLOW_UP_PREFIX) */
+  followUp: string | null
 }
 
 const isStatus = (s: unknown): s is AiStatus => typeof s === 'string' && (AI_STATUSES as readonly string[]).includes(s)
@@ -263,6 +284,7 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     priority: readPriority(el.getAttribute(AI_ATTRS.priority)),
     from: (el.getAttribute(AI_ATTRS.from) as string | undefined) || null,
     ask: Boolean(el.getAttribute(AI_ATTRS.ask)),
+    followUp: followUpOf(el),
   }
 }
 

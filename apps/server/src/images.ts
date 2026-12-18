@@ -1,6 +1,6 @@
 import { Resvg } from '@resvg/resvg-js'
 import { deflateSync } from 'node:zlib'
-import { segmentBoxes } from '@reconnotes/core'
+import { segmentBoxes } from '@nodaro/core'
 
 /** Read width/height from a PNG, JPEG, GIF or WebP header (no decoding). */
 export function imageSize(buf: Buffer): { width: number; height: number } | null {

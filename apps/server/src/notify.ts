@@ -107,9 +107,9 @@ export class Notifier {
       title: chat ? (job.input.mode === 'edit' ? 'Your AI changed the note' : 'Your notes have an answer') : job.status === 'done' ? `${label} finished` : `${label} failed`,
       message: job.status === 'done' ? job.title : `${job.title}: ${job.error ?? 'failed'}`.slice(0, 400),
       link: chat
-        ? `reconnotes://chat?thread=${encodeURIComponent(chat.thread)}${chat.note ? `&note=${chat.note}` : chat.folder ? `&folder=${chat.folder}` : ''}`
+        ? `nodaro://chat?thread=${encodeURIComponent(chat.thread)}${chat.note ? `&note=${chat.note}` : chat.folder ? `&folder=${chat.folder}` : ''}`
         : note
-          ? `reconnotes://open?note=${note}`
+          ? `nodaro://open?note=${note}`
           : null,
       failed: job.status === 'failed',
     }

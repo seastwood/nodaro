@@ -74,8 +74,8 @@ export interface Session {
  *    localStorage. The server accepts it only with this device's own key, and a
  *    new terminal password, Lock, or Forget (Settings › Sync › Terminal) ends it.
  */
-const KEY = 'reconnotes.workspaceUnlock'
-const REMEMBERED = 'reconnotes.workspaceRemembered'
+const KEY = 'nodaro.workspaceUnlock'
+const REMEMBERED = 'nodaro.workspaceRemembered'
 const BIO_KEY = 'terminal:unlock'
 type Unlock = { token: string | null; until: number }
 export const unlockState = new Store<Unlock>(read())

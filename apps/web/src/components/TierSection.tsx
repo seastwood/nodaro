@@ -72,14 +72,14 @@ function IcloudBackupPanel() {
       ? 'Sign in to iCloud with iCloud Drive on (Settings › your name › iCloud) to back up there.'
       : st.reason === 'not-built'
         ? 'This build of the app doesn’t have iCloud backups yet: update the app.'
-        : 'iCloud Drive isn’t available to Reconnotes. Check Settings › your name › iCloud › iCloud Drive, and that Reconnotes is allowed.')
+        : 'iCloud Drive isn’t available to Nodaro. Check Settings › your name › iCloud › iCloud Drive, and that Nodaro is allowed.')
   return (
     <div className="icloud-backup">
       <label className="row">
         <input type="checkbox" checked={on} disabled={st.available === false} onChange={(e) => (settings.set({ icloudBackup: e.target.checked }), e.target.checked && void backupNow())} />
         <span>
           <strong>Back up to iCloud Drive every day</strong>
-          <span className="hint"> Files › iCloud Drive › Reconnotes › Backups. The last {KEEP} days are kept.</span>
+          <span className="hint"> Files › iCloud Drive › Nodaro › Backups. The last {KEEP} days are kept.</span>
         </span>
       </label>
       {unavailable ? (
@@ -107,7 +107,7 @@ function IcloudBackupPanel() {
                   {backups.map((b) => (
                     <li key={b.name}>
                       <span>
-                        {b.name.replace(/^Reconnotes |\.zip$/g, '')} <span className="hint">· {size(b.size)}{b.downloaded ? '' : ' · in iCloud'}</span>
+                        {b.name.replace(/^Nodaro |\.zip$/g, '')} <span className="hint">· {size(b.size)}{b.downloaded ? '' : ' · in iCloud'}</span>
                       </span>
                       <button type="button" disabled={Boolean(st.busy)} onClick={() => void restoreFromIcloud(b.name).catch(() => {})}>
                         Restore
@@ -149,13 +149,13 @@ function Cmd({ children }: { children: string }) {
   )
 }
 
-const REPO = 'https://github.com/seastwood/reconnotes'
+const REPO = 'https://github.com/seastwood/nodaro'
 
 const INSTALL = `git clone ${REPO}.git
-cd reconnotes
+cd nodaro
 cp apps/server/.env.example .env
-sed -i "s/^RECON_TOKEN=.*/RECON_TOKEN=$(openssl rand -hex 24)/" .env
-grep RECON_TOKEN .env        # your access token: keep it for step 4
+sed -i "s/^NODARO_TOKEN=.*/NODARO_TOKEN=$(openssl rand -hex 24)/" .env
+grep NODARO_TOKEN .env        # your access token: keep it for step 4
 docker compose up -d`
 
 type Where = 'home' | 'vps'
@@ -167,7 +167,7 @@ export function ServerGuide({ open }: { open: boolean }) {
     <details className="server-guide" open={open}>
       <summary>Set up your own server</summary>
       <p className="hint">
-        A Reconnotes server is one program, in Docker or on Linux. It keeps the master copy of your notes. Your devices still work offline and sync when they reach it. About
+        A Nodaro server is one program, in Docker or on Linux. It keeps the master copy of your notes. Your devices still work offline and sync when they reach it. About
         20 minutes.
       </p>
       <div className="guide-where" role="tablist" aria-label="Where it runs">
@@ -181,7 +181,7 @@ export function ServerGuide({ open }: { open: boolean }) {
       {where === 'home' ? <HomeSteps /> : <VpsSteps />}
       <p className="hint">
         More detail (systemd instead of Docker, HTTPS with your own domain, AI agents, the Workspace): the <a href={`${REPO}/tree/main/docs/setup`} target="_blank" rel="noreferrer">setup guides</a>. A
-        server also adds them as notes in a <strong>Reconnotes Setup</strong> folder.
+        server also adds them as notes in a <strong>Nodaro Setup</strong> folder.
       </p>
     </details>
   )
@@ -195,7 +195,7 @@ function HomeSteps() {
         and your notes never leave home. For the AI features on your own hardware, a computer with a graphics card can also run Ollama.
       </li>
       <li>
-        <strong>Install Docker and Reconnotes.</strong> In a terminal on that computer:
+        <strong>Install Docker and Nodaro.</strong> In a terminal on that computer:
         <Cmd>{'curl -fsSL https://get.docker.com | sudo sh'}</Cmd>
         <Cmd>{INSTALL}</Cmd>
         Then open <code>http://&lt;its address&gt;:8787</code> from another device on your Wi-Fi to check it’s up. (<code>hostname -I</code> shows the address.)
@@ -223,7 +223,7 @@ function VpsSteps() {
         No home computer needed, and it’s always on. For the AI features, put an Anthropic API key in .env (ANTHROPIC_API_KEY), as these servers have no graphics card.
       </li>
       <li>
-        <strong>Install Docker and Reconnotes.</strong> Log in with <code>ssh root@&lt;its address&gt;</code>, then:
+        <strong>Install Docker and Nodaro.</strong> Log in with <code>ssh root@&lt;its address&gt;</code>, then:
         <Cmd>{'curl -fsSL https://get.docker.com | sh'}</Cmd>
         <Cmd>{INSTALL}</Cmd>
       </li>

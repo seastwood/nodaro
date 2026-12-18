@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { extractNote, getContent } from '@reconnotes/core'
+import { extractNote, getContent } from '@nodaro/core'
 import type { Store, VersionRow } from './store'
 
 /**

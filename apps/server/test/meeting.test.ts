@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@reconnotes/core'
+import { WORKSPACE_DOC, createNote, getContent, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { dueDateIn } from '../src/timeRange'
@@ -47,8 +47,8 @@ beforeAll(async () => {
     res.end(JSON.stringify({ message: { role: 'assistant', content }, done_reason: 'stop', eval_count: 5 }))
   })
   await new Promise<void>((r) => llm.listen(0, '127.0.0.1', () => r()))
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-meeting-'))
-  app = createApp(loadConfig({ RECON_TOKEN: TOKEN, RECON_DATA_DIR: dir }), { backups: false })
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-meeting-'))
+  app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir }), { backups: false })
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   app.ai.agents.save({ name: 'Local', kind: 'ollama', baseUrl: `http://127.0.0.1:${(llm.address() as AddressInfo).port}`, model: 'qwen2.5:7b', vision: false })
@@ -330,7 +330,7 @@ describe('a long meeting, heard by the server', () => {
       // the recording is searchable by Whisper's reading
       expect(app.store.getAttachment('meetingaudio0001')?.text).toContain('Topic 250')
       // and the note knows who transcribed it (shown under the recording)
-      const { getTranscripts } = await import('@reconnotes/core')
+      const { getTranscripts } = await import('@nodaro/core')
       await new Promise((r) => setTimeout(r, 50))
       expect(getTranscripts(app.sync.getDoc(noteDocName('notemeeting00002'))!).get('by:att:meetingaudio0001')).toBe('Whisper')
 
@@ -393,7 +393,7 @@ describe('Transcribe on a recording', () => {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ text: 'We need to figure out plans for tomorrow.', words }))
     })
     await new Promise<void>((r) => whisper.listen(0, '127.0.0.1', () => r()))
-    const { getTranscripts } = await import('@reconnotes/core')
+    const { getTranscripts } = await import('@nodaro/core')
     const { APPLE_SPEECH } = await import('../src/attachments')
     const api = (m: string, p: string, b?: unknown) =>
       fetch(base + p, { method: m, headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) }).then((r) => r.json())
@@ -421,7 +421,7 @@ describe('Transcribe on a recording', () => {
       // with each word's time, to follow along as it plays
       expect(asked).toMatch(/name="response_format"\r\n\r\nverbose_json/)
       expect(asked).toMatch(/name="timestamp_granularities\[\]"\r\n\r\nword/)
-      const { parseWordTimes } = await import('@reconnotes/core')
+      const { parseWordTimes } = await import('@nodaro/core')
       const times = parseWordTimes(tr().get('timing:att:transcribeaudio01'))!
       expect(times.map((w) => w.word)).toEqual(['We', 'need', 'to', 'figure', 'out', 'plans', 'for', 'tomorrow.'])
       expect(times[7].start).toBeCloseTo(2.8)
@@ -603,7 +603,7 @@ describe('who said what', () => {
       expect(prompts[0]).toContain('The people at the meeting: Seth, Jesse, Charlie')
       // the turns are in the note, for every device to show
       await new Promise((r) => setTimeout(r, 50))
-      const { getTranscripts, parseSpeakers } = await import('@reconnotes/core')
+      const { getTranscripts, parseSpeakers } = await import('@nodaro/core')
       const tr = getTranscripts(app.sync.getDoc(noteDocName('notespeakers0001'))!)
       expect(parseSpeakers(tr.get('speakers:att:speakersaudio001'))?.length).toBe(3)
 
@@ -792,7 +792,7 @@ describe('a long meeting read by meaning (with an embedding model)', () => {
 
 describe('groups – a note’s top-level folder – don’t learn from each other', () => {
   it('voices named at work aren’t looked for in robotics; words fixed at work aren’t fixed there', async () => {
-    const { createFolder } = await import('@reconnotes/core')
+    const { createFolder } = await import('@nodaro/core')
     const { groupOfAttachment } = await import('../src/attachments')
     const { learnVoice, recogniseVoices, setRecordingVoices, knownVoices } = await import('../src/voices')
     let work = ''

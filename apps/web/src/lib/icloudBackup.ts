@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { listNotes } from '@reconnotes/core'
+import { listNotes } from '@nodaro/core'
 import { exportAllLocal } from './exportLocal'
 import { readZip, restoreExact, exactCopyIn } from './importLocal'
 import { settings } from './settings'
@@ -13,7 +13,7 @@ import { showActionToast, showToast } from './toast'
  *
  * In the iPhone/iPad app, with no server needed: once a day, while the app is open,
  * the "Export everything" zip (exportLocal.ts: Markdown plus an exact copy) is saved to
- * the app's iCloud Drive folder (Files › iCloud Drive › Reconnotes › Backups) by the
+ * the app's iCloud Drive folder (Files › iCloud Drive › Nodaro › Backups) by the
  * native ICloudBackup plugin (ios/App/App/SceneDelegate.swift). The newest KEEP stay.
  * On a new device signed in to the same Apple account, "Restore from iCloud" merges one
  * back in (importLocal.ts restoreExact: nothing is duplicated).
@@ -47,7 +47,7 @@ const DAY = 24 * 60 * 60 * 1000
 const DUE_AFTER = DAY - 2 * 60 * 60 * 1000
 /** bytes per call to the plugin (sent as base64) */
 const CHUNK = 512 * 1024
-const LAST = 'reconnotes.icloudBackupAt'
+const LAST = 'nodaro.icloudBackupAt'
 
 export type IcloudState = {
   /** null: not known yet */
@@ -90,14 +90,14 @@ function base64(blob: Blob): Promise<string> {
 
 const nameFor = (d = new Date()) => {
   const p = (n: number) => String(n).padStart(2, '0')
-  return `Reconnotes ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.zip`
+  return `Nodaro ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.zip`
 }
 
 /** Save a backup to iCloud Drive now (today's replaces an earlier one from today). */
 export async function backupNow(): Promise<boolean> {
   if (icloud.get().busy) return false
   if (!(await checkIcloud())) {
-    set({ message: 'iCloud Drive isn’t available. Check you’re signed in to iCloud with iCloud Drive on for Reconnotes (Settings › your name › iCloud).' })
+    set({ message: 'iCloud Drive isn’t available. Check you’re signed in to iCloud with iCloud Drive on for Nodaro (Settings › your name › iCloud).' })
     return false
   }
   set({ busy: 'backup', message: 'Backing up to iCloud Drive…' })
@@ -131,7 +131,7 @@ export async function restoreFromIcloud(name: string): Promise<number> {
     if (!res.ok) throw new Error('Couldn’t open the downloaded backup')
     set({ message: 'Restoring…' })
     const entries = await readZip(await res.blob())
-    if (exactCopyIn(entries) === null) throw new Error('That isn’t a Reconnotes backup.')
+    if (exactCopyIn(entries) === null) throw new Error('That isn’t a Nodaro backup.')
     const ids = await restoreExact(entries)
     set({ busy: null, message: `Restored ${ids.length} note${ids.length === 1 ? '' : 's'} from ${name.replace(/\.zip$/, '')}.` })
     return ids.length
@@ -169,7 +169,7 @@ export function startIcloudBackup() {
   setInterval(() => void backupIfDue(), 60 * 60 * 1000)
 }
 
-const OFFERED = 'reconnotes.icloudRestoreOffered'
+const OFFERED = 'nodaro.icloudRestoreOffered'
 /** A new device (no notes, no server): if there are backups in iCloud, offer the newest, once. */
 async function offerRestore() {
   if (safeLocalGet<boolean>(OFFERED, false)) return
@@ -180,7 +180,7 @@ async function offerRestore() {
   const newest = (await listBackups())[0]
   if (!newest) return
   safeLocalSet(OFFERED, true)
-  showActionToast(`There’s a Reconnotes backup in iCloud Drive from ${new Date(newest.modified).toLocaleDateString()}`, 'Restore', () => {
+  showActionToast(`There’s a Nodaro backup in iCloud Drive from ${new Date(newest.modified).toLocaleDateString()}`, 'Restore', () => {
     void restoreFromIcloud(newest.name).then(
       (n) => {
         showToast(`Restored ${n} note${n === 1 ? '' : 's'} from iCloud`)

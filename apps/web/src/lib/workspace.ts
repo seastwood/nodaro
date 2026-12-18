@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as Y from 'yjs'
-import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, listFolders, readNote, type FolderData, type NoteData, type SortMode } from '@reconnotes/core'
+import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, listFolders, readNote, type FolderData, type NoteData, type SortMode } from '@nodaro/core'
 import { sync } from './sync'
 import { Store } from './store'
 

@@ -11,7 +11,7 @@ import { safeLocalGet, safeLocalSet } from '../lib/store'
  */
 
 export type ColumnVar = '--sidebar-w' | '--list-w'
-const KEY = 'reconnotes.columnWidths'
+const KEY = 'nodaro.columnWidths'
 const LIMITS: Record<ColumnVar, [number, number]> = { '--sidebar-w': [180, 480], '--list-w': [220, 720] }
 /** the note always keeps this much room */
 const NOTE_MIN = 380

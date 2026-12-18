@@ -7,10 +7,10 @@ The workspace puts a project's code, terminals and notes on one screen, on a com
 It works through the terminal on your server. On the plain Linux install (not Docker), run this on the server:
 
 ```bash
-sudo reconnotes-server terminal-setup yourname
+sudo nodaro-server terminal-setup yourname
 ```
 
-It makes the user if needed, installs the SSH server, tmux, git, `gh` and Claude Code, sets the terminal's password and restarts Reconnotes. It asks before each step. [[Terminal in the app]] explains every step.
+It makes the user if needed, installs the SSH server, tmux, git, `gh` and Claude Code, sets the terminal's password and restarts Nodaro. It asks before each step. [[Terminal in the app]] explains every step.
 
 Then open **Workspace** in the sidebar. Until everything is ready, it shows a checklist of what's done and what's left, with the command for each missing piece and a **Check again** button. After that, the checklist is in each project's menu (**⋯ › Setup checklist**). If you don't want the workspace, choose **Hide Workspace from the sidebar** on the checklist. *Settings › Sync › Terminal* brings it back.
 
@@ -47,8 +47,8 @@ Choose **New project…** at the top. Then give it:
 Making the project also:
 
 - adds a note called **"<project> – memory"**. Claude adds what it learned and decided to it, and reads it at the start of every session.
-- gives Claude a key of its own. The key sees only this project's notes folder, and Claude can work on that folder's to-dos and write notes in it. You can find it in Settings › AI apps as "Claude – <project>". The key is saved in `~/.config/reconnotes` on the server, never in the repository.
-- adds Reconnotes to Claude Code's tools, for this folder only.
+- gives Claude a key of its own. The key sees only this project's notes folder, and Claude can work on that folder's to-dos and write notes in it. You can find it in Settings › AI apps as "Claude – <project>". The key is saved in `~/.config/nodaro` on the server, never in the repository.
+- adds Nodaro to Claude Code's tools, for this folder only.
 - adds a start-up hook to `.claude/settings.local.json`, which git is told to ignore. It hands Claude its context as each session starts: your #ai-context notes, the project's memory, its Ready for AI to-dos and notes edited in the last day.
 
 If Claude Code wasn't installed yet, install it, then choose **⋯ › Connect Claude to its notes again**.
@@ -76,7 +76,7 @@ In the **Auto** tab, Claude can work on a project on its own, on the server (`cl
 
 Each automation has a prompt (by default: work on the Ready for AI to-dos) and a limit on what it may do without asking:
 
-- **Only your notes:** Reconnotes' tools.
+- **Only your notes:** Nodaro' tools.
 - **Notes, and edit the project's files:** no commands.
 - **Anything:** commands too, such as tests and git. Only use this for a project you trust it with.
 
@@ -106,4 +106,4 @@ One pane at a time: Files, Git, Notes and Tabs along the bottom. Terminal tabs h
 - **"The terminal isn't set up on the server"**: follow [[Terminal in the app]].
 - **"Locked"**: the unlock ran out or was locked. Enter the password again.
 - **Terminals don't keep running**: install tmux (above).
-- **Claude doesn't see the notes**: open the project's menu (**⋯**) and choose **Connect Claude to its notes again**. Then start a new Claude session; `/mcp` in Claude should list reconnotes.
+- **Claude doesn't see the notes**: open the project's menu (**⋯**) and choose **Connect Claude to its notes again**. Then start a new Claude session; `/mcp` in Claude should list nodaro.

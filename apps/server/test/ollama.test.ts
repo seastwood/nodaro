@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { getStrokes, getTranscripts, noteDocName } from '@reconnotes/core'
+import { getStrokes, getTranscripts, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { stripThinking } from '../src/ai'
@@ -28,14 +28,14 @@ beforeAll(async () => {
     res.end(JSON.stringify({ message: { role: 'assistant', content: '<think>reading strokes</think>\nBuy milk' } }))
   })
   await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', () => r()))
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reconnotes-ollama-'))
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-ollama-'))
   app = createApp(
     loadConfig({
-      RECON_TOKEN: TOKEN,
-      RECON_DATA_DIR: dir,
-      RECON_OLLAMA_URL: `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`,
-      RECON_OLLAMA_MODEL: 'HSR-DeepThink/strike-ocr:latest',
-      RECON_AUTO_HANDWRITING: 'false',
+      NODARO_TOKEN: TOKEN,
+      NODARO_DATA_DIR: dir,
+      NODARO_OLLAMA_URL: `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`,
+      NODARO_OLLAMA_MODEL: 'HSR-DeepThink/strike-ocr:latest',
+      NODARO_AUTO_HANDWRITING: 'false',
     }),
     { backups: false },
   )
@@ -50,7 +50,7 @@ afterAll(async () => {
 })
 
 describe('ollama backend', () => {
-  it('is imported from RECON_OLLAMA_URL on first start', async () => {
+  it('is imported from NODARO_OLLAMA_URL on first start', async () => {
     const h = await fetch(`${base}/api/health`).then((r) => r.json())
     expect(h.ai).toEqual({ handwriting: true, images: true, pdf: false, compile: true, audio: false })
   })

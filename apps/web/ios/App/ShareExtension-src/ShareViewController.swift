@@ -1,22 +1,22 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// "Share → Reconnotes": saves what was shared (links, text, photos, PDFs,
-/// recordings, files) into the App Group inbox and closes. Reconnotes turns
+/// "Share → Nodaro": saves what was shared (links, text, photos, PDFs,
+/// recordings, files) into the App Group inbox and closes. Nodaro turns
 /// it into a new note the next time it's opened – or adds it to the end of a
 /// note picked here (your pinned and recent notes, which the app keeps in
 /// ShareTargets.json).
 ///
-/// Needs the App Group `group.com.reconnotes.app` on both the app and this
+/// Needs the App Group `group.com.nodaro.app` on both the app and this
 /// extension (Signing & Capabilities › App Groups) – see the README.
 class ShareViewController: UIViewController {
-    private let appGroup = Bundle.main.object(forInfoDictionaryKey: "ReconAppGroup") as? String ?? "group.com.reconnotes.app"
+    private let appGroup = Bundle.main.object(forInfoDictionaryKey: "NodaroAppGroup") as? String ?? "group.com.nodaro.app"
     private let banner = UILabel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.black.withAlphaComponent(0.15)
-        banner.text = "Adding to Reconnotes…"
+        banner.text = "Adding to Nodaro…"
         banner.font = .preferredFont(forTextStyle: .headline)
         banner.textAlignment = .center
         banner.backgroundColor = .secondarySystemBackground
@@ -84,7 +84,7 @@ class ShareViewController: UIViewController {
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
         let head = UILabel()
-        head.text = "Add to Reconnotes"
+        head.text = "Add to Nodaro"
         head.font = .preferredFont(forTextStyle: .headline)
         head.textAlignment = .center
         head.heightAnchor.constraint(equalToConstant: 48).isActive = true
@@ -126,7 +126,7 @@ class ShareViewController: UIViewController {
 
     private func save(target: (id: String, title: String)?) async {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-            return finish("Turn on the App Group for Reconnotes in Xcode (see the README).", ok: false)
+            return finish("Turn on the App Group for Nodaro in Xcode (see the README).", ok: false)
         }
         let id = UUID().uuidString
         let dir = container.appendingPathComponent("ShareInbox/\(id)", isDirectory: true)
@@ -150,7 +150,7 @@ class ShareViewController: UIViewController {
         if let data = try? JSONSerialization.data(withJSONObject: share) {
             try? data.write(to: dir.appendingPathComponent("share.json"))
         }
-        finish(target.map { "Added to “\($0.title)” ✓" } ?? "Added to Reconnotes ✓", ok: true)
+        finish(target.map { "Added to “\($0.title)” ✓" } ?? "Added to Nodaro ✓", ok: true)
     }
 
     /// One shared thing: a file (photo, PDF, recording…), a link, or text.

@@ -26,9 +26,9 @@ export interface WsLayout {
   side: WsSide
 }
 
-const KEY = 'reconnotes.workspaceLayout'
+const KEY = 'nodaro.workspaceLayout'
 /** where "docked" was kept before the layout had more in it */
-const OLD_DOCKED = 'reconnotes.workspaceDocked'
+const OLD_DOCKED = 'nodaro.workspaceDocked'
 
 export function cleanWsLayout(v: unknown): WsLayout {
   const raw = v && typeof v === 'object' ? (v as Partial<WsLayout>) : {}
@@ -49,7 +49,7 @@ function initial(): WsLayout {
 }
 
 /** Big screens: was the workspace showing when the app was last left? It opens again (the first time too). */
-const SHOWN = 'reconnotes.workspaceShown'
+const SHOWN = 'nodaro.workspaceShown'
 export const wasWorkspaceShown = () => safeLocalGet<{ v: boolean }>(SHOWN, { v: true }).v
 export const rememberWorkspaceShown = (v: boolean) => safeLocalSet(SHOWN, { v })
 

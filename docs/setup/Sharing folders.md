@@ -32,10 +32,10 @@ Links made before pools keep working: each became a person with a pool of their 
 
 Shared links are served on a port of their own, **8790**, which serves shared folders and notes and nothing else. It has no app, no API and no sync, and it never accepts a device key. This is the port to make reachable for the people you share with. Your server's own port (`8787`, or HAProxy's `notes.yourdomain.com`) stays yours alone.
 
-- Change the port with `RECON_SHARE_PORT` (`0` turns it off; links then use the server's own port).
+- Change the port with `NODARO_SHARE_PORT` (`0` turns it off; links then use the server's own port).
 - If the server machine has its own firewall (e.g. `ufw`), allow the port: `sudo ufw allow 8790/tcp`.
 
-Links start with the address you set in the folder's Share dialog (**Change**, under the links), or `RECON_SHARE_URL`. Otherwise they use this server's address on port 8790. Every address that reaches the share port works with the same link: only the start differs. So someone can use `http://192.168.1.20:8790/s/…` at your place and `https://notes-sydney.yourdomain.com/s/…` away from it.
+Links start with the address you set in the folder's Share dialog (**Change**, under the links), or `NODARO_SHARE_URL`. Otherwise they use this server's address on port 8790. Every address that reaches the share port works with the same link: only the start differs. So someone can use `http://192.168.1.20:8790/s/…` at your place and `https://notes-sydney.yourdomain.com/s/…` away from it.
 
 Pick one or more of the ways below.
 
@@ -61,12 +61,12 @@ For someone without WireGuard: `https://notes-sydney.yourdomain.com`, with a rea
 
 1. **DNS**: at Cloudflare, an `A` record `notes-sydney` → your WAN address. Either proxied (orange cloud) or DNS only works.
 2. **Certificate**: the `*.yourdomain.com` certificate covers it.
-3. **HAProxy › Backend** `reconnotes-share`: server `<server address>`, port **`8790`**. Never `8787`.
+3. **HAProxy › Backend** `nodaro-share`: server `<server address>`, port **`8790`**. Never `8787`.
     - Advanced, *Backend pass thru*: `http-request set-header X-Forwarded-Proto https`. The passcode cookie is then marked secure.
 4. **HAProxy › Frontend** on the **WAN** address, port `443`, SSL offloading, the wildcard certificate:
-    - ACL: *Host matches* `notes-sydney.yourdomain.com` → backend `reconnotes-share`.
+    - ACL: *Host matches* `notes-sydney.yourdomain.com` → backend `nodaro-share`.
     - Extra safety, in *Advanced pass thru*: `http-request deny unless { path_beg /s/ } || { path /robots.txt }`.
-    - Use a **separate** frontend from your private one (which listens on LAN and WireGuard only). Never point the WAN frontend at the `reconnotes` backend.
+    - Use a **separate** frontend from your private one (which listens on LAN and WireGuard only). Never point the WAN frontend at the `nodaro` backend.
 5. **Firewall › Rules › WAN**: pass TCP `443` to *This firewall*. No port forward is needed: HAProxy runs on pfSense.
 6. In a folder's Share dialog, **Change** the address to `https://notes-sydney.yourdomain.com`.
 
@@ -82,5 +82,5 @@ curl -I http://<server address>:8790/api/health   # 404: nothing but shares here
 | "This isn't shared any more" | The link was stopped, the folder was deleted or given a password, or the note was moved out. |
 | Asks for the passcode again | The passcode was changed, or the browser cleared its cookies (or it's a private window). |
 | "Too many wrong tries" | 6 wrong passcodes from one address pause it for 15 minutes; 30 on the link from anywhere, for an hour. |
-| Connection refused on 8790 | The log line "share links on …" is missing (port in use? set `RECON_SHARE_PORT`), or a firewall blocks it. |
-| Links start with the wrong address | Set it in a folder's Share dialog (**Change**), or `RECON_SHARE_URL`. |
+| Connection refused on 8790 | The log line "share links on …" is missing (port in use? set `NODARO_SHARE_PORT`), or a firewall blocks it. |
+| Links start with the wrong address | Set it in a folder's Share dialog (**Change**), or `NODARO_SHARE_URL`. |

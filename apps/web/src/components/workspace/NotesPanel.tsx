@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import * as Y from 'yjs'
 import { Bot, Brain, FileText, ListTodo, Plus, Sparkles } from 'lucide-react'
-import { createNote, getContent, noteDocName, updateNote, type FolderData } from '@reconnotes/core'
+import { createNote, getContent, noteDocName, updateNote, type FolderData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../../lib/workspace'
 import { sync } from '../../lib/sync'
 import type { Project } from '../../lib/workspaceApi'
@@ -52,9 +52,9 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
   const memory = notes.find((n) => n.id === project.memoryNoteId)
   const context = notes.filter((n) => n.tags.includes('ai-context'))
   const rest = notes.filter((n) => n !== memory && !context.includes(n))
-  const where = folder ? `the Reconnotes folder “${folder.name}”` : 'Reconnotes'
+  const where = folder ? `the Nodaro folder “${folder.name}”` : 'Nodaro'
 
-  const ask = (n: { id: string; title: string }) => onSendToClaude(`Read the Reconnotes note “${n.title || 'Untitled'}” (id: ${n.id}) with read_note, then `)
+  const ask = (n: { id: string; title: string }) => onSendToClaude(`Read the Nodaro note “${n.title || 'Untitled'}” (id: ${n.id}) with read_note, then `)
 
   const row = (n: (typeof notes)[number], icon: React.ReactNode) => (
     <li key={n.id}>

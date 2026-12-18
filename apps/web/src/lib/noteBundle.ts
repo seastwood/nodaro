@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getStrokes, noteDocName, noteToMarkdown } from '@reconnotes/core'
+import { getContent, getStrokes, noteDocName, noteToMarkdown } from '@nodaro/core'
 import { attachmentBlob } from './attachments'
 import { inkSvg } from './printNote'
 import { saveBlob } from './files'
