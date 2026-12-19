@@ -6,6 +6,10 @@ Basic note view
 Working on a project with MCP
 <img width="2940" height="1846" alt="image" src="https://github.com/user-attachments/assets/42031062-280c-482f-8de9-fb657f649051" />
 
+Another View
+<img width="1470" height="923" alt="image" src="https://github.com/user-attachments/assets/6171a642-ec90-420f-831f-108d1087a18c" />
+
+
 Offline-first notes for **iPhone, iPad and the web**, with **Apple Pencil** drawing, a
 **self-hosted Linux server** for sync and backups, and AI that can run entirely on your own
 hardware (Ollama, Whisper, Tesseract) – or Claude, if you'd like. It reads handwriting, photos of
