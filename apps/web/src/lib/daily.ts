@@ -17,12 +17,18 @@ function dailyTemplate(): string | null {
 }
 
 /** Today's daily note's id (made now if there isn't one yet). */
-export async function openToday(now = new Date()): Promise<string> {
-  const { id, created } = ensureDailyNote(workspaceDoc, isoDate(now))
+export function openToday(now = new Date()): Promise<string> {
+  return openDay(isoDate(now))
+}
+
+/** The daily note for a day ("YYYY-MM-DD"), any day – past or future – made now if there isn't one yet. */
+export async function openDay(date: string): Promise<string> {
+  const { id, created } = ensureDailyNote(workspaceDoc, date)
   if (!created) return id
   const template = dailyTemplate()
   if (template) {
-    await copyContent(template, id, true)
+    const [y, m, d] = date.split('-').map(Number)
+    await copyContent(template, id, true, new Date(y, m - 1, d))
     return id
   }
   const { handle, close } = sync.open(noteDocName(id))

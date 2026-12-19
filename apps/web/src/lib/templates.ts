@@ -21,26 +21,27 @@ async function loadNoteDoc(noteId: string) {
 }
 
 /** Copy one note's content into another (empty) note. */
-export async function copyContent(fromId: string, toId: string, fill: boolean) {
+export async function copyContent(fromId: string, toId: string, fill: boolean, day?: Date) {
   const from = await loadNoteDoc(fromId)
   const to = sync.open(noteDocName(toId))
   try {
     await to.handle.loaded
     Y.applyUpdate(to.handle.doc, Y.encodeStateAsUpdate(from.handle.doc))
-    if (fill) fillPlaceholders(to.handle.doc)
+    if (fill) fillPlaceholders(to.handle.doc, day)
   } finally {
     from.close()
     to.close()
   }
 }
 
-/** {{date}}, {{time}} and {{weekday}} → today's values. */
-export function fillPlaceholders(doc: Y.Doc) {
+/** {{date}}, {{time}} and {{weekday}} → today's values (or `day`'s date and weekday, for another day's daily note). */
+export function fillPlaceholders(doc: Y.Doc, day?: Date) {
   const now = new Date()
+  const when = day ?? now
   const values: Record<string, string> = {
-    date: now.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }),
+    date: when.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }),
     time: now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
-    weekday: now.toLocaleDateString(undefined, { weekday: 'long' }),
+    weekday: when.toLocaleDateString(undefined, { weekday: 'long' }),
   }
   const walk = (node: Y.XmlFragment | Y.XmlElement | Y.XmlText) => {
     if (node instanceof Y.XmlText) {

@@ -179,7 +179,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             : view.kind === 'templates'
               ? 'Templates'
               : view.kind === 'due'
-                ? 'Due'
+                ? 'Calendar'
               : view.kind === 'tasks'
                 ? 'Tasks'
               : (folder?.name ?? 'Folder')

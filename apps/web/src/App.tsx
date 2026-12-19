@@ -654,7 +654,7 @@ export function App() {
         keywords: 'ready for ai queued running waiting question agents automations start now',
         run: () => (safeLocalSet('nodaro.tasksState', 'ai'), a().showView({ kind: 'tasks' }), window.dispatchEvent(new Event('nodaro:ai-queue'))),
       },
-      { id: 'due', label: 'Due items', section: G, keywords: 'reminders deadlines calendar', run: () => a().showView({ kind: 'due' }) },
+      { id: 'due', label: 'Calendar', section: G, keywords: 'due items reminders deadlines calendar month week days daily notes', run: () => a().showView({ kind: 'due' }) },
       { id: 'templates', label: 'Templates', section: G, run: () => a().showView({ kind: 'templates' }) },
       { id: 'trash', label: 'Recently Deleted', section: G, keywords: 'trash bin', run: () => a().showView({ kind: 'trash' }) },
       { id: 'tips', label: 'Show the tips again', section: 'App', keywords: 'help tour welcome how', run: () => setTourOpen(true) },

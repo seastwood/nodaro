@@ -165,3 +165,56 @@ a.button {
   bottom: 72px;
 }
 
+
+/* Calendar: today's note, and any day's note */
+.day-note-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--accent-text);
+  padding: 6px 4px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.due-mode > .day-note-btn {
+  width: 100%;
+  margin-bottom: 8px;
+  font-weight: 600;
+  background: var(--fill);
+  padding: 8px 10px;
+}
+.cal-day-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.cal-day-label .day-note-btn {
+  font-weight: 500;
+  font-size: 13px;
+  margin-left: auto;
+  padding: 2px 4px;
+}
+.day-note-btn:hover {
+  background: var(--fill);
+}
+/* a day with a daily note: a small mark under its number */
+.cal-day.has-note .cal-num {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.week-day-note {
+  margin-left: auto;
+  color: var(--muted);
+  opacity: 0.6;
+}
+.week-day-note.has {
+  color: var(--accent-text);
+  opacity: 1;
+}

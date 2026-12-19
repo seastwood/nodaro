@@ -36,7 +36,6 @@ import {
   Pin,
   Bot,
   ListTodo,
-  CalendarCheck,
 } from 'lucide-react'
 import {
   buildTree,
@@ -49,7 +48,6 @@ import {
   type TreeNode,
   daysUntil,
   effectiveFolderId,
-  isoDate,
 } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
@@ -60,7 +58,6 @@ import { busyNotes, type ProjectWork, useJobs, useProjectWork, useRunningAutomat
 import { isSyncConfigured } from '../lib/settings'
 import { openWorkspace, watchAutomation } from '../lib/terminal'
 import { useFeature } from '../lib/features'
-import { openToday } from '../lib/daily'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useWaitingOnYou } from '../lib/aiQueue'
 import { SHOW_AI_QUEUE } from './TasksList'
@@ -671,27 +668,22 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
           <Inbox size={16} /> <span className="folder-name">All Notes</span>
           <span className="count">{liveCount}</span>
         </div>
-        {dailyOn && (
-          <div
-            className={`folder-row special${activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily === isoDate(new Date()) ? ' active' : ''}`}
-            onClick={() => void openToday().then((id) => onOpenResult(id, ''))}
-            title="Today’s daily note, with what’s due today at its top"
-          >
-            <CalendarCheck size={16} /> <span className="folder-name">Today</span>
-          </div>
-        )}
+        <div
+          className={`folder-row special${view.kind === 'due' || (dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily) ? ' active' : ''}`}
+          onClick={() => onView({ kind: 'due' })}
+          title={dailyOn ? 'Every day: what’s due, and each day’s note – today’s at the top' : 'Every day and what’s due on it'}
+        >
+          <CalendarDays size={16} /> <span className="folder-name">Calendar</span>
+          {dueOpen.length > 0 && (
+            <span className={`count${dueNow ? ' due-now' : ''}`} title={dueNow ? `${dueNow} due today or overdue` : undefined}>
+              {dueNow || dueOpen.length}
+            </span>
+          )}
+        </div>
         {(unfiledCount > 0 || view.kind === 'unfiled') && (
           <div className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
             <FolderMinus size={16} /> <span className="folder-name">Not in a folder</span>
             <span className="count">{unfiledCount}</span>
-          </div>
-        )}
-        {dueOpen.length > 0 && (
-          <div className={`folder-row special${view.kind === 'due' ? ' active' : ''}`} onClick={() => onView({ kind: 'due' })}>
-            <CalendarDays size={16} /> <span className="folder-name">Due</span>
-            <span className={`count${dueNow ? ' due-now' : ''}`} title={dueNow ? `${dueNow} due today or overdue` : undefined}>
-              {dueNow || dueOpen.length}
-            </span>
           </div>
         )}
         {isSyncConfigured() && (

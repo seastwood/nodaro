@@ -2,7 +2,7 @@ import { Suspense, lazy, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { createPortal } from 'react-dom'
 import * as Y from 'yjs'
 import { findTextFor } from '../lib/findText'
-import { AlarmClock, CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat as RepeatIcon } from 'lucide-react'
+import { AlarmClock, CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, NotebookPen, Plus, Repeat as RepeatIcon } from 'lucide-react'
 import { Popover } from './Popover'
 import { isoDate, occurrences, REPEAT_LABELS, type Repeat } from '@nodaro/core'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
@@ -11,6 +11,8 @@ import { addDueItem, completeDue, createNote, daysUntil, formatDue, formatTime, 
 import { showToast } from '../lib/toast'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
+import { useFeature } from '../lib/features'
+import { openDay } from '../lib/daily'
 
 // the calendar-subscription box shares its code with Settings › Calendar, loaded when shown
 const SubscribeCalendar = lazy(() => import('./CalendarDigestSection').then((m) => ({ default: m.SubscribeCalendar })))
@@ -46,7 +48,31 @@ async function complete(noteId: string, dueId: string) {
   }
 }
 
-/** Open items with a due date, across every note, soonest first. */
+/** The days that have a daily note (date → note id). */
+function useDayNotes(): Map<string, string> {
+  const ws = useWorkspace()
+  return useMemo(() => {
+    const m = new Map<string, string>()
+    for (const n of ws.notes) if (n.daily && !n.trashedAt && !m.has(n.daily)) m.set(n.daily, n.id)
+    return m
+  }, [ws.notes])
+}
+
+/** Open (or start) a day's daily note: "Today's note", "Note for Fri, Dec 18". */
+function DayNoteButton({ date, has, onOpen }: { date: string; has: boolean; onOpen: (noteId: string) => void }) {
+  const today = date === isoDate(new Date())
+  return (
+    <button className={`day-note-btn${has ? ' has' : ''}`} onClick={() => void openDay(date).then((id) => onOpen(id))} title={has ? 'Open this day’s note' : 'Start a note for this day'}>
+      {today ? <CalendarCheck size={16} /> : <NotebookPen size={16} />}
+      {today ? 'Today’s note' : `${has ? 'Note for' : 'Start a note for'} ${formatDue(date)}`}
+    </button>
+  )
+}
+
+/**
+ * The Calendar: every day – a list, a week or a month of what's due, and (with Daily notes on)
+ * today's note at the top and any day's note from the week or month.
+ */
 export function DueList({ activeNoteId, onOpen }: { activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
   const ws = useWorkspace()
   const rows: Row[] = useMemo(
@@ -57,13 +83,16 @@ export function DueList({ activeNoteId, onOpen }: { activeNoteId: string | null;
         .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99')),
     [ws.notes],
   )
-  const [mode, setModeState] = useState<'list' | 'week' | 'calendar'>(() => safeLocalGet('nodaro.dueMode', 'list'))
+  const dailyOn = useFeature('daily')
+  const dayNotes = useDayNotes()
+  const [mode, setModeState] = useState<'list' | 'week' | 'calendar'>(() => safeLocalGet('nodaro.dueMode', 'calendar'))
   const setMode = (m: 'list' | 'week' | 'calendar') => {
     setModeState(m)
     safeLocalSet('nodaro.dueMode', m)
   }
   const switcher = (
     <li className="due-mode">
+      {dailyOn && <DayNoteButton date={isoDate(new Date())} has={dayNotes.has(isoDate(new Date()))} onOpen={(id) => onOpen(id)} />}
       <div className="segmented" role="tablist">
         <button className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')} role="tab" aria-selected={mode === 'list'}>
           List
@@ -77,8 +106,8 @@ export function DueList({ activeNoteId, onOpen }: { activeNoteId: string | null;
       </div>
     </li>
   )
-  if (mode === 'calendar') return <>{switcher}<DueCalendar rows={rows} activeNoteId={activeNoteId} onOpen={onOpen} /></>
-  if (mode === 'week') return <>{switcher}<DueWeek rows={rows} activeNoteId={activeNoteId} onOpen={onOpen} /></>
+  if (mode === 'calendar') return <>{switcher}<DueCalendar rows={rows} activeNoteId={activeNoteId} onOpen={onOpen} dayNotes={dailyOn ? dayNotes : null} /></>
+  if (mode === 'week') return <>{switcher}<DueWeek rows={rows} activeNoteId={activeNoteId} onOpen={onOpen} dayNotes={dailyOn ? dayNotes : null} /></>
   return <DueGroups rows={rows} switcher={switcher} activeNoteId={activeNoteId} onOpen={onOpen} />
 }
 
@@ -226,7 +255,7 @@ function DueGroups({ rows, switcher, activeNoteId, onOpen }: { rows: Row[]; swit
  * A week at a time: each day with what's due (repeating items on each day they come up). Drag an
  * item to another day to move it; tick it done; snooze it. Side by side on a wide screen.
  */
-function DueWeek({ rows, activeNoteId, onOpen }: { rows: Row[]; activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
+function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void; dayNotes: Map<string, string> | null }) {
   const today = isoDate(new Date())
   const [start, setStart] = useState(() => {
     const d = new Date()
@@ -314,6 +343,16 @@ function DueWeek({ rows, activeNoteId, onOpen }: { rows: Row[]; activeNoteId: st
               <div className="week-day-head">
                 <span className="week-wd">{dt.toLocaleDateString(undefined, { weekday: 'short' })}</span>
                 <span className="week-num">{dt.getDate()}</span>
+                {dayNotes && (
+                  <button
+                    className={`icon week-day-note${dayNotes.has(d) ? ' has' : ''}`}
+                    onClick={() => void openDay(d).then((id) => onOpen(id))}
+                    aria-label={dayNotes.has(d) ? `Open the note for ${formatDue(d)}` : `Start a note for ${formatDue(d)}`}
+                    title={dayNotes.has(d) ? 'Open this day’s note' : 'Start a note for this day'}
+                  >
+                    <NotebookPen size={14} />
+                  </button>
+                )}
               </div>
               <ul>{here.map((r) => item(r, d))}</ul>
               {!here.length && <div className="week-empty">{roomy ? '' : 'Nothing due'}</div>}
@@ -477,7 +516,7 @@ function useDayDrag(onDrop: (r: Row, date: string) => void) {
  * wide screen as the items themselves. Drag an item to another day to move it (or pick its date);
  * tick it done; add a to-do to the day you picked.
  */
-function DueCalendar({ rows, activeNoteId, onOpen }: { rows: Row[]; activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
+function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void; dayNotes: Map<string, string> | null }) {
   const today = isoDate(new Date())
   const [month, setMonth] = useState(() => {
     const d = new Date()
@@ -549,10 +588,10 @@ function DueCalendar({ rows, activeNoteId, onOpen }: { rows: Row[]; activeNoteId
               role="button"
               tabIndex={0}
               data-date={d}
-              className={`cal-day${d === today ? ' today' : ''}${d === picked ? ' picked' : ''}${d < today && here.length ? ' overdue' : ''}${drag.over === d ? ' drop-over' : ''}`}
+              className={`cal-day${d === today ? ' today' : ''}${d === picked ? ' picked' : ''}${d < today && here.length ? ' overdue' : ''}${drag.over === d ? ' drop-over' : ''}${dayNotes?.has(d) ? ' has-note' : ''}`}
               onClick={() => setPicked(d)}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setPicked(d)}
-              aria-label={`${d}${here.length ? `, ${here.length} due` : ''}`}
+              aria-label={`${d}${here.length ? `, ${here.length} due` : ''}${dayNotes?.has(d) ? ', has a note' : ''}`}
             >
               <span className="cal-num">{Number(d.slice(8))}</span>
               {roomy ? (
@@ -577,7 +616,10 @@ function DueCalendar({ rows, activeNoteId, onOpen }: { rows: Row[]; activeNoteId
           )
         })}
       </div>
-      <div className="cal-day-label">{formatDue(picked)}</div>
+      <div className="cal-day-label">
+        {formatDue(picked)}
+        {dayNotes && picked !== today && <DayNoteButton date={picked} has={dayNotes.has(picked)} onOpen={(id) => onOpen(id)} />}
+      </div>
       <ul>
         {items.map((r) => (
           <li
