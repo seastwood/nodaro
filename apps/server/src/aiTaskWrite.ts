@@ -111,7 +111,7 @@ export const overflows = (md: string) => md.trim().length > MAX_CHARS || flatLin
  * several lists) once lost everything after its 8th line, the very questions the user had to answer,
  * and the link to its result note with them. Now it says where it was cut, and the link always stays.
  */
-export function resultBlocks(md: string, link?: { id: string; title: string }, itemFor?: MdCtx['itemFor']): Y.XmlElement[] {
+export function resultBlocks(md: string, link?: { id: string; title: string }, itemFor?: MdCtx['itemFor'], noteFor?: MdCtx['noteFor']): Y.XmlElement[] {
   const all = flatLines(md.trim()).split('\n\n')
   let lines = all.slice(0, MAX_LINES)
   let cut = lines.length < all.length
@@ -123,7 +123,7 @@ export function resultBlocks(md: string, link?: { id: string; title: string }, i
   })
   if (cut) lines.push(link ? `… (cut off here: all of it is in the result note)` : '… (cut off here)')
   if (link) lines[lines.length - 1] += ` → [[${link.title}]]`
-  return markdownToNodes(lines.join('\n\n'), { attach: () => null, noteFor: (t) => (link && t === link.title ? link.id : null), ...(itemFor ? { itemFor } : {}) }).filter(
+  return markdownToNodes(lines.join('\n\n'), { attach: () => null, noteFor: (t) => (link && t === link.title ? link.id : (noteFor?.(t) ?? null)), ...(itemFor ? { itemFor } : {}) }).filter(
     (b) => b.nodeName === 'paragraph',
   )
 }
@@ -177,8 +177,10 @@ export async function writeOutcome(
     guard: (t: AiTask) => void
     /** [[noteId:aiId]] links to one to-do: where it is (only among the notes the AI may read) */
     itemFor?: MdCtx['itemFor']
+    /** [[Note title]] links in what it wrote: the note with that title (only among the notes the AI may read) */
+    noteFor?: MdCtx['noteFor']
   },
-): Promise<{ item: string; link?: { id: string; title: string }; asked: boolean; needs: string | null }> {
+): Promise<{ item: string; link?: { id: string; title: string }; asked: boolean; needs: string | null; left: string[] }> {
   const item = await changeTask(
     ctx,
     note.id,
@@ -190,6 +192,8 @@ export async function writeOutcome(
     `Before ${o.by} wrote in it`,
   )
   let link: { id: string; title: string } | undefined
+  // the data: pictures in `details` that weren't kept (cut off, too big…)
+  const left: string[] = []
   // too long to go whole under the item (a long question): the whole of it in a result note as well, so nothing is lost
   const details = (o.details || (overflows(o.words) ? o.words : '')) && notContext(o.details || o.words).trim()
   if (details) {
@@ -205,15 +209,17 @@ export async function writeOutcome(
     })
     // the folder's first: the results written before it go in with it
     if (made && results) await tidyResults(ctx, note.folderId ?? null, results)
+    const attach = inlineImageAttacher(ctx.store)
     await ctx.sync.change(noteDocName(id), (doc) => {
       const head = markdownToNodes(`# ${title}`, { attach: () => null, noteFor: () => null })
       const body = markdownToNodes(`${clipText(details, 200_000)}\n\n*Written by ${o.by} for* [[${note.title || 'Untitled'}]]`, {
-        attach: inlineImageAttacher(ctx.store),
-        noteFor: (t) => (t === (note.title || 'Untitled') ? note.id : null),
+        attach,
+        noteFor: (t) => (t === (note.title || 'Untitled') ? note.id : (o.noteFor?.(t) ?? null)),
         ...(o.itemFor ? { itemFor: o.itemFor } : {}),
       })
       getContent(doc).insert(0, [...head, ...body])
     })
+    left.push(...attach.left)
     await refreshMeta(ctx, id)
     link = { id, title }
   }
@@ -235,9 +241,9 @@ export async function writeOutcome(
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – nodaro"), so every answer says so
-    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link, o.itemFor))
+    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link, o.itemFor, o.noteFor))
     // its own line (and not only when the AI said it apart): what's over to you can't hide in a long summary
-    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(needs)}`, undefined, o.itemFor))
+    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(needs)}`, undefined, o.itemFor, o.noteFor))
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(
@@ -249,7 +255,7 @@ export async function writeOutcome(
     },
     note.id,
   )
-  return { item, link, asked, needs }
+  return { item, link, asked, needs, left }
 }
 
 /**

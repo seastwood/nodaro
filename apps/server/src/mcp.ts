@@ -40,7 +40,7 @@ import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
 import { findModel, readModel, type Models3d } from './models3d'
 import type { Store } from './store'
-import { clipText, inlineImageAttacher } from './inlineImages'
+import { clipText, inlineImageAttacher, leftPictures } from './inlineImages'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
 import { renderDrawingPng } from './ai'
@@ -859,7 +859,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             text: `Not ${status === 'done' ? 'completed' : status === 'dropped' ? 'dropped' : 'asked'} yet: the user wrote to you under this to-do while you worked.${newMessages(unread)}\n\nTake ${unread.length === 1 ? 'it' : 'them'} into account (do what ${unread.length === 1 ? 'it asks' : 'they ask'}, or say in your summary why not), then call ${name} again.`,
           },
         ]
-      const { link, asked, needs } = await writeOutcome(ctx, note, aiId, {
+      const { link, asked, needs, left } = await writeOutcome(ctx, note, aiId, {
         status,
         words,
         details,
@@ -867,6 +867,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         by: ctx.agentName?.(key.id, `${note.id}:${aiId}`) ?? key.name,
         key: key.id,
         itemFor: itemFinder(ctx.sync, v),
+        noteFor: titleFinder(v),
         // its own claim (or one that ran out, which nobody else took)
         guard: (t) => {
           if (!mine(t) && !(t.status === 'working' && t.stale && t.key === key.id)) throw new ToolError('You aren’t working on this task: claim it first.')
@@ -879,7 +880,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             asked && status !== 'question'
               ? `${status === 'done' ? 'Answered' : 'Dropped'} – your ${status === 'done' ? 'answer' : 'reason'} is under the item, and it’s back with the user to decide (not ticked).`
               : status === 'done'
-              ? `Done – the item is ticked, with your summary under it${link ? ` and a link to the result note “${link.title}” (id: ${link.id})` : ''}.${needs ? ` It’s flagged “For you”: ${needs}` : ''}${freed(ctx, v, `${note.id}:${aiId}`)}`
+              ? `Done – the item is ticked, with your summary under it${link ? ` and a link to the result note “${link.title}” (id: ${link.id})` : ''}.${needs ? ` It’s flagged “For you”: ${needs}` : ''}${link && left.length ? `${leftPictures(left)} (append_to_note to “${link.id}”)` : ''}${freed(ctx, v, `${note.id}:${aiId}`)}`
               : status === 'dropped'
                 ? 'Dropped – your reason is under the item.'
                 : 'Asked – your question is under the item, and the task waits for the user. Look again later with list_tasks.',
@@ -1140,28 +1141,46 @@ const itemFinder = (sync: SyncEngine, v: View) => (noteId: string, aiId: string)
     return Boolean(n && v.canRead(n))
   }, noteId)
 
-/** Markdown → blocks for a note; [[Title]] links to a note this app may read, [[noteId:aiId]] to one to-do in it. */
-function blocksFrom(v: View, md: string, store?: Store, sync?: SyncEngine): Y.XmlElement[] {
+/**
+ * [[Title]] → the note this app may read with that title. A title the AI shortened with "…" (as the brief
+ * shows long ones) finds the one note starting that way.
+ */
+function titleFinder(v: View): (t: string) => string | null {
   const byTitle = new Map<string, string>()
   for (const n of v.meta.values()) if (v.canRead(n) && n.title && !byTitle.has(n.title.toLowerCase())) byTitle.set(n.title.toLowerCase(), n.id)
+  return (t) => {
+    const k = t.trim().toLowerCase()
+    const exact = byTitle.get(k)
+    if (exact) return exact
+    const head = k.replace(/(…|\.\.\.)$/, '').trim()
+    if (head === k || head.length < 12) return null
+    const hits = [...byTitle].filter(([title]) => title.startsWith(head))
+    return hits.length === 1 ? hits[0][1] : null
+  }
+}
+
+/** Markdown → blocks for a note; [[Title]] links to a note this app may read, [[noteId:aiId]] to one to-do in it. */
+function blocksFrom(v: View, md: string, store?: Store, sync?: SyncEngine, left?: string[]): Y.XmlElement[] {
   // data: pictures become attachments shown in the note (only where a store is given: notes, not to-do lines)
-  return markdownToNodes(md, {
-    attach: store ? inlineImageAttacher(store) : () => null,
-    noteFor: (t) => byTitle.get(t.trim().toLowerCase()) ?? null,
+  const attach = store ? inlineImageAttacher(store) : null
+  const out = markdownToNodes(md, {
+    attach: attach ?? (() => null),
+    noteFor: titleFinder(v),
     ...(sync ? { itemFor: itemFinder(sync, v) } : {}),
   })
+  if (attach && left) left.push(...attach.left)
+  return out
 }
 
 /** The [[titles]] in some Markdown that no note this app may read has (they stay plain text). */
 function unlinked(v: View, md: string, sync?: SyncEngine): string[] {
-  const titles = new Set<string>()
-  for (const n of v.meta.values()) if (v.canRead(n) && n.title) titles.add(n.title.toLowerCase())
+  const find = titleFinder(v)
   const out = new Set<string>()
   for (const m of md.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) {
     const whole = m[1].trim()
     const ref = ITEM_REF.exec(whole)
     if (ref && sync && itemFinder(sync, v)(ref[1], ref[2])) continue
-    if (!titles.has(whole.toLowerCase()) && !titles.has(whole.replace(/#.*$/, '').trim().toLowerCase())) out.add(whole)
+    if (!find(whole) && !find(whole.replace(/#.*$/, '').trim())) out.add(whole)
   }
   return [...out]
 }
@@ -1235,6 +1254,7 @@ async function callModelTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
 async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, args: Json): Promise<Content[]> {
   if (!key.write) throw new ToolError('The user lets this app read only. They can allow it to write in Settings › AI agents › AI apps.')
   const md = clipText(String(args.markdown ?? ''), MAX_TEXT).trim()
+  const left: string[] = []
   if (name === 'create_note') {
     const title = String(args.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
     if (!title) throw new ToolError('Give the note a title.')
@@ -1247,10 +1267,10 @@ async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
     let id = ''
     await ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title, folderId })))
     await ctx.sync.change(noteDocName(id), (doc) => {
-      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, `${md}\n\n*Written by ${key.name}*`, ctx.store, ctx.sync)])
+      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, `${md}\n\n*Written by ${key.name}*`, ctx.store, ctx.sync, left)])
     })
     await refreshMeta(ctx, id, true)
-    return [{ type: 'text', text: `Made “${title}” (id: ${id}) in ${folderId ? `“${v.folders.get(folderId)?.path}”` : 'Notes (no folder)'}.` }]
+    return [{ type: 'text', text: `Made “${title}” (id: ${id}) in ${folderId ? `“${v.folders.get(folderId)?.path}”` : 'Notes (no folder)'}.${leftPictures(left)}` }]
   }
   if (name === 'move_note') {
     const n = findNote(v, args.note)
@@ -1275,10 +1295,10 @@ async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
   await ctx.sync.change(docName, (doc) => {
     const root = getContent(doc)
     const at = under ? sectionEnd(root, under) : -1
-    root.insert(at < 0 ? root.length : at, blocksFrom(v, md, ctx.store, ctx.sync))
+    root.insert(at < 0 ? root.length : at, blocksFrom(v, md, ctx.store, ctx.sync, left))
   })
   await refreshMeta(ctx, n.id, true)
-  return [{ type: 'text', text: `Added to “${n.title || 'Untitled'}”${under ? ` under “${under}”` : ''}. The note as it was is in its version history.` }]
+  return [{ type: 'text', text: `Added to “${n.title || 'Untitled'}”${under ? ` under “${under}”` : ''}. The note as it was is in its version history.${leftPictures(left)}` }]
 }
 
 async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): Promise<Content[]> {

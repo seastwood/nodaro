@@ -308,6 +308,17 @@ describe('tasks for AI', () => {
     await tool(other, 'ask_user', { task: 'notemcptasks0001:aitask0000002', question: 'For which version?' })
     expect(items().aitask0000002).toMatchObject({ aiStatus: 'question', aiBy: 'Home Ollama' })
     expect(items().aitask0000002.text).toContain('❓ <italic>Home Ollama:</italic> For which version?')
+    // [[titles]] in a question link to those notes, also one shortened with "…" (it was plain text before)
+    await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {
+      const walk = (el: Y.XmlElement | Y.XmlFragment) => {
+        for (const c of el.toArray()) if (c instanceof Y.XmlElement) (c.getAttribute('aiId') === 'aitask0000002' ? c.setAttribute('aiStatus', 'working') : walk(c))
+      }
+      walk(getContent(doc))
+    })
+    await tool(other, 'ask_user', { task: 'notemcptasks0001:aitask0000002', question: 'See [[Sprint list]] and [[Result: Fix the login…]], or [[No such note]].' })
+    const asked = String(items().aitask0000002.text)
+    expect(asked.match(/<notelink /g)).toHaveLength(2)
+    expect(asked).toContain('No such note')
     expect((await tool(other, 'claim_task', { task: 'notemcptasks0001:aitask0000002' })).isError).toBe(true)
     expect(text(await tool(other, 'list_tasks', { status: 'question' }))).toContain('Write release notes')
     // the user answers and makes it ready again (as the app does)
@@ -542,6 +553,18 @@ describe('context, richer claims, writing and what changed', () => {
     const got = await fetch(`${base}/api/attachments/${id}`, { headers: { authorization: `Bearer ${TOKEN}` } })
     expect(got.headers.get('content-type')).toBe('image/png')
     expect(Buffer.from(await got.arrayBuffer()).toString('base64')).toBe(png)
+    expect(text(r)).toContain('1 picture was left out (not a real PNG)')
+  })
+
+  it('leaves out a picture cut off before its end (it would show a grey band), and says so', async () => {
+    const png = fs.readFileSync(path.join(__dirname, '../../web/public/favicon-64.png'))
+    const before = getContent(app.sync.getDoc(noteDocName('notemcpplan00001'))!).toArray().filter((b) => (b as Y.XmlElement).nodeName === 'image').length
+    const cut = png.subarray(0, Math.floor(png.length * 0.6)).toString('base64')
+    const r = await tool(writer, 'append_to_note', { note: 'Release plan', markdown: `![Half](data:image/png;base64,${cut})` })
+    expect(r.isError).toBeFalsy()
+    expect(text(r)).toContain('cut off before its end')
+    const after = getContent(app.sync.getDoc(noteDocName('notemcpplan00001'))!).toArray().filter((b) => (b as Y.XmlElement).nodeName === 'image').length
+    expect(after).toBe(before)
   })
 
   it('says what changed since a time', async () => {
