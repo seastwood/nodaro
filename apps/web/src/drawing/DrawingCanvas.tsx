@@ -26,7 +26,8 @@ import {
 import { DRAW_ORIGIN } from '../editor/undo'
 import { inkUi, selectTool, toolState, useInkUi, useTools } from './toolState'
 import { inkClipboard } from './inkClipboard'
-import { settings } from '../lib/settings'
+import { settings, useSettings } from '../lib/settings'
+import { hideKeyboard } from '../lib/keyboard'
 import { WordHighlights } from '../editor/findHighlights'
 import { inRecording, playFrom, replay, strokeAt, useReplay } from '../lib/replay'
 
@@ -456,16 +457,48 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
 
   // While the Pencil is down, a palm anywhere on the page doesn't scroll it
-  // (the note would slide away under the pen).
+  // (the note would slide away under the pen), and a palm touching typed
+  // text doesn't put the cursor there – that opened the keyboard while
+  // writing. The palm usually lifts just after the pen, so taps stay blocked
+  // a little longer.
   const palmGuard = useRef((e: TouchEvent) => {
     if (e.cancelable) e.preventDefault()
   }).current
-  const penDown = () => document.addEventListener('touchmove', palmGuard, { passive: false })
+  const palmTapGuard = useRef((e: TouchEvent) => {
+    const stylus = Array.from(e.changedTouches).some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus')
+    // only on typed text: a finger tapping a toolbar button still works
+    const onText = (e.target as HTMLElement | null)?.closest?.('[contenteditable="true"], input, textarea')
+    if (!stylus && onText && e.cancelable) e.preventDefault()
+  }).current
+  const palmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dropPalmTapGuard = () => {
+    if (palmTimer.current) clearTimeout(palmTimer.current)
+    palmTimer.current = null
+    document.removeEventListener('touchstart', palmTapGuard, { capture: true })
+    document.removeEventListener('touchend', palmTapGuard, { capture: true })
+  }
+  const penDown = () => {
+    document.addEventListener('touchmove', palmGuard, { passive: false })
+    dropPalmTapGuard()
+    document.addEventListener('touchstart', palmTapGuard, { capture: true, passive: false })
+    document.addEventListener('touchend', palmTapGuard, { capture: true, passive: false })
+  }
   const penDone = () => {
+    const wasPen = activeType.current === 'pen'
     activeType.current = null
     document.removeEventListener('touchmove', palmGuard)
+    if (wasPen) {
+      if (palmTimer.current) clearTimeout(palmTimer.current)
+      palmTimer.current = setTimeout(dropPalmTapGuard, 600)
+    }
   }
-  useEffect(() => penDone, [])
+  useEffect(
+    () => () => {
+      penDone()
+      dropPalmTapGuard()
+    },
+    [],
+  )
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (replay.get().attachmentId) return // replaying: taps play, they don't write
@@ -485,6 +518,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     activePointer.current = e.pointerId
     activeType.current = e.pointerType
     if (e.pointerType === 'pen') penDown()
+    // writing or drawing by hand: the on-screen keyboard has no business being up
+    if (e.pointerType !== 'mouse') hideKeyboardWhileDrawing()
     inputRef.current!.setPointerCapture(e.pointerId)
     const { x, y } = toLocal(e)
     const t = toolState.get()
@@ -811,6 +846,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
 
   const replaying = useReplay((r) => Boolean(r.attachmentId))
+  const paper = useSettings((s) => s.drawingPaper ?? 'dots')
   const layer = { width: '100%', top: win.top, height: win.h, bottom: 'auto' }
   // fingers draw only in an open drawing (and only with "draw with finger"); otherwise they scroll
   const touchAction = settings.get().fingerDrawing && open ? 'none' : 'pan-y pinch-zoom'
@@ -821,8 +857,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     {editable && footer && !overlay && <div className="drawing-header">{footer}</div>}
     <div
       ref={wrapRef}
-      className={`drawing-canvas${overlay ? ' overlay' : ''}${overlay && open ? ' open' : ''}${replaying ? ' replay' : ''}`}
-      style={overlay ? undefined : { height: cssHeight || 200 }}
+      className={`drawing-canvas${overlay ? ' overlay' : ` paper-${paper}`}${open ? (overlay ? ' open' : ' paper-open') : ''}${replaying ? ' replay' : ''}`}
+      style={overlay ? undefined : ({ height: cssHeight || 200, '--paper-step': `${PAPER_STEP * (scale || 1)}px` } as React.CSSProperties)}
     >
       <canvas ref={baseRef} className="ink-layer" style={layer} />
       <canvas ref={liveRef} className="ink-layer" style={layer} />
@@ -854,6 +890,15 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     )}
     </>
   )
+}
+
+/** Spacing of the paper's dots, lines or squares, in drawing units: it scales with the ink, so writing stays on its lines on every screen. */
+const PAPER_STEP = 32
+
+/** Put the keyboard away if something typed has focus (a note's text, a field). */
+function hideKeyboardWhileDrawing() {
+  const el = document.activeElement as HTMLElement | null
+  if (el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) hideKeyboard()
 }
 
 /** A stroke that barely moved (under ~6 screen pixels across): a tap, not writing. */

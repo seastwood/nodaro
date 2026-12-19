@@ -15,8 +15,21 @@
 }
 .drawing-block.active {
   border-color: var(--line);
-  background-image: radial-gradient(circle, rgba(127, 127, 127, 0.22) 1px, transparent 1px);
-  background-size: 24px 24px;
+}
+/* the paper (Settings › Pencil): dots only while the drawing is open; lines and squares always, like a notebook */
+.drawing-canvas.paper-dots.paper-open {
+  background-image: radial-gradient(circle, var(--ink-guide) 1px, transparent 1px);
+  background-size: var(--paper-step) var(--paper-step);
+}
+.drawing-canvas.paper-lines {
+  background-image: linear-gradient(to bottom, transparent calc(var(--paper-step) - 1px), var(--ink-guide) calc(var(--paper-step) - 1px));
+  background-size: 100% var(--paper-step);
+}
+.drawing-canvas.paper-grid {
+  background-image:
+    linear-gradient(to bottom, transparent calc(var(--paper-step) - 1px), var(--ink-guide) calc(var(--paper-step) - 1px)),
+    linear-gradient(to right, transparent calc(var(--paper-step) - 1px), var(--ink-guide) calc(var(--paper-step) - 1px));
+  background-size: var(--paper-step) var(--paper-step);
 }
 .drawing-block.selected {
   border-color: var(--accent);

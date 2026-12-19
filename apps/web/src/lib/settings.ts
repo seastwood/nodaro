@@ -22,6 +22,8 @@ export function accentVars(color: string, dark: boolean): Record<string, string>
   }
 }
 
+export type DrawingPaper = 'dots' | 'lines' | 'grid' | 'none'
+
 export interface Settings {
   /** base URL of the self-hosted server, e.g. https://notes.example.com */
   serverUrl: string
@@ -47,6 +49,8 @@ export interface Settings {
   deviceSpeech: boolean
   /** a note's drawing toolbar at the bottom: hidden once Apple Pencil is used (its squeeze / double-tap opens the tools), or always shown */
   inkToolbar?: 'pencil-hidden' | 'always'
+  /** the background of a drawing: dots while it's open (the default), ruled lines, squares, or plain */
+  drawingPaper?: DrawingPaper
   /** hold the pen still at the end of a stroke to snap it to a clean shape */
   shapeSnap?: boolean
   /** ticking a checklist item moves it below the unticked ones (unticking moves it back up) */

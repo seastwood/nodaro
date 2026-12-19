@@ -28,6 +28,11 @@
 
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* a drawing's paper: its dots, ruled lines or squares (same in every theme) */
+  --ink-guide: rgba(127, 127, 127, 0.2);
+  /* their spacing (each drawing sets its own, scaled with its ink) */
+  --paper-step: 24px;
 }
 
 /* --- Light ---------------------------------------------------------------------------- */

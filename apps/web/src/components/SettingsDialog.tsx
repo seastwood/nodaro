@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { hideGuide, openGuide, openTips, useGuideHidden } from '../lib/guide'
 import { FolderCode, Laptop, Search, X } from 'lucide-react'
-import { DARK_THEMES, settings, useSettings, type DarkTheme, type PencilInTextMode, type Theme } from '../lib/settings'
+import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PencilInTextMode, type Theme } from '../lib/settings'
 
 const ACCENT_PRESETS = [
   { label: 'Ring gold', color: '#deba70' },
@@ -371,6 +371,15 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
             <label className="check">
               <input type="checkbox" checked={s.inkToolbar === 'always'} onChange={(e) => settings.set({ inkToolbar: e.target.checked ? 'always' : 'pencil-hidden' })} />
               Always show the drawing toolbar at the bottom. Otherwise it hides once you use Apple Pencil: squeeze or double-tap the Pencil, or tap Tools above the drawing, for pens, colours and sizes
+            </label>
+            <label>
+              Drawing background
+              <select value={s.drawingPaper ?? 'dots'} onChange={(e) => settings.set({ drawingPaper: e.target.value as DrawingPaper })}>
+                <option value="dots">Dots (while drawing)</option>
+                <option value="lines">Lines – for writing and journaling</option>
+                <option value="grid">Squares – for maths and sketches</option>
+                <option value="none">Plain</option>
+              </select>
             </label>
             <label className="check">
               <input type="checkbox" checked={s.shapeSnap !== false} onChange={(e) => settings.set({ shapeSnap: e.target.checked })} />
