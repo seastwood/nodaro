@@ -46,7 +46,8 @@ import type { Notifier } from './notify'
 import { renderDrawingPng } from './ai'
 import { fitForAi } from './images'
 import { TaskError, changeTask, flatLines, refreshMeta, writeOutcome } from './aiTaskWrite'
-import { markdownToNodes } from './importNotes'
+import { ITEM_REF, markdownToNodes } from './importNotes'
+import { findItem } from './itemLinks'
 import { snapshotNow } from './versions'
 import { updateLine, type UpdateCheck } from './updates'
 import { CONTEXT_TAG, allContext, contextFor, contextMarkdown } from './mcpContext'
@@ -381,7 +382,7 @@ const TASK_TOOLS = [
       type: 'object',
       properties: {
         task: TASK_REF,
-        summary: { type: 'string', description: 'One or two sentences: what was done.' },
+        summary: { type: 'string', description: 'One or two sentences: what was done. A to-do you filed or mention: write its id as [[noteId:itemId]], a link that opens it.' },
         needs_you: {
           type: 'string',
           description:
@@ -413,7 +414,7 @@ const TASK_TOOLS = [
     name: 'create_task',
     title: 'File a new to-do',
     description:
-      'Add a to-do to the user’s notes – for work you found that should be done but isn’t part of your task (a bug you noticed, a follow-up), or to split a task into steps. Link the notes it refers to (a result note, the note with the decision, a spec) by writing [[Note title]] in text or details: they become note links the user can tap, and the reply says which titles weren’t found. With found_while (your current task) it goes right after that one, linked to it; with under it becomes a step nested in that task; otherwise at the end of `note`. It is Ready for AI unless ready is false (then it’s a to-do for the user). Don’t file what you’ll do yourself now.',
+      'Add a to-do to the user’s notes – for work you found that should be done but isn’t part of your task (a bug you noticed, a follow-up), or to split a task into steps. Link the notes it refers to (a result note, the note with the decision, a spec) by writing [[Note title]] in text or details: they become note links the user can tap, and the reply says which titles weren’t found. [[noteId:itemId]] (a to-do’s id, as create_task or list_tasks give it) links that one to-do: the user taps it to go straight to it. With found_while (your current task) it goes right after that one, linked to it; with under it becomes a step nested in that task; otherwise at the end of `note`. It is Ready for AI unless ready is false (then it’s a to-do for the user). Don’t file what you’ll do yourself now.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -589,7 +590,7 @@ const WRITE_TOOLS = [
     name: 'create_note',
     title: 'Make a note',
     description:
-      'Make a new note from Markdown (headings, lists, "- [ ]" to-dos, tables, links; [[Note title]] links to a note), in a folder this app may see. It is marked as written by you. Use it for something the user asked to keep, not for a task’s result (complete_task makes that note).',
+      'Make a new note from Markdown (headings, lists, "- [ ]" to-dos, tables, links; [[Note title]] links to a note, [[noteId:itemId]] to one to-do), in a folder this app may see. It is marked as written by you. Use it for something the user asked to keep, not for a task’s result (complete_task makes that note).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -611,7 +612,7 @@ const WRITE_TOOLS = [
       type: 'object',
       properties: {
         note: { type: 'string', description: 'The note’s id or title.' },
-        markdown: { type: 'string', description: 'Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
+        markdown: { type: 'string', description: '[[Note title]] links a note, [[noteId:itemId]] one to-do. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
         under: { type: 'string', description: 'Optional: a heading in the note; the text goes at the end of that section.' },
       },
       required: ['note', 'markdown'],
@@ -825,7 +826,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             ``,
             `## When you're done`,
             ``,
-            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}", linking the notes it refers to with [[Note title]].`,
+            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}", linking the notes it refers to with [[Note title]]; mention a to-do in your summary as [[noteId:itemId]] so the user can tap through to it.`,
           ].filter((l, k, all) => l !== '' || all[k - 1] !== '').join('\n'),
         },
         ...pics.images,
@@ -865,6 +866,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         needs: needsYou || undefined,
         by: ctx.agentName?.(key.id, `${note.id}:${aiId}`) ?? key.name,
         key: key.id,
+        itemFor: itemFinder(ctx.sync, v),
         // its own claim (or one that ran out, which nobody else took)
         guard: (t) => {
           if (!mine(t) && !(t.status === 'working' && t.stale && t.key === key.id)) throw new ToolError('You aren’t working on this task: claim it first.')
@@ -910,7 +912,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         if (from) attrs[AI_ATTRS.from] = `${from.note.id}:${from.aiId}`
         for (const [k, val] of Object.entries(attrs)) item.setAttribute(k, val as unknown as string)
         // Markdown, so [[Note title]] becomes a note link; only paragraphs go under a to-do
-        const paras = (md: string) => (md ? blocksFrom(v, flatLines(md)).filter((b) => b.nodeName === 'paragraph') : [])
+        const paras = (md: string) => (md ? blocksFrom(v, flatLines(md), undefined, ctx.sync).filter((b) => b.nodeName === 'paragraph') : [])
         const plain = () => {
           const p = new Y.XmlElement('paragraph')
           p.insert(0, [new Y.XmlText(text)])
@@ -948,11 +950,11 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       })
       forgetNote(ctx.sync, note.id)
       await refreshMeta(ctx, note.id, true)
-      const missing = unlinked(v, `${text}\n${details}`)
+      const missing = unlinked(v, `${text}\n${details}`, ctx.sync)
       return [
         {
           type: 'text',
-          text: `${missing.length ? `No note found for ${missing.map((t) => `[[${t}]]`).join(', ')}, so ${missing.length === 1 ? 'it stays' : 'they stay'} plain text (use the exact title, as list_notes or search_notes give it). ` : ''}Filed ${ref} in “${note.title || 'Untitled'}”, ${placed}${ready ? ', Ready for AI' : ', as a to-do for the user'}${after.length ? `, after ${after.length === 1 ? 'one other to-do' : `${after.length} others`}` : ''}${priority ? `, ${priority} priority` : ''}.`,
+          text: `${missing.length ? `No note found for ${missing.map((t) => `[[${t}]]`).join(', ')}, so ${missing.length === 1 ? 'it stays' : 'they stay'} plain text (use the exact title, as list_notes or search_notes give it). ` : ''}Filed ${ref} in “${note.title || 'Untitled'}”, ${placed}${ready ? ', Ready for AI' : ', as a to-do for the user'}${after.length ? `, after ${after.length === 1 ? 'one other to-do' : `${after.length} others`}` : ''}${priority ? `, ${priority} priority` : ''}. To point the user to it (in your summary, say), write [[${ref}]]: it becomes a link that opens it.`,
         },
       ]
     }
@@ -1131,21 +1133,34 @@ function parseSince(x: unknown, now: number): number {
   return Math.min(t, now)
 }
 
-/** Markdown → blocks for a note; [[Title]] links to a note this app may read. */
-function blocksFrom(v: View, md: string, store?: Store): Y.XmlElement[] {
+/** [[noteId:aiId]] → that to-do, wherever it is now, among the notes this app may read (itemLinks.ts). */
+const itemFinder = (sync: SyncEngine, v: View) => (noteId: string, aiId: string) =>
+  findItem(sync, aiId, (id) => {
+    const n = v.meta.get(id)
+    return Boolean(n && v.canRead(n))
+  }, noteId)
+
+/** Markdown → blocks for a note; [[Title]] links to a note this app may read, [[noteId:aiId]] to one to-do in it. */
+function blocksFrom(v: View, md: string, store?: Store, sync?: SyncEngine): Y.XmlElement[] {
   const byTitle = new Map<string, string>()
   for (const n of v.meta.values()) if (v.canRead(n) && n.title && !byTitle.has(n.title.toLowerCase())) byTitle.set(n.title.toLowerCase(), n.id)
   // data: pictures become attachments shown in the note (only where a store is given: notes, not to-do lines)
-  return markdownToNodes(md, { attach: store ? inlineImageAttacher(store) : () => null, noteFor: (t) => byTitle.get(t.trim().toLowerCase()) ?? null })
+  return markdownToNodes(md, {
+    attach: store ? inlineImageAttacher(store) : () => null,
+    noteFor: (t) => byTitle.get(t.trim().toLowerCase()) ?? null,
+    ...(sync ? { itemFor: itemFinder(sync, v) } : {}),
+  })
 }
 
 /** The [[titles]] in some Markdown that no note this app may read has (they stay plain text). */
-function unlinked(v: View, md: string): string[] {
+function unlinked(v: View, md: string, sync?: SyncEngine): string[] {
   const titles = new Set<string>()
   for (const n of v.meta.values()) if (v.canRead(n) && n.title) titles.add(n.title.toLowerCase())
   const out = new Set<string>()
   for (const m of md.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) {
     const whole = m[1].trim()
+    const ref = ITEM_REF.exec(whole)
+    if (ref && sync && itemFinder(sync, v)(ref[1], ref[2])) continue
     if (!titles.has(whole.toLowerCase()) && !titles.has(whole.replace(/#.*$/, '').trim().toLowerCase())) out.add(whole)
   }
   return [...out]
@@ -1232,7 +1247,7 @@ async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
     let id = ''
     await ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title, folderId })))
     await ctx.sync.change(noteDocName(id), (doc) => {
-      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, `${md}\n\n*Written by ${key.name}*`, ctx.store)])
+      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, `${md}\n\n*Written by ${key.name}*`, ctx.store, ctx.sync)])
     })
     await refreshMeta(ctx, id, true)
     return [{ type: 'text', text: `Made “${title}” (id: ${id}) in ${folderId ? `“${v.folders.get(folderId)?.path}”` : 'Notes (no folder)'}.` }]
@@ -1260,7 +1275,7 @@ async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
   await ctx.sync.change(docName, (doc) => {
     const root = getContent(doc)
     const at = under ? sectionEnd(root, under) : -1
-    root.insert(at < 0 ? root.length : at, blocksFrom(v, md, ctx.store))
+    root.insert(at < 0 ? root.length : at, blocksFrom(v, md, ctx.store, ctx.sync))
   })
   await refreshMeta(ctx, n.id, true)
   return [{ type: 'text', text: `Added to “${n.title || 'Untitled'}”${under ? ` under “${under}”` : ''}. The note as it was is in its version history.` }]
@@ -1447,7 +1462,7 @@ async function instructions(ctx: Ctx, key: AgentKeyRow): Promise<string> {
     'Nodaro is the user’s notes app. Use these tools to find and read their notes: list_folders to see what is shared, list_notes and search_notes to find notes, read_note for a whole note with its pictures, recent_changes for what changed since you last looked. ' +
     'The user hands to-do items to AI by marking them “Ready for AI”; list_tasks shows them. ' +
     (key.tasks
-      ? 'To work on one: claim_task (it gives the task’s brief: the item, where it sits in its note, the to-dos it comes after and those waiting for it, the user’s context for its folder and related notes), do the work, then complete_task (or drop_task, or ask_user when you need the user); if the user must do something to finish or try it (run a command, test, decide), put that in complete_task’s needs_you so it’s flagged for them. Claim only what you will work on now; report progress with update_task on long tasks. A to-do can come after others: list_tasks offers it only once they’re finished. File work you find along the way with create_task (found_while: your task; link the notes it refers to with [[Note title]]) instead of doing it unasked; order tasks with link_tasks. '
+      ? 'To work on one: claim_task (it gives the task’s brief: the item, where it sits in its note, the to-dos it comes after and those waiting for it, the user’s context for its folder and related notes), do the work, then complete_task (or drop_task, or ask_user when you need the user); if the user must do something to finish or try it (run a command, test, decide), put that in complete_task’s needs_you so it’s flagged for them. Claim only what you will work on now; report progress with update_task on long tasks. A to-do can come after others: list_tasks offers it only once they’re finished. File work you find along the way with create_task (found_while: your task; link the notes it refers to with [[Note title]]; a to-do is linked as [[noteId:itemId]]) instead of doing it unasked; order tasks with link_tasks. '
       : 'This app can’t claim or finish tasks. ') +
     (key.write
       ? 'You may add to notes (append_to_note), make notes (create_note) and move notes between folders (move_note) when the user asks you to; each change to a note can be undone from its history. '

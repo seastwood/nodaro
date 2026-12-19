@@ -68,6 +68,7 @@ import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
 import { Tasks } from './tasks'
+import { findItem } from './itemLinks'
 import { aiQueue } from './aiQueue'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
@@ -1689,6 +1690,13 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       return { id: p.id, name: p.name, ...j, notes: j.notes.filter(allowed), next: j.next.filter((r) => allowed(r.split(':')[0])) }
     })
     json(res, 200, { items, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
+  })
+  // where a to-do is now (a link to it names the note it was in; it may have been moved or put away since)
+  route('GET', '/api/items/where', (_req, res, _p, url) => {
+    const aiId = url.searchParams.get('aiId') ?? ''
+    if (!/^[a-z0-9]{6,64}$/.test(aiId)) throw new HttpError(400, 'aiId is needed')
+    const found = findItem(sync, aiId, noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }))
+    json(res, 200, { noteId: found?.noteId ?? null })
   })
   // done what an AI to-do left for you (👉 For you): its flag goes; the line stays, as a record
   route('POST', '/api/ai-queue/handled', async (req, res, _p, url) => {

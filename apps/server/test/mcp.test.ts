@@ -740,6 +740,24 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(xml).toContain('[[No such note]]')
   })
 
+  it('links one to-do with [[noteId:itemId]], and the server says where a to-do is', async () => {
+    const r = text(await tool(worker, 'create_task', { text: `Then see [[${NOTE}:graphtidy0001]] and [[${NOTE}:nosuchitem01]]`, note: NOTE, ready: false }))
+    expect(r).toContain(`No note found for [[${NOTE}:nosuchitem01]]`)
+    expect(r).toMatch(/write \[\[\S+:\S+\]\]: it becomes a link/)
+    const lid = /Filed \S+:(\S+) /.exec(r)![1]
+    let item: Y.XmlElement | null = null
+    const walk = (el: Y.XmlElement | Y.XmlFragment) => {
+      for (const c of el.toArray()) if (c instanceof Y.XmlElement) (c.getAttribute('aiId') === lid ? (item = c) : walk(c))
+    }
+    walk(getContent(app.sync.getDoc(noteDocName(NOTE))!))
+    const xml = (item as unknown as Y.XmlElement).toString()
+    expect(xml).toMatch(/<notelink[^>]*item="graphtidy0001"/i)
+    expect(xml).toMatch(/<notelink[^>]*label="Tidy the readme"/i)
+    expect(xml).toContain(`[[${NOTE}:nosuchitem01]]`)
+    expect((await api('GET', '/api/items/where?aiId=graphtidy0001')).body).toEqual({ noteId: NOTE })
+    expect((await api('GET', '/api/items/where?aiId=nosuchitem01')).body).toEqual({ noteId: null })
+  })
+
   it('finishing a task says what it frees; the freed one can then be claimed', async () => {
     const done = text(await tool(worker, 'complete_task', { task: `${NOTE}:graphdesign01`, summary: 'Designed.' }))
     expect(done).toContain('That frees a to-do that waited for it')

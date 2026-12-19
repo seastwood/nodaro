@@ -627,7 +627,7 @@ export class Projects {
     const tasks = byPriority(found).map((f) => f.line)
     if (tasks.length || waiting)
       parts.push(
-        `## To-dos marked Ready for AI\n\n${tasks.slice(0, 30).join('\n') || '(none can start yet)'}${waiting ? `\n\n${waiting} more wait for other to-dos to be finished first (list_tasks with status "blocked").` : ''}\n\nThe user may ask you to work on these: claim_task first (it gives each one's brief). File work you find along the way with create_task, linking the notes it refers to with [[Note title]].`,
+        `## To-dos marked Ready for AI\n\n${tasks.slice(0, 30).join('\n') || '(none can start yet)'}${waiting ? `\n\n${waiting} more wait for other to-dos to be finished first (list_tasks with status "blocked").` : ''}\n\nThe user may ask you to work on these: claim_task first (it gives each one's brief). File work you find along the way with create_task, linking the notes it refers to with [[Note title]]. A to-do you file or mention links as [[noteId:itemId]] (its id): the user can tap it to go to it.`,
       )
     const day = Date.now() - 86_400_000
     const recent = [...v.meta.values()].filter((n) => v.canRead(n) && n.updatedAt >= day && n.id !== p.memoryNoteId).sort((a, b) => b.updatedAt - a.updatedAt)

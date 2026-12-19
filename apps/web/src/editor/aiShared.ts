@@ -15,6 +15,8 @@ export interface Waits {
   onYou: boolean;
   /** links to to-dos in other notes */
   elsewhere: number;
+  /** …as "noteId:aiId" */
+  elsewhereRefs: string[];
 }
 type Known = Map<string, { done: boolean; text: string; ai: boolean }>;
 
@@ -36,9 +38,9 @@ export function knownItems(doc: PMNode): Known {
 export const afterOf = (a: Record<string, unknown>) => parseAfter(a.aiAfter);
 
 export function waitsOf(a: Record<string, unknown>, known: Known): Waits {
-  const w: Waits = { open: [], openIds: [], onYou: true, elsewhere: 0 };
+  const w: Waits = { open: [], openIds: [], onYou: true, elsewhere: 0, elsewhereRefs: [] };
   for (const r of afterOf(a)) {
-    if (r.includes(":")) w.elsewhere++;
+    if (r.includes(":")) w.elsewhere++, w.elsewhereRefs.push(r);
     else {
       const k = known.get(r);
       // one that's gone doesn't hold it up
@@ -78,7 +80,7 @@ export function waitedOn(
   return out;
 }
 
-const NO_WAITS: Waits = { open: [], openIds: [], onYou: true, elsewhere: 0 };
+const NO_WAITS: Waits = { open: [], openIds: [], onYou: true, elsewhere: 0, elsewhereRefs: [] };
 
 export const label = (
   a: Record<string, unknown>,

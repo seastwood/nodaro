@@ -5,6 +5,9 @@ import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
 import { KindedTaskList as TaskList } from './checklistKind'
 import { AiPillMenu, AiTaskItem } from './aiTask'
+import { goToItem, itemPos } from './AiPillMenu'
+import { arrivingAtItem, clearItemOpener, openItem, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
+import { showToast } from '../lib/toast'
 import { TableKit } from '@tiptap/extension-table'
 import { JobTag } from './jobTag'
 import { BlockIndent } from './indent'
@@ -153,7 +156,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         ImageNode,
         DueDate,
         NoteLink.configure({
-          onOpen: (id, find) => onFollowLinkRef.current(id, find),
+          onOpen: (id, find, item) => (item ? openItem(id, item) : onFollowLinkRef.current(id, find)),
           onTrigger: (range) => openLinkPicker(range),
         }),
         Hashtags.configure({ onTagClick: (tag, rect) => setTagChip({ tag, x: rect.left, y: rect.bottom }) }),
@@ -226,6 +229,42 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       clearTimeout(t)
       editor.off('selectionUpdate', update)
       if (notePart.get().part?.noteId === noteId) notePart.set({ part: null })
+    }
+  }, [editor, noteId])
+  /**
+   * Links to one to-do (lib/itemJump.ts): this note shows them in itself, or opens the note they're in.
+   * Opened by such a link: once the to-do is drawn, it's scrolled to and flashed. Not here (moved to a
+   * Backlog note, put away): the server says where it is now, and that note opens at it.
+   */
+  useEffect(() => {
+    if (!editor) return
+    const show = (aiId: string) => goToItem(editor, aiId, false)
+    setItemOpener({ noteId, show, open: (id) => onFollowLinkRef.current(id) })
+    const jump = takeItemJump(noteId)
+    let timer = 0
+    let alive = true
+    if (jump) {
+      let tries = 0
+      let asked = false
+      const look = () => {
+        if (!alive) return
+        if (itemPos(editor, jump.aiId) >= 0) return void show(jump.aiId)
+        // the note may still be coming from the server (a second device): look again for a few seconds
+        if (!asked && !jump.moved) {
+          asked = true
+          void whereIsItem(jump.aiId).then((at) => {
+            if (alive && at && at !== noteId) openItem(at, jump.aiId, true)
+          })
+        }
+        if (tries++ < 25) timer = window.setTimeout(look, 200)
+        else showToast('That to-do isn’t in this note any more')
+      }
+      timer = window.setTimeout(look, 50)
+    }
+    return () => {
+      alive = false
+      clearTimeout(timer)
+      clearItemOpener(noteId)
     }
   }, [editor, noteId])
   const editorRef = useRef<TiptapEditor | null>(null)
@@ -338,7 +377,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    const to = initialFind?.query.trim() ? 0 : scrollPlace(noteId)
+    const to = initialFind?.query.trim() || arrivingAtItem(noteId) ? 0 : scrollPlace(noteId)
     let restoring = to > 0
     let frame = 0
     let tries = 0

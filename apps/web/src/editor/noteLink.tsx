@@ -2,7 +2,7 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Plus } from 'lucide-react'
+import { FileText, ListChecks, Plus } from 'lucide-react'
 import * as Y from 'yjs'
 import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
@@ -19,8 +19,8 @@ import { FooterList } from '../components/FooterList'
  */
 
 export interface NoteLinkOptions {
-  /** open the note – at this text, when the link points into it (a rule: "G206") */
-  onOpen: (noteId: string, find?: string) => void
+  /** open the note – at this text, when the link points into it (a rule: "G206"), or at this to-do (its id) */
+  onOpen: (noteId: string, find?: string, item?: string) => void
   /** "[[" was typed: the range covers both brackets */
   onTrigger: (range: { from: number; to: number }) => void
 }
@@ -33,6 +33,8 @@ function NoteLinkView({ node, extension }: ReactNodeViewProps) {
   const title = note?.title || (node.attrs.title as string) || 'Untitled'
   // its own words (an imported page's "see G206", "installing it"), else the note's title
   const label = (node.attrs.label as string) || title
+  // a link to one to-do in the note (lib/itemJump.ts)
+  const item = (node.attrs.item as string) || undefined
   // opened on the tap itself: on iPhone / iPad the first tap in a note can go to the note (the cursor,
   // the keyboard) and the click never come – then the link took two taps
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -40,10 +42,10 @@ function NoteLinkView({ node, extension }: ReactNodeViewProps) {
   const open = () => {
     if (gone || Date.now() - openedAt.current < 700) return
     openedAt.current = Date.now()
-    ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined)
+    ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined, item)
   }
   return (
-    <NodeViewWrapper as="span" className={`note-link${gone ? ' gone' : ''}`} contentEditable={false}>
+    <NodeViewWrapper as="span" className={`note-link${item ? ' item-link' : ''}${gone ? ' gone' : ''}`} contentEditable={false}>
       <button
         type="button"
         onPointerDown={(e) => {
@@ -58,9 +60,9 @@ function NoteLinkView({ node, extension }: ReactNodeViewProps) {
         }}
         onPointerCancel={() => (start.current = null)}
         onClick={open}
-        title={gone ? 'This note was deleted' : `Open “${title}”`}
+        title={gone ? 'This note was deleted' : item ? `Go to this to-do in “${title}”` : `Open “${title}”`}
       >
-        <FileText size={13} />
+        {item ? <ListChecks size={13} /> : <FileText size={13} />}
         {label}
       </button>
     </NodeViewWrapper>
@@ -79,8 +81,9 @@ export const NoteLink = Node.create<NoteLinkOptions>({
   },
 
   addAttributes() {
-    // label: the link's own words (shown instead of the note's title); find: where in the note it points
-    return { noteId: { default: null }, title: { default: '' }, label: { default: '' }, find: { default: '' } }
+    // label: the link's own words (shown instead of the note's title); find: where in the note it points;
+    // item: the one to-do in it it points to (its aiId)
+    return { noteId: { default: null }, title: { default: '' }, label: { default: '' }, find: { default: '' }, item: { default: '' } }
   },
 
   parseHTML() {

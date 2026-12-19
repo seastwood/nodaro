@@ -251,7 +251,15 @@ export interface Ctx {
   dueFor?(date: string): Record<string, unknown> | null
   /** a link to a note that points at a place in it ("G206"): the text to find there */
   findFor?(target: string): string | null
+  /**
+   * [[noteId:aiId]]: a link to one to-do (the ids the AI tools use). Where it is now (it may have
+   * moved to another note), its note's title and its text – or null (then it stays plain text).
+   */
+  itemFor?(noteId: string, aiId: string): { noteId: string; title: string; text: string } | null
 }
+
+/** "[[noteId:aiId]]": a to-do's id, as the AI tools give it. */
+export const ITEM_REF = /^([a-z0-9]{6,64}):([a-z0-9]{6,64})$/
 
 type Inline = Y.XmlText | Y.XmlElement
 type Marks = Record<string, object>
@@ -303,11 +311,19 @@ function inlines(tokens: Token[] | undefined, ctx: Ctx, marks: Marks = {}): (Inl
       } else {
         // a title may have a # in it ("issue #22"); else [[Note#Heading]] points at the note
         const whole = match[1].trim()
-        const bare = whole.replace(/#.*$/, '').trim()
-        const title = ctx.noteFor(whole) ? whole : bare
-        const id = ctx.noteFor(title)
-        // [[Note|its own words]]: the words kept as the link's label
-        if (id) node = el('noteLink', { noteId: id, title, ...(match[2] && match[2].trim() !== title ? { label: match[2].trim() } : {}) })
+        const ref = ITEM_REF.exec(whole)
+        const item = ref ? ctx.itemFor?.(ref[1], ref[2]) : null
+        if (ref && item) {
+          // [[noteId:aiId]] / [[noteId:aiId|its own words]]: to that one to-do, shown by its text
+          const words = match[2]?.trim() || (item.text.length > 60 ? `${item.text.slice(0, 59)}…` : item.text) || 'a to-do'
+          node = el('noteLink', { noteId: item.noteId, title: item.title, label: words, item: ref[2] })
+        } else {
+          const bare = whole.replace(/#.*$/, '').trim()
+          const title = ctx.noteFor(whole) ? whole : bare
+          const id = ctx.noteFor(title)
+          // [[Note|its own words]]: the words kept as the link's label
+          if (id) node = el('noteLink', { noteId: id, title, ...(match[2] && match[2].trim() !== title ? { label: match[2].trim() } : {}) })
+        }
       }
       if (!node) continue
       if (match.index! > last) out.push(text(t.slice(last, match.index), m))

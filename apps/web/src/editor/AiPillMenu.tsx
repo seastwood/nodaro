@@ -36,6 +36,7 @@ import { watchAiWork } from "../lib/terminal";
 import { isSyncConfigured } from "../lib/settings";
 import { putAwayFinished } from "../lib/putAway";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
+import { openItem } from "../lib/itemJump";
 import { addAttachment } from "../lib/attachments";
 import {
   by,
@@ -353,6 +354,18 @@ export function AiPillMenu({
             ) : (
               <div className="menu-label">{l.title}</div>
             )}
+            {/* what it comes after in another note: opened there, at that to-do */}
+            {waits.elsewhereRefs.map((r) => (
+              <button
+                key={r}
+                onClick={() => (close(), openItem(r.split(":")[0], r.split(":")[1]))}
+              >
+                <LocateFixed size={16} />{" "}
+                <span className="ai-order-text">
+                  Go to the to-do it comes after in another note
+                </span>
+              </button>
+            ))}
             {editable && status === "question" && (
               <>
                 <button
@@ -530,27 +543,43 @@ export function AiPillMenu({
   );
 }
 
-/** Put the cursor in the to-do with this id, scrolled into view, and flash it. */
-export function goToItem(editor: Editor, aiId: string) {
+/** Where the to-do with this id is in the note, or -1. */
+export function itemPos(editor: Editor, aiId: string): number {
   let at = -1;
   editor.state.doc.descendants((n, pos) => {
     if (at >= 0) return false;
     if (n.type.name === "taskItem" && n.attrs.aiId === aiId) at = pos;
     return true;
   });
-  if (at < 0) return void showToast("That to-do isn’t in this note");
-  editor
-    .chain()
-    .focus()
-    .setTextSelection(at + 2)
-    .scrollIntoView()
-    .run();
+  return at;
+}
+
+/**
+ * Show the to-do with this id, scrolled into view, and flash it. `focus`: the cursor goes in it too
+ * (not when it's reached by a link: on a phone that would pop up the keyboard).
+ */
+export function goToItem(editor: Editor, aiId: string, focus = true): boolean {
+  const at = itemPos(editor, aiId);
+  if (at < 0) {
+    showToast("That to-do isn’t in this note");
+    return false;
+  }
+  if (focus)
+    editor
+      .chain()
+      .focus()
+      .setTextSelection(at + 2)
+      .scrollIntoView()
+      .run();
   const dom = editor.view.nodeDOM(at);
   if (dom instanceof HTMLElement) {
     dom.scrollIntoView({ block: "center", behavior: "smooth" });
+    dom.classList.remove("item-flash");
+    void dom.offsetWidth; // (again, when it's already flashing)
     dom.classList.add("item-flash");
     setTimeout(() => dom.classList.remove("item-flash"), 1600);
   }
+  return true;
 }
 
 /** What's written in an AI to-do's box (or its dialog), put in the note. */

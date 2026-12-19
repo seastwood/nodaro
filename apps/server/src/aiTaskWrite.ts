@@ -3,7 +3,7 @@ import { ANSWER_MARK, NEEDS_YOU_MARK, WORKSPACE_DOC, needsYouIn, createFolder, c
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
-import { markdownToNodes } from './importNotes'
+import { markdownToNodes, type Ctx as MdCtx } from './importNotes'
 import { clipText, inlineImageAttacher } from './inlineImages'
 import { snapshotNow } from './versions'
 import { forgetNote } from './taskGraph'
@@ -111,7 +111,7 @@ export const overflows = (md: string) => md.trim().length > MAX_CHARS || flatLin
  * several lists) once lost everything after its 8th line, the very questions the user had to answer,
  * and the link to its result note with them. Now it says where it was cut, and the link always stays.
  */
-export function resultBlocks(md: string, link?: { id: string; title: string }): Y.XmlElement[] {
+export function resultBlocks(md: string, link?: { id: string; title: string }, itemFor?: MdCtx['itemFor']): Y.XmlElement[] {
   const all = flatLines(md.trim()).split('\n\n')
   let lines = all.slice(0, MAX_LINES)
   let cut = lines.length < all.length
@@ -123,7 +123,7 @@ export function resultBlocks(md: string, link?: { id: string; title: string }): 
   })
   if (cut) lines.push(link ? `… (cut off here: all of it is in the result note)` : '… (cut off here)')
   if (link) lines[lines.length - 1] += ` → [[${link.title}]]`
-  return markdownToNodes(lines.join('\n\n'), { attach: () => null, noteFor: (t) => (link && t === link.title ? link.id : null) }).filter(
+  return markdownToNodes(lines.join('\n\n'), { attach: () => null, noteFor: (t) => (link && t === link.title ? link.id : null), ...(itemFor ? { itemFor } : {}) }).filter(
     (b) => b.nodeName === 'paragraph',
   )
 }
@@ -175,6 +175,8 @@ export async function writeOutcome(
     by: string
     key: string
     guard: (t: AiTask) => void
+    /** [[noteId:aiId]] links to one to-do: where it is (only among the notes the AI may read) */
+    itemFor?: MdCtx['itemFor']
   },
 ): Promise<{ item: string; link?: { id: string; title: string }; asked: boolean; needs: string | null }> {
   const item = await changeTask(
@@ -208,6 +210,7 @@ export async function writeOutcome(
       const body = markdownToNodes(`${clipText(details, 200_000)}\n\n*Written by ${o.by} for* [[${note.title || 'Untitled'}]]`, {
         attach: inlineImageAttacher(ctx.store),
         noteFor: (t) => (t === (note.title || 'Untitled') ? note.id : null),
+        ...(o.itemFor ? { itemFor: o.itemFor } : {}),
       })
       getContent(doc).insert(0, [...head, ...body])
     })
@@ -232,9 +235,9 @@ export async function writeOutcome(
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – nodaro"), so every answer says so
-    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link))
+    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link, o.itemFor))
     // its own line (and not only when the AI said it apart): what's over to you can't hide in a long summary
-    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(needs)}`))
+    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(needs)}`, undefined, o.itemFor))
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(
