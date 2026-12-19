@@ -6,6 +6,9 @@ import { canEncrypt } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { biometricName, forgetBiometricPassword, hasBiometricPassword, readBiometricPassword, saveBiometricPassword } from '../lib/biometric'
 
+/** Why encryption can't be offered here: browsers only give pages their crypto tools over https. */
+export const INSECURE = `Encrypting needs a secure connection, and this page is open over plain http. Open Nodaro at its https address (usually https://${typeof location === 'undefined' ? '<your server>' : location.hostname}:8443) or in the iPhone/iPad app to encrypt.`
+
 export type PasswordMode = 'set' | 'unlock' | 'change' | 'remove' | 'encrypt' | 'decrypt'
 
 /**
@@ -122,11 +125,12 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
             devices. It locks again after a minute in the background. There’s no way to recover a forgotten password.
           </p>
         )}
-        {mode === 'set' && canEncrypt() && (
-          <label className="check">
-            <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} /> Encrypt its notes too
+        {mode === 'set' && (
+          <label className="check" title={canEncrypt() ? undefined : INSECURE}>
+            <input type="checkbox" checked={encrypt} disabled={!canEncrypt()} onChange={(e) => setEncrypt(e.target.checked)} /> Encrypt its notes too
           </label>
         )}
+        {mode === 'set' && !canEncrypt() && <p className="hint">{INSECURE}</p>}
         {((mode === 'set' && encrypt) || mode === 'encrypt') && <EncryptHint />}
         {mode === 'decrypt' && (
           <p className="hint">

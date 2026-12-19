@@ -64,7 +64,7 @@ import { SHOW_AI_QUEUE } from './TasksList'
 import { lockFolder, useFolderAccess } from '../lib/folderLock'
 import { setSearchFolders, toggleSearchFolder, useSearchScope } from '../lib/searchScope'
 import { useSavedSearches } from '../lib/searchHistory'
-import { PasswordDialog, type PasswordMode } from './PasswordDialog'
+import { INSECURE, PasswordDialog, type PasswordMode } from './PasswordDialog'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
 import { checkForUpdates } from '../lib/webImport'
@@ -73,7 +73,7 @@ import { aiAccessTo, refreshAiApps, useAiApps, type FolderAccess } from '../lib/
 import type { SettingsTab } from './settingsTabs'
 import { ShareWithDialog } from './ShareWithDialog'
 import { setFolderReadOnly } from '../lib/readOnly'
-import { folderRules } from '@nodaro/core'
+import { canEncrypt, folderRules } from '@nodaro/core'
 
 export type View =
   | { kind: 'all' }
@@ -542,7 +542,8 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                       <button onClick={() => (setMenuFor(null), setPw({ folderId: f.id, mode: 'decrypt' }))}>Stop encrypting…</button>
                     ) : (
                       <button
-                        title="Encrypt its notes on your devices: your server only keeps what it can’t read"
+                        title={canEncrypt() ? 'Encrypt its notes on your devices: your server only keeps what it can’t read' : INSECURE}
+                        disabled={!canEncrypt()}
                         onClick={() => (setMenuFor(null), setPw({ folderId: f.id, mode: 'encrypt' }))}
                       >
                         <ShieldCheck size={14} /> Encrypt its notes…
