@@ -382,11 +382,11 @@ const TASK_TOOLS = [
       type: 'object',
       properties: {
         task: TASK_REF,
-        summary: { type: 'string', description: 'One or two sentences: what was done. A to-do you filed or mention: write its id as [[noteId:itemId]], a link that opens it.' },
+        summary: { type: 'string', description: 'One or two sentences: what was done. Link whatever you mention, so the user can tap to it: a note as [[Note title]], a place in it (a section, a picture under a heading) as [[Note title#Heading]], a to-do as [[noteId:itemId]].' },
         needs_you: {
           type: 'string',
           description:
-            'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. It shows as its own “👉 For you” line and the to-do is flagged “For you” until they mark it handled. Leave it out when nothing is needed from them.',
+            'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. Anything you ask them to look at or answer is a link: [[Note title#Heading]] for a place in a note (a picture, a section), [[noteId:itemId]] for a to-do. It shows as its own “👉 For you” line and the to-do is flagged “For you” until they mark it handled. Leave it out when nothing is needed from them.',
         },
         details: { type: 'string', description: 'Optional, Markdown: the full result, as a note of its own. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
       },
@@ -826,7 +826,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             ``,
             `## When you're done`,
             ``,
-            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}", linking the notes it refers to with [[Note title]]; mention a to-do in your summary as [[noteId:itemId]] so the user can tap through to it.`,
+            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}", linking the notes it refers to with [[Note title]]; in your summary and needs_you, link everything you point the user at – [[Note title]], [[Note title#Heading]] for a place in a note, [[noteId:itemId]] for a to-do – so they can tap through to it.`,
           ].filter((l, k, all) => l !== '' || all[k - 1] !== '').join('\n'),
         },
         ...pics.images,
@@ -1530,7 +1530,7 @@ async function instructions(ctx: Ctx, key: AgentKeyRow): Promise<string> {
     'Nodaro is the user’s notes app. Use these tools to find and read their notes: list_folders to see what is shared, list_notes and search_notes to find notes, read_note for a whole note with its pictures, recent_changes for what changed since you last looked. ' +
     'The user hands to-do items to AI by marking them “Ready for AI”; list_tasks shows them. ' +
     (key.tasks
-      ? 'To work on one: claim_task (it gives the task’s brief: the item, where it sits in its note, the to-dos it comes after and those waiting for it, the user’s context for its folder and related notes), do the work, then complete_task (or drop_task, or ask_user when you need the user); if the user must do something to finish or try it (run a command, test, decide), put that in complete_task’s needs_you so it’s flagged for them. Claim only what you will work on now; report progress with update_task on long tasks. A to-do can come after others: list_tasks offers it only once they’re finished. File work you find along the way with create_task (found_while: your task; link the notes it refers to with [[Note title]]; a to-do is linked as [[noteId:itemId]]) instead of doing it unasked; order tasks with link_tasks. '
+      ? 'To work on one: claim_task (it gives the task’s brief: the item, where it sits in its note, the to-dos it comes after and those waiting for it, the user’s context for its folder and related notes), do the work, then complete_task (or drop_task, or ask_user when you need the user); if the user must do something to finish or try it (run a command, test, decide), put that in complete_task’s needs_you so it’s flagged for them. Claim only what you will work on now; report progress with update_task on long tasks. A to-do can come after others: list_tasks offers it only once they’re finished. File work you find along the way with create_task (found_while: your task; link the notes it refers to with [[Note title]]; a to-do is linked as [[noteId:itemId]]) instead of doing it unasked; order tasks with link_tasks. Whatever you point the user at (a note, a picture or section in one, a to-do) is always a link they can tap: [[Note title]], [[Note title#Heading]] (opens the note at that heading), [[noteId:itemId]]. '
       : 'This app can’t claim or finish tasks. ') +
     (key.write
       ? 'You may add to notes (append_to_note), make notes (create_note) and move notes between folders (move_note) when the user asks you to; each change to a note can be undone from its history. '

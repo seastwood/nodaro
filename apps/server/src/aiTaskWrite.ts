@@ -162,6 +162,22 @@ export function flatLines(md: string): string {
  */
 export const notContext = (md: string) => md.replace(/#(?=ai-context(?![\p{L}\p{N}_-]))/giu, '#\u2060')
 
+/**
+ * A note named in quotes ("Look at the preview in “Result: Workspace jobs list…”") becomes a link to it:
+ * whatever an AI points the user at, they can tap to open. Only names of notes it may read; links stay as they are.
+ */
+export function linkQuoted(md: string, noteFor?: MdCtx['noteFor']): string {
+  if (!noteFor) return md
+  return md
+    .split(/(\[\[[^\]]*\]\])/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(/[“"]([^“”"\n\[\]]{3,150})[”"]/g, (all, name: string) => (noteFor(name) ? `[[${name.trim()}]]` : all)),
+    )
+    .join('')
+}
+
 export async function writeOutcome(
   ctx: Ctx,
   note: NoteData,
@@ -241,9 +257,9 @@ export async function writeOutcome(
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – nodaro"), so every answer says so
-    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link, o.itemFor, o.noteFor))
+    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(linkQuoted(o.words, o.noteFor))}`, link, o.itemFor, o.noteFor))
     // its own line (and not only when the AI said it apart): what's over to you can't hide in a long summary
-    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(needs)}`, undefined, o.itemFor, o.noteFor))
+    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(linkQuoted(needs, o.noteFor))}`, undefined, o.itemFor, o.noteFor))
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(

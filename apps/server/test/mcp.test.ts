@@ -411,6 +411,36 @@ describe('tasks for AI', () => {
     expect(((await api('GET', '/api/ai-queue')).body.items as { aiId: string; state: string }[]).find((t) => t.aiId === 'aitaskneeds01')?.state).toBe('done')
   })
 
+  it('what it points the user at is a link: a quoted note title, and [[Note#Heading]] opens at that heading', async () => {
+    await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {
+      const list = getContent(doc).toArray().find((c) => c instanceof Y.XmlElement && c.nodeName === 'taskList') as Y.XmlElement
+      list.push([todo('Show the font options', { id: 'aitasklinks01', status: 'ready' })])
+    })
+    await tool(worker, 'claim_task', { task: 'notemcptasks0001:aitasklinks01' })
+    await tool(worker, 'complete_task', {
+      task: 'notemcptasks0001:aitasklinks01',
+      summary: 'Drew the preview in “Website bugs”, not in "Nowhere at all".',
+      needs_you: 'Look at [[Website bugs#Title font: options]] and pick one.',
+    })
+    const links: Record<string, unknown>[] = []
+    const doc = app.sync.getDoc(noteDocName('notemcptasks0001'))!
+    const walk = (e: Y.XmlElement | Y.XmlFragment) => {
+      for (const c of e.toArray()) {
+        if (!(c instanceof Y.XmlElement)) continue
+        if (c.nodeName === 'noteLink') links.push(c.getAttributes())
+        walk(c)
+      }
+    }
+    walk(getContent(doc))
+    const mine = links.filter((l) => l.noteId === 'notemcpbugs00001' && (l.find || l.title === 'Website bugs'))
+    // the quoted title: a plain link to the note
+    expect(mine).toContainEqual(expect.objectContaining({ noteId: 'notemcpbugs00001', title: 'Website bugs' }))
+    // the heading: opens the note at it, labelled with both
+    expect(mine).toContainEqual(expect.objectContaining({ find: 'Title font: options', label: 'Website bugs › Title font: options' }))
+    // a quote that isn't a note's name stays words
+    expect(items().aitasklinks01.text).toContain('"Nowhere at all"')
+  })
+
   it('a question about a to-do (before deciding) is answered under it, and it comes back undecided', async () => {
     // as the app's "Ask about this" box does: a ❔ Question line, Ready for AI with aiAsk
     await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {

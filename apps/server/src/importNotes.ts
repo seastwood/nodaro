@@ -321,8 +321,11 @@ function inlines(tokens: Token[] | undefined, ctx: Ctx, marks: Marks = {}): (Inl
           const bare = whole.replace(/#.*$/, '').trim()
           const title = ctx.noteFor(whole) ? whole : bare
           const id = ctx.noteFor(title)
+          // [[Note#Heading]]: opens the note at that heading (its find bar on it), labelled "Note › Heading"
+          const place = title === bare ? whole.slice(bare.length + 1).trim() : ''
+          const label = match[2]?.trim() || (place ? `${title} › ${place}` : '')
           // [[Note|its own words]]: the words kept as the link's label
-          if (id) node = el('noteLink', { noteId: id, title, ...(match[2] && match[2].trim() !== title ? { label: match[2].trim() } : {}) })
+          if (id) node = el('noteLink', { noteId: id, title, ...(label && label !== title ? { label } : {}), ...(place ? { find: place } : {}) })
         }
       }
       if (!node) continue
