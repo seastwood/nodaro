@@ -186,6 +186,23 @@ export class Store {
       .run(row.id, row.mime, row.name, row.size, row.created_at, status)
   }
 
+  /**
+   * Delete a file and what was read from it (its text, word times, who transcribed it) – the readable
+   * copy of one that's now sealed in an encrypted folder. `replacedBy`: the sealed copy, for devices
+   * that still point at this one.
+   */
+  deleteAttachment(id: string, replacedBy?: string) {
+    fs.rmSync(this.blobPath(id), { force: true })
+    this.db.prepare('DELETE FROM attachments WHERE id = ?').run(id)
+    this.db.prepare('DELETE FROM settings WHERE key = ?').run(`wordTimes:${id}`)
+    const by = this.getSetting<Record<string, string>>('transcribedBy')
+    if (by && id in by) {
+      delete by[id]
+      this.setSetting('transcribedBy', by)
+    }
+    if (replacedBy) this.setSetting(`replacedBy:${id}`, replacedBy)
+  }
+
   getAttachment(id: string): AttachmentRow | null {
     return (this.db.prepare('SELECT * FROM attachments WHERE id = ?').get(id) as AttachmentRow | undefined) ?? null
   }

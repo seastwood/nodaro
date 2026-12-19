@@ -26,7 +26,8 @@ import { Store, safeLocalGet, safeLocalSet } from './store'
 import { isSyncConfigured, settings, syncUrl } from './settings'
 import { forgetNoteText, saveNoteText } from './search'
 import { folderKey, folderKeys } from './folderKeys'
-import { flushUploads } from './attachments'
+import { flushUploads, setUploadHold } from './attachments'
+import { FileSealer, unsealFiles } from './sealFiles'
 
 /**
  * Offline-first sync
@@ -98,6 +99,8 @@ class DocHandle {
   readonly idb: IndexeddbPersistence
   provider: HocuspocusProvider | null = null
   sealed: SealedNote | null = null
+  /** keeps the open encrypted note's photos, files and recordings sealed */
+  files: FileSealer | null = null
   refs = 0
   readonly loaded: Promise<void>
   /** its mode no longer fits (encrypted, moved, locked): replaced as soon as it's free */
@@ -137,6 +140,7 @@ class DocHandle {
     // readable content is sealed only while the note is (still) meant to be in this folder
     this.sealed = new SealedNote(this.stored, this.doc, key, folder, noteId, () => this.manager.targetFolder(noteId) === folder)
     await this.sealed.ready
+    this.files = new FileSealer(this.doc, folder)
     // what this device kept from when it was readable: written over with the encrypted copy
     if (hadPlain) {
       await storeState(this.idb, true).catch(() => undefined)
@@ -193,6 +197,7 @@ class DocHandle {
   async destroy() {
     if (this.releaseTimer) clearTimeout(this.releaseTimer)
     this.beforeDestroy()
+    this.files?.destroy()
     await this.sealed?.destroy().catch(() => undefined)
     this.detach()
     void this.idb.destroy().catch(() => undefined) // closes the IndexedDB connection; data stays
@@ -214,6 +219,8 @@ export class SyncManager {
   constructor() {
     this.workspace = this.handle(WORKSPACE_DOC)
     this.workspace.retain()
+    // a file just added while an encrypted note is open waits to be sealed before it goes up
+    setUploadHold(() => [...this.handles.values()].some((h) => h.refs > 0 && h.mode.kind === 'sealed' && h.mode.unlocked))
     this.configure()
     // encryption: a note whose mode no longer fits is opened afresh
     let t: ReturnType<typeof setTimeout> | null = null
@@ -472,6 +479,8 @@ export class SyncManager {
     const ex = extractNote(h.stored)
     updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text)
+    // its photos, files and recordings readable too
+    void unsealFiles(h.stored)
   }
 
   /**
@@ -493,6 +502,8 @@ export class SyncManager {
       if (!h.synced) return false
     }
     // stop keeping the open note in step first (it would mark the note as its folder's again)
+    h.files?.destroy()
+    h.files = null
     await h.sealed?.destroy()
     h.sealed = null
     try {

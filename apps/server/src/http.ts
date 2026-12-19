@@ -784,6 +784,18 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     fs.createReadStream(store.blobPath(id)).pipe(res)
   })
 
+  // the readable copy of a file now sealed in an encrypted folder: gone from the server, unless a readable note still uses it
+  route('DELETE', `/api/attachments/${ID}`, (_req, res, [id], url) => {
+    if (store.notesReferencing(id).length) throw new HttpError(409, 'A readable note still uses this file')
+    const by = url.searchParams.get('replacedBy') ?? ''
+    store.deleteAttachment(id, new RegExp(`^${ID}$`).test(by) && by !== id ? by : undefined)
+    json(res, 200, { id, deleted: true })
+  })
+  // a deleted file's sealed copy (a device that still points at the readable one moves on to it)
+  route('GET', `/api/attachments/${ID}/replaced`, (_req, res, [id]) => {
+    json(res, 200, { replacedBy: store.getSetting<string>(`replacedBy:${id}`) ?? null })
+  })
+
   route('GET', `/api/attachments/${ID}/text`, (_req, res, [id]) => {
     const att = store.getAttachment(id)
     if (!att) throw new HttpError(404, 'not found')

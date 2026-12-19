@@ -181,6 +181,29 @@ describe('attachments', () => {
     await waitFor(() => app.store.search('buttermilk').some((h) => h.noteId === noteId))
     await waitFor(() => Boolean(getTranscripts(app.sync.getDoc(noteDocName(noteId))!).get(`att:${id}`)))
   })
+
+  it('deletes a file’s readable copy only once no readable note uses it, and says what replaced it', async () => {
+    const id = 'att0000000000000000002'
+    await fetch(`${base}/api/attachments/${id}`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'text/plain' }, body: 'private words' })
+    const noteId = 'note0000000000000000002'
+    await app.sync.change(noteDocName(noteId), (doc) => {
+      const file = new Y.XmlElement('file')
+      file.setAttribute('attachmentId', id)
+      getContent(doc).insert(0, [file])
+    })
+    app.sync.hocuspocus.flushPendingStores()
+    await waitFor(() => app.store.notesReferencing(id).includes(noteId))
+    const del = () => fetch(`${base}/api/attachments/${id}?replacedBy=att0000000000000000003`, { method: 'DELETE', headers: auth })
+    expect((await del()).status).toBe(409)
+    // the note now points at the sealed copy
+    await app.sync.change(noteDocName(noteId), (doc) => getContent(doc).delete(0, 1))
+    app.sync.hocuspocus.flushPendingStores()
+    await waitFor(() => !app.store.notesReferencing(id).length)
+    expect((await del()).status).toBe(200)
+    expect((await fetch(`${base}/api/attachments/${id}`, { headers: auth })).status).toBe(404)
+    const r = await fetch(`${base}/api/attachments/${id}/replaced`, { headers: auth })
+    expect(await r.json()).toEqual({ replacedBy: 'att0000000000000000003' })
+  })
 })
 
 describe('backups', () => {

@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { CONTENT_FIELD } from './schema'
+import { CONTENT_FIELD, TRANSCRIPTS_FIELD } from './schema'
 
 /**
  * Encrypted folders
@@ -38,6 +38,13 @@ import { CONTENT_FIELD } from './schema'
  * - The note's title, preview, tags, links and dates are sealed in its
  *   workspace entry (`sealedMeta`); the readable fields only say
  *   "Encrypted note".
+ *
+ * - Its photos, files and recordings are sealed files (`sealFile`): the
+ *   server only gets opaque bytes, with no name or type, so it can't read,
+ *   transcribe or describe them. A file that comes in readable (added to a
+ *   note, a note moved in, a folder just encrypted) is sealed under a new id
+ *   and the note is pointed at it; the readable copy is then deleted from the
+ *   server (see attachments.ts and sealFiles.ts in the web app).
  */
 
 /** the stored document's list of encrypted updates */
@@ -448,4 +455,117 @@ function copyContent(from: Y.Doc, to: Y.Doc) {
       from.getMap(name).forEach((v, k) => dm.set(k, v instanceof Y.AbstractType ? (v as unknown as { clone(): unknown }).clone() : v))
     }
   }
+}
+
+
+// --- sealed files ----------------------------------------------------------
+
+/**
+ * A sealed file: "NDSF1" | folder id length (1 byte) | folder id |
+ * sealBytes(header length (4 bytes) | {mime, name} JSON | the file), bound to
+ * the file's id, so one file's bytes can't stand in for another's.
+ */
+const FILE_MAGIC = [0x4e, 0x44, 0x53, 0x46, 0x31] // "NDSF1"
+/** the type a sealed file is uploaded with (the real one is inside) */
+export const SEALED_FILE_MIME = 'application/x-nodaro-sealed'
+const fileContext = (id: string) => `nodaro-file:${id}`
+
+export async function sealFile(key: CryptoKey, keyFolder: string, id: string, bytes: Uint8Array, mime: string, name: string): Promise<Uint8Array> {
+  const folder = enc.encode(keyFolder)
+  if (folder.length > 255) throw new Error('folder id too long')
+  const header = enc.encode(JSON.stringify({ mime, name }))
+  const payload = new Uint8Array(4 + header.length + bytes.length)
+  new DataView(payload.buffer).setUint32(0, header.length)
+  payload.set(header, 4)
+  payload.set(bytes, 4 + header.length)
+  const ct = await sealBytes(key, payload, fileContext(id))
+  payload.fill(0)
+  const out = new Uint8Array(FILE_MAGIC.length + 1 + folder.length + ct.length)
+  out.set(FILE_MAGIC)
+  out[FILE_MAGIC.length] = folder.length
+  out.set(folder, FILE_MAGIC.length + 1)
+  out.set(ct, FILE_MAGIC.length + 1 + folder.length)
+  return out
+}
+
+/** The folder whose key a file is sealed under, or null (a readable file). Enough to pass the first 261 bytes. */
+export function sealedFileFolder(bytes: Uint8Array): string | null {
+  if (bytes.length < FILE_MAGIC.length + 1 || FILE_MAGIC.some((b, i) => bytes[i] !== b)) return null
+  const n = bytes[FILE_MAGIC.length]
+  if (!n || bytes.length < FILE_MAGIC.length + 1 + n) return null
+  return new TextDecoder().decode(bytes.subarray(FILE_MAGIC.length + 1, FILE_MAGIC.length + 1 + n))
+}
+/** how many first bytes `sealedFileFolder` needs at most */
+export const SEALED_FILE_HEAD = FILE_MAGIC.length + 1 + 255
+
+/** The file back; null if it isn't a sealed file, or not this one, or not under this key. */
+export async function openFile(key: CryptoKey, id: string, bytes: Uint8Array): Promise<{ bytes: Uint8Array; mime: string; name: string } | null> {
+  const folder = sealedFileFolder(bytes)
+  if (folder == null) return null
+  const start = FILE_MAGIC.length + 1 + enc.encode(folder).length
+  const payload = await openBytes(key, bytes.subarray(start), fileContext(id))
+  if (!payload || payload.length < 4) return null
+  const n = new DataView(payload.buffer, payload.byteOffset).getUint32(0)
+  if (payload.length < 4 + n) return null
+  try {
+    const { mime, name } = JSON.parse(new TextDecoder().decode(payload.subarray(4, 4 + n))) as { mime?: unknown; name?: unknown }
+    return { bytes: payload.slice(4 + n), mime: typeof mime === 'string' ? mime : 'application/octet-stream', name: typeof name === 'string' ? name : '' }
+  } catch {
+    return null
+  }
+}
+
+/** The attachment ids a note points at (pictures, recordings, files, 3D models' files). */
+export function noteFileIds(doc: Y.Doc): string[] {
+  const ids = new Set<string>()
+  walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => {
+    for (const a of fileAttrs(el)) {
+      const v = el.getAttribute(a)
+      if (typeof v === 'string' && v) ids.add(v)
+    }
+    const versions = el.getAttribute('versions')
+    if (el.nodeName === 'model3d' && typeof versions === 'string') {
+      try {
+        for (const v of JSON.parse(versions) as { glb?: unknown; png?: unknown }[]) for (const f of [v.glb, v.png]) if (typeof f === 'string' && f) ids.add(f)
+      } catch {
+        /* no versions */
+      }
+    }
+  })
+  return [...ids]
+}
+
+/** the attributes that name a file: a 3D model's picture and model, any other block's attachmentId */
+const fileAttrs = (el: Y.XmlElement) => (el.nodeName === 'model3d' ? ['attachmentId', 'png', 'glb'] : ['attachmentId'])
+
+function walkElements(node: Y.XmlFragment | Y.XmlElement, fn: (el: Y.XmlElement) => void) {
+  for (const child of node.toArray()) {
+    if (child instanceof Y.XmlElement) {
+      fn(child)
+      walkElements(child, fn)
+    }
+  }
+}
+
+/**
+ * Point a note at another copy of a file: every attribute naming it, and what's
+ * kept with it (its transcript, word times, speakers… keyed "…att:<id>").
+ */
+export function replaceFileId(doc: Y.Doc, from: string, to: string, origin?: unknown) {
+  doc.transact(() => {
+    walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => {
+      for (const a of fileAttrs(el)) if (el.getAttribute(a) === from) el.setAttribute(a, to)
+      const versions = el.getAttribute('versions')
+      if (el.nodeName === 'model3d' && typeof versions === 'string' && versions.includes(`"${from}"`)) el.setAttribute('versions', versions.split(`"${from}"`).join(`"${to}"`))
+    })
+    if (!doc.share.has(TRANSCRIPTS_FIELD)) return
+    const t = doc.getMap<unknown>(TRANSCRIPTS_FIELD)
+    const tail = `att:${from}`
+    for (const k of [...t.keys()]) {
+      if (!k.endsWith(tail)) continue
+      const nk = k.slice(0, -from.length) + to
+      if (!t.has(nk)) t.set(nk, t.get(k))
+      t.delete(k)
+    }
+  }, origin)
 }

@@ -4,7 +4,7 @@ import { moveLegacyMeta } from './legacyStorage'
 /** Local IndexedDB for things that are not Yjs documents. */
 interface MetaDB extends DBSchema {
   texts: { key: string; value: { id: string; title: string; text: string } }
-  blobs: { key: string; value: { id: string; blob: Blob; name: string; uploaded: boolean } }
+  blobs: { key: string; value: { id: string; blob: Blob; name: string; uploaded: boolean; created?: number } }
 }
 
 let dbp: Promise<IDBPDatabase<MetaDB>> | null = null
