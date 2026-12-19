@@ -99,12 +99,33 @@ export async function refreshMeta(ctx: Pick<Ctx, 'sync'>, noteId: string, edited
   )
 }
 
-/** Paragraphs (from Markdown) to put under an item. */
+/** The most lines (paragraphs) and characters an outcome puts under its item; more goes in a result note. */
+export const MAX_LINES = 40
+export const MAX_CHARS = 8000
+
+/** Would this outcome be cut short under its item? Then the whole of it goes in a result note too. */
+export const overflows = (md: string) => md.trim().length > MAX_CHARS || flatLines(md).split('\n\n').length > MAX_LINES
+
+/**
+ * Paragraphs (from Markdown) to put under an item. Never cut silently: a long one (a plan with
+ * several lists) once lost everything after its 8th line, the very questions the user had to answer,
+ * and the link to its result note with them. Now it says where it was cut, and the link always stays.
+ */
 export function resultBlocks(md: string, link?: { id: string; title: string }): Y.XmlElement[] {
-  const text = flatLines(md.trim().slice(0, 4000)) + (link ? ` → [[${link.title}]]` : '')
-  return markdownToNodes(text, { attach: () => null, noteFor: (t) => (link && t === link.title ? link.id : null) })
-    .filter((b) => b.nodeName === 'paragraph')
-    .slice(0, 8)
+  const all = flatLines(md.trim()).split('\n\n')
+  let lines = all.slice(0, MAX_LINES)
+  let cut = lines.length < all.length
+  let total = 0
+  lines = lines.filter((l) => {
+    total += l.length
+    if (total > MAX_CHARS) cut = true
+    return total <= MAX_CHARS || l === lines[0]
+  })
+  if (cut) lines.push(link ? `… (cut off here: all of it is in the result note)` : '… (cut off here)')
+  if (link) lines[lines.length - 1] += ` → [[${link.title}]]`
+  return markdownToNodes(lines.join('\n\n'), { attach: () => null, noteFor: (t) => (link && t === link.title ? link.id : null) }).filter(
+    (b) => b.nodeName === 'paragraph',
+  )
 }
 
 /**
@@ -167,7 +188,8 @@ export async function writeOutcome(
     `Before ${o.by} wrote in it`,
   )
   let link: { id: string; title: string } | undefined
-  const details = o.details && notContext(o.details).trim()
+  // too long to go whole under the item (a long question): the whole of it in a result note as well, so nothing is lost
+  const details = (o.details || (overflows(o.words) ? o.words : '')) && notContext(o.details || o.words).trim()
   if (details) {
     const title = `Result: ${item}`.slice(0, 120)
     let id = ''
