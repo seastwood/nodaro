@@ -23,6 +23,15 @@ import { sh, type UserSsh } from './userSsh'
  * uncommitted work that the run didn't touch is left as it was. Files that
  * look like secrets (.env, keys, credentials, settings.local.json) never go in.
  *
+ * A file that was already changed before the run (by an earlier to-do that
+ * wasn't committed, or by you) goes in with only the run's own changes: the
+ * snapshot stores each dirty file's content in git (hash-object -w), and the
+ * run's change (before → after) is merged onto the committed version
+ * (git merge-file). The earlier lines stay in the folder, uncommitted. When
+ * that can't be done (the changes overlap, a binary file, a file that isn't
+ * committed yet, branch mode, a snapshot from before this), the whole file goes
+ * in and the commit message names it.
+ *
  * Per project (Workspace › Edit project › When an AI to-do is done):
  *  - main:   commit on the branch it's on and push (after a rebase onto the
  *            remote when it's behind);
@@ -57,6 +66,8 @@ export interface CommitResult {
   files: string[]
   /** files Claude changed that were left out (they look like secrets) */
   skipped: string[]
+  /** files that went in whole though they had changes from before the run (named in the message) */
+  carried: string[]
   /** what went wrong pushing, said plainly */
   problem: string | null
 }
@@ -72,7 +83,7 @@ export function snapshotScript(dir: string): string {
     `printf '@@origin\\n'; git remote get-url origin 2>/dev/null`,
     `printf '@@files\\n'`,
     // (no HEAD yet: nothing to compare with, and nothing is committed)
-    `git rev-parse -q --verify HEAD >/dev/null && { git diff --name-only -z HEAD 2>/dev/null; git ls-files -z -o --exclude-standard 2>/dev/null; } | sort -zu | while IFS= read -r -d '' f; do if [ -f "$f" ] || [ -L "$f" ]; then h=$(git hash-object -- "$f" 2>/dev/null || echo '?'); else h=-; fi; printf '%s\\t%s\\0' "$h" "$f"; done`,
+    `git rev-parse -q --verify HEAD >/dev/null && { git diff --name-only -z HEAD 2>/dev/null; git ls-files -z -o --exclude-standard 2>/dev/null; } | sort -zu | while IFS= read -r -d '' f; do if [ -f "$f" ] || [ -L "$f" ]; then h=$(git hash-object -w -- "$f" 2>/dev/null || echo '?'); else h=-; fi; printf '%s\\t%s\\0' "$h" "$f"; done`,
     'true',
   ].join('\n')
 }
@@ -109,6 +120,21 @@ export function loadSnapshot(o: SavedSnapshot | null | undefined): Snapshot | nu
 /** The paths that are new or different after the run. */
 export function changedPaths(before: Snapshot, after: Snapshot): string[] {
   return [...after.files].filter(([path, hash]) => before.files.get(path) !== hash).map(([path]) => path)
+}
+
+/**
+ * What commitScript reads on stdin, NUL-separated: "W\t<path>" for a file that goes in whole, "P\t<hash>\t<path>"
+ * for one that was already changed before the run (<hash>: its content then), so only the run's changes go in.
+ * Partial is for main mode only: in branch mode the copy goes back to the branch it was on, which needs the
+ * committed files to match the folder.
+ */
+export function commitInput(files: string[], before: Snapshot, partial: boolean): string {
+  return files
+    .map((f) => {
+      const h = before.files.get(f)
+      return partial && h && /^[0-9a-f]{7,64}$/.test(h) ? `P\t${h}\t${f}\0` : `W\t${f}\0`
+    })
+    .join('')
 }
 
 /** Files that must never be committed by itself: environment files, keys, credentials, local settings. */
@@ -206,22 +232,47 @@ export function branchFor(subject: string, aiId: string): string {
 const PUSH_ENV = 'GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"'
 
 /**
- * The shell script that commits the paths (NUL-separated, on stdin) and pushes. Prints
- * "@@commit <hash>", "@@pushed yes|no", "@@pr <url>" and git's words after "@@said".
+ * The shell script that commits the files (commitInput, on stdin) and pushes. Prints
+ * "@@commit <hash>", "@@whole <path>" (went in whole despite earlier changes), "@@pushed yes|no", "@@pr <url>"
+ * and git's words after "@@said".
  * Exits 3 (no folder), 4 (no git identity), 5 (nothing to commit), else 0 (pushing may still have failed).
+ *
+ * The commit is built in an index of its own (starting from HEAD), so anything you had staged stays staged and
+ * isn't committed; afterwards the real index is set to the new commit for these paths.
  */
 export function commitScript(o: { dir: string; message: string; mode: Exclude<CommitMode, 'off'>; branch?: string; push: boolean }): string {
-  const ps = '--pathspec-from-file="$ps" --pathspec-file-nul'
+  const cut = o.message.lastIndexOf('\n\nNodaro-Todo: ')
+  const body = cut >= 0 ? o.message.slice(0, cut) : o.message
+  const trailer = cut >= 0 ? o.message.slice(cut + 2) : ''
+  const I = 'GIT_INDEX_FILE="$idx"'
+  const back = o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; ' : ''
   return [
     `cd ${sh(o.dir)} || exit 3`,
     'git config user.email >/dev/null || exit 4',
-    `ps=$(mktemp) || exit 1; said=$(mktemp) || exit 1; trap 'rm -f "$ps" "$said"' EXIT; cat > "$ps"`,
+    `t=$(mktemp -d) || exit 1; said="$t/said"; : >"$said"; : >"$t/ps"; : >"$t/part"; : >"$t/all"; : >"$t/whole"`,
+    `idx="$(git rev-parse --absolute-git-dir)/nodaro-index-$$"; trap 'rm -rf "$t"; rm -f "$idx" "$idx.lock"' EXIT`,
+    `while IFS= read -r -d '' rec; do case "$rec" in W$'\\t'*) printf '%s\\0' "\${rec:2}" >>"$t/ps";; P$'\\t'*) printf '%s\\0' "\${rec:2}" >>"$t/part";; esac; done`,
     'orig=$(git symbolic-ref -q --short HEAD)',
     o.mode === 'branch' ? `git switch -q -c ${sh(o.branch!)} >>"$said" 2>&1 || { echo '@@said'; cat "$said"; exit 1; }` : '',
-    `git add -A ${ps} >>"$said" 2>&1`,
-    // only these paths: anything else you had staged stays staged, not committed
-    `if git diff --cached --quiet ${ps}; then ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; ' : ''}exit 5; fi`,
-    `git commit -q -m ${sh(o.message)} ${ps} >>"$said" 2>&1 || { ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; git branch -q -D ' + sh(o.branch!) + ' 2>/dev/null; ' : ''}echo '@@said'; cat "$said"; exit 1; }`,
+    `${I} git read-tree HEAD >>"$said" 2>&1 || { ${back}echo '@@said'; cat "$said"; exit 1; }`,
+    `if [ -s "$t/ps" ]; then ${I} git add -A --pathspec-from-file="$t/ps" --pathspec-file-nul >>"$said" 2>&1; cat "$t/ps" >>"$t/all"; fi`,
+    // a file changed before the run: the run's change (its content then → now) merged onto the committed version
+    `while IFS= read -r -d '' rec; do`,
+    `  h=\${rec%%$'\\t'*}; f=\${rec#*$'\\t'}; printf '%s\\0' "$f" >>"$t/all"`,
+    `  line=$(git ls-tree HEAD -- "$f" 2>/dev/null); m=\${line%% *}; rest=\${line#* }; typ=\${rest%% *}; hb=\${rest#* }; hb=\${hb%%$'\\t'*}`,
+    `  if [ "$typ" = blob ] && [ "$m" != 120000 ] && [ -f "$f" ] && [ ! -L "$f" ] && git cat-file -e "$h^{blob}" 2>/dev/null \\`,
+    `    && th=$(git hash-object -w -- "$f") && git cat-file blob "$hb" >"$t/ours" && git cat-file blob "$h" >"$t/base" && git cat-file blob "$th" >"$t/theirs" \\`,
+    `    && git merge-file -q -p "$t/ours" "$t/base" "$t/theirs" >"$t/merged" 2>>"$said" \\`,
+    `    && nb=$(git hash-object -w --no-filters -- "$t/merged") && ${I} git update-index --cacheinfo "$m,$nb,$f" >>"$said" 2>&1; then :`,
+    `  else printf '%s\\0' "$f" | ${I} git add -A --pathspec-from-file=- --pathspec-file-nul >>"$said" 2>&1; printf '%s\\n' "$f" >>"$t/whole"; fi`,
+    `done <"$t/part"`,
+    `if ${I} git diff --cached --quiet HEAD; then ${back}exit 5; fi`,
+    `set -- -m ${sh(body)}`,
+    `if [ -s "$t/whole" ]; then set -- "$@" -m "Also carries changes made before this run (an earlier to-do or your own work, not committed) in: $(paste -sd, "$t/whole" | sed 's/,/, /g')"; sed 's/^/@@whole /' "$t/whole"; fi`,
+    trailer ? `set -- "$@" -m ${sh(trailer)}` : '',
+    `${I} git commit -q "$@" >>"$said" 2>&1 || { ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; git branch -q -D ' + sh(o.branch!) + ' 2>/dev/null; ' : ''}echo '@@said'; cat "$said"; exit 1; }`,
+    // the real index: these paths as just committed (what was left out of a file shows as not staged)
+    `git reset -q HEAD --pathspec-from-file="$t/all" --pathspec-file-nul >>"$said" 2>&1`,
     `printf '@@commit %s\\n' "$(git rev-parse HEAD)"`,
     o.push ? checkAlone() : '',
     o.push
@@ -332,9 +383,9 @@ export class AutoCommit {
       const r = await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`, { timeoutMs: 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
       const pushed = hasOrigin && r.code === 0
       const head = after.head
-      return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
+      return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
     }
-    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input: files.join('\0') + '\0', timeoutMs: 240_000 })
+    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input: commitInput(files, o.before, mode === 'main'), timeoutMs: 240_000 })
     if (r.code === 3) return { error: `${o.dir} isn’t there any more.` }
     if (r.code === 4) return { error: 'Not committed: git doesn’t know who you are yet (Workspace › Git: fill in your name and email).' }
     if (r.code === 5) return null
@@ -349,7 +400,8 @@ export class AutoCommit {
       : pushed
         ? null
         : pushProblem(said, hasOrigin) + kept
-    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files, skipped, problem }
+    const carried = [...r.stdout.matchAll(/^@@whole (.+)$/gm)].map((m) => m[1])
+    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files, skipped, carried, problem }
   }
 
   /**

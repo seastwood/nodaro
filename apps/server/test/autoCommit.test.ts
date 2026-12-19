@@ -68,6 +68,53 @@ describe('committing what an AI to-do changed', () => {
     expect(git(dir, 'status', '--porcelain').split('\n').sort()).toEqual(['?? .env', '?? mine.txt'])
   })
 
+  it('takes only the run’s lines from a file an earlier, uncommitted to-do also changed', async () => {
+    const { dir, remote } = repo('hunks')
+    const lines = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i)).join('\n') + '\n'
+    fs.writeFileSync(path.join(dir, 'mcp.ts'), lines(30, (i) => `line ${i}`))
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'files')
+    git(dir, 'push', '-q')
+    // an earlier to-do changed the top of mcp.ts and staged b.txt, and wasn't committed
+    fs.writeFileSync(path.join(dir, 'mcp.ts'), lines(30, (i) => (i === 2 ? 'earlier to-do' : `line ${i}`)))
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'b staged\n')
+    git(dir, 'add', 'b.txt')
+    // and wrote a file nobody committed yet, which this run changes too
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'earlier\n')
+    const before = (await commits.snapshot(local, dir))!
+    // this run changes the bottom of mcp.ts
+    fs.writeFileSync(path.join(dir, 'mcp.ts'), lines(30, (i) => (i === 2 ? 'earlier to-do' : i === 27 ? 'this run' : `line ${i}`)))
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'earlier\nthis run\n')
+    const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c.pushed).toBe(true)
+    expect(git(remote, 'rev-parse', 'main')).toBe(c.hash)
+    const committed = git(dir, 'show', 'HEAD:mcp.ts')
+    expect(committed).toContain('this run')
+    expect(committed).not.toContain('earlier to-do')
+    expect(committed).toContain('line 2')
+    // the file nobody had committed goes in whole, and the message says so
+    expect(c.carried).toEqual(['new.txt'])
+    expect(git(dir, 'log', '-1', '--format=%B')).toMatch(/Also carries changes made before this run .* in: new\.txt\n\nNodaro-Todo: n1:t1$/)
+    // the earlier to-do's line is still in the folder, not committed; what you staged stays staged
+    expect(fs.readFileSync(path.join(dir, 'mcp.ts'), 'utf8')).toContain('earlier to-do')
+    expect(git(dir, 'diff', 'HEAD', '--', 'mcp.ts')).toMatch(/^-line 2\n\+earlier to-do$/m)
+    expect(git(dir, 'status', '--porcelain').split('\n').sort()).toEqual([' M mcp.ts', 'M  b.txt'].sort())
+  })
+
+  it('takes the whole file, and names it, when the run’s lines and the earlier ones overlap', async () => {
+    const { dir } = repo('overlap')
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'earlier\n')
+    const before = (await commits.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'this run\n')
+    const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c.carried).toEqual(['a.txt'])
+    expect(git(dir, 'show', 'HEAD:a.txt')).toBe('this run')
+    expect(git(dir, 'status', '--porcelain')).toBe('?? mine.txt')
+  })
+
   it('puts the commit on top when the remote moved on meanwhile', async () => {
     const { dir, remote } = repo('behind')
     const other = path.join(tmp, 'behind-other')
@@ -174,7 +221,6 @@ describe('committing what an AI to-do changed', () => {
     if (!c || 'error' in c) throw new Error(JSON.stringify(c))
     expect(git(dir, 'log', '-1', '--format=%B')).toBe('Made it work\n\nNodaro-Todo: note1:task01')
     // the message the AI wrote in complete_task wins
-    fs.writeFileSync(path.join(dir, 'a.txt'), 'works better\n')
     ac.wrote('note1:task01', 'Make the thing work on every device\n\nIt failed on phones.')
     const before2 = (await ac.snapshot(local, dir))!
     fs.writeFileSync(path.join(dir, 'a.txt'), 'works best\n')
