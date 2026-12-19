@@ -64,6 +64,9 @@
   padding: 6px 10px;
   border-bottom: 1px solid var(--ws-line);
   min-height: 44px;
+  /* above the tab bar (z-index 6), so the ⋯ project menu drops down over the tabs */
+  position: relative;
+  z-index: 7;
 }
 .ws-title {
   font-weight: 600;
