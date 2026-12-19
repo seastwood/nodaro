@@ -1,0 +1,101 @@
+/* A to-do picked up by its ⋯ button (lib/todoGrab.ts): the card follows the pointer,
+   the notes it can go to light up, and it flies into the one it's dropped on. */
+.todo-grabbing,
+.todo-grabbing * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.item-copy {
+  touch-action: none;
+}
+
+.todo-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  will-change: transform;
+  /* a long to-do fades out at the bottom instead of being cut off */
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+}
+.todo-ghost.lifted {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: var(--shadow-md);
+}
+.todo-ghost.over {
+  opacity: 0.92;
+  border-color: var(--accent);
+}
+.todo-ghost > .ProseMirror {
+  padding: 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  outline: none;
+}
+.todo-ghost ul,
+.todo-ghost li {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* where it was: a soft dashed gap */
+.todo-grab-hole {
+  position: fixed;
+  z-index: 29;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-radius: var(--radius-lg);
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  animation: todo-hole-in 160ms ease-out;
+}
+.todo-grab-hole.closing {
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+@keyframes todo-hole-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* a note it can be dropped on, under the pointer */
+.note-row.todo-drop-on {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  transition:
+    background 120ms ease,
+    box-shadow 120ms ease;
+}
+/* … and taking it */
+.note-row.todo-drop-done {
+  animation: todo-drop-pulse 600ms ease-out;
+}
+@keyframes todo-drop-pulse {
+  0% {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .todo-ghost {
+    transition: none !important;
+  }
+  .note-row.todo-drop-done,
+  .todo-grab-hole {
+    animation: none;
+  }
+}

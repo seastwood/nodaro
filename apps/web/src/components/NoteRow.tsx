@@ -6,6 +6,8 @@ interface Props {
   selecting: boolean
   selected: boolean
   draggable: boolean
+  /** a to-do picked up by its ⋯ button can be dropped here (lib/todoGrab.ts) */
+  todoDrop?: string
   onClick: (e: React.MouseEvent) => void
   children: React.ReactNode
   liProps?: React.LiHTMLAttributes<HTMLLIElement>
@@ -15,9 +17,9 @@ interface Props {
  * A note in the list. Pin, move and delete are in its ⋯ menu – a sideways swipe on the list moves
  * the panels, not the row. In select mode it shows a tick circle.
  */
-export function NoteRow({ className, selecting, selected, draggable, onClick, children, liProps }: Props) {
+export function NoteRow({ className, selecting, selected, draggable, todoDrop, onClick, children, liProps }: Props) {
   return (
-    <li {...liProps} className={`${className} swipe-row${selected ? ' selected' : ''}`} draggable={draggable} onClick={onClick}>
+    <li {...liProps} className={`${className} swipe-row${selected ? ' selected' : ''}`} draggable={draggable} data-todo-drop={todoDrop} onClick={onClick}>
       <div className="swipe-content">
         {selecting && (
           <span className={`select-tick${selected ? ' on' : ''}`} aria-hidden="true">

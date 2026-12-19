@@ -34,7 +34,8 @@ import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { newId } from "@nodaro/core";
 import { useYourAi } from "../lib/aiApps";
 import { showActionToast } from "../lib/toast";
-import { setTodoDrag } from "../lib/todoDrag";
+import { grabTodo } from "../lib/todoGrab";
+import { moveToNote } from "../lib/moveToNote";
 
 /**
  * A small ⋯ button next to the checklist item the cursor is in, with the item's
@@ -127,6 +128,7 @@ export function ItemCopyButton({
       down = null;
       if (
         !d ||
+        grabbed.current ||
         !latest.current ||
         Math.hypot(t.clientX - d.x, t.clientY - d.y) > 12
       )
@@ -166,6 +168,43 @@ export function ItemCopyButton({
       );
     }
     return id;
+  };
+  // press ⋯ and move: the to-do card comes up under the pointer, to drop on a note in the list (todoGrab.ts)
+  const grabbed = useRef(false);
+  const pressGrab = (e: React.PointerEvent, item: number) => {
+    grabbed.current = false;
+    if (!editor.isEditable || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const id0 = e.pointerId;
+    const far = e.pointerType === "mouse" ? 5 : 8;
+    const stop = () => {
+      removeEventListener("pointermove", move, true);
+      removeEventListener("pointerup", stop, true);
+      removeEventListener("pointercancel", stop, true);
+    };
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== id0 || Math.hypot(m.clientX - x0, m.clientY - y0) < far) return;
+      stop();
+      const source = editor.view.nodeDOM(item - 1);
+      const id = idOf(item);
+      if (!(source instanceof HTMLElement) || !id) return;
+      grabbed.current = true;
+      closeMenu();
+      grabTodo(
+        {
+          source,
+          fromId: noteId,
+          onDrop: (toId) => void moveToNote(noteId, [id], { noteId: toId }),
+        },
+        x0,
+        y0,
+        id0,
+      );
+    };
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", stop, true);
+    addEventListener("pointercancel", stop, true);
   };
   const startMove = (item: number) => {
     const id = idOf(item);
@@ -249,23 +288,19 @@ export function ItemCopyButton({
         }
         style={{ left: pos.left, top: pos.top }}
         // keep the cursor (and the keyboard) where they are
-        onPointerDown={(e) => e.preventDefault()}
-        onClick={() => toggleMenu(shown.item)}
-        // drag it onto a note in the list to move the to-do there (NoteList)
-        draggable={editor.isEditable}
-        onDragStart={(e) => {
-          const id = idOf(shown.item);
-          if (!id) return e.preventDefault();
-          closeMenu();
-          setTodoDrag(e, { fromId: noteId, id });
+        // (and press and move to pick the to-do up)
+        onPointerDown={(e) => {
+          e.preventDefault();
+          pressGrab(e, shown.item);
         }}
+        onClick={() => !grabbed.current && toggleMenu(shown.item)}
         aria-label={copied ? "Copied" : "Item menu: copy, move, delete…"}
         aria-haspopup="menu"
         aria-expanded={Boolean(menu)}
         title={
           copied
             ? "Copied"
-            : "Copy, move, delete… – or drag onto a note to move it there"
+            : "Copy, move, delete… – or drag the to-do onto a note in the list"
         }
       >
         {copied ? (
