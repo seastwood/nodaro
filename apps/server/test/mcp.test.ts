@@ -785,6 +785,10 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(kids[from + 1].nodeName).toBe('taskList')
     expect(kids[from + 1].toString()).toContain('Add an index on users.email')
     expect(kids[from + 1].toString()).toContain('Queries by email are slow.')
+    // the to-do itself links the task it was found while working on
+    const filed = (kids[from + 1].get(0) as Y.XmlElement).toString()
+    expect(filed).toContain('Found while working on')
+    expect(filed).toMatch(/item="graphdesign01"/)
     // a second one from the same task joins the same list, in the same note
     const r2 = text(await tool(worker, 'create_task', { text: 'Add an index on users.name', found_while: `${NOTE}:graphdesign01` }))
     expect(/Filed (\S+):/.exec(r2)![1]).toBe(fid)
@@ -794,6 +798,10 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     const step = text(await tool(worker, 'create_task', { text: 'Draw the tables', under: `${NOTE}:graphdesign01`, ready: false }))
     expect(step).toContain('inside it, as a step')
     expect(step).toContain('as a to-do for the user')
+    // a step inside the very task it was found under needs no "found while" line
+    const nested = text(await tool(worker, 'create_task', { text: 'Name the columns', under: `${NOTE}:graphdesign01`, found_while: `${NOTE}:graphdesign01`, ready: false }))
+    expect(nested).toContain('inside it, as a step')
+    expect(getContent(app.sync.getDoc(noteDocName(NOTE))!).toString()).not.toContain('Found while working on')
     // [[Note title]] in the text or details becomes a note link; one that isn't found is reported
     const linked = text(await tool(worker, 'create_task', { text: 'Check [[Graph plan]] again', note: NOTE, details: 'Notes: [[No such note]]', ready: false }))
     expect(linked).toContain('No note found for [[No such note]]')

@@ -414,7 +414,7 @@ const TASK_TOOLS = [
     name: 'create_task',
     title: 'File a new to-do',
     description:
-      'Add a to-do to the user’s notes – for work you found that should be done but isn’t part of your task (a bug you noticed, a follow-up), or to split a task into steps. Link the notes it refers to (a result note, the note with the decision, a spec) by writing [[Note title]] in text or details: they become note links the user can tap, and the reply says which titles weren’t found. [[noteId:itemId]] (a to-do’s id, as create_task or list_tasks give it) links that one to-do: the user taps it to go straight to it. With found_while (your current task) it goes into the folder’s “AI follow-ups” note (made the first time), under a line linking that task; with under it becomes a step nested in that task; otherwise at the end of `note`. It is Ready for AI unless ready is false (then it’s a to-do for the user). Don’t file what you’ll do yourself now.',
+      'Add a to-do to the user’s notes – for work you found that should be done but isn’t part of your task (a bug you noticed, a follow-up), or to split a task into steps. Link the notes it refers to (a result note, the note with the decision, a spec) by writing [[Note title]] in text or details: they become note links the user can tap, and the reply says which titles weren’t found. [[noteId:itemId]] (a to-do’s id, as create_task or list_tasks give it) links that one to-do: the user taps it to go straight to it. With found_while (your current task) it goes into the folder’s “AI follow-ups” note (made the first time), under a line linking that task, and the to-do itself gets a line linking that task; with under it becomes a step nested in that task; otherwise at the end of `note`. It is Ready for AI unless ready is false (then it’s a to-do for the user). Don’t file what you’ll do yourself now.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -922,7 +922,10 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           return p
         }
         const head = paras(text)[0] ?? plain()
-        item.insert(0, [head, ...paras(details).slice(0, 20)])
+        // where it came from, on the to-do itself, so the link travels with it when it's moved or put away (a step inside that very task needs none)
+        const stepOfFrom = from && under && under.note.id === from.note.id && under.aiId === from.aiId
+        const source = from && !stepOfFrom ? paras(`↩ Found while working on [[${from.note.id}:${from.aiId}]]`) : []
+        item.insert(0, [head, ...paras(details).slice(0, 20), ...source])
         const target = under ?? (from && from.note.id === note.id && !args.note ? from : null)
         const el = target ? findAiTasks(doc).find((t) => t.id === target.aiId)?.el : undefined
         if (target && !el) throw new ToolError('That task is gone from its note.')
