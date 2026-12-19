@@ -27,7 +27,11 @@ export interface AutoUpdateStatus {
   date: string | null
   latest: string | null
   behind: number | null
-  ci: 'green' | 'pending' | 'failed' | 'none' | 'unknown'
+  /** CI on latest (cancelled: stopped because a newer commit was pushed) */
+  ci: 'green' | 'pending' | 'failed' | 'cancelled' | 'none' | 'unknown'
+  /** the newest commit that passed CI, which Install puts on (older servers leave it out) */
+  target?: string | null
+  targetBehind?: number
   checkedAt: number | null
   error: string | null
   ready: boolean
@@ -47,6 +51,13 @@ interface State {
   following: { action: 'install' | 'rollback'; from: string | null; since: number; asked?: number } | null
   /** the server runs another version than this page was loaded from: reload for it */
   reloadFor: string | null
+}
+
+/** What Install would put on: the newest newer commit that passed CI, and how many commits it brings. */
+export function installable(s: AutoUpdateStatus | null): { sha: string; behind: number } | null {
+  if (!s?.behind || !s.latest) return null
+  if (s.target !== undefined) return s.target ? { sha: s.target, behind: s.targetBehind ?? s.behind } : null
+  return s.ci === 'green' ? { sha: s.latest, behind: s.behind } : null
 }
 
 export const updates = new Store<State>({ status: null, unsupported: false, error: null, following: null, reloadFor: null })

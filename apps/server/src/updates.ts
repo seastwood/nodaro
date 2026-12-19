@@ -27,6 +27,8 @@ export interface UpdateStatus {
   /** newest commit of that branch on GitHub, and how many commits this server lacks */
   latest: string | null
   behind: number | null
+  /** the commits this server lacks, oldest first (as GitHub lists them) */
+  commits?: string[]
   checkedAt: number | null
   /** why it couldn't tell */
   error: string | null
@@ -71,7 +73,8 @@ export class UpdateCheck {
       if (!res.ok) throw new Error(res.status === 404 ? `GitHub doesn’t know this commit on ${want} (was it pushed?)` : `GitHub answered ${res.status}`)
       const c = (await res.json()) as { ahead_by?: number; commits?: { sha: string }[] }
       const behind = Number(c.ahead_by ?? 0)
-      return done({ ...base, behind, latest: behind ? (c.commits?.at(-1)?.sha ?? null) : commit, checkedAt: Date.now(), error: null })
+      const commits = (c.commits ?? []).map((x) => x.sha)
+      return done({ ...base, behind, latest: behind ? (commits.at(-1) ?? null) : commit, commits, checkedAt: Date.now(), error: null })
     } catch (e) {
       log.warn(`update check: ${(e as Error).message}`)
       return done({ ...base, error: `Couldn’t check GitHub: ${(e as Error).message}` })

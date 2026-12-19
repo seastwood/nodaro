@@ -25,13 +25,16 @@ import { BUILD, type UpdateCheck, type UpdateStatus } from './updates'
  * answer its health check.
  *
  * Here: every 10 minutes (Ask me / Automatically) it asks GitHub whether main is
- * newer and whether CI on that commit is green. With Automatically, it then asks
- * the helper to install it. A commit that was rolled back isn't tried again by
- * itself.
+ * newer and which of the newer commits passed CI. It installs the newest one that
+ * did, not only the very newest: CI stops a commit's run when a newer push comes
+ * (cancel-in-progress), and AI to-dos push every few minutes, so the newest commit
+ * is often still being tested. With Automatically, it asks the helper to install
+ * it. A commit that was rolled back isn't tried again by itself.
  */
 
 export type UpdateMode = 'off' | 'ask' | 'auto'
-export type CiState = 'green' | 'pending' | 'failed' | 'none' | 'unknown'
+/** cancelled: CI was stopped (a newer push came), so it says nothing about the commit */
+export type CiState = 'green' | 'pending' | 'failed' | 'cancelled' | 'none' | 'unknown'
 
 export interface UpdateResult {
   state: 'installing' | 'done' | 'failed' | 'rolled-back'
@@ -51,9 +54,12 @@ export interface AutoUpdateStatus {
   latest: string | null
   behind: number | null
   ci: CiState
+  /** the newest commit newer than this server that passed CI (may be older than latest), and how many commits it brings */
+  target: string | null
+  targetBehind: number
   checkedAt: number | null
   error: string | null
-  /** a newer, green commit the helper can install now */
+  /** target is there and the helper can install it now */
   ready: boolean
   helper: { installed: boolean; seenAt: number | null; previous: string | null }
   /** an install or rollback asked for and not yet picked up */
@@ -66,12 +72,14 @@ export interface AutoUpdateStatus {
 const MIN = 60_000
 /** the helper's timer runs every 5 minutes: not heard from in 15, it's gone */
 const HELPER_STALE = 15 * MIN
+/** how many of the newest commits are checked for a green one (each is one GitHub request, kept once settled) */
+const LOOK_BACK = 10
 
 const SHA = /^[0-9a-f]{7,40}$/
 
 export class AutoUpdater {
   readonly dir: string
-  private ci: { sha: string; state: CiState; at: number } | null = null
+  private ci = new Map<string, { state: CiState; at: number }>()
   private timer: NodeJS.Timeout | null = null
   private ticking: Promise<void> | null = null
 
@@ -154,7 +162,8 @@ export class AutoUpdater {
   async ciOf(sha: string): Promise<CiState> {
     const repo = this.build.repo
     if (!repo) return 'unknown'
-    if (this.ci?.sha === sha && (this.ci.state === 'green' || this.ci.state === 'failed' || this.now - this.ci.at < 5 * MIN)) return this.ci.state
+    const known = this.ci.get(sha)
+    if (known && (settled(known.state) || this.now - known.at < 5 * MIN)) return known.state
     let state: CiState
     try {
       const res = await (this.ctx.fetchFn ?? fetch)(`https://api.github.com/repos/${repo}/commits/${sha}/check-runs?per_page=100`, {
@@ -171,14 +180,25 @@ export class AutoUpdater {
       log.warn(`update CI check: ${(e as Error).message}`)
       return 'unknown'
     }
-    this.ci = { sha, state, at: this.now }
+    if (this.ci.size > 200) this.ci.clear()
+    this.ci.set(sha, { state, at: this.now })
     return state
+  }
+
+  /** The newest of these commits (oldest first) that passed CI, looking at the last LOOK_BACK. */
+  private async newestGreen(commits: string[]): Promise<{ sha: string; behind: number } | null> {
+    for (let i = commits.length - 1; i >= Math.max(0, commits.length - LOOK_BACK); i--) {
+      if ((await this.ciOf(commits[i])) === 'green') return { sha: commits[i], behind: i + 1 }
+    }
+    return null
   }
 
   async status(refresh = false): Promise<AutoUpdateStatus> {
     const mode = this.mode()
     const u: UpdateStatus = await this.ctx.check.status(refresh)
     const ci = u.latest && u.behind ? await this.ciOf(u.latest) : 'none'
+    const commits = u.commits?.length ? u.commits : u.latest ? [u.latest] : []
+    const green = !u.behind || !u.latest ? null : ci === 'green' ? { sha: u.latest, behind: u.behind } : await this.newestGreen(commits.slice(0, -1))
     const helper = this.helper()
     const last = this.last()
     return {
@@ -188,9 +208,11 @@ export class AutoUpdater {
       latest: u.latest,
       behind: u.behind,
       ci,
+      target: green?.sha ?? null,
+      targetBehind: green?.behind ?? 0,
       checkedAt: u.checkedAt,
       error: u.error,
-      ready: Boolean(u.behind && u.latest && ci === 'green' && helper.installed),
+      ready: Boolean(green && helper.installed),
       helper,
       requested: this.requested(),
       last,
@@ -204,9 +226,12 @@ export class AutoUpdater {
     const s = await this.status(true)
     if (!s.helper.installed) throw new Error(`The updater isn’t installed on the server yet. Run once: ${s.installCommand}`)
     if (!s.behind || !s.latest) throw new Error('The server already runs the newest version.')
-    if (s.ci !== 'green') throw new Error(s.ci === 'failed' ? 'CI failed on the newest commit, so it isn’t installed.' : 'CI hasn’t finished on the newest commit yet.')
-    this.write('request.json', { action: 'install', sha: s.latest, at: this.now })
-    log.info(`update: asked the helper to install ${s.latest.slice(0, 7)}`)
+    if (!s.target)
+      throw new Error(
+        s.ci === 'failed' ? 'CI failed on the newest commit, and none of the ones before it passed, so nothing is installed.' : 'None of the newer commits has passed CI yet (the newest is still being tested).',
+      )
+    this.write('request.json', { action: 'install', sha: s.target, at: this.now })
+    log.info(`update: asked the helper to install ${s.target.slice(0, 7)}${s.target === s.latest ? '' : ` (the newest that passed CI; ${s.latest.slice(0, 7)} is ${s.ci})`}`)
     return { ...s, requested: this.requested() }
   }
 
@@ -232,10 +257,10 @@ export class AutoUpdater {
     const mode = this.mode()
     if (mode === 'off') return
     const s = await this.status(true)
-    if (mode !== 'auto' || !s.ready || !s.latest || s.requested) return
+    if (mode !== 'auto' || !s.ready || !s.target || s.requested) return
     if (s.last?.state === 'installing' && this.now - s.last.at < 30 * MIN) return
     // tried and it didn't come up: not again by itself (Install still can)
-    if ((s.last?.state === 'rolled-back' || s.last?.state === 'failed') && s.last.to === s.latest) return
+    if ((s.last?.state === 'rolled-back' || s.last?.state === 'failed') && s.last.to === s.target) return
     await this.install()
   }
 }
@@ -255,10 +280,14 @@ interface CheckRun {
   conclusion: string | null
 }
 
-/** All check runs finished and none failed: green. */
+const settled = (s: CiState) => s === 'green' || s === 'failed' || s === 'cancelled'
+
+/** All check runs finished and none failed: green. Stopped (cancelled) without a failure: cancelled. */
 export function ciState(runs: CheckRun[]): CiState {
   if (!runs.length) return 'none'
-  if (runs.some((r) => r.status === 'completed' && !['success', 'skipped', 'neutral'].includes(r.conclusion ?? ''))) return 'failed'
-  if (runs.some((r) => r.status !== 'completed')) return 'pending'
+  const done = runs.filter((r) => r.status === 'completed')
+  if (done.some((r) => !['success', 'skipped', 'neutral', 'cancelled'].includes(r.conclusion ?? ''))) return 'failed'
+  if (done.length < runs.length) return 'pending'
+  if (done.some((r) => r.conclusion === 'cancelled')) return 'cancelled'
   return 'green'
 }

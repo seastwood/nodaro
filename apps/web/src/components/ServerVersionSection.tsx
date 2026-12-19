@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Copy, RefreshCw, RotateCcw, Download } from 'lucide-react'
-import { installUpdate, loadUpdates, rollBackUpdate, setUpdateMode, short, useUpdates, type UpdateMode } from '../lib/serverUpdates'
+import { installUpdate, installable, loadUpdates, rollBackUpdate, setUpdateMode, short, useUpdates, type UpdateMode } from '../lib/serverUpdates'
 
 const MODES: { id: UpdateMode; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'The server only updates when you run the command below.' },
@@ -47,7 +47,10 @@ export function ServerVersionSection() {
   useEffect(() => void loadUpdates(), [])
 
   const runs = s?.commit ? `${short(s.commit)}${s.date ? `, from ${new Date(s.date).toLocaleDateString()}` : ''}` : null
-  const ci = s?.behind ? { green: 'passed CI', pending: 'CI still running', failed: 'CI failed', none: 'no CI results', unknown: 'CI result unknown' }[s.ci] : null
+  const ci = s?.behind
+    ? { green: 'passed CI', pending: 'CI still running', failed: 'CI failed', cancelled: 'CI stopped for a newer commit', none: 'CI hasn’t started on it yet', unknown: 'CI result unknown' }[s.ci]
+    : null
+  const target = installable(s)
   const mode = MODES.find((m) => m.id === s?.mode)
 
   return (
@@ -68,6 +71,16 @@ export function ServerVersionSection() {
               <strong>
                 {s.behind} update{s.behind === 1 ? '' : 's'} behind ({short(s.latest)}, {ci}).
               </strong>
+            )}
+            {s.behind !== null && s.behind > 0 && s.ci !== 'green' && (
+              <>
+                {' '}
+                {target
+                  ? `The newest one that passed CI is ${short(target.sha)} (${target.behind} of the ${s.behind}): that’s what gets installed.`
+                  : s.ci === 'failed'
+                    ? 'None of the newer ones has passed CI, so nothing is installed until a fix does.'
+                    : 'None of the newer ones has passed CI yet; it installs once one does (CI takes about 10 minutes).'}
+              </>
             )}
             {s.behind === null && s.error}
           </p>
@@ -97,8 +110,8 @@ export function ServerVersionSection() {
           {s.helper.installed ? (
             <div className="row">
               {s.behind !== null && s.behind > 0 && (
-                <button onClick={() => void run(installUpdate)} disabled={busy || !!following || !s.ready} title={s.ready ? `Install ${short(s.latest)}` : 'Only versions that passed CI are installed'}>
-                  <Download size={14} /> Install {short(s.latest)}
+                <button onClick={() => void run(installUpdate)} disabled={busy || !!following || !s.ready} title={s.ready && target ? `Install ${short(target.sha)}` : 'Only versions that passed CI are installed'}>
+                  <Download size={14} /> Install {short(target?.sha ?? s.latest)}
                 </button>
               )}
               {s.helper.previous && (

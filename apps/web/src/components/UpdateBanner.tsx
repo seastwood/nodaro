@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Download, RefreshCw, X } from 'lucide-react'
-import { installUpdate, short, startUpdateWatch, updates, useUpdates } from '../lib/serverUpdates'
+import { installUpdate, installable, short, startUpdateWatch, updates, useUpdates } from '../lib/serverUpdates'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useSettings } from '../lib/settings'
 
@@ -45,9 +45,10 @@ export function UpdateBanner() {
       </button>
     )
     close = () => updates.set({ reloadFor: null })
-  } else if (s.mode === 'ask' && s.ready && s.latest && later !== s.latest) {
-    text = `Update ready – ${s.behind} new change${s.behind === 1 ? '' : 's'} (${short(s.latest)}), passed CI.`
-    const latest = s.latest
+  } else if (s.mode === 'ask' && s.ready && installable(s) && later !== installable(s)!.sha) {
+    const t = installable(s)!
+    text = `Update ready – ${t.behind} new change${t.behind === 1 ? '' : 's'} (${short(t.sha)}), passed CI.`
+    const latest = t.sha
     buttons = (
       <button className="update-banner-go" onClick={() => installUpdate().catch((e: Error) => setFailed(e.message))}>
         <Download size={14} /> Install

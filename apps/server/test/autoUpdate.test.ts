@@ -34,6 +34,7 @@ describe('CI state from check runs', () => {
     expect(ciState([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'skipped' }])).toBe('green')
     expect(ciState([{ status: 'completed', conclusion: 'success' }, { status: 'in_progress', conclusion: null }])).toBe('pending')
     expect(ciState([{ status: 'in_progress', conclusion: null }, { status: 'completed', conclusion: 'failure' }])).toBe('failed')
+    expect(ciState([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'cancelled' }])).toBe('cancelled')
   })
 })
 
@@ -58,13 +59,36 @@ describe('the server updates itself', () => {
     await u.tick()
     expect(request()).toBeNull()
     setRuns([{ status: 'completed', conclusion: 'failure' }])
-    ;(u as unknown as { ci: null }).ci = null
+    ;(u as unknown as { ci: Map<string, unknown> }).ci.clear()
     await u.tick()
     expect(request()).toBeNull()
     setRuns([{ status: 'completed', conclusion: 'success' }])
-    ;(u as unknown as { ci: null }).ci = null
+    ;(u as unknown as { ci: Map<string, unknown> }).ci.clear()
     await u.tick()
     expect(request()).toMatchObject({ action: 'install', sha: NEW })
+  })
+
+  it('installs the newest commit that passed CI when newer ones are still running or were stopped', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-upd-'))
+    dirs.push(dataDir)
+    const shas = ['1111111', '2222222', '3333333', '4444444'].map((p) => p.repeat(5) + '00000')
+    const runs: Record<string, { status: string; conclusion: string | null }[]> = {
+      [shas[0]]: [{ status: 'completed', conclusion: 'success' }],
+      [shas[1]]: [{ status: 'completed', conclusion: 'success' }],
+      [shas[2]]: [{ status: 'completed', conclusion: 'cancelled' }],
+      [shas[3]]: [{ status: 'in_progress', conclusion: null }],
+    }
+    const fetchFn = (async (url: string) => {
+      if (url.includes('/compare/')) return Response.json({ ahead_by: 4, commits: shas.map((sha) => ({ sha })) })
+      return Response.json({ check_runs: runs[shas.find((x) => url.includes(x))!] })
+    }) as unknown as typeof fetch
+    const u = new AutoUpdater({ dataDir, check: new UpdateCheck(true, build, fetchFn), build, fetchFn, settings: { get: () => 'auto', set: () => {} } })
+    fs.mkdirSync(u.dir, { recursive: true })
+    fs.writeFileSync(path.join(u.dir, 'agent.json'), JSON.stringify({ at: Math.floor(Date.now() / 1000) }))
+    const s = await u.status()
+    expect(s).toMatchObject({ latest: shas[3], ci: 'pending', target: shas[1], targetBehind: 2, ready: true })
+    await u.tick()
+    expect(JSON.parse(fs.readFileSync(path.join(u.dir, 'request.json'), 'utf8'))).toMatchObject({ action: 'install', sha: shas[1] })
   })
 
   it('Automatically: doesn’t try again a commit that was rolled back', async () => {
