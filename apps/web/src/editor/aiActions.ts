@@ -38,10 +38,29 @@ export const readyAgain = (attrs: Record<string, unknown>) => ({
   checked: false,
 })
 
+/** A line's text, with its note links kept as links (a dialog shows them tappable; textContent drops them). */
+export type LinePart = string | { noteId: string; title: string; label: string; find: string; item: string }
+
 /** The AI's question on this item (the last ❓ line under it). */
 export const questionOf = (editor: Editor, aiId: string) => lastLine(editor, aiId, /^❓\s*/)
 /** The AI's last reply on this item (✅ done, 🚫 dropped). */
 export const replyOf = (editor: Editor, aiId: string) => lastLine(editor, aiId, /^(✅|🚫)\s*/)
+
+/** A paragraph as text and links; the first text loses what `re` matches (the ❓ mark). */
+export function partsOf(para: PMNode, re?: RegExp): LinePart[] {
+  const out: LinePart[] = []
+  para.forEach((n) => {
+    if (n.type.name === 'noteLink' && n.attrs.noteId)
+      out.push({ noteId: n.attrs.noteId, title: n.attrs.title || 'note', label: n.attrs.label || '', find: n.attrs.find || '', item: n.attrs.item || '' })
+    else if (n.isText) {
+      const last = out[out.length - 1]
+      if (typeof last === 'string') out[out.length - 1] = last + n.text
+      else out.push(n.text ?? '')
+    } else if (n.type.name === 'hardBreak') out.push('\n')
+  })
+  if (re && typeof out[0] === 'string') out[0] = out[0].trimStart().replace(re, '')
+  return out
+}
 
 /** The item's own line. */
 export function itemTextOf(editor: Editor, aiId: string): string {
@@ -54,13 +73,12 @@ export function itemTextOf(editor: Editor, aiId: string): string {
   return t
 }
 
-function lastLine(editor: Editor, aiId: string, re: RegExp): string {
-  let q = ''
+function lastLine(editor: Editor, aiId: string, re: RegExp): LinePart[] {
+  let q: LinePart[] = []
   editor.state.doc.descendants((n) => {
     if (n.type.name === 'taskItem' && n.attrs.aiId === aiId) {
       n.forEach((c) => {
-        const t = c.textContent.trim()
-        if (re.test(t)) q = t.replace(re, '')
+        if (c.type.name === 'paragraph' && re.test(c.textContent.trim())) q = partsOf(c, re)
       })
       return false
     }

@@ -313,6 +313,7 @@
   color: var(--accent-text);
   border-color: var(--line);
 }
+.ai-chat.ask:not(.opened) .ai-chat-pics,
 .ai-chat.ask:not(.opened) .ai-chat-box,
 .ai-chat.ask.opened .ai-chat-open {
   display: none;
@@ -351,4 +352,46 @@
 }
 .ai-chat-go {
   color: var(--accent-text);
+}
+
+/* pictures pasted or picked into the box: they wait here and go with what's typed (no dialog, nothing lost) */
+.ai-chat-pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 560px;
+  margin: 0 0 6px;
+}
+.ai-chat-pics[hidden] {
+  display: none;
+}
+.ai-chat-pics span {
+  position: relative;
+  display: block;
+}
+.ai-chat-pics img {
+  display: block;
+  height: 64px;
+  max-width: 120px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.ai-chat-pics button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
 }

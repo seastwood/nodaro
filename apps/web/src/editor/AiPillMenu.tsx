@@ -47,7 +47,7 @@ import {
   clip,
   imagesIn,
 } from "./aiShared";
-import { type ChatMode, type ChatSend } from "./aiPills";
+import { type ChatMode, type ChatSend, keepDraft, draftOf } from "./aiPills";
 import {
   patchItem,
   cleared,
@@ -63,6 +63,7 @@ import {
   startNow,
   orderChoices,
   toggleAfter,
+  type LinePart,
 } from "./aiActions";
 
 /** The menu of a tapped pill. */
@@ -79,7 +80,7 @@ export function AiPillMenu({
   // answering a question: a dialog of its own (a menu closes when the keyboard scrolls the page)
   const [answering, setAnswering] = useState<{
     aiId: string;
-    question: string;
+    question: string | LinePart[];
     by: string;
     mode: ChatMode;
     text?: string;
@@ -132,8 +133,19 @@ export function AiPillMenu({
           text: c.text,
           files: c.files,
         });
-      } else
-        void sendChat(editor, c.aiId, c.mode, by(a), c.text, [], Boolean(c.go));
+      } else {
+        const who = by(a);
+        const files = c.files ?? [];
+        void (async () => {
+          try {
+            await sendChat(editor, c.aiId, c.mode, who, c.text, await picturesFor(editor, files), Boolean(c.go));
+          } catch {
+            // nothing lost: back in the box, to send again
+            keepDraft(c.aiId, c.text, files);
+            showToast("Couldn’t add the pictures – they’re back in the box, try again");
+          }
+        })();
+      }
     };
     // "🔗 … waits for this" tapped: to the one waiting
     const onGoto = (e: Event) =>
@@ -161,6 +173,15 @@ export function AiPillMenu({
       {answering && (
         <AnswerDialog
           {...answering}
+          onFollow={(l) => {
+            setAnswering(null);
+            const ext = editor.extensionManager.extensions.find((x) => x.name === "noteLink");
+            (ext?.options.onOpen as ((id: string, find?: string, item?: string) => void) | undefined)?.(
+              l.noteId,
+              l.find || undefined,
+              l.item || undefined,
+            );
+          }}
           onClose={() => setAnswering(null)}
           onSend={async (text, files, go) => {
             await sendChat(
@@ -645,29 +666,49 @@ async function picturesFor(editor: Editor, files: File[]): Promise<PMNode[]> {
 
 /** The AI's question, and a box for your answer – with pictures, pasted or picked – over the whole app, so the keyboard can't close it. */
 function AnswerDialog({
+  aiId,
   question,
   by,
   mode,
-  text: startText = "",
-  files: startFiles = [],
-  onClose,
+  text: givenText,
+  files: givenFiles,
+  onClose: close,
+  onFollow,
   onSend,
 }: {
-  question: string;
+  aiId: string;
+  question: string | LinePart[];
   by: string;
   mode: ChatMode;
   text?: string;
   files?: File[];
   onClose: () => void;
+  onFollow: (link: Exclude<LinePart, string>) => void;
   onSend: (text: string, files: File[], go?: boolean) => Promise<void> | void;
 }) {
   const reply = mode === "reply";
   const message = mode === "message";
   const ask = mode === "ask";
-  const [text, setText] = useState(startText);
+  // what's already in the to-do's box (or left there when this was last closed) carries on here
+  const [start] = useState(() => {
+    const d = draftOf(aiId);
+    return {
+      text: givenText ?? d.text,
+      files: givenFiles ?? d.files,
+    };
+  });
+  const [text, setText] = useState(start.text);
   const [pics, setPics] = useState<{ file: File; url: string }[]>(() =>
-    startFiles.map((file) => ({ file, url: URL.createObjectURL(file) })),
+    start.files.map((file) => ({ file, url: URL.createObjectURL(file) })),
   );
+  // closed without sending (Cancel, Esc, a tap outside, a link): what was written and added stays, in the to-do's box
+  const sent = useRef(false);
+  const kept = useRef({ text, files: pics.map((p) => p.file) });
+  kept.current = { text, files: pics.map((p) => p.file) };
+  const onClose = () => {
+    if (!sent.current) keepDraft(aiId, kept.current.text, kept.current.files);
+    close();
+  };
   const [sending, setSending] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
   const latest = useRef(pics);
@@ -714,13 +755,17 @@ function AnswerDialog({
               (!(e.nativeEvent as SubmitEvent).submitter && goAhead));
           if (!ready && !go) return;
           setSending(true);
+          sent.current = true;
           try {
             await onSend(
               text.trim(),
               pics.map((p) => p.file),
               go,
             );
+            // sent: the to-do's box is empty again
+            keepDraft(aiId, "", []);
           } catch {
+            sent.current = false;
             setSending(false);
             showToast("Couldn’t add the pictures – try again");
           }
@@ -735,7 +780,30 @@ function AnswerDialog({
                 ? `Message ${by}`
                 : `${by} asks`}
         </h2>
-        {question && <p className="ai-answer-q">{question}</p>}
+        {question.length > 0 && (
+          <p className="ai-answer-q">
+            {typeof question === "string"
+              ? question
+              : question.map((q, i) =>
+                  typeof q === "string" ? (
+                    q
+                  ) : (
+                    <button
+                      key={i}
+                      type="button"
+                      className="ai-answer-link"
+                      title={`Open “${q.title}” (what you've written here stays in the box)`}
+                      onClick={() => {
+                        keepDraft(aiId, kept.current.text, kept.current.files);
+                        onFollow(q);
+                      }}
+                    >
+                      {q.label || q.title}
+                    </button>
+                  ),
+                )}
+          </p>
+        )}
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}

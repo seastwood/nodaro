@@ -18,7 +18,7 @@ const NoteLink = Node.create({
   group: 'inline',
   inline: true,
   atom: true,
-  addAttributes: () => ({ id: { default: null }, title: { default: '' } }),
+  addAttributes: () => ({ id: { default: null }, noteId: { default: null }, title: { default: '' } }),
   parseHTML: () => [{ tag: 'a[data-note-link]' }],
   renderHTML: ({ HTMLAttributes }) => ['a', { 'data-note-link': HTMLAttributes.id }, HTMLAttributes.title],
 })
@@ -174,5 +174,70 @@ describe('a finished to-do that leaves you something to do', () => {
     expect(classes('Run the update')).toEqual(['ai-reply theirs', 'ai-reply theirs needs open'])
     expect(classes(null)).toEqual(['ai-reply theirs', 'ai-reply theirs needs handled open'])
     editor.destroy()
+  })
+})
+
+describe('the box under an AI to-do: pictures', () => {
+  const QUESTION = { aiId: 'aiq', aiStatus: 'question', aiBy: 'Claude Code' }
+  const box = () => dom().querySelector<HTMLElement>('.ai-chat')!
+  const input = () => box().querySelector('textarea')!
+  const paste = (files: File[], text = '') => {
+    const e = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown }
+    e.clipboardData = { items: files.map((f) => ({ kind: 'file', getAsFile: () => f })), getData: () => text }
+    input().dispatchEvent(e)
+  }
+  const png = () => new File(['x'], 'shot.png', { type: 'image/png' })
+  URL.createObjectURL ??= () => 'blob:x'
+  URL.revokeObjectURL ??= () => undefined
+
+  it('a pasted picture waits in the box beside what’s typed (no dialog), and goes with it', async () => {
+    make([{ type: 'taskList', content: [aiItem('Ask', QUESTION, ['❓ Which one?'])] }])
+    const sent: unknown[] = []
+    dom().addEventListener('ai-chat', (e) => sent.push((e as CustomEvent).detail))
+    input().value = 'The red one'
+    input().dispatchEvent(new Event('input'))
+    paste([png()])
+    expect(sent).toEqual([])
+    expect(input().value).toBe('The red one')
+    expect(box().querySelectorAll('.ai-chat-pics img')).toHaveLength(1)
+    box().querySelector<HTMLButtonElement>('.ai-chat-send')!.click()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ aiId: 'aiq', mode: 'answer', text: 'The red one' })
+    expect((sent[0] as { files: File[] }).files).toHaveLength(1)
+    expect((sent[0] as { dialog?: boolean }).dialog).toBeUndefined()
+    expect(box().querySelectorAll('.ai-chat-pics img')).toHaveLength(0)
+  })
+
+  it('what a closed dialog kept shows in the box again', async () => {
+    const { keepDraft, draftOf } = await import('./aiPills')
+    make([{ type: 'taskList', content: [aiItem('Ask', { ...QUESTION, aiId: 'aiq2' }, ['❓ Which one?'])] }])
+    keepDraft('aiq2', 'Half an answer', [png()])
+    expect(input().value).toBe('Half an answer')
+    expect(box().querySelectorAll('.ai-chat-pics img')).toHaveLength(1)
+    expect(draftOf('aiq2').files).toHaveLength(1)
+    keepDraft('aiq2', '', [])
+    expect(input().value).toBe('')
+  })
+})
+
+describe('the AI’s question, with its links', () => {
+  it('keeps note links as links (they used to vanish from the dialog)', async () => {
+    const { questionOf } = await import('./aiActions')
+    make([
+      {
+        type: 'taskList',
+        content: [
+          {
+            type: 'taskItem',
+            attrs: { checked: false, aiId: 'aiq3', aiStatus: 'question' },
+            content: [p('Ask'), p('❓ Which? See ', [{ type: 'noteLink', attrs: { noteId: 'n1', title: 'Fonts' } }, text(' first.')])],
+          },
+        ],
+      },
+    ])
+    const q = questionOf(editor!, 'aiq3')
+    expect(q[0]).toBe('Which? See ')
+    expect(q[1]).toMatchObject({ noteId: 'n1', title: 'Fonts' })
+    expect(q[2]).toBe(' first.')
   })
 })

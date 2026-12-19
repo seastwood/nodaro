@@ -303,14 +303,39 @@ const drafts = new Map<string, string>();
 /** The to-do whose box has the cursor (it gets it back when drawn again); a finished one's box, opened. */
 let chatFocus: string | null = null;
 const chatOpened = new Set<string>();
+/** Pictures pasted or picked into a to-do's box, waiting to go with what's typed. */
+const draftPics = new Map<string, File[]>();
+/** The boxes drawn for each to-do: told to show its draft again when it changes outside them (the dialog). */
+const liveBoxes = new Map<string, Map<HTMLElement, () => void>>();
+
+/** What's waiting in a to-do's box: its text and pictures. */
+export const draftOf = (aiId: string) => ({
+  text: drafts.get(aiId) ?? "",
+  files: draftPics.get(aiId) ?? [],
+});
+
+/** Put text and pictures (back) in a to-do's box – the dialog closed without sending, or sending failed. Empty: clears it. */
+export function keepDraft(aiId: string, text: string, files: File[]) {
+  if (text) drafts.set(aiId, text);
+  else drafts.delete(aiId);
+  if (files.length) draftPics.set(aiId, files);
+  else draftPics.delete(aiId);
+  if (text || files.length) chatOpened.add(aiId);
+  const boxes = liveBoxes.get(aiId);
+  if (!boxes) return;
+  for (const [row, show] of boxes)
+    if (row.isConnected) show();
+    else boxes.delete(row);
+  if (!boxes.size) liveBoxes.delete(aiId);
+}
 
 export interface ChatSend {
   aiId: string;
   mode: ChatMode;
   text: string;
-  /** pictures pasted or picked: the dialog opens with them */
+  /** pictures pasted or picked: they go with the text */
   files?: File[];
-  /** open the dialog (to add pictures) */
+  /** open the dialog instead of sending */
   dialog?: boolean;
   /** ask mode: hand it to AI to do (the text goes with it as instructions), not only a question about it */
   go?: boolean;
@@ -389,10 +414,54 @@ function chatBox(
     doIt.addEventListener("mousedown", (e) => e.preventDefault());
     doIt.addEventListener("click", (e) => (e.preventDefault(), submit(true)));
   }
+  // pictures waiting to go: small previews above the line, each with an ×
+  const thumbs = document.createElement("div");
+  thumbs.className = "ai-chat-pics";
+  let urls: string[] = [];
+  const showPics = () => {
+    urls.forEach((u) => URL.revokeObjectURL(u));
+    urls = [];
+    thumbs.replaceChildren();
+    const files = draftPics.get(aiId) ?? [];
+    thumbs.hidden = !files.length;
+    files.forEach((f, i) => {
+      const url = URL.createObjectURL(f);
+      urls.push(url);
+      const s = document.createElement("span");
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = f.name;
+      const x = document.createElement("button");
+      x.type = "button";
+      x.title = "Remove this picture";
+      x.setAttribute("aria-label", x.title);
+      x.textContent = "×";
+      x.addEventListener("mousedown", (e) => e.preventDefault());
+      x.addEventListener("click", (e) => {
+        e.preventDefault();
+        const left = (draftPics.get(aiId) ?? []).filter((_, j) => j !== i);
+        if (left.length) draftPics.set(aiId, left);
+        else draftPics.delete(aiId);
+        showPics();
+        sync();
+      });
+      s.append(img, x);
+      thumbs.append(s);
+    });
+  };
+  const addPics = (files: File[]) => {
+    if (!files.length) return;
+    draftPics.set(aiId, [...(draftPics.get(aiId) ?? []), ...files]);
+    chatOpened.add(aiId);
+    row.classList.add("opened");
+    showPics();
+    sync();
+    input.focus({ preventScroll: true });
+  };
   const sync = () => {
     drafts.set(aiId, input.value);
     if (!input.value) drafts.delete(aiId);
-    go.disabled = !input.value.trim();
+    go.disabled = !input.value.trim() && !draftPics.get(aiId)?.length;
     // asking: say so when what's written reads as a go-ahead, so Enter doing it is no surprise
     if (doIt) doIt.classList.toggle("suggested", isGoAhead(input.value));
     // one line that grows with what's written (up to a few lines, then it scrolls). Not while the box is hidden
@@ -404,23 +473,31 @@ function chatBox(
   };
   const submit = (go?: boolean) => {
     const text = input.value.trim();
-    if (!text && !go) return;
+    const files = draftPics.get(aiId) ?? [];
+    if (!text && !files.length && !go) return;
     drafts.delete(aiId);
+    draftPics.delete(aiId);
     chatOpened.delete(aiId);
     input.value = "";
+    showPics();
     sync();
     input.blur();
     // asking: what reads as a go-ahead ("Yeah do it") hands it to AI to do, instead of being sent as a question
-    send({ text, ...(mode === "ask" ? { go: go ?? isGoAhead(text) } : {}) });
+    send({
+      text,
+      ...(files.length ? { files } : {}),
+      ...(mode === "ask" ? { go: go ?? isGoAhead(text) } : {}),
+    });
   };
   input.addEventListener("input", sync);
   input.addEventListener("focus", () => ((chatFocus = aiId), sync()));
   input.addEventListener("blur", () => {
     if (chatFocus === aiId) chatFocus = null;
     // an ask box left empty folds back to its button
-    if (mode === "ask" && !input.value.trim())
+    const empty = () => !input.value.trim() && !draftPics.get(aiId)?.length;
+    if (mode === "ask" && empty())
       setTimeout(() => {
-        if (document.activeElement !== input && !input.value.trim())
+        if (document.activeElement !== input && empty())
           (chatOpened.delete(aiId), row.classList.remove("opened"));
       }, 150);
   });
@@ -430,17 +507,15 @@ function chatBox(
       (e.preventDefault(), submit());
     if (e.key === "Escape") input.blur();
   });
+  // a pasted picture joins the box (what's typed stays where it is)
   input.addEventListener("paste", (e) => {
     const files = imagesIn(e.clipboardData?.items);
     if (!files.length) return;
     e.preventDefault();
     const t = e.clipboardData?.getData("text/plain") ?? "";
-    const text =
-      input.value + (t && !/^https?:\/\/\S+$/.test(t.trim()) ? t : "");
-    drafts.delete(aiId);
-    input.value = "";
-    sync();
-    send({ text, files, dialog: true });
+    if (t && !/^https?:\/\/\S+$/.test(t.trim()))
+      input.setRangeText(t, input.selectionStart, input.selectionEnd, "end");
+    addPics(files);
   });
   for (const b of [pic, go])
     b.addEventListener("mousedown", (e) => e.preventDefault());
@@ -453,12 +528,7 @@ function chatBox(
   picker.addEventListener("change", () => {
     const files = imagesIn(picker.files);
     picker.value = "";
-    if (!files.length) return;
-    const text = input.value;
-    drafts.delete(aiId);
-    input.value = "";
-    sync();
-    send({ text, files, dialog: true });
+    addPics(files);
   });
   pic.addEventListener("click", (e) => (e.preventDefault(), picker.click()));
   go.addEventListener("click", (e) => (e.preventDefault(), submit()));
@@ -497,9 +567,20 @@ function chatBox(
       (e) => (e.preventDefault(), send({ text: "", go: true })),
     );
     row.append(doNow, open);
-    if (chatOpened.has(aiId) || input.value) row.classList.add("opened");
+    if (chatOpened.has(aiId) || input.value || draftPics.get(aiId)?.length)
+      row.classList.add("opened");
   }
-  row.append(box);
+  row.append(thumbs, box);
+  showPics();
+  // the dialog closed without sending: its text and pictures show here again
+  const boxes = liveBoxes.get(aiId) ?? new Map<HTMLElement, () => void>();
+  boxes.set(row, () => {
+    input.value = drafts.get(aiId) ?? "";
+    showPics();
+    if (input.value || draftPics.get(aiId)?.length) row.classList.add("opened");
+    sync();
+  });
+  liveBoxes.set(aiId, boxes);
   requestAnimationFrame(() => {
     sync();
     if (chatFocus === aiId && document.activeElement !== input)
