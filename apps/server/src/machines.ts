@@ -92,6 +92,7 @@ export class Machines {
   private conns = new Map<string, UserSsh>()
   private status = new Map<string, MachineStatus>()
   private timer: NodeJS.Timeout | null = null
+  private firstTick: NodeJS.Timeout | null = null
   private keyDir: string
 
   constructor(
@@ -338,9 +339,16 @@ export class Machines {
 
   /** Keep the connection (and its tunnel) of each machine with projects open: made again once it's back online. */
   start() {
-    this.timer ??= setInterval(() => void this.tick(), TICK_MS)
+    this.timer ??= setInterval(() => void this.safeTick(), TICK_MS)
     this.timer.unref?.()
-    setTimeout(() => void this.tick(), 3_000).unref?.()
+    this.firstTick ??= setTimeout(() => void this.safeTick(), 3_000)
+    this.firstTick.unref?.()
+  }
+
+  /** A timed check: one that fails (the server shutting down, its database closed) is only logged, never an unhandled error. */
+  private async safeTick() {
+    if (!this.timer) return
+    await this.tick().catch((e) => log.warn(`machines check: ${(e as Error).message}`))
   }
 
   async tick() {
@@ -357,6 +365,8 @@ export class Machines {
   close() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.firstTick) clearTimeout(this.firstTick)
+    this.firstTick = null
     for (const u of this.conns.values()) u.close()
     this.conns.clear()
   }
