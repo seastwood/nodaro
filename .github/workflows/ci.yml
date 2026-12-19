@@ -69,7 +69,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: npm ci
+      # without install scripts: npm ci compiles better-sqlite3 (it ignores the package's
+      # "gypfile": false when installing from the lockfile), and this image has no make or
+      # compiler. better-sqlite3 loads its bundled prebuilds, and nothing else here needs a script.
+      - run: npm ci --ignore-scripts
       - name: Build web app and server
         run: npm run build
       - name: Screenshots and cut-off check

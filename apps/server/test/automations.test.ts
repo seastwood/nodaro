@@ -354,8 +354,14 @@ exit 4
       fs.mkdirSync(bin)
       fs.mkdirSync(sys)
       // the system's commands, without tmux unless wanted
+      // (a Set, not existsSync: /bin is often /usr/bin, and existsSync is false for a link to a missing file)
+      const linked = new Set<string>()
       for (const d of ['/usr/bin', '/bin'])
-        for (const f of fs.readdirSync(d)) if ((withTmux || f !== 'tmux') && !fs.existsSync(path.join(sys, f))) fs.symlinkSync(path.join(d, f), path.join(sys, f))
+        for (const f of fs.readdirSync(d))
+          if ((withTmux || f !== 'tmux') && !linked.has(f)) {
+            linked.add(f)
+            fs.symlinkSync(path.join(d, f), path.join(sys, f))
+          }
       fs.writeFileSync(
         path.join(bin, 'claude'),
         `#!/bin/bash
