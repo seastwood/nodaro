@@ -386,7 +386,7 @@ const TASK_TOOLS = [
         needs_you: {
           type: 'string',
           description:
-            'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. Anything you ask them to look at or answer is a link: [[Note title#Heading]] for a place in a note (a picture, a section), [[noteId:itemId]] for a to-do. It shows as its own “👉 For you” line and the to-do is flagged “For you” until they mark it handled. Leave it out when nothing is needed from them.',
+            'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. Never make them search for anything: whatever you ask them to look at or answer is a link they can tap – [[Note title#Heading]] for a place in a note (a picture, a section), [[noteId:itemId]] for a to-do, a full URL for a commit or pull request. Not a bare file path: say what to check, and put the files and changes in details (the result note) and link that. It shows as its own “👉 For you” line and the to-do is flagged “For you” until they mark it handled. Leave it out when nothing is needed from them.',
         },
         details: { type: 'string', description: 'Optional, Markdown: the full result, as a note of its own. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
       },
@@ -826,7 +826,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             ``,
             `## When you're done`,
             ``,
-            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}", linking the notes it refers to with [[Note title]]; in your summary and needs_you, link everything you point the user at – [[Note title]], [[Note title#Heading]] for a place in a note, [[noteId:itemId]] for a to-do – so they can tap through to it.`,
+            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}", linking the notes it refers to with [[Note title]]; in your summary and needs_you, link everything you point the user at – [[Note title]], [[Note title#Heading]] for a place in a note, [[noteId:itemId]] for a to-do – so they can tap through to it. Never make them search for something you mean: no bare file paths or “the change” without a link.`,
           ].filter((l, k, all) => l !== '' || all[k - 1] !== '').join('\n'),
         },
         ...pics.images,

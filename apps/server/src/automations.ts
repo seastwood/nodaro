@@ -142,11 +142,19 @@ export function signInHelp(machine: string | null): string {
  * work and answer in the terminal, but skip claim_task and complete_task, so the to-do never changes.
  * Named ids and the exact calls make them far likelier to do it.
  */
-export function localSteps(tasks: RunTask[]): string {
+export function localSteps(tasks: RunTask[], commits = false): string {
   if (!tasks.length) return ''
   const list = tasks.map((t) => `- task "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')
-  return `\n\nThe to-do${tasks.length > 1 ? 's' : ''} this run is for:\n${list}\nFor each one, in this order: 1) call the tool mcp__nodaro__claim_task with that task id; 2) do the work; 3) call the tool mcp__nodaro__complete_task with the task id and a summary of what you found or did, and, only if the user has to do something now to finish or try it (run a command, test on a device, decide), needs_you with the exact steps. (If those tools are named mcp__reconnotes__…, it's the same server under the app's old name: use them.) Answering in text alone does not count: the user only sees what complete_task writes.`
+  return `\n\nThe to-do${tasks.length > 1 ? 's' : ''} this run is for:\n${list}\nFor each one, in this order: 1) call the tool mcp__nodaro__claim_task with that task id; 2) do the work; 3) call the tool mcp__nodaro__complete_task with the task id and a summary of what you found or did, and, only if the user has to do something now to finish or try it (run a command, test on a device, decide), needs_you with the exact steps. (If those tools are named mcp__reconnotes__…, it's the same server under the app's old name: use them.) Answering in text alone does not count: the user only sees what complete_task writes.${commits ? COMMITS_NOTE : ''}`
 }
+
+/**
+ * Said to a run whose project Nodaro commits for: else its "👉 For you" says "commit apps/…/x.ts" (a file the user has
+ * to go and find) about work that was committed and pushed a minute later.
+ */
+export const COMMITS_NOTE =
+  '\n\nNodaro commits and pushes what this run changes once you complete_task, and links the commit under the to-do. So don\'t write "not committed" in your summary, and don\'t ask the user to look over, commit or push files.'
+
 
 /** Claude Code's final answer in a run's formatted output (after the last "✓ "), or '' (none, or it failed). */
 export function finalAnswer(output: string): string {
@@ -279,10 +287,10 @@ const OLD_DEFAULT_PROMPTS = [
 ]
 
 /** Claude is told which to-do its run is for, so it takes that one (not another the run didn't mark as started). */
-export function claudeStep(prompt: string, tasks: RunTask[]): string {
+export function claudeStep(prompt: string, tasks: RunTask[], commits = false): string {
   const t = tasks[0]
   if (!t || !aboutTodos(prompt)) return ''
-  return `\n\nThis run is for to-do "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 200)}`
+  return `\n\nThis run is for to-do "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 200)}${commits ? COMMITS_NOTE : ''}`
 }
 
 /**
@@ -1149,7 +1157,7 @@ export class Automations {
       const r = await this.sshOf(p).exec(
         runScript({
           dir: p.dir,
-          command: claudeCommand(a.prompt + (engine ? localSteps(run.tasks ?? []) : claudeStep(a.prompt, run.tasks ?? [])), a.permission, engine, a.model ?? ''),
+          command: claudeCommand(a.prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)), a.permission, engine, a.model ?? ''),
           session,
           pull: a.pull,
           title: `${a.name} – ${why}${engine ? ` · on ${engine.model}` : ''}`,

@@ -12,7 +12,7 @@ function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ADOPTED, Automations, DEFAULT_PROMPT, aboutTodos, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { ADOPTED, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { recentMemory } from '../src/projects'
 
@@ -495,6 +495,14 @@ describe('runs on your own model', () => {
     const s = localSteps([{ ref: 'n1:a1', text: 'Check if we’re pushed' }])
     expect(s).toContain('task "n1:a1": Check if we’re pushed')
     expect(s).toMatch(/claim_task.*complete_task/s)
+  })
+
+  it('tells a run when Nodaro commits for it, so it doesn’t ask you to commit', () => {
+    const t = [{ ref: 'n1:a1', text: 'Fix it' }]
+    expect(claudeStep(DEFAULT_PROMPT, t)).not.toContain(COMMITS_NOTE)
+    expect(claudeStep(DEFAULT_PROMPT, t, true)).toContain(COMMITS_NOTE)
+    expect(localSteps(t)).not.toContain(COMMITS_NOTE)
+    expect(localSteps(t, true)).toContain(COMMITS_NOTE)
   })
 
   it('finds the final answer', () => {
