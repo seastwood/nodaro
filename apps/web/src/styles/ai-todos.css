@@ -40,6 +40,12 @@
   color: var(--muted);
   font-size: 0.9em;
 }
+/* 👉 For you: what an AI left you to do, marked until you mark it handled (then it's a plain reply) */
+.ai-reply.theirs.needs:not(.handled) {
+  --bubble: color-mix(in srgb, var(--attention) 14%, var(--bg));
+  box-shadow: inset 3px 0 0 var(--attention);
+  font-weight: 500;
+}
 /* a bubble cut to two lines: its bottom padding is a border in its own color, so the third line can't show in it
    (overflow is cut at the padding's edge, not the text's) */
 .ai-reply.mine:not(.open),
@@ -132,6 +138,11 @@
 .ai-pill.dropped {
   color: var(--muted);
   background: var(--fill);
+}
+.ai-pill.needs {
+  color: var(--on-strong);
+  background: var(--attention);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--attention) 30%, transparent);
 }
 .ai-pill.question {
   color: var(--on-strong);

@@ -370,6 +370,36 @@ describe('tasks for AI', () => {
     expect(text(await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitask0000004', summary: 'Drew a small blue round logo.' }))).toContain('Done')
   })
 
+  it('what a finished to-do leaves for the user is flagged For you, until it’s handled', async () => {
+    await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {
+      const list = getContent(doc).toArray().find((c) => c instanceof Y.XmlElement && c.nodeName === 'taskList') as Y.XmlElement
+      list.push([todo('Add dark mode', { id: 'aitaskneeds01', status: 'ready' }), todo('Tidy the CSS', { id: 'aitaskneeds02', status: 'ready' }), todo('Rename a file', { id: 'aitaskneeds03', status: 'ready' })])
+    })
+    await tool(worker, 'claim_task', { task: 'notemcptasks0001:aitaskneeds01' })
+    const r = text(await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitaskneeds01', summary: 'Added it.', needs_you: 'Run `sudo nodaro-update`, then try it on the phone.' }))
+    expect(r).toContain('flagged “For you”')
+    expect(items().aitaskneeds01).toMatchObject({ aiStatus: 'done', checked: true, aiNeeds: 'Run `sudo nodaro-update`, then try it on the phone.' })
+    expect(items().aitaskneeds01.text).toContain('👉 For you: Run')
+    // said only in the summary: found there
+    await tool(worker, 'claim_task', { task: 'notemcptasks0001:aitaskneeds02' })
+    await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitaskneeds02', summary: 'Split the file. For you: reload the app to see it.' })
+    expect(items().aitaskneeds02.aiNeeds).toBe('reload the app to see it.')
+    // nothing for the user: a plain done
+    await tool(worker, 'claim_task', { task: 'notemcptasks0001:aitaskneeds03' })
+    await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitaskneeds03', summary: 'Renamed it and updated the imports.' })
+    expect(items().aitaskneeds03.aiNeeds).toBeUndefined()
+    expect(items().aitaskneeds03.text).not.toContain('👉')
+    // the queue lists it as waiting on the user, with what to do
+    const q = (await api('GET', '/api/ai-queue')).body.items as { aiId: string; state: string; note: string | null }[]
+    expect(q.find((t) => t.aiId === 'aitaskneeds01')).toMatchObject({ state: 'needs', note: 'Run `sudo nodaro-update`, then try it on the phone.' })
+    expect(q.find((t) => t.aiId === 'aitaskneeds03')?.state).toBe('done')
+    // handled: the flag goes, the line stays
+    expect((await api('POST', '/api/ai-queue/handled', { noteId: 'notemcptasks0001', aiId: 'aitaskneeds01' })).status).toBe(200)
+    expect(items().aitaskneeds01.aiNeeds).toBeUndefined()
+    expect(items().aitaskneeds01.text).toContain('👉 For you:')
+    expect(((await api('GET', '/api/ai-queue')).body.items as { aiId: string; state: string }[]).find((t) => t.aiId === 'aitaskneeds01')?.state).toBe('done')
+  })
+
   it('a question about a to-do (before deciding) is answered under it, and it comes back undecided', async () => {
     // as the app's "Ask about this" box does: a ❔ Question line, Ready for AI with aiAsk
     await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {

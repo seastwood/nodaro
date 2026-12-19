@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ANSWER_MARK, WORKSPACE_DOC, createFolder, createNote, extractNote, listFolders, moveNote, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
+import { ANSWER_MARK, NEEDS_YOU_MARK, WORKSPACE_DOC, needsYouIn, createFolder, createNote, extractNote, listFolders, moveNote, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -145,8 +145,17 @@ export async function writeOutcome(
   ctx: Ctx,
   note: NoteData,
   aiId: string,
-  o: { status: Extract<AiStatus, 'done' | 'dropped' | 'question'>; words: string; details?: string; by: string; key: string; guard: (t: AiTask) => void },
-): Promise<{ item: string; link?: { id: string; title: string }; asked: boolean }> {
+  o: {
+    status: Extract<AiStatus, 'done' | 'dropped' | 'question'>
+    words: string
+    details?: string
+    /** done, and the user has this to do now (test it, run a command…): see NEEDS_YOU_MARK. Unset: found in `words` if it says so. */
+    needs?: string
+    by: string
+    key: string
+    guard: (t: AiTask) => void
+  },
+): Promise<{ item: string; link?: { id: string; title: string }; asked: boolean; needs: string | null }> {
   const item = await changeTask(
     ctx,
     note.id,
@@ -184,29 +193,50 @@ export async function writeOutcome(
     link = { id, title }
   }
   let asked = false
+  // only a finished to-do hands something over (a question already waits on the user)
+  const said = o.needs?.replace(/\s+/g, ' ').trim().slice(0, 300)
+  let needs = o.status === 'done' ? (said || needsYouIn(o.words)) : null
   await changeTask(ctx, note.id, aiId, (t) => {
     o.guard(t)
     asked = t.ask
+    // an answer to your question about it: it's back with you to decide anyway
+    if (asked) needs = null
     if (t.ask && o.status !== 'question') {
       // only a question about it (ASK_PREFIX): the answer goes under it, and it's back with the user, undecided
-      setAiAttrs(t.el, { status: null, ask: null, at: null, lease: null, note: null, key: null, seen: null, by: o.by })
+      setAiAttrs(t.el, { status: null, ask: null, at: null, lease: null, note: null, key: null, seen: null, needs: null, by: o.by })
     } else {
-      setAiAttrs(t.el, { status: o.status, at: Date.now(), lease: null, note: null, by: o.by, key: o.key })
+      setAiAttrs(t.el, { status: o.status, at: Date.now(), lease: null, note: null, by: o.by, key: o.key, needs: needs ?? null })
       if (o.status === 'done') t.el.setAttribute('checked', true as unknown as string)
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – nodaro"), so every answer says so
     t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(o.words)}`, link))
+    // its own line (and not only when the AI said it apart): what's over to you can't hide in a long summary
+    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(needs)}`))
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(
     {
-      title: asked && o.status === 'done' ? `${o.by} answered: ${item}` : o.status === 'done' ? `Done: ${item}` : o.status === 'dropped' ? `Dropped: ${item}` : `${o.by} has a question`,
-      message: (o.status === 'question' ? `${item}: ${o.words}` : o.words).slice(0, 400),
+      title: asked && o.status === 'done' ? `${o.by} answered: ${item}` : needs ? `For you: ${item}` : o.status === 'done' ? `Done: ${item}` : o.status === 'dropped' ? `Dropped: ${item}` : `${o.by} has a question`,
+      message: (o.status === 'question' ? `${item}: ${o.words}` : needs ? `${NEEDS_YOU_MARK} ${needs}` : o.words).slice(0, 400),
       link: `nodaro://open?note=${note.id}`,
       failed: false,
     },
     note.id,
   )
-  return { item, link, asked }
+  return { item, link, asked, needs }
+}
+
+/**
+ * Something more for the user on a finished to-do, found after it was written (its commit wasn't pushed, a pull
+ * request to merge): added to what it already needs, as a 👉 For you: line of its own.
+ */
+export async function addNeedsYou(ctx: Pick<Ctx, 'sync'>, noteId: string, aiId: string, what: string): Promise<void> {
+  const line = what.replace(/\s+/g, ' ').trim().slice(0, 300)
+  if (!line) return
+  await changeTask(ctx as Ctx, noteId, aiId, (t) => {
+    if (t.status !== 'done') return
+    setAiAttrs(t.el, { needs: t.needs ? `${t.needs} · ${line}`.slice(0, 600) : line })
+    t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${line}`))
+  }).catch(() => {})
 }

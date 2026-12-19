@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Play, Eye } from 'lucide-react'
+import { Play, Eye, Check } from 'lucide-react'
 import { findTextFor } from '../lib/findText'
 import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
 import { useFolderAccess } from '../lib/folderLock'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
 
-type QueueState = 'question' | 'working' | 'queued' | 'waiting' | 'done' | 'dropped'
+type QueueState = 'question' | 'needs' | 'working' | 'queued' | 'waiting' | 'done' | 'dropped'
 
 export interface QueueItem {
   noteId: string
@@ -30,7 +30,7 @@ interface Queue {
 }
 
 const GROUPS: { state: QueueState[]; label: string; hint: string }[] = [
-  { state: ['question'], label: 'Waiting on you', hint: 'An AI asked something – answer under the to-do, then make it ready again' },
+  { state: ['question', 'needs'], label: 'Waiting on you', hint: 'An AI asked something, or finished and left you something to do (test it, run a command) – open it to see what' },
   { state: ['working'], label: 'Running', hint: 'An AI is working on these now' },
   { state: ['queued'], label: 'Queued', hint: 'Ready for AI and free to start: the next run picks them up, highest priority first' },
   { state: ['waiting'], label: 'Waiting for other to-dos', hint: 'Ready, but they come after to-dos that aren’t finished yet' },
@@ -39,6 +39,7 @@ const GROUPS: { state: QueueState[]; label: string; hint: string }[] = [
 
 const PILL: Record<QueueState, (t: QueueItem) => { text: string; cls: string }> = {
   question: () => ({ text: 'Asks you', cls: 'question' }),
+  needs: () => ({ text: 'For you', cls: 'needs' }),
   working: () => ({ text: 'Working', cls: 'working' }),
   queued: (t) => ({ text: t.ask ? 'Question' : t.yourAi ? 'Your AI' : 'Ready', cls: 'ready' }),
   waiting: () => ({ text: 'Waits', cls: 'waiting' }),
@@ -101,6 +102,18 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
     setTimeout(() => void load(), 4_000)
   }
 
+  // done what it needed: off the list at once, and the flag goes from the to-do (on the server, so no editor is needed)
+  const handled = async (t: QueueItem) => {
+    if (q) setQ({ ...q, items: q.items.filter((x) => x !== t) })
+    try {
+      const r = await fetch(apiUrl(`/api/ai-queue/handled?unlocked=${encodeURIComponent(key)}`), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ noteId: t.noteId, aiId: t.aiId }) })
+      if (!r.ok) throw new Error(`the server said ${r.status}`)
+    } catch (e) {
+      setError(`Couldn’t mark it handled: ${(e as Error).message}`)
+    }
+    void load()
+  }
+
   const groups = useMemo(() => GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state)) })).filter((g) => g.items.length), [q])
 
   if (error && !q) return <li className="empty-hint">{error}</li>
@@ -147,6 +160,16 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
                       </span>
                     </div>
                   </div>
+                  {t.state === 'needs' && (
+                    <button
+                      className="ai-queue-watch"
+                      title="Mark it handled: you've done what it needed"
+                      aria-label="Mark it handled"
+                      onClick={(e) => (e.stopPropagation(), void handled(t))}
+                    >
+                      <Check size={15} />
+                    </button>
+                  )}
                   {t.state === 'working' && (
                     <button
                       className="ai-queue-watch"

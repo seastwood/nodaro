@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { Archive, ArrowLeft, Bot, CheckSquare, Cpu, CornerDownRight, Eye, ImagePlus, ListOrdered, Play, RotateCcw, Send, Square, X } from 'lucide-react'
+import { Archive, ArrowLeft, Bot, Check, CheckSquare, Cpu, CornerDownRight, Eye, ImagePlus, ListOrdered, Play, RotateCcw, Send, Square, X } from 'lucide-react'
 import { FINISHED_FOLDER, YOUR_AI, type AiStatus } from '@nodaro/core'
 import { Popover } from '../components/Popover'
 import { refreshAiApps, useYourAi } from '../lib/aiApps'
@@ -161,6 +161,11 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
         {status === 'working' && l.cls === 'working' && a.aiFor !== YOUR_AI && isSyncConfigured() && (
           <button onClick={() => (close(), watchAiWork({ key: (a.aiKey as string | null) ?? null, by: by(a), task: open.aiId }))}>
             <Eye size={16} /> Watch it work
+          </button>
+        )}
+        {editable && status === 'done' && Boolean(a.aiNeeds) && (
+          <button onClick={() => act({ aiNeeds: null })} title="You've done what it needed: it no longer shows as For you">
+            <Check size={16} /> Done – mark it handled
           </button>
         )}
         {editable && (status === 'done' || status === 'dropped') && (

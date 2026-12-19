@@ -46,7 +46,36 @@ export const AI_ATTRS = {
   seen: 'aiSeen',
   /** a question about it, not the work: the AI answers under it and it goes back to you undecided (see ASK_PREFIX) */
   ask: 'aiAsk',
+  /** done, but the user has something to do now (test it, run a command, decide): what, in a line (see NEEDS_YOU_MARK) */
+  needs: 'aiNeeds',
 } as const
+
+/**
+ * Done, and over to you
+ * ---------------------
+ *
+ * Many results end with something only the user can do: try it on the phone,
+ * run `sudo nodaro-update`, fill in a key. That used to hide in the ✅ line,
+ * so every finished to-do had to be read to find them. Now the agent says so
+ * (complete_task's needs_you): `aiNeeds` holds it, a 👉 For you: line goes
+ * under the ✅ line, the pill reads "For you", and the AI queue lists it under
+ * "Waiting on you" until it's marked handled (or handed back to AI).
+ */
+export const NEEDS_YOU_MARK = '👉 For you:'
+
+/**
+ * A summary that still says the user has to do something, without needs_you: what, or null.
+ * "Steps for you: …" (your AI's replies) or a "For you: …" / "You need to …" sentence.
+ */
+export function needsYouIn(text: string): string | null {
+  const t = text.replace(/\s+/g, ' ').trim()
+  const m =
+    /(?:^|[.!?:]\s|\*\s?)(?:steps for you|for you|to do for you|your turn|next for you)\s*[:–—-]\s*(.+)/i.exec(t) ??
+    /(?:^|[.!?]\s)((?:you(?:’|')ll need to|you need to|you have to|you must|please)\s+(?:run|restart|test|try|check|install|update|deploy|reload|merge|push|commit|set|add|fill|answer|decide|approve|confirm|enter|type|open|sign|log|turn)\b.+)/i.exec(t)
+  if (!m) return null
+  const what = m[1].replace(/^\*+|\*+$/g, '').trim()
+  return what ? (what.length > 300 ? `${what.slice(0, 299).trimEnd()}…` : what) : null
+}
 
 /**
  * Asking about a to-do before deciding
@@ -216,6 +245,8 @@ export interface AiTask {
   ask: boolean
   /** done before; the user's latest 💬 Follow-up under it is what's to do now (see FOLLOW_UP_PREFIX) */
   followUp: string | null
+  /** done, and the user has this to do now (see NEEDS_YOU_MARK) */
+  needs: string | null
 }
 
 const isStatus = (s: unknown): s is AiStatus => typeof s === 'string' && (AI_STATUSES as readonly string[]).includes(s)
@@ -285,6 +316,7 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     from: (el.getAttribute(AI_ATTRS.from) as string | undefined) || null,
     ask: Boolean(el.getAttribute(AI_ATTRS.ask)),
     followUp: followUpOf(el),
+    needs: (el.getAttribute(AI_ATTRS.needs) as string | undefined) || null,
   }
 }
 

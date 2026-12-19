@@ -2,7 +2,7 @@ import * as Y from 'yjs'
 import { findAiTasks, noteDocName, plainOf } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
-import { changeTask } from './aiTaskWrite'
+import { addNeedsYou, changeTask } from './aiTaskWrite'
 import { COMMIT_MODES, behindRemote, webOf, type CommitMode } from './projects'
 import { sh, type UserSsh } from './userSsh'
 
@@ -290,5 +290,12 @@ export class AutoCommit {
       text.insert(text.length, short, c.url ? { link: { href: c.url, target: '_blank', rel: 'noopener noreferrer nofollow', class: null } } : {})
       text.insert(text.length, ` ${where}${c.pushed ? '' : ' (not pushed)'}`, {})
     }).catch(() => {})
+    // what's left for you: a pull request to merge, or a commit that's only here (a project with no remote: nothing to push to)
+    const left = c.pr
+      ? `Review and merge the pull request: ${c.pr}`
+      : c.pushed && c.branch.startsWith('ai/')
+        ? `Its work is on the branch ${c.branch}: open a pull request for it and merge it.`
+        : c.pushed || c.problem?.startsWith('the project has no remote') ? '' : `Its commit ${short} isn’t pushed${c.problem ? ` (${c.problem.replace(/[.\s]+$/, '')})` : ''}: push it from Workspace › Git, or run \`git push\` in the project.`
+    if (left) await addNeedsYou(this.ctx, noteId, aiId, left)
   }
 }

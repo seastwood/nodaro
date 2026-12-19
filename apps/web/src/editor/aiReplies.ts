@@ -8,10 +8,12 @@ import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
  * The lines under an AI's to-do (its ✅ result, ❓ question, 🚫 reason, your 💬 answers) can run long: each shows two
  * lines, and opens in full when you tap it or put the cursor in it (a read-only note: a tap opens and closes it).
  */
-const REPLY = /^(✅|❓|💬|🚫|↩|❔|💡)/
+const REPLY = /^(✅|❓|💬|🚫|↩|❔|💡|👉)/
 /** A chat thread: yours (💬 answers and messages, ❔ questions) on the right, the AI's (✅ ❓ 🚫 💡) on the left; ↩ is context. */
 const MINE = /^(💬|❔)/
 export const side = (t: string) => (MINE.test(t) ? 'mine' : t.startsWith('↩') ? 'context' : 'theirs')
+/** 👉 For you: what the AI left you to do – always in full, and marked, so it isn't missed among the replies */
+const NEEDS = /^👉/
 const repliesKey = new PluginKey<{ opened: Set<string>; decos: DecorationSet }>('aiReplies')
 
 export function replies(doc: PMNode, sel: { from: number; to: number }, opened: Set<string>): DecorationSet {
@@ -26,8 +28,9 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const from = pos + 1 + offset
       const to = from + child.nodeSize
       const inside = sel.from < to && sel.to > from
-      const open = inside || opened.has(`${aiId}:${i}`)
-      decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
+      const needs = NEEDS.test(text)
+      const open = needs || inside || opened.has(`${aiId}:${i}`)
+      decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && !node.attrs.aiNeeds ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
     })
     return true
   })

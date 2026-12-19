@@ -70,7 +70,10 @@ const baseLabel = (a: Record<string, unknown>, now = Date.now()): { text: string
           ? { text: `${by} answering`, cls: 'working', title: (a.aiNote as string | null) ?? `${by} is answering your question` }
           : { text: `${by} working`, cls: 'working', title: (a.aiNote as string | null) ?? `${by} is working on it` }
     case 'done':
-      return { text: `Done · ${by}`, cls: 'done', title: `Done by ${by}` }
+      // finished, and something's over to you (👉 For you): it stands out until you mark it handled
+      return a.aiNeeds
+        ? { text: `For you · ${by}`, cls: 'needs', title: `Done by ${by} – for you: ${a.aiNeeds as string}` }
+        : { text: `Done · ${by}`, cls: 'done', title: `Done by ${by}` }
     case 'dropped':
       return { text: `Dropped · ${by}`, cls: 'dropped', title: `${by} dropped it – the reason is under it` }
     case 'question':

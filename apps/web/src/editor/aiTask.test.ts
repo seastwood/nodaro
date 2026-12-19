@@ -155,3 +155,24 @@ describe('the put-away line', () => {
     expect(dom().querySelector('.ai-put-away-remove')).toBeNull()
   })
 })
+
+describe('a finished to-do that leaves you something to do', () => {
+  it('its pill says For you until it’s handled, and its 👉 line is shown in full', async () => {
+    const { label } = await import('./aiShared')
+    const { replies } = await import('./aiReplies')
+    expect(label({ aiStatus: 'done', aiBy: 'Claude', aiNeeds: 'Run the update' })).toMatchObject({ text: 'For you · Claude', cls: 'needs' })
+    expect(label({ aiStatus: 'done', aiBy: 'Claude' })).toMatchObject({ text: 'Done · Claude', cls: 'done' })
+    const editor = new Editor({ extensions: [StarterKit, TaskList, (await import('./aiTask')).AiTaskItem] })
+    const item = (needs: string | null) => ({
+      type: 'taskList',
+      content: [{ type: 'taskItem', attrs: { checked: true, aiId: 'needs00001', aiStatus: 'done', aiNeeds: needs }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Add it' }] }, { type: 'paragraph', content: [{ type: 'text', text: '✅ Claude: Added it.' }] }, { type: 'paragraph', content: [{ type: 'text', text: '👉 For you: Run the update' }] }] }],
+    })
+    const classes = (needs: string | null) => {
+      editor.commands.setContent({ type: 'doc', content: [item(needs)] })
+      return replies(editor.state.doc, { from: 0, to: 0 }, new Set()).find().map((d) => (d as unknown as { type: { attrs: { class: string } } }).type.attrs.class)
+    }
+    expect(classes('Run the update')).toEqual(['ai-reply theirs', 'ai-reply theirs needs open'])
+    expect(classes(null)).toEqual(['ai-reply theirs', 'ai-reply theirs needs handled open'])
+    editor.destroy()
+  })
+})

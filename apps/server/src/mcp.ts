@@ -376,12 +376,17 @@ const TASK_TOOLS = [
     name: 'complete_task',
     title: 'Finish a task',
     description:
-      'Mark a task you claimed as done: it is ticked, and your summary goes under the item in the user’s note. Put a longer write-up (Markdown: what you changed, links, a pull request…) in details: it becomes a result note, linked from the item.',
+      'Mark a task you claimed as done: it is ticked, and your summary goes under the item in the user’s note. If the user must do something now (run a command, test, decide), say what in needs_you, not only in the summary: that flags it for them. Put a longer write-up (Markdown: what you changed, links, a pull request…) in details: it becomes a result note, linked from the item.',
     inputSchema: {
       type: 'object',
       properties: {
         task: TASK_REF,
         summary: { type: 'string', description: 'One or two sentences: what was done.' },
+        needs_you: {
+          type: 'string',
+          description:
+            'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. It shows as its own “👉 For you” line and the to-do is flagged “For you” until they mark it handled. Leave it out when nothing is needed from them.',
+        },
         details: { type: 'string', description: 'Optional, Markdown: the full result, as a note of its own. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
       },
       required: ['task', 'summary'],
@@ -841,6 +846,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const words = String((name === 'complete_task' ? args.summary : name === 'drop_task' ? args.reason : args.question) ?? '').trim()
       if (!words) throw new ToolError(name === 'complete_task' ? 'Give a short summary of what was done.' : name === 'drop_task' ? 'Say why it’s dropped.' : 'Ask your question.')
       const details = name === 'complete_task' ? String(args.details ?? '').trim() : ''
+      const needsYou = name === 'complete_task' ? String(args.needs_you ?? '').trim() : ''
       const status: AiStatus = name === 'complete_task' ? 'done' : name === 'drop_task' ? 'dropped' : 'question'
       const { note, aiId } = taskRef(v, args.task)
       // the user wrote to it (the box under the to-do) since it last looked: it reads that before finishing
@@ -852,10 +858,11 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             text: `Not ${status === 'done' ? 'completed' : status === 'dropped' ? 'dropped' : 'asked'} yet: the user wrote to you under this to-do while you worked.${newMessages(unread)}\n\nTake ${unread.length === 1 ? 'it' : 'them'} into account (do what ${unread.length === 1 ? 'it asks' : 'they ask'}, or say in your summary why not), then call ${name} again.`,
           },
         ]
-      const { link, asked } = await writeOutcome(ctx, note, aiId, {
+      const { link, asked, needs } = await writeOutcome(ctx, note, aiId, {
         status,
         words,
         details,
+        needs: needsYou || undefined,
         by: ctx.agentName?.(key.id, `${note.id}:${aiId}`) ?? key.name,
         key: key.id,
         // its own claim (or one that ran out, which nobody else took)
@@ -870,7 +877,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             asked && status !== 'question'
               ? `${status === 'done' ? 'Answered' : 'Dropped'} – your ${status === 'done' ? 'answer' : 'reason'} is under the item, and it’s back with the user to decide (not ticked).`
               : status === 'done'
-              ? `Done – the item is ticked, with your summary under it${link ? ` and a link to the result note “${link.title}” (id: ${link.id})` : ''}.${freed(ctx, v, `${note.id}:${aiId}`)}`
+              ? `Done – the item is ticked, with your summary under it${link ? ` and a link to the result note “${link.title}” (id: ${link.id})` : ''}.${needs ? ` It’s flagged “For you”: ${needs}` : ''}${freed(ctx, v, `${note.id}:${aiId}`)}`
               : status === 'dropped'
                 ? 'Dropped – your reason is under the item.'
                 : 'Asked – your question is under the item, and the task waits for the user. Look again later with list_tasks.',
@@ -1440,7 +1447,7 @@ async function instructions(ctx: Ctx, key: AgentKeyRow): Promise<string> {
     'Nodaro is the user’s notes app. Use these tools to find and read their notes: list_folders to see what is shared, list_notes and search_notes to find notes, read_note for a whole note with its pictures, recent_changes for what changed since you last looked. ' +
     'The user hands to-do items to AI by marking them “Ready for AI”; list_tasks shows them. ' +
     (key.tasks
-      ? 'To work on one: claim_task (it gives the task’s brief: the item, where it sits in its note, the to-dos it comes after and those waiting for it, the user’s context for its folder and related notes), do the work, then complete_task (or drop_task, or ask_user when you need the user). Claim only what you will work on now; report progress with update_task on long tasks. A to-do can come after others: list_tasks offers it only once they’re finished. File work you find along the way with create_task (found_while: your task; link the notes it refers to with [[Note title]]) instead of doing it unasked; order tasks with link_tasks. '
+      ? 'To work on one: claim_task (it gives the task’s brief: the item, where it sits in its note, the to-dos it comes after and those waiting for it, the user’s context for its folder and related notes), do the work, then complete_task (or drop_task, or ask_user when you need the user); if the user must do something to finish or try it (run a command, test, decide), put that in complete_task’s needs_you so it’s flagged for them. Claim only what you will work on now; report progress with update_task on long tasks. A to-do can come after others: list_tasks offers it only once they’re finished. File work you find along the way with create_task (found_while: your task; link the notes it refers to with [[Note title]]) instead of doing it unasked; order tasks with link_tasks. '
       : 'This app can’t claim or finish tasks. ') +
     (key.write
       ? 'You may add to notes (append_to_note), make notes (create_note) and move notes between folders (move_note) when the user asks you to; each change to a note can be undone from its history. '

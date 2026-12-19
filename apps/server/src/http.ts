@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { WORKSPACE_DOC, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
+import { AI_ATTRS, WORKSPACE_DOC, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -51,7 +51,7 @@ import { checkWorkspace } from './workspaceCheck'
 import { AutoCommit } from './autoCommit'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
-import { refreshMeta } from './aiTaskWrite'
+import { changeTask, refreshMeta } from './aiTaskWrite'
 import { markdownToNodes } from './importNotes'
 import { FORMATS, type Format } from './sculta'
 import { serveMcp } from './mcp'
@@ -1683,6 +1683,19 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const items = aiQueue(sync, noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }))
     const autos = automations.list().filter((a) => a.enabled && a.onReady)
     json(res, 200, { items, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) } })
+  })
+  // done what an AI to-do left for you (👉 For you): its flag goes; the line stays, as a record
+  route('POST', '/api/ai-queue/handled', async (req, res, _p, url) => {
+    const b = await readJson<{ noteId?: string; aiId?: string }>(req)
+    if (!b.noteId || !/^[a-z0-9]{6,64}$/.test(b.noteId) || !b.aiId || !/^[a-z0-9]{6,64}$/.test(b.aiId)) throw new HttpError(400, 'noteId and aiId are needed')
+    const meta = sync.noteMeta().get(b.noteId)
+    if (!meta || !noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })(b.noteId)) throw new HttpError(404, 'No such note.')
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    if (ws && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly) throw new HttpError(403, 'That note is read only.')
+    await changeTask({ store, sync }, b.noteId, b.aiId, (t) => t.el.removeAttribute(AI_ATTRS.needs)).catch(() => {
+      throw new HttpError(409, 'That to-do is gone.')
+    })
+    json(res, 200, { ok: true })
   })
   route('POST', '/api/tasks/done', async (req, res) => {
     const b = await readJson<{ noteId?: string; i?: number; text?: string; done?: boolean }>(req)
