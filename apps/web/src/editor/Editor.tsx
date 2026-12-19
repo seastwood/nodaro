@@ -475,7 +475,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
               <RelatedNotes noteId={noteId} onOpen={onFollowLink} />
             </div>
           </div>
-          <ItemCopyButton editor={editor} doc={doc} />
+          <ItemCopyButton editor={editor} doc={doc} noteId={noteId} />
           <AiPillMenu editor={editor} noteId={noteId} />
           {tagChip && onOpenTag && (
             <button

@@ -258,3 +258,39 @@
   -webkit-user-select: all;
 }
 
+
+/* on a to-do others wait for: "🔗 “…” waits for this – tick it when it's done" (aiPills.ts waitedMark) */
+.ai-waited {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 7px;
+  font: inherit;
+  font-size: 0.78em;
+  line-height: 1.55;
+  vertical-align: 1px;
+  white-space: nowrap;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  background: color-mix(in srgb, var(--attention) 18%, transparent);
+  cursor: pointer;
+  user-select: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a to-do gone to from a pill's menu or a "waits for this" mark: a moment's glow */
+.item-flash {
+  animation: item-flash 1.6s ease-out;
+  border-radius: var(--radius-sm);
+}
+@keyframes item-flash {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
