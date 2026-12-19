@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import {
+  AI_ATTRS,
   FINISHED_FOLDER,
   appendPutAway,
   dayKey,
@@ -35,7 +36,10 @@ export function countFinished(doc: Y.Doc): number {
   return finishedAiTasks(doc).length
 }
 
-/** Put away the note's finished AI to-dos (`ids`: just these). Returns how many went. */
+/**
+ * Put away the note's finished AI to-dos (`ids`: just these). Returns how many went.
+ * Putting one away also marks its 👉 For you step handled (Undo brings it back).
+ */
 export async function putAwayFinished(noteId: string, ids?: string[]): Promise<number> {
   if (refuseIfReadOnly(noteId)) return 0
   const meta = getNotes(workspaceDoc).get(noteId)
@@ -67,6 +71,12 @@ export async function putAwayFinished(noteId: string, ids?: string[]): Promise<n
       return 0
     }
     const madeFolder = !foldersBefore.has(folderId)
+    const doc = src.handle.doc
+    undos.push(new Y.UndoManager(getContent(doc), { trackedOrigins: new Set([ORIGIN]), captureTimeout: 0 }))
+    // put away = handled: no "For you" left on it, here or in the day note
+    doc.transact(() => {
+      for (const t of tasks) if (t.el.getAttribute(AI_ATTRS.needs)) t.el.removeAttribute(AI_ATTRS.needs)
+    }, ORIGIN)
     // a note per day: the day each was finished
     const days = new Map<string, { at: number; tasks: AiTask[] }>()
     for (const t of tasks) {
@@ -89,8 +99,6 @@ export async function putAwayFinished(noteId: string, ids?: string[]): Promise<n
       doc.transact(() => appendPutAway(doc, title, { id: noteId, title: note.title }, group.map((t) => t.el)), ORIGIN)
       links.push({ noteId: id, title, label: dayLabel(at, new Date(at).getFullYear() !== new Date().getFullYear()) })
     }
-    const doc = src.handle.doc
-    undos.push(new Y.UndoManager(getContent(doc), { trackedOrigins: new Set([ORIGIN]), captureTimeout: 0 }))
     doc.transact(() => removePutAway(doc, tasks.map((t) => t.el), links), ORIGIN)
 
     let undone = false
@@ -102,7 +110,9 @@ export async function putAwayFinished(noteId: string, ids?: string[]): Promise<n
         if (undone) return
         undone = true
         clearTimeout(timer)
-        undos.forEach((u) => u.undo())
+        undos.forEach((u) => {
+          while (u.canUndo()) u.undo()
+        })
         workspaceDoc.transact(() => {
           made.forEach((id) => updateNote(workspaceDoc, id, { trashedAt: Date.now() }))
           if (madeFolder) trashFolder(workspaceDoc, folderId)

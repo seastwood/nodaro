@@ -219,11 +219,13 @@ export function AiPillMenu({
   const close = () => setOpen(null);
   const editable = editor.isEditable;
   let finished = 0;
+  let needsYou = 0; // of those, still flagged For you
   editor.state.doc.descendants((n) => {
     if (n.type.name !== "taskItem" || !n.attrs.aiId) return true;
     if (n.attrs.aiStatus !== "done" && n.attrs.aiStatus !== "dropped")
       return true;
     finished++;
+    if (n.attrs.aiNeeds) needsYou++;
     return false; // what's inside it goes with it
   });
   const act = (patch: Record<string, unknown>) => {
@@ -503,9 +505,10 @@ export function AiPillMenu({
                   close(),
                   void putAwayFinished(noteId, [open.aiId])
                 )}
-                title={`Moves it, with everything under it, to “${FINISHED_FOLDER}”; a link stays here`}
+                title={`${a.aiNeeds ? "Marks its For you step handled and moves" : "Moves"} it, with everything under it, to “${FINISHED_FOLDER}”; a link stays here`}
               >
-                <Archive size={16} /> Put it away
+                <Archive size={16} />{" "}
+                {a.aiNeeds ? "Mark handled and put away" : "Put it away"}
               </button>
             )}
             {editable &&
@@ -513,9 +516,12 @@ export function AiPillMenu({
               finished > 1 && (
                 <button
                   onClick={() => (close(), void putAwayFinished(noteId))}
-                  title={`Moves every done or dropped AI to-do in this note to “${FINISHED_FOLDER}”`}
+                  title={`Moves every done or dropped AI to-do in this note to “${FINISHED_FOLDER}”${needsYou ? ", marking their For you steps handled" : ""}`}
                 >
                   <Archive size={16} /> Put away all {finished} finished
+                  {needsYou
+                    ? ` (marks ${needsYou === 1 ? "1 For you" : `${needsYou} For you`} handled)`
+                    : ""}
                 </button>
               )}
             {editable && status !== "working" && (

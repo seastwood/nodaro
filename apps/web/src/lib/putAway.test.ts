@@ -116,6 +116,18 @@ describe('putting away finished AI to-dos (app side)', () => {
     expect(fake.toasts.at(-1)!.text).toBe(`Put away 1 finished to-do in “${FINISHED_FOLDER}”`)
   })
 
+  it('marks a For you step handled when it goes, and Undo brings it back', async () => {
+    const { noteId, doc } = setUp()
+    const a = findAiTasks(doc).find((t) => t.id === 'a')!.el
+    a.setAttribute(AI_ATTRS.needs, 'Run the update')
+    await putAwayFinished(noteId, ['a'])
+    const day = notesIn(finished()!.id)[0]
+    const moved = findAiTasks(fake.docs.get(noteDocName(day.id))!).find((t) => t.id === 'a')!.el
+    expect(moved.getAttribute(AI_ATTRS.needs)).toBeUndefined()
+    fake.toasts.at(-1)!.undo!()
+    expect(findAiTasks(doc).find((t) => t.id === 'a')!.el.getAttribute(AI_ATTRS.needs)).toBe('Run the update')
+  })
+
   it('a second put-away the same day goes to the same day note', async () => {
     const { noteId } = setUp()
     await putAwayFinished(noteId, ['a'])
