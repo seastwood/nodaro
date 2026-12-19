@@ -11,7 +11,7 @@ import { PULL, runLog } from './projects'
 import { sh, type UserSsh } from './userSsh'
 import { log } from './log'
 import { writeOutcome } from './aiTaskWrite'
-import type { AutoCommit, Snapshot } from './autoCommit'
+import { loadSnapshot, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
 
 /**
  * Automations: Claude Code, run on the server for a project, by itself
@@ -233,6 +233,17 @@ export const CLAUDE_MODELS: ClaudeModel[] = ['', 'opus', 'sonnet', 'haiku']
 
 const SETTING = 'automations'
 const RUNS = 'automationRuns'
+/**
+ * A run that's going: its to-dos and the snapshot taken before it, by automation. They're kept (not only in memory)
+ * so a run Nodaro picks up after restarting (an update, say) still knows them, and still commits its work.
+ */
+const PENDING = 'automationPending'
+interface PendingRun {
+  at: number
+  tasks: { ref: string; text: string }[]
+  /** null: none could be taken (its project's commits are off, or git couldn't be read) */
+  before: SavedSnapshot | null
+}
 const LIMITS = 'claudeLimits'
 /** the line the run script ends with: what the run used, for the server (not shown) */
 const USAGE_MARK = '@@usage '
@@ -837,6 +848,37 @@ export class Automations {
     run.output += `\n\n⚠ ${model} didn’t claim or finish ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
   }
 
+  private pending(id: string): PendingRun | null {
+    return this.ctx.store.getSetting<Record<string, PendingRun>>(PENDING)?.[id] ?? null
+  }
+
+  private setPending(id: string, v: PendingRun | null) {
+    const all = { ...(this.ctx.store.getSetting<Record<string, PendingRun>>(PENDING) ?? {}) }
+    if (v) all[id] = v
+    else if (id in all) delete all[id]
+    else return
+    this.ctx.store.setSetting(PENDING, all)
+  }
+
+  /** A run that ended while Nodaro was down (nothing left to pick up): the to-dos it finished are committed now. */
+  private async commitLate(p: Project, earlier: PendingRun, commits: boolean) {
+    if (!commits || !this.ctx.commits) return
+    const run = { tasks: earlier.tasks.map((t) => ({ ...t, ...this.taskState(t.ref) })), output: '' } as AutomationRun
+    const before = loadSnapshot(earlier.before)
+    if (before) await this.commitRun(p, run, before)
+    else await this.cantCommit(p, run, 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s')
+    if (run.output.trim()) log.info(`${p.name}: a run that ended while Nodaro was down: ${run.output.trim()}`)
+  }
+
+  /** It finished to-dos, but what it changed can't be committed: said in its output and under each (when anything's uncommitted). */
+  private async cantCommit(p: Project, run: AutomationRun, why: string) {
+    const done = (run.tasks ?? []).filter((t) => t.status === 'done').map((t) => t.ref)
+    if (!done.length || !this.ctx.commits) return
+    run.output += `\n\n⚠ Not committed: ${why}.`
+    const ssh = this.sshOf(p)
+    for (const ref of done) await this.ctx.commits.notCommitted(ref, why, { ssh, dir: p.dir }).catch(() => {})
+  }
+
   /** The run's to-dos it finished: what it changed becomes one commit, pushed, linked in each one's ✅ line. */
   private async commitRun(p: Project, run: AutomationRun, before: Snapshot) {
     const done = (run.tasks ?? []).filter((t) => t.status === 'done').map((t) => t.ref)
@@ -846,6 +888,7 @@ export class Automations {
       if (!c) return
       if ('error' in c) {
         run.output += `\n\n⚠ ${c.error}`
+        for (const ref of done) await this.ctx.commits.notCommitted(ref, c.error).catch(() => {})
         return
       }
       const short = c.hash.slice(0, 7)
@@ -855,6 +898,7 @@ export class Automations {
       for (const ref of done) await this.ctx.commits.link(ref, c)
     } catch (e) {
       run.output += `\n\n⚠ Couldn’t commit what it changed: ${(e as Error).message}`
+      for (const ref of done) await this.ctx.commits.notCommitted(ref, `Couldn’t commit: ${(e as Error).message}`).catch(() => {})
     }
   }
 
@@ -1083,7 +1127,13 @@ export class Automations {
     let engineNote: string | null = null
     // what's dirty before it starts, so only what the run changes is committed once its to-do is done
     let before: Snapshot | null = null
-    if (this.ctx.commits && !opts.adoptOnly && tasks.length && a.permission !== 'notes' && p.commitMode !== 'off') before = await this.ctx.commits.snapshot(this.sshOf(p), p.dir)
+    const commits = Boolean(this.ctx.commits) && a.permission !== 'notes' && p.commitMode !== 'off'
+    // what an earlier run of it (going when Nodaro restarted) was for, in case this one turns out to be picking it up
+    const earlier = this.pending(id)
+    if (commits && !opts.adoptOnly && tasks.length) before = await this.ctx.commits!.snapshot(this.sshOf(p), p.dir)
+    // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
+    let noBefore = commits && !opts.adoptOnly && tasks.length && !before ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
+    if (!opts.adoptOnly && tasks.length) this.setPending(id, { at: run.at, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), before: before && saveSnapshot(before) })
     try {
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
@@ -1107,7 +1157,12 @@ export class Automations {
           },
         },
       )
-      if (r.stdout.includes(NOTHING_TO_ADOPT)) return nothing()
+      if (r.stdout.includes(NOTHING_TO_ADOPT)) {
+        // it ended while Nodaro was down: what it finished is committed now
+        if (earlier?.tasks.length) await this.commitLate(p, earlier, commits)
+        this.setPending(id, null)
+        return nothing()
+      }
       if (r.stdout.includes(ADOPTED)) {
         if (opts.adoptOnly) {
           log.info(`automation “${a.name}” (${p.name}): ${why}`)
@@ -1116,6 +1171,13 @@ export class Automations {
         // what this run was started for wasn't given to the run picked up: those still ready start a run once it ends
         for (const t of run.tasks ?? []) this.seen.get(a.projectId)?.delete(t.ref)
         delete run.tasks
+        // ...but what the run picked up was for is known (kept when it started): its to-dos, and the snapshot to commit by
+        before = loadSnapshot(earlier?.before)
+        noBefore = ''
+        if (earlier?.tasks.length) {
+          run.tasks = earlier.tasks.map((t) => ({ ...t }))
+          if (commits && !before) noBefore = 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s'
+        }
       }
       r.stderr = r.stderr
         .split('\n')
@@ -1157,6 +1219,8 @@ export class Automations {
       if (left.length) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
     }
     if (before && this.ctx.commits) await this.commitRun(p, run, before)
+    else if (noBefore) await this.cantCommit(p, run, noBefore)
+    this.setPending(id, null)
     if (!engine && signInProblem(run.output)) {
       run.ok = false
       run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`

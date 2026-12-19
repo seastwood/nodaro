@@ -86,6 +86,24 @@ export function parseSnapshot(out: string): Snapshot | null {
   return { head: m[1].trim(), branch: m[2].trim(), ci: m[3].trim() === 'yes', origin: m[4].trim(), files }
 }
 
+/** A snapshot as plain JSON, to keep with a run that's going (so a run picked up after a restart can still commit). */
+export interface SavedSnapshot {
+  head: string
+  branch: string
+  ci: boolean
+  origin: string
+  files: [string, string][]
+}
+
+export function saveSnapshot(s: Snapshot): SavedSnapshot {
+  return { head: s.head, branch: s.branch, ci: s.ci, origin: s.origin, files: [...s.files] }
+}
+
+export function loadSnapshot(o: SavedSnapshot | null | undefined): Snapshot | null {
+  if (!o || typeof o.head !== 'string' || !o.head || !Array.isArray(o.files)) return null
+  return { head: o.head, branch: o.branch ?? '', ci: Boolean(o.ci), origin: o.origin ?? '', files: new Map(o.files) }
+}
+
 /** The paths that are new or different after the run. */
 export function changedPaths(before: Snapshot, after: Snapshot): string[] {
   return [...after.files].filter(([path, hash]) => before.files.get(path) !== hash).map(([path]) => path)
@@ -248,14 +266,14 @@ export class AutoCommit {
 
   /**
    * The run is over and `done` (refs "noteId:aiId") were finished by it: commit what it changed and push.
-   * null: nothing to do (off, no changes, no git).
+   * null: nothing to do (off, no changes). { error }: it should have been committed and wasn't (said on the to-do).
    */
   async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[] }): Promise<CommitResult | { error: string } | null> {
     if (!o.done.length) return null
     const mode = modeFor(o.mode, o.before)
     if (mode === 'off') return null
     const after = await this.snapshot(o.ssh, o.dir)
-    if (!after) return null
+    if (!after) return { error: `Not committed: couldn’t read the project’s git in ${o.dir} after the run.` }
     const changed = changedPaths(o.before, after)
     const skipped = changed.filter(isSecret)
     const files = changed.filter((f) => !isSecret(f))
@@ -293,6 +311,21 @@ export class AutoCommit {
         ? null
         : pushProblem(said, hasOrigin) + kept
     return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files, skipped, problem }
+  }
+
+  /**
+   * A to-do the run finished wasn't committed, though there may be changes to commit: a "👉 For you: not committed – …"
+   * line under it (so it isn't silent), unless the project has nothing uncommitted at all.
+   */
+  async notCommitted(ref: string, why: string, check?: { ssh: UserSsh; dir: string }): Promise<void> {
+    if (check) {
+      const now = await this.snapshot(check.ssh, check.dir)
+      if (now && !now.files.size) return
+    }
+    const [noteId, aiId] = ref.split(':')
+    const reason = why.replace(/^\s*⚠?\s*(Not committed|Couldn’t commit):\s*/i, '').replace(/[.\s]+$/, '')
+    const hint = /secrets/.test(reason) ? '' : ' Commit its changes from Workspace › Git, or run `git commit` and `git push` in the project.'
+    await addNeedsYou(this.ctx, noteId, aiId, `not committed – ${reason}.${hint}`)
   }
 
   private commitUrl(origin: string, hash: string): string | null {
