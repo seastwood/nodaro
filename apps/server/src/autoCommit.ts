@@ -167,9 +167,10 @@ export function commitScript(o: { dir: string; message: string; mode: Exclude<Co
     `if git diff --cached --quiet ${ps}; then ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; ' : ''}exit 5; fi`,
     `git commit -q -m ${sh(o.message)} ${ps} >>"$said" 2>&1 || { ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; git branch -q -D ' + sh(o.branch!) + ' 2>/dev/null; ' : ''}echo '@@said'; cat "$said"; exit 1; }`,
     `printf '@@commit %s\\n' "$(git rev-parse HEAD)"`,
+    o.push ? checkAlone() : '',
     o.push
       ? [
-          `push() { ${PUSH_ENV} timeout 90 git push -u origin HEAD >>"$said" 2>&1; }`,
+          `push() { [ -z "$failed" ] && ${PUSH_ENV} timeout 90 git push -u origin HEAD >>"$said" 2>&1; }`,
           o.mode === 'main'
             ? // the remote moved on meanwhile: put this commit on top of it (never a merge), then push again
               `if push; then echo '@@pushed yes'; elif grep -qiE 'rejected|non-fast-forward|fetch first' "$said" && ${PUSH_ENV} timeout 90 git pull -q --rebase --autostash >>"$said" 2>&1 && push; then echo '@@pushed yes'; printf '@@commit %s\\n' "$(git rev-parse HEAD)"; else git rebase --abort >/dev/null 2>&1; echo '@@pushed no'; fi`
@@ -182,6 +183,38 @@ export function commitScript(o: { dir: string; message: string; mode: Exclude<Co
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+/**
+ * Does the commit work on its own? Other changes not committed (your own work, or an earlier to-do's that was never
+ * committed) can be what it needs: a file it carries that was already changed before the run may use a new file that
+ * stays behind. That's how a pushed commit breaks CI (and so the server's update). So when anything is left out, it's
+ * put aside (git stash, untracked files too), the project's typecheck runs on exactly what was committed, and it all
+ * comes back. Failing: "@@check failed" and its last lines ("@@chk …"), and it isn't pushed.
+ * Only for a project with a typecheck script (package.json) and its packages installed; else nothing is checked here.
+ */
+export function checkAlone(): string {
+  return [
+    'failed=',
+    `if [ -n "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ] && [ -f package.json ] && grep -q '"typecheck"[[:space:]]*:' package.json && [ -d node_modules ] && command -v npm >/dev/null 2>&1; then`,
+    '  chk=$(mktemp)',
+    '  if git stash push -q --include-untracked -m "nodaro: checking the AI commit on its own" >>"$said" 2>&1; then',
+    '    timeout 600 npm run -s typecheck >"$chk" 2>&1 || failed=1',
+    // back as it was, staged changes staged again; if that fails the changes are still in the stash: say so
+    `    git stash pop -q --index >>"$said" 2>&1 || git stash pop -q >>"$said" 2>&1 || echo '@@stash kept'`,
+    `    if [ -n "$failed" ]; then echo '@@check failed'; grep -v '^\s*$' "$chk" | grep -iE 'error|cannot|not found|failed' | head -n 6 | sed 's/^/@@chk /'; fi`,
+    '  fi',
+    '  rm -f "$chk"',
+    'fi',
+  ].join('\n')
+}
+
+/** The first errors of a failed check, for the problem line: " (src/x.ts(3,9): error TS2307: …)". */
+export function checkErrors(stdout: string): string {
+  const lines = [...stdout.matchAll(/^@@chk (.+)$/gm)].map((m) => m[1].replace(/^##\[error\]/, '').trim()).filter(Boolean)
+  if (!lines.length) return ''
+  const first = lines.slice(0, 2).join('; ')
+  return ` (${first.length > 240 ? `${first.slice(0, 239)}…` : first})`
 }
 
 /** Why a push failed, in a few words. */
@@ -253,7 +286,13 @@ export class AutoCommit {
     if (r.code !== 0 || !hash) return { error: `Couldn’t commit: ${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'git failed'}` }
     const pushed = /^@@pushed yes$/m.test(r.stdout)
     const pr = /^@@pr (https?:\/\/\S+)$/m.exec(r.stdout)?.[1] ?? null
-    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files, skipped, problem: pushed ? null : pushProblem(said, hasOrigin) }
+    const kept = /^@@stash kept$/m.test(r.stdout) ? ' Your other uncommitted changes are in `git stash` (run `git stash pop`).' : ''
+    const problem = /^@@check failed$/m.test(r.stdout)
+      ? `it doesn’t pass typecheck without other changes that weren’t committed – commit those too, then push${checkErrors(r.stdout)}.${kept}`
+      : pushed
+        ? null
+        : pushProblem(said, hasOrigin) + kept
+    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files, skipped, problem }
   }
 
   private commitUrl(origin: string, hash: string): string | null {

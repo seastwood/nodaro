@@ -20,6 +20,7 @@ const note = (id: string, due: NoteData['due'], extra: Partial<NoteData> = {}): 
   source: null,
   readOnly: null,
   daily: null,
+  sealedMeta: null,
   ...extra,
 })
 

@@ -1,7 +1,26 @@
 import { useMemo } from 'react'
-import { effectiveFolderId, folderRules, getFolders, readFolder, updateFolder, type FolderData, type FolderLock, type NoteData } from '@nodaro/core'
+import {
+  canEncrypt,
+  effectiveFolderId,
+  folderRules,
+  getFolders,
+  getNotes,
+  newFolderKey,
+  readFolder,
+  readNote,
+  unwrapFolderKey,
+  updateFolder,
+  wrapFolderKey,
+  type FolderData,
+  type FolderLock,
+  type FolderSeal,
+  type NoteData,
+} from '@nodaro/core'
 import { useStore } from './store'
 import { unlockedFolders as unlocked, useWorkspace, workspaceDoc } from './workspace'
+import { clearFolderKeys, folderKey, setFolderKey } from './folderKeys'
+import { forgetMemoryOnly } from './search'
+import { sync } from './sync'
 
 /**
  * Password-protected folders
@@ -12,10 +31,14 @@ import { unlockedFolders as unlocked, useWorkspace, workspaceDoc } from './works
  * unlocked on this device. It locks again when the app has been in the
  * background for a minute, or with "Lock now".
  *
- * This is a privacy lock, not encryption: the password is kept only as a
- * salted hash (synced, so it's the same on every device), but the notes
- * themselves are stored and synced as usual, so your server can still
+ * On its own this is a privacy lock, not encryption: the password is kept
+ * only as a salted hash (synced, so it's the same on every device), but the
+ * notes themselves are stored and synced as usual, so your server can still
  * search them and its AI read them when you ask from an unlocked device.
+ *
+ * A locked folder can also be encrypted (see sealed.ts in core): then
+ * unlocking it also unwraps the folder's key, kept in memory until it locks,
+ * and its notes are only ever stored and synced encrypted.
  */
 
 const ITERATIONS = 210_000
@@ -44,9 +67,15 @@ export async function checkPassword(lock: FolderLock, password: string): Promise
 export const useUnlocked = () => useStore(unlocked, (s) => s.ids)
 export const isUnlocked = (folderId: string) => unlocked.get().ids.has(folderId)
 export function lockAll() {
+  clearFolderKeys()
+  forgetMemoryOnly()
   if (unlocked.get().ids.size) unlocked.set({ ids: new Set() })
 }
 export function lockFolder(folderId: string) {
+  if (folderKey(folderId)) {
+    setFolderKey(folderId, null)
+    forgetMemoryOnly()
+  }
   const ids = new Set(unlocked.get().ids)
   ids.delete(folderId)
   unlocked.set({ ids })
@@ -57,23 +86,93 @@ const folder = (id: string): FolderData | null => {
   return m ? readFolder(m) : null
 }
 
-/** Try a password; true (and unlocked) if it's right. */
+/** Try a password; true (and unlocked) if it's right. An encrypted folder's key comes with it. */
 export async function unlockFolder(folderId: string, password: string): Promise<boolean> {
   const f = folder(folderId)
   if (!f?.lock) return true
   if (!(await checkPassword(f.lock, password))) return false
+  if (f.lock.seal) {
+    const key = await unwrapFolderKey(f.lock.seal, password)
+    if (!key) throw new Error('The password is right, but the folder’s encryption key didn’t open – it may have been changed on another device mid-sync. Try again in a moment.')
+    setFolderKey(folderId, key)
+  }
   unlocked.set({ ids: new Set([...unlocked.get().ids, folderId]) })
   return true
 }
 
-export async function setFolderPassword(folderId: string, password: string) {
-  updateFolder(workspaceDoc, folderId, { lock: await makeLock(password) })
+/**
+ * Set (or change) a folder's password. An encrypted folder keeps its key,
+ * wrapped by the new password; `encrypt`: encrypt a newly locked folder.
+ */
+export async function setFolderPassword(folderId: string, password: string, opts: { encrypt?: boolean } = {}) {
+  const old = folder(folderId)?.lock
+  const lock: FolderLock = await makeLock(password)
+  if (old?.seal) {
+    const key = folderKey(folderId)
+    if (!key) throw new Error('Unlock the folder first.')
+    lock.seal = { ...(await wrapFolderKey(key, password)), ...(old.seal.off ? { off: true } : {}) }
+  } else if (opts.encrypt) {
+    const key = await newFolderKey()
+    lock.seal = await wrapFolderKey(key, password)
+    setFolderKey(folderId, key)
+  }
+  updateFolder(workspaceDoc, folderId, { lock })
   unlocked.set({ ids: new Set([...unlocked.get().ids, folderId]) })
 }
 
+/** The folder's notes still encrypted with its key. */
+export function sealedNotesIn(folderId: string): number {
+  let n = 0
+  getNotes(workspaceDoc).forEach((m) => {
+    if (readNote(m).sealedMeta?.k === folderId) n++
+  })
+  return n
+}
+
+/**
+ * Encrypt a locked folder's notes (it needs the password, to wrap the new
+ * key). Its notes are encrypted on this device, one by one, then synced.
+ */
+export async function encryptFolder(folderId: string, password: string): Promise<boolean> {
+  if (!canEncrypt()) throw new Error('Encryption needs a secure connection: open Nodaro over https (or in the app).')
+  const f = folder(folderId)
+  if (!f?.lock || !(await checkPassword(f.lock, password))) return false
+  // encrypted before (and turned off): the same key again, so notes not made readable yet still open
+  let key = f.lock.seal ? await unwrapFolderKey(f.lock.seal, password) : null
+  let seal: FolderSeal
+  if (key && f.lock.seal) {
+    seal = { ...f.lock.seal }
+    delete seal.off
+  } else seal = await wrapFolderKey((key = await newFolderKey()), password)
+  setFolderKey(folderId, key)
+  updateFolder(workspaceDoc, folderId, { lock: { ...f.lock, seal } })
+  unlocked.set({ ids: new Set([...unlocked.get().ids, folderId]) })
+  void sync.reconcile()
+  return true
+}
+
+/**
+ * Stop encrypting a folder: its notes are made readable again on this
+ * device. Resolves to how many couldn't be yet (offline, not downloaded) –
+ * they're done the next time it's unlocked here with a connection.
+ */
+export async function stopEncrypting(folderId: string, password: string): Promise<number | false> {
+  const f = folder(folderId)
+  if (!f?.lock?.seal) return 0
+  if (!(await unlockFolder(folderId, password))) return false
+  updateFolder(workspaceDoc, folderId, { lock: { ...f.lock, seal: { ...f.lock.seal, off: true } } })
+  await sync.reconcile()
+  return sealedNotesIn(folderId)
+}
+
+/** Take the password off. An encrypted folder's notes are made readable first; if some can't be yet, it stays locked. */
 export async function removeFolderPassword(folderId: string, password: string): Promise<boolean> {
   const f = folder(folderId)
   if (f?.lock && !(await checkPassword(f.lock, password))) return false
+  if (f?.lock?.seal) {
+    const left = await stopEncrypting(folderId, password)
+    if (left) throw new Error(`${left} of its notes are still encrypted (not on this device yet, or you’re offline). Try again once you’re connected – they’re made readable as soon as they arrive.`)
+  }
   updateFolder(workspaceDoc, folderId, { lock: null })
   lockFolder(folderId)
   return true

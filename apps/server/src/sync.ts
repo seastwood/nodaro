@@ -15,6 +15,7 @@ import {
   getNotes,
   parseSpeakerNames,
   speakerNamesKey,
+  sealedBy,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -27,7 +28,7 @@ import type { MeaningIndex } from './semantic'
 import { corrections } from './vocabulary'
 import { learnVoice, recordingVoices, seenNames, setSeenNames } from './voices'
 import { groupOfAttachment } from './attachments'
-import { needsOverview } from './overview'
+import { forgetOverview, needsOverview } from './overview'
 
 const DOC_NAME = /^(workspace|note:[a-z0-9]{8,64})$/
 
@@ -114,6 +115,9 @@ export class SyncEngine {
 
   /** Apply a server-side change to a document; it syncs to every device. */
   async change(name: string, fn: (doc: Y.Doc) => void) {
+    // an encrypted note: the server can't read it, and mustn't write readable text into it
+    const now = this.getDoc(name)
+    if (now && sealedBy(now)) throw new EncryptedNoteError()
     const conn = await this.hocuspocus.openDirectConnection(name, { server: true })
     try {
       await conn.transact(fn)
@@ -125,6 +129,7 @@ export class SyncEngine {
   private afterStore(name: string, doc: Y.Doc) {
     const noteId = noteIdFromDocName(name)
     if (!noteId) return
+    if (sealedBy(doc)) return this.forgetReadable(noteId, name)
     for (const fn of this.onStored) {
       try {
         fn(noteId, doc)
@@ -144,7 +149,28 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * A note that's now encrypted (see sealed.ts in core): nothing readable is kept about it – its
+   * search entry, vectors, overview and the versions saved while it was readable go.
+   */
+  private forgetReadable(noteId: string, name: string) {
+    try {
+      this.store.indexNote(noteId, '', '', [])
+      this.store.removeNoteFromIndex(noteId)
+      this.meaning?.removeNote(noteId)
+      forgetOverview(this.store, noteId)
+      const old = this.store.listVersions(name).map((v) => v.id)
+      if (old.length) {
+        this.store.deleteVersions(old)
+        log.info(`${name} is encrypted now: removed ${old.length} readable versions`)
+      }
+    } catch (err) {
+      log.error('forgetting an encrypted note', name, err)
+    }
+  }
+
   indexNote(noteId: string, doc: Y.Doc) {
+    if (sealedBy(doc)) return this.forgetReadable(noteId, noteDocName(noteId))
     const ex = extractNote(doc)
     const attTexts = this.store.attachmentTexts(ex.attachments)
     const full = extractNote(doc, attTexts)
@@ -378,6 +404,12 @@ function plainText(el: Y.XmlElement | Y.XmlText): string {
     .toArray()
     .map((c) => (c instanceof Y.XmlElement || c instanceof Y.XmlText ? plainText(c) : ''))
     .join(el.nodeName === 'paragraph' || el.nodeName === 'heading' ? '' : '\n')
+}
+
+export class EncryptedNoteError extends Error {
+  constructor() {
+    super('This note is in an encrypted folder: the server can’t read or change it. Open it on a device where the folder is unlocked.')
+  }
 }
 
 export class EmptyDrawingError extends Error {

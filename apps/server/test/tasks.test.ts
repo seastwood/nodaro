@@ -208,5 +208,47 @@ describe('AI queue', () => {
     expect(items[1].note).toBe('Mixing colours')
     expect(items[5].after).toEqual([{ noteId: id, text: 'Wire the arm' }])
     expect(r.body.automations).toEqual({ onReady: [], running: [] })
+    expect(r.body.projects).toEqual([])
+  })
+
+  it('says what a finished one did, and where its commit is', async () => {
+    const id = 'noteaiqueue000002'
+    await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: 'Commits' }))
+    await app.sync.change(noteDocName(id), (doc) => {
+      const pushed = ai('Fix the login', { aiStatus: 'done', aiId: 'aicommit1', aiBy: 'Claude', aiAt: Date.now() - 1000 })
+      const local = ai('Tidy', { aiStatus: 'done', aiId: 'aicommit2', aiAt: Date.now() - 2000 })
+      const none = ai('Explain', { aiStatus: 'done', aiId: 'aicommit3', aiAt: Date.now() - 3000 })
+      const list = new Y.XmlElement('taskList')
+      list.insert(0, [pushed, local, none])
+      getContent(doc).insert(0, [list])
+      // in the doc first: text added to a paragraph that isn't in one yet is lost
+      const line = (el: Y.XmlElement) => {
+        const p = new Y.XmlElement('paragraph')
+        el.push([p])
+        const t = new Y.XmlText()
+        p.push([t])
+        return t
+      }
+      const t = line(pushed)
+      t.insert(0, '✅ Fixed the login form. → [[Result: Fix]] · committed ')
+      t.insert(t.length, 'abc1234', { link: { href: 'https://github.com/x/y/commit/abc1234def' } })
+      t.insert(t.length, ' pushed to main', {})
+      line(local).insert(0, '✅ Tidied. · committed def5678 on dev (not pushed)')
+      line(none).insert(0, '✅ It works like this.')
+    })
+    const items = (await api('GET', '/api/ai-queue')).body.items as { aiId: string; summary: string | null; commit: unknown }[]
+    const of = (aiId: string) => items.find((t) => t.aiId === aiId)!
+    expect(of('aicommit1')).toMatchObject({ summary: 'Fixed the login form.', commit: { hash: 'abc1234', branch: 'main', pushed: true, pr: false, url: 'https://github.com/x/y/commit/abc1234def' } })
+    expect(of('aicommit2')).toMatchObject({ summary: 'Tidied.', commit: { hash: 'def5678', branch: 'dev', pushed: false, url: null } })
+    expect(of('aicommit3')).toMatchObject({ summary: 'It works like this.', commit: null })
+  })
+
+  it('moves a queued one up or down by its priority', async () => {
+    const pri = async () => ((await api('GET', '/api/ai-queue')).body.items as { aiId: string; priority: string | null }[]).find((t) => t.aiId === 'aitask1')?.priority
+    expect((await api('POST', '/api/ai-queue/priority', { noteId: 'noteaiqueue000001', aiId: 'aitask1', priority: 'high' })).status).toBe(200)
+    expect(await pri()).toBe('high')
+    expect((await api('POST', '/api/ai-queue/priority', { noteId: 'noteaiqueue000001', aiId: 'aitask1', priority: null })).status).toBe(200)
+    expect(await pri()).toBeNull()
+    expect((await api('POST', '/api/ai-queue/priority', { noteId: 'noteaiqueue000001', aiId: 'aitask1', priority: 'force' })).status).toBe(400)
   })
 })

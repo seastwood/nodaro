@@ -1,0 +1,161 @@
+import { useEffect } from 'react'
+import { Store, useStore } from './store'
+import { apiUrl, authHeaders, isSyncConfigured } from './settings'
+import { unlockedFolders } from './workspace'
+import { jobsStore } from './jobs'
+
+/**
+ * The Ready-for-AI queue, kept by the server (GET /api/ai-queue), shared by
+ * Tasks › AI, the Workspace's Jobs tab and the "waiting on you" badges. It's
+ * fetched while something on screen uses it: every 10 s while a list shows it,
+ * every minute for the badges alone, when the app comes back to the front,
+ * and when an automation starts or ends.
+ */
+
+export type QueueState = 'question' | 'needs' | 'working' | 'queued' | 'waiting' | 'done' | 'dropped'
+
+/** Where a finished to-do's changes are: committed (and pushed), or not. */
+export interface QueueCommit {
+  hash: string
+  branch: string
+  pushed: boolean
+  pr: boolean
+  url: string | null
+}
+
+export interface QueueItem {
+  noteId: string
+  title: string
+  folder: string[]
+  aiId: string
+  text: string
+  state: QueueState
+  by: string | null
+  key: string | null
+  at: number | null
+  note: string | null
+  priority: 'force' | 'high' | 'low' | null
+  yourAi: boolean
+  ask: boolean
+  after: { noteId: string; text: string }[]
+  /** what the AI wrote when it finished (its ✅ / 🚫 / 💡 line; servers from before this don't send it) */
+  summary?: string | null
+  /** the commit its changes went into (null: none) */
+  commit?: QueueCommit | null
+}
+
+/** One automation run, for the Workspace's Jobs tab. */
+export interface QueueRun {
+  id: string
+  automation: string
+  projectId: string
+  at: number
+  ended: number | null
+  ok: boolean | null
+  why: string
+  agent: string | null
+  /** the to-dos it was started for ("noteId:aiId") and what became of each */
+  tasks: { ref: string; text: string; status: string | null }[]
+  /** its last lines that say what it did (commits, warnings) */
+  outcome: string | null
+}
+
+export interface Queue {
+  items: QueueItem[]
+  automations: { onReady: string[]; running: string[] }
+  /** per workspace project: the notes its AI work can come from, the order its runs take their to-dos ("noteId:aiId"), and its runs (newest first) */
+  projects?: { id: string; name: string; notes: string[]; next: string[]; runs: QueueRun[]; commitMode: string | null }[]
+}
+
+interface State {
+  q: Queue | null
+  /** the folders unlocked when it was fetched (another set: fetched again) */
+  key: string
+  error: string | null
+  loading: boolean
+}
+
+export const aiQueueStore = new Store<State>({ q: null, key: '', error: null, loading: false })
+
+const unlockedKey = () => [...unlockedFolders.get().ids].join(',')
+
+let inflight: Promise<void> | null = null
+/** Fetch the queue now. */
+export function refreshAiQueue(): Promise<void> {
+  if (!isSyncConfigured()) {
+    aiQueueStore.set({ error: 'The AI queue is kept by your Nodaro server – connect one in Settings.' })
+    return Promise.resolve()
+  }
+  if (inflight) return inflight
+  const key = unlockedKey()
+  aiQueueStore.set({ loading: true })
+  inflight = (async () => {
+    try {
+      const r = await fetch(apiUrl(`/api/ai-queue?unlocked=${encodeURIComponent(key)}`), { headers: authHeaders() })
+      if (!r.ok) throw new Error(r.status === 404 ? 'your server is older than this app – update it' : `the server said ${r.status}`)
+      aiQueueStore.set({ q: (await r.json()) as Queue, key, error: null })
+    } catch (e) {
+      aiQueueStore.set({ error: `Couldn’t get the AI queue: ${(e as Error).message}` })
+    } finally {
+      aiQueueStore.set({ loading: false })
+      inflight = null
+    }
+  })()
+  return inflight
+}
+
+/** Take an item off the list at once (it's been handled or moved), before the next fetch says so. */
+export function dropFromQueue(noteId: string, aiId: string) {
+  const { q } = aiQueueStore.get()
+  if (q) aiQueueStore.set({ q: { ...q, items: q.items.filter((t) => !(t.noteId === noteId && t.aiId === aiId)) } })
+}
+
+// how many on screen want it, and how often: the fastest one wins
+const users = new Map<symbol, number>()
+let timer: ReturnType<typeof setInterval> | null = null
+let every = 0
+let lastRunning = ''
+
+function schedule() {
+  const want = users.size ? Math.min(...users.values()) : 0
+  if (want === every) return
+  if (timer) clearInterval(timer)
+  timer = null
+  every = want
+  if (want) timer = setInterval(() => !document.hidden && void refreshAiQueue(), want)
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => users.size && !document.hidden && void refreshAiQueue())
+  // an automation started or ended: the queue moved
+  jobsStore.subscribe(() => {
+    const now = (jobsStore.get().automations ?? []).map((a) => a.id).join(',')
+    if (now === lastRunning) return
+    lastRunning = now
+    if (users.size) void refreshAiQueue()
+  })
+  unlockedFolders.subscribe(() => users.size && aiQueueStore.get().key !== unlockedKey() && void refreshAiQueue())
+}
+
+/** The queue, kept fresh while the calling component is on screen (every `ms`). */
+export function useAiQueue(ms = 10_000) {
+  useEffect(() => {
+    if (!ms) return
+    const me = Symbol()
+    users.set(me, ms)
+    schedule()
+    const { q, key } = aiQueueStore.get()
+    if (!q || key !== unlockedKey() || ms <= 10_000) void refreshAiQueue()
+    return () => {
+      users.delete(me)
+      schedule()
+    }
+  }, [ms])
+  return useStore(aiQueueStore, (s) => s)
+}
+
+/** How many to-dos are waiting on you (an AI asked, or finished and left you something to do). */
+export function useWaitingOnYou(on = true): number {
+  const { q } = useAiQueue(on ? 60_000 : 0)
+  return q ? q.items.filter((t) => t.state === 'question' || t.state === 'needs').length : 0
+}

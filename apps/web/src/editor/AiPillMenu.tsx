@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Archive, ArrowLeft, Bot, Check, CheckSquare, Cpu, CornerDownRight, Eye, ImagePlus, ListOrdered, Play, RotateCcw, Send, Square, X } from 'lucide-react'
-import { FINISHED_FOLDER, YOUR_AI, type AiStatus } from '@nodaro/core'
+import { FINISHED_FOLDER, YOUR_AI, isGoAhead, type AiStatus } from '@nodaro/core'
 import { Popover } from '../components/Popover'
 import { refreshAiApps, useYourAi } from '../lib/aiApps'
 import { showActionToast, showToast } from '../lib/toast'
@@ -14,7 +14,7 @@ import { putAwayFinished } from '../lib/putAway'
 import { addAttachment } from '../lib/attachments'
 import { by, knownItems, afterOf, waitsOf, label, clip, imagesIn } from './aiShared'
 import { type ChatMode, type ChatSend } from './aiPills'
-import { patchItem, cleared, readyAgain, questionOf, replyOf, itemTextOf, answerItem, messageItem, askItem, followUp, startNow, orderChoices, toggleAfter } from './aiActions'
+import { patchItem, cleared, readyAgain, questionOf, replyOf, itemTextOf, answerItem, messageItem, askItem, doItem, followUp, startNow, orderChoices, toggleAfter } from './aiActions'
 
 /** The menu of a tapped pill. */
 export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string }) {
@@ -49,7 +49,7 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
       if (c.dialog) {
         const question = c.mode === 'answer' ? questionOf(editor, c.aiId) : c.mode === 'reply' ? replyOf(editor, c.aiId) : c.mode === 'ask' ? itemTextOf(editor, c.aiId) : ''
         setAnswering({ aiId: c.aiId, question, by: by(a), mode: c.mode, text: c.text, files: c.files })
-      } else void sendChat(editor, c.aiId, c.mode, by(a), c.text)
+      } else void sendChat(editor, c.aiId, c.mode, by(a), c.text, [], Boolean(c.go))
     }
     dom.addEventListener('ai-pill', on)
     dom.addEventListener('ai-chat', onChat)
@@ -62,8 +62,8 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
     <AnswerDialog
       {...answering}
       onClose={() => setAnswering(null)}
-      onSend={async (text, files) => {
-        await sendChat(editor, answering.aiId, answering.mode, answering.by, text, await picturesFor(editor, files))
+      onSend={async (text, files, go) => {
+        await sendChat(editor, answering.aiId, answering.mode, answering.by, text, await picturesFor(editor, files), go)
         setAnswering(null)
       }}
     />
@@ -232,8 +232,11 @@ export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string 
 }
 
 /** What's written in an AI to-do's box (or its dialog), put in the note. */
-async function sendChat(editor: Editor, aiId: string, mode: ChatMode, who: string, text: string, pictures: PMNode[] = []) {
-  if (mode === 'answer') {
+async function sendChat(editor: Editor, aiId: string, mode: ChatMode, who: string, text: string, pictures: PMNode[] = [], go = false) {
+  if (mode === 'ask' && go) {
+    doItem(editor, aiId, text, pictures)
+    showActionToast(text ? 'Handed to AI to do it – what you wrote goes with it as instructions' : 'Handed to AI to do it – Ready for AI', 'Start now', () => void startNow())
+  } else if (mode === 'answer') {
     answerItem(editor, aiId, text, pictures)
     showToast(`Answer sent – the to-do is Ready for AI again, for ${who} to pick up`)
   } else if (mode === 'ask') {
@@ -277,7 +280,7 @@ function AnswerDialog({
   text?: string
   files?: File[]
   onClose: () => void
-  onSend: (text: string, files: File[]) => Promise<void> | void
+  onSend: (text: string, files: File[], go?: boolean) => Promise<void> | void
 }) {
   const reply = mode === 'reply'
   const message = mode === 'message'
@@ -291,6 +294,7 @@ function AnswerDialog({
   useEffect(() => () => latest.current.forEach((p) => URL.revokeObjectURL(p.url)), [])
   const add = (files: File[]) => files.length && setPics((ps) => [...ps, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))])
   const ready = (text.trim() || pics.length) && !sending
+  const goAhead = ask && isGoAhead(text)
   return createPortal(
     <div className="dialog-backdrop" onClick={onClose}>
       <form
@@ -306,17 +310,19 @@ function AnswerDialog({
         }}
         onSubmit={async (e) => {
           e.preventDefault()
-          if (!ready) return
+          // asking: the button pressed says which (Enter: the one suggested, a go-ahead when it reads like one)
+          const go = ask && ((e.nativeEvent as SubmitEvent).submitter?.dataset.go === '1' || (!(e.nativeEvent as SubmitEvent).submitter && goAhead))
+          if (!ready && !go) return
           setSending(true)
           try {
-            await onSend(text.trim(), pics.map((p) => p.file))
+            await onSend(text.trim(), pics.map((p) => p.file), go)
           } catch {
             setSending(false)
             showToast('Couldn’t add the pictures – try again')
           }
         }}
       >
-        <h2>{ask ? 'Ask about this' : reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by} asks`}</h2>
+        <h2>{ask ? 'Do it, or ask about it' : reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by} asks`}</h2>
         {question && <p className="ai-answer-q">{question}</p>}
         <textarea
           value={text}
@@ -348,8 +354,13 @@ function AnswerDialog({
           </div>
         )}
         <div className="row">
-          <button type="submit" className="primary" disabled={!ready}>
-            <Send size={15} /> Send
+          {ask && (
+            <button type="submit" data-go="1" className={goAhead ? 'primary' : ''} disabled={sending} title="Hand it to AI to do – Ready for AI, with what you wrote as instructions">
+              <Play size={15} /> Do it
+            </button>
+          )}
+          <button type="submit" className={goAhead ? '' : 'primary'} disabled={!ready}>
+            <Send size={15} /> {ask ? 'Just ask' : 'Send'}
           </button>
           <button type="button" onClick={() => pick.current?.click()} title="Add a picture or screenshot">
             <ImagePlus size={15} /> Picture
@@ -371,7 +382,9 @@ function AnswerDialog({
         </div>
         <p className="hint">
           {ask
-            ? 'Your question goes under the to-do, and an AI answers it there. The to-do stays yours: ask more, hand it to AI, or tick it when you’ve decided.'
+            ? goAhead
+              ? 'That reads like a go-ahead: Do it hands the to-do to AI, with what you wrote as instructions. Just ask only gets an answer, and nothing is built.'
+              : 'Do it: an AI does the to-do, with what you wrote as instructions. Just ask: an AI answers under it, and the to-do stays yours to decide.'
             : reply
             ? `Your follow-up becomes a new to-do right under this one, Ready for AI, with a line saying what it follows up – so ${by} picks it up knowing what it replied.`
             : message

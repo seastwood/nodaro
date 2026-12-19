@@ -1,4 +1,5 @@
 import * as Y from 'yjs'
+import type { FolderSeal, SealedMeta } from './sealed'
 
 /**
  * Data model
@@ -62,6 +63,8 @@ export interface FolderLock {
   salt: string
   hash: string
   iter: number
+  /** encrypted too: the folder key, wrapped by the password (see sealed.ts) */
+  seal?: FolderSeal
 }
 
 export interface NoteData {
@@ -90,6 +93,8 @@ export interface NoteData {
   readOnly: boolean | null
   /** a daily note: its day (YYYY-MM-DD) – see daily.ts */
   daily: string | null
+  /** in an encrypted folder: its title, preview, tags, links and dates, sealed (the readable ones say "Encrypted note") */
+  sealedMeta: SealedMeta | null
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -142,6 +147,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     source: (m.get('source') as string | undefined) ?? null,
     readOnly: typeof m.get('readOnly') === 'boolean' ? (m.get('readOnly') as boolean) : null,
     daily: (m.get('daily') as string | undefined) ?? null,
+    sealedMeta: (m.get('sealedMeta') as SealedMeta | undefined) ?? null,
   }
 }
 

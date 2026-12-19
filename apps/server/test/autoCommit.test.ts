@@ -100,6 +100,45 @@ describe('committing what an AI to-do changed', () => {
     expect(fs.existsSync(path.join(dir, 'mine.txt'))).toBe(true)
   })
 
+  it('isn’t pushed when it doesn’t work without changes left uncommitted, and those come back', async () => {
+    const { dir, remote } = repo('alone')
+    // a project with a typecheck: it needs helper.txt, and app.txt must say "uses helper"
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { typecheck: 'grep -q "uses helper" app.txt && { test -f helper.txt || { echo "error: cannot find helper.txt"; exit 2; }; } || true' } }))
+    fs.mkdirSync(path.join(dir, 'node_modules'))
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n')
+    git(dir, 'add', 'package.json', '.gitignore')
+    git(dir, 'commit', '-q', '-m', 'pkg')
+    git(dir, 'push', '-q')
+    // an earlier to-do left this uncommitted: a new helper, and app.txt using it
+    fs.writeFileSync(path.join(dir, 'helper.txt'), 'help\n')
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\n')
+    git(dir, 'add', 'app.txt')
+    const before = (await commits.snapshot(local, dir))!
+    // this run changes app.txt again: it's committed whole, helper.txt isn't
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\nand more\n')
+    const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c.pushed).toBe(false)
+    expect(c.problem).toMatch(/doesn’t pass typecheck without other changes/)
+    expect(c.problem).toContain('cannot find helper.txt')
+    expect(git(remote, 'rev-parse', 'main')).not.toBe(c.hash)
+    // everything left out is back, as it was
+    expect(fs.readFileSync(path.join(dir, 'helper.txt'), 'utf8')).toBe('help\n')
+    expect(fs.readFileSync(path.join(dir, 'mine.txt'), 'utf8')).toBe('my own work\n')
+    expect(git(dir, 'stash', 'list')).toBe('')
+
+    // once helper.txt is committed too, the next one goes through
+    git(dir, 'add', 'helper.txt')
+    git(dir, 'commit', '-q', '-m', 'helper')
+    const before2 = (await commits.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\nand even more\n')
+    const c2 = await commits.afterRun({ ssh: local, dir, mode: 'main', before: before2, done: ['n1:t2'] })
+    if (!c2 || 'error' in c2) throw new Error(JSON.stringify(c2))
+    expect(c2.pushed).toBe(true)
+    expect(git(remote, 'rev-parse', 'main')).toBe(c2.hash)
+    expect(fs.existsSync(path.join(dir, 'mine.txt'))).toBe(true)
+  })
+
   it('does nothing when off, with no CI, or when nothing changed', async () => {
     const { dir } = repo('off')
     const before = (await commits.snapshot(local, dir))!

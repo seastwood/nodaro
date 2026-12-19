@@ -878,9 +878,9 @@ export function App() {
               onDock={canDock ? setDocked : undefined}
               onClose={() => setWorkspace('closed')}
               // beside the notes: the note opens next to it; over them: the workspace steps aside, a pill brings it back
-              onOpenNote={(id) => {
+              onOpenNote={(id, find) => {
                 if (!wsDocked) setWorkspace('hidden')
-                openNote(id)
+                openNote(id, find)
               }}
             />
           </Suspense>

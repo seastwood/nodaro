@@ -8,6 +8,7 @@ import { useFolderAccess } from '../lib/folderLock'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { showToast } from '../lib/toast'
 import { AiQueue } from './AiQueue'
+import { useWaitingOnYou } from '../lib/aiQueue'
 
 interface Task {
   noteId: string
@@ -43,6 +44,7 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
     return () => window.removeEventListener(SHOW_AI_QUEUE, go)
   }, [])
   const unlocked = useFolderAccess().unlockedIds.join(',')
+  const forYou = useWaitingOnYou()
   const key = `${state}|${unlocked}`
   const [tasks, setTasks] = useState<Task[] | null>(() => (last?.key === key ? last.tasks : null))
   const [error, setError] = useState<string | null>(null)
@@ -108,8 +110,8 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
         <button className={state === 'done' ? 'on' : ''} onClick={() => setState('done')} role="tab" aria-selected={state === 'done'}>
           Done
         </button>
-        <button className={state === 'ai' ? 'on' : ''} onClick={() => setState('ai')} role="tab" aria-selected={state === 'ai'} title="Every to-do handed to AI: waiting on you, running, queued">
-          AI
+        <button className={state === 'ai' ? 'on' : ''} onClick={() => setState('ai')} role="tab" aria-selected={state === 'ai'} title={forYou ? `Every to-do handed to AI – ${forYou} waiting on you` : 'Every to-do handed to AI: waiting on you, running, queued'}>
+          AI{forYou > 0 && <span className="tab-badge">{forYou}</span>}
         </button>
       </div>
     </li>

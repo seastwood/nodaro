@@ -144,10 +144,16 @@ function keepCaretAboveKeyboard() {
     // an empty line has no text to measure: its block instead
     if (!r || (!r.height && !r.top)) {
       const n = sel.focusNode
-      r = (n instanceof Element ? n : n?.parentElement)?.getBoundingClientRect()
+      const block = n instanceof Element ? n : n?.parentElement
+      // not the whole note (the cursor on a picture, an AI to-do's buttons...): its bottom is the
+      // note's end, and scrolling to it would throw you to the bottom of the note
+      if (!block || block === el || block.contains(el)) return
+      r = block.getBoundingClientRect()
     }
     if (!r) return
     const bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 28
+    // taller than the screen: not a line to show, and scrolling to its bottom would lose your place
+    if (r.height > (vv ? vv.height : window.innerHeight) / 2) return
     if (r.bottom <= bottom) return
     const box = scroller(el)
     box?.scrollBy({ top: r.bottom - bottom + 48, behavior: 'smooth' })

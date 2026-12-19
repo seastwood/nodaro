@@ -89,6 +89,22 @@ export function needsYouIn(text: string): string | null {
 export const ASK_PREFIX = '❔ Question:'
 export const ANSWER_MARK = '💡'
 
+/**
+ * Something typed in the "Ask about this" box that is a go-ahead, not a question ("Yeah do it", "ok go ahead",
+ * "yes please"): it should hand the to-do to AI to do, not ask about it. Only when it starts that way and has no
+ * question mark in its first sentence ("yes, but why…?" is still a question).
+ */
+export function isGoAhead(text: string): boolean {
+  const t = text.trim().toLowerCase().replace(/[’']/g, "'")
+  const first = t.split(/(?<=[.!\n])\s*/)[0].trim()
+  if (!first || first.includes('?')) return false
+  // "yeah", "ok, sure" first (any number), then a go-ahead: a strong one may go on ("do it but in red"), a plain yes must end there
+  const lead = /^(?:(?:yes|yeah|yep|yup|ya|sure|ok|okay|alright|absolutely|definitely|please|cool|great|perfect|agreed)\b[\s,!.-]*)*/.exec(first)![0]
+  const rest = first.slice(lead.length)
+  if (/^(?:do it|do that|do this|go ahead|go for it|build it|make it|ship it|let's do (?:it|this|that)|lets do (?:it|this|that)|please do|implement it|proceed|approved?|sounds good|looks good|lgtm)\b/.test(rest)) return true
+  return lead.trim() !== '' && /^[\s,.!]*$/.test(rest)
+}
+
 /** The line a message to the agent starts with, written under its to-do from the box in the note. */
 export const MESSAGE_PREFIX = '💬 Message:'
 

@@ -282,7 +282,7 @@
   text-overflow: ellipsis;
 }
 /* narrow: only the open one keeps its name */
-@container (max-width: 300px) {
+@container (max-width: 380px) {
   .ws-side-tabs button:not(.on) .ws-side-label {
     display: none;
   }

@@ -288,3 +288,17 @@
   min-width: 0;
 }
 
+
+/* what encrypting a folder gives and costs */
+.password-dialog .encrypt-hint {
+  max-height: 40vh;
+  overflow-y: auto;
+  text-align: left;
+}
+.password-dialog .encrypt-hint p {
+  margin: 0 0 6px;
+}
+.password-dialog .encrypt-hint ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}

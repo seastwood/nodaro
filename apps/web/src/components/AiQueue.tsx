@@ -1,33 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Play, Eye, Check } from 'lucide-react'
 import { findTextFor } from '../lib/findText'
-import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
+import { apiUrl, authHeaders } from '../lib/settings'
 import { useFolderAccess } from '../lib/folderLock'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
+import { dropFromQueue, refreshAiQueue, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { CommitBadge } from './CommitBadge'
 
-type QueueState = 'question' | 'needs' | 'working' | 'queued' | 'waiting' | 'done' | 'dropped'
-
-export interface QueueItem {
-  noteId: string
-  title: string
-  folder: string[]
-  aiId: string
-  text: string
-  state: QueueState
-  by: string | null
-  key: string | null
-  at: number | null
-  note: string | null
-  priority: 'force' | 'high' | 'low' | null
-  yourAi: boolean
-  ask: boolean
-  after: { noteId: string; text: string }[]
-}
-interface Queue {
-  items: QueueItem[]
-  automations: { onReady: string[]; running: string[] }
-}
+export type { QueueItem }
 
 const GROUPS: { state: QueueState[]; label: string; hint: string }[] = [
   { state: ['question', 'needs'], label: 'Waiting on you', hint: 'An AI asked something, or finished and left you something to do (test it, run a command) – open it to see what' },
@@ -56,42 +37,17 @@ export function ago(at: number | null, now = Date.now()): string {
   return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`
 }
 
-// the last queue while the app is open: shown at once when you come back
-let last: { key: string; q: Queue } | null = null
-
 /**
  * The Ready-for-AI queue: every to-do handed to AI across all notes – what's waiting on you, running,
  * queued and waiting for other to-dos, and what finished today – with Start now. Tap one to open it in its note.
  */
 export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
   const key = useFolderAccess().unlockedIds.join(',')
-  const [q, setQ] = useState<Queue | null>(() => (last?.key === key ? last.q : null))
-  const [error, setError] = useState<string | null>(null)
+  const { q, error: loadError } = useAiQueue(10_000)
+  const [actError, setError] = useState<string | null>(null)
+  const error = actError ?? loadError
   const [starting, setStarting] = useState(false)
-
-  const load = useCallback(async () => {
-    if (!isSyncConfigured()) return setError('The AI queue is kept by your Nodaro server – connect one in Settings.')
-    try {
-      const r = await fetch(apiUrl(`/api/ai-queue?unlocked=${encodeURIComponent(key)}`), { headers: authHeaders() })
-      if (!r.ok) throw new Error(r.status === 404 ? 'your server is older than this app – update it' : `the server said ${r.status}`)
-      const next = (await r.json()) as Queue
-      last = { key, q: next }
-      setQ(next)
-      setError(null)
-    } catch (e) {
-      setError(`Couldn’t get the AI queue: ${(e as Error).message}`)
-    }
-  }, [key])
-
-  useEffect(() => {
-    setQ(last?.key === key ? last.q : null)
-    void load()
-    // things move fast here: every 10 s while it's on screen
-    const onShow = () => !document.hidden && void load()
-    document.addEventListener('visibilitychange', onShow)
-    const t = setInterval(onShow, 10_000)
-    return () => (document.removeEventListener('visibilitychange', onShow), clearInterval(t))
-  }, [key, load])
+  const load = refreshAiQueue
 
   const start = async () => {
     setStarting(true)
@@ -104,7 +60,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
 
   // done what it needed: off the list at once, and the flag goes from the to-do (on the server, so no editor is needed)
   const handled = async (t: QueueItem) => {
-    if (q) setQ({ ...q, items: q.items.filter((x) => x !== t) })
+    dropFromQueue(t.noteId, t.aiId)
     try {
       const r = await fetch(apiUrl(`/api/ai-queue/handled?unlocked=${encodeURIComponent(key)}`), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ noteId: t.noteId, aiId: t.aiId }) })
       if (!r.ok) throw new Error(`the server said ${r.status}`)
@@ -152,8 +108,10 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
                   <span className={`ai-pill ${pill.cls}`}>{pill.text}</span>
                   <div>
                     <div className="note-title">{t.text || '(empty to-do)'}</div>
+                    {(t.state === 'done' || t.state === 'dropped' || t.state === 'needs') && t.summary && <div className="ai-queue-summary">{t.summary}</div>}
                     <div className="note-snippet">
                       {sub && <span className="ai-queue-sub">{sub}</span>}
+                      <CommitBadge t={t} />
                       <span className="muted">
                         {t.title}
                         {t.folder.length > 0 && ` · ${t.folder.join(' › ')}`}

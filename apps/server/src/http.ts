@@ -1680,9 +1680,15 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
   // every to-do handed to AI, across the notes: a question for you, being worked on, queued, waiting, finished lately
   route('GET', '/api/ai-queue', (_req, res, _p, url) => {
-    const items = aiQueue(sync, noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }))
+    const allowed = noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })
+    const items = aiQueue(sync, allowed)
     const autos = automations.list().filter((a) => a.enabled && a.onReady)
-    json(res, 200, { items, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) } })
+    // per workspace project, for its Jobs tab: which of these to-dos are its, and its runs
+    const projectJobs = projects.list().map((p) => {
+      const j = automations.jobsOf(p.id)
+      return { id: p.id, name: p.name, ...j, notes: j.notes.filter(allowed), next: j.next.filter((r) => allowed(r.split(':')[0])) }
+    })
+    json(res, 200, { items, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
   })
   // done what an AI to-do left for you (👉 For you): its flag goes; the line stays, as a record
   route('POST', '/api/ai-queue/handled', async (req, res, _p, url) => {
@@ -1693,6 +1699,20 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const ws = sync.getDoc(WORKSPACE_DOC)
     if (ws && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly) throw new HttpError(403, 'That note is read only.')
     await changeTask({ store, sync }, b.noteId, b.aiId, (t) => t.el.removeAttribute(AI_ATTRS.needs)).catch(() => {
+      throw new HttpError(409, 'That to-do is gone.')
+    })
+    json(res, 200, { ok: true })
+  })
+  // up or down the queue: a to-do Ready for AI made high, normal or low priority (the Jobs tab's arrows)
+  route('POST', '/api/ai-queue/priority', async (req, res, _p, url) => {
+    const b = await readJson<{ noteId?: string; aiId?: string; priority?: string | null }>(req)
+    if (!b.noteId || !/^[a-z0-9]{6,64}$/.test(b.noteId) || !b.aiId || !/^[a-z0-9]{6,64}$/.test(b.aiId)) throw new HttpError(400, 'noteId and aiId are needed')
+    if (b.priority != null && !['high', 'low'].includes(b.priority)) throw new HttpError(400, 'priority is high, low or null')
+    const meta = sync.noteMeta().get(b.noteId)
+    if (!meta || !noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })(b.noteId)) throw new HttpError(404, 'No such note.')
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    if (ws && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly) throw new HttpError(403, 'That note is read only.')
+    await changeTask({ store, sync }, b.noteId, b.aiId, (t) => (b.priority ? t.el.setAttribute(AI_ATTRS.priority, b.priority) : t.el.removeAttribute(AI_ATTRS.priority))).catch(() => {
       throw new HttpError(409, 'That to-do is gone.')
     })
     json(res, 200, { ok: true })

@@ -2,7 +2,7 @@
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { MESSAGE_PREFIX } from '@nodaro/core'
+import { MESSAGE_PREFIX, isGoAhead } from '@nodaro/core'
 import { jobsStore, type RunningAutomation } from '../lib/jobs'
 import { by, imagesIn, knownItems, waitsOf, label } from './aiShared'
 import { askable } from './aiActions'
@@ -194,6 +194,8 @@ export interface ChatSend {
   files?: File[]
   /** open the dialog (to add pictures) */
   dialog?: boolean
+  /** ask mode: hand it to AI to do (the text goes with it as instructions), not only a question about it */
+  go?: boolean
 }
 
 export const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
@@ -214,7 +216,7 @@ function chatBox(aiId: string, mode: ChatMode, who: string, waiting = false): HT
   input.rows = 1
   input.enterKeyHint = 'send'
   input.placeholder =
-    mode === 'answer' ? `Answer ${who}…` : mode === 'message' ? (waiting ? 'Add a message – the AI reads it when it picks this up…' : `Message ${who} while it works…`) : mode === 'ask' ? 'Ask a question about this before deciding…' : `Follow up with ${who}…`
+    mode === 'answer' ? `Answer ${who}…` : mode === 'message' ? (waiting ? 'Add a message – the AI reads it when it picks this up…' : `Message ${who} while it works…`) : mode === 'ask' ? 'Ask about it, or write what to do and tap Do it…' : `Follow up with ${who}…`
   input.setAttribute('aria-label', input.placeholder.replace('…', ''))
   input.value = drafts.get(aiId) ?? ''
   const pic = document.createElement('button')
@@ -234,14 +236,26 @@ function chatBox(aiId: string, mode: ChatMode, who: string, waiting = false): HT
           ? 'Send – the AI that picks it up reads it first'
           : `Send – ${who} reads it before it finishes`
         : mode === 'ask'
-          ? 'Send – an AI answers under it, and it stays yours to decide'
+          ? 'Ask – an AI answers under it, and it stays yours to decide'
           : 'Send – it becomes a new to-do under this one, Ready for AI'
   go.setAttribute('aria-label', go.title)
   go.innerHTML = ICON_SEND
+  // asking about a decision: or just hand it to AI to do, with what's written as instructions
+  const doIt = mode === 'ask' ? document.createElement('button') : null
+  if (doIt) {
+    doIt.type = 'button'
+    doIt.className = 'ai-chat-do'
+    doIt.textContent = 'Do it'
+    doIt.title = 'Hand it to AI to do – Ready for AI, with what you wrote as instructions'
+    doIt.addEventListener('mousedown', (e) => e.preventDefault())
+    doIt.addEventListener('click', (e) => (e.preventDefault(), submit(true)))
+  }
   const sync = () => {
     drafts.set(aiId, input.value)
     if (!input.value) drafts.delete(aiId)
     go.disabled = !input.value.trim()
+    // asking: say so when what's written reads as a go-ahead, so Enter doing it is no surprise
+    if (doIt) doIt.classList.toggle('suggested', isGoAhead(input.value))
     // one line that grows with what's written (up to a few lines, then it scrolls). Not while the box is hidden
     // (a finished to-do's, until Follow up is tapped): it measures 0 there, and a 0px box cut its text off
     input.style.height = 'auto'
@@ -249,15 +263,16 @@ function chatBox(aiId: string, mode: ChatMode, who: string, waiting = false): HT
     const h = input.scrollHeight
     if (h > 0) input.style.height = `${Math.min(h, 160)}px`
   }
-  const submit = () => {
+  const submit = (go?: boolean) => {
     const text = input.value.trim()
-    if (!text) return
+    if (!text && !go) return
     drafts.delete(aiId)
     chatOpened.delete(aiId)
     input.value = ''
     sync()
     input.blur()
-    send({ text })
+    // asking: what reads as a go-ahead ("Yeah do it") hands it to AI to do, instead of being sent as a question
+    send({ text, ...(mode === 'ask' ? { go: go ?? isGoAhead(text) } : {}) })
   }
   input.addEventListener('input', sync)
   input.addEventListener('focus', () => ((chatFocus = aiId), sync()))
@@ -305,6 +320,7 @@ function chatBox(aiId: string, mode: ChatMode, who: string, waiting = false): HT
   pic.addEventListener('click', (e) => (e.preventDefault(), picker.click()))
   go.addEventListener('click', (e) => (e.preventDefault(), submit()))
   box.append(input, pic, go, picker)
+  if (doIt) box.append(doIt)
 
   if (mode === 'ask') {
     const open = document.createElement('button')
@@ -323,7 +339,14 @@ function chatBox(aiId: string, mode: ChatMode, who: string, waiting = false): HT
       sync()
       input.focus()
     })
-    row.append(open)
+    const doNow = document.createElement('button')
+    doNow.type = 'button'
+    doNow.className = 'ai-chat-open ai-chat-go'
+    doNow.innerHTML = `${ICON_PLAY}<span>Do it</span>`
+    doNow.title = 'Hand it to AI to do it now (Ready for AI) – no need to ask first'
+    doNow.addEventListener('mousedown', (e) => e.preventDefault())
+    doNow.addEventListener('click', (e) => (e.preventDefault(), send({ text: '', go: true })))
+    row.append(doNow, open)
     if (chatOpened.has(aiId) || input.value) row.classList.add('opened')
   }
   row.append(box)
@@ -339,6 +362,7 @@ export const svg = (d: string) => `<svg xmlns="http://www.w3.org/2000/svg" width
 const ICON_SEND = svg('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>')
 const ICON_IMAGE = svg('<path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/>')
 const ICON_ASK = svg('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>')
+const ICON_PLAY = svg('<polygon points="6 3 20 12 6 21 6 3"/>')
 const ICON_REPLY = svg('<path d="M15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>')
 
 export function pillPlugin() {

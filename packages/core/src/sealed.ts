@@ -1,0 +1,451 @@
+import * as Y from 'yjs'
+import { CONTENT_FIELD } from './schema'
+
+/**
+ * Encrypted folders
+ * =================
+ *
+ * A password-protected folder can also be encrypted. Then its notes never
+ * reach the server (or this device's storage) as readable text:
+ *
+ * - The folder has a random 256-bit AES-GCM key. The password unlocks it
+ *   (PBKDF2 → a key that unwraps it), so a new password re-wraps one key
+ *   instead of re-encrypting every note. The wrapped key is in the folder's
+ *   lock, synced like the rest of the workspace.
+ *
+ * - A note in it is two Yjs documents on each device:
+ *   - the *stored* one, the one synced and kept in IndexedDB: it only has
+ *     `sealed`, a list of encrypted Yjs updates, and `seal`, which folder's
+ *     key they're under;
+ *   - the *open* one, only in memory while the folder is unlocked: the real
+ *     note, built by decrypting every sealed update. The editor uses it.
+ *
+ *   An edit to the open note is encrypted and added to `sealed`; an update
+ *   another device added is decrypted and applied. The server merges the
+ *   stored document as usual (a CRDT list of opaque bytes), so offline edits
+ *   on several devices still merge – just inside the open note.
+ *
+ * - When the list grows, a device adds one sealed copy of the whole note and
+ *   deletes the pieces it holds, so the server forgets them (Yjs drops the
+ *   bytes of deleted items).
+ *
+ * - Readable content found in the stored document (a note that was just
+ *   moved in, a folder just encrypted, the server's AI writing into it, an
+ *   older app) is moved into the open note and deleted from the stored one.
+ *   The move replays the same Yjs items, so two devices doing it at once
+ *   give the same result, not two copies.
+ *
+ * - The note's title, preview, tags, links and dates are sealed in its
+ *   workspace entry (`sealedMeta`); the readable fields only say
+ *   "Encrypted note".
+ */
+
+/** the stored document's list of encrypted updates */
+export const SEALED_FIELD = 'sealed'
+/** the stored document's marker: { key: <folder id> } */
+export const SEAL_FIELD = 'seal'
+export const ENCRYPTED_TITLE = 'Encrypted note'
+
+/** A folder's key, wrapped by its password (all base64). */
+export interface FolderSeal {
+  v: 1
+  salt: string
+  iter: number
+  iv: string
+  /** the folder key, AES-GCM-encrypted with the password's key */
+  key: string
+  /** encryption turned off: kept only to open notes not made readable yet */
+  off?: boolean
+}
+
+/** Sealed note details in the workspace: which folder's key, and the bytes. */
+export interface SealedMeta {
+  k: string
+  d: Uint8Array
+}
+
+/** What `sealedMeta` holds once opened. */
+export interface OpenMeta {
+  title: string
+  snippet: string
+  tags: string[]
+  links: string[]
+  due: unknown[]
+}
+
+const SEAL_ITERATIONS = 310_000
+const ID_LEN = 8
+const IV_LEN = 12
+
+const subtle = (): SubtleCrypto => {
+  const s = globalThis.crypto?.subtle
+  if (!s) throw new Error('Encryption needs a secure connection (https) – open Nodaro over https to use encrypted folders.')
+  return s
+}
+export const canEncrypt = () => Boolean(globalThis.crypto?.subtle)
+
+const b64 = (b: Uint8Array) => {
+  let s = ''
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+const unb64 = (s: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+const random = (n: number) => crypto.getRandomValues(new Uint8Array(n))
+const enc = new TextEncoder()
+
+async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>, iter: number): Promise<CryptoKey> {
+  const base = await subtle().importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey'])
+  return subtle().deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+}
+
+/** A new random folder key. */
+export async function newFolderKey(): Promise<CryptoKey> {
+  return subtle().generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])
+}
+
+/** The folder key, wrapped by a password (to keep in the folder's lock). */
+export async function wrapFolderKey(key: CryptoKey, password: string, iter = SEAL_ITERATIONS): Promise<FolderSeal> {
+  const salt = random(16)
+  const iv = random(IV_LEN)
+  const raw = new Uint8Array(await subtle().exportKey('raw', key))
+  const wrapped = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode('nodaro-folder-key') }, await passwordKey(password, salt, iter), raw))
+  raw.fill(0)
+  return { v: 1, salt: b64(salt), iter, iv: b64(iv), key: b64(wrapped) }
+}
+
+/** The folder key from its password; null if the password is wrong. */
+export async function unwrapFolderKey(seal: FolderSeal, password: string): Promise<CryptoKey | null> {
+  try {
+    const pk = await passwordKey(password, unb64(seal.salt), seal.iter)
+    const raw = await subtle().decrypt({ name: 'AES-GCM', iv: unb64(seal.iv), additionalData: enc.encode('nodaro-folder-key') }, pk, unb64(seal.key))
+    return await subtle().importKey('raw', raw, { name: 'AES-GCM' }, true, ['encrypt', 'decrypt'])
+  } catch {
+    return null
+  }
+}
+
+/** bytes → id(8) | iv(12) | AES-GCM(bytes), bound to `context` (a note can't take another's pieces) */
+export async function sealBytes(key: CryptoKey, bytes: Uint8Array, context: string): Promise<Uint8Array> {
+  const id = random(ID_LEN)
+  const iv = random(IV_LEN)
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(context) }, key, bytes as Uint8Array<ArrayBuffer>))
+  const out = new Uint8Array(ID_LEN + IV_LEN + ct.length)
+  out.set(id)
+  out.set(iv, ID_LEN)
+  out.set(ct, ID_LEN + IV_LEN)
+  return out
+}
+
+/** The bytes back; null if it isn't ours (wrong key, other note, damaged). */
+export async function openBytes(key: CryptoKey, sealed: Uint8Array, context: string): Promise<Uint8Array | null> {
+  if (!(sealed instanceof Uint8Array) || sealed.length < ID_LEN + IV_LEN + 16) return null
+  try {
+    const iv = sealed.slice(ID_LEN, ID_LEN + IV_LEN)
+    return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(context) }, key, sealed.slice(ID_LEN + IV_LEN)))
+  } catch {
+    return null
+  }
+}
+
+const pieceId = (b: Uint8Array) => b64(b.subarray(0, ID_LEN))
+const noteContext = (noteId: string) => `nodaro-note:${noteId}`
+const metaContext = (noteId: string) => `nodaro-meta:${noteId}`
+
+export async function sealMeta(key: CryptoKey, keyFolder: string, noteId: string, meta: OpenMeta): Promise<SealedMeta> {
+  return { k: keyFolder, d: await sealBytes(key, enc.encode(JSON.stringify(meta)), metaContext(noteId)) }
+}
+export async function openMeta(key: CryptoKey, noteId: string, sealed: SealedMeta): Promise<OpenMeta | null> {
+  const b = await openBytes(key, sealed.d, metaContext(noteId))
+  if (!b) return null
+  try {
+    return JSON.parse(new TextDecoder().decode(b)) as OpenMeta
+  } catch {
+    return null
+  }
+}
+
+// --- the stored document -------------------------------------------------
+
+export const getSealed = (doc: Y.Doc) => doc.getArray<Uint8Array>(SEALED_FIELD)
+const getSeal = (doc: Y.Doc) => doc.getMap<unknown>(SEAL_FIELD)
+
+/** The folder whose key a stored note is sealed under, or null (a readable note). */
+export function sealedBy(doc: Y.Doc): string | null {
+  if (!doc.share.has(SEAL_FIELD)) return null
+  const k = getSeal(doc).get('key')
+  return typeof k === 'string' && k ? k : null
+}
+
+/** The readable parts of a stored note (everything but the sealed list and its marker), typed. */
+function plainTypes(doc: Y.Doc): (Y.XmlFragment | Y.Array<unknown> | Y.Map<unknown>)[] {
+  const out: (Y.XmlFragment | Y.Array<unknown> | Y.Map<unknown>)[] = []
+  for (const [name, t] of doc.share) {
+    if (name === SEALED_FIELD || name === SEAL_FIELD) continue
+    if (name === CONTENT_FIELD) out.push(doc.getXmlFragment(name))
+    else if (name.startsWith('ink:')) out.push(doc.getArray(name))
+    else if (t instanceof Y.Map || t instanceof Y.Array || t instanceof Y.XmlFragment) out.push(t)
+    // a type only known from an update: a map has keys, a list has items
+    else if ((t as unknown as { _map: Map<string, unknown> })._map.size) out.push(doc.getMap(name))
+    else out.push(doc.getArray(name))
+  }
+  return out
+}
+
+/** Whether a stored note has readable content (to move into the open note, or that would leak). */
+export function hasPlainContent(doc: Y.Doc): boolean {
+  return plainTypes(doc).some((t) => (t instanceof Y.Map ? t.size > 0 : t.length > 0))
+}
+
+/** Delete a stored note's readable content (the server then forgets the text). */
+export function clearPlainContent(doc: Y.Doc, origin?: unknown) {
+  doc.transact(() => {
+    for (const t of plainTypes(doc)) {
+      if (t instanceof Y.Map) for (const k of [...t.keys()]) t.delete(k)
+      else if (t.length) t.delete(0, t.length)
+    }
+  }, origin)
+}
+
+/**
+ * The stored note's readable content as one Yjs update, made of its own
+ * items (so applying it on two devices gives one copy) – without the sealed
+ * list, which isn't part of the note.
+ */
+export function plainUpdate(doc: Y.Doc): Uint8Array {
+  const tmp = new Y.Doc()
+  Y.applyUpdate(tmp, Y.encodeStateAsUpdate(doc))
+  tmp.transact(() => {
+    const s = getSealed(tmp)
+    if (s.length) s.delete(0, s.length)
+    const m = getSeal(tmp)
+    for (const k of [...m.keys()]) m.delete(k)
+  })
+  const u = Y.encodeStateAsUpdate(tmp)
+  tmp.destroy()
+  return u
+}
+
+const BRIDGE = Symbol('sealed-bridge')
+
+/**
+ * Keeps a stored (sealed) note and its open note in step while the folder
+ * is unlocked. `ready` resolves once every sealed piece there is now has been
+ * read into the open note.
+ */
+export class SealedNote {
+  readonly ready: Promise<void>
+  /** pieces read into the open note (or written from it), by id */
+  private applied = new Set<string>()
+  /** pieces that couldn't be opened: kept, never deleted */
+  private unreadable = new Set<string>()
+  private pending: Uint8Array[] = []
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private firstPendingAt = 0
+  private reading: Promise<void> = Promise.resolve()
+  private writing: Promise<void> = Promise.resolve()
+  private destroyed = false
+  /** compact once there are this many pieces */
+  compactAt = 64
+  /** wait this long after an edit before sealing it (edits in that time go as one piece) */
+  delayMs = 150
+
+  constructor(
+    readonly stored: Y.Doc,
+    readonly open: Y.Doc,
+    private key: CryptoKey,
+    readonly keyFolder: string,
+    readonly noteId: string,
+    /** whether the note still belongs under this key (readable content found is then sealed) */
+    private allowTake: () => boolean = () => true,
+  ) {
+    this.open.on('update', this.onOpenUpdate)
+    this.stored.on('afterTransaction', this.onStoredChange)
+    this.ready = this.read().then(() => this.takePlain())
+  }
+
+  /** the stored note changed (here or from elsewhere): read new pieces, move readable content in */
+  private onStoredChange = (tr: Y.Transaction) => {
+    if (tr.origin === BRIDGE || this.destroyed) return
+    void this.read().then(() => this.takePlain())
+  }
+
+  private onOpenUpdate = (u: Uint8Array, origin: unknown) => {
+    if (origin === BRIDGE || this.destroyed) return
+    this.pending.push(u)
+    if (!this.firstPendingAt) this.firstPendingAt = Date.now()
+    if (this.timer) clearTimeout(this.timer)
+    // keep typing from holding it back for long
+    const wait = Date.now() - this.firstPendingAt > 1000 ? 0 : this.delayMs
+    this.timer = setTimeout(() => void this.flush(), wait)
+  }
+
+  /** Read every sealed piece not read yet into the open note. */
+  private read(): Promise<void> {
+    this.reading = this.reading.then(async () => {
+      if (this.destroyed) return
+      const todo = getSealed(this.stored)
+        .toArray()
+        .filter((b) => b instanceof Uint8Array && !this.applied.has(pieceId(b)) && !this.unreadable.has(pieceId(b)))
+      const opened = await Promise.all(todo.map((b) => openBytes(this.key, b, noteContext(this.noteId))))
+      if (this.destroyed) return
+      const updates: Uint8Array[] = []
+      todo.forEach((b, i) => {
+        const u = opened[i]
+        if (u) (updates.push(u), this.applied.add(pieceId(b)))
+        else this.unreadable.add(pieceId(b))
+      })
+      if (updates.length) Y.applyUpdate(this.open, Y.mergeUpdates(updates), BRIDGE)
+    })
+    return this.reading
+  }
+
+  /** Readable content in the stored note goes into the open note (sealed with it), then out of the stored one. */
+  private async takePlain() {
+    if (this.destroyed) return
+    const by = sealedBy(this.stored)
+    // sealed under another folder's key now (another device moved it): not ours to touch
+    if (by && by !== this.keyFolder) return
+    // moved out of the folder (it's being made readable): leave its content be
+    if (!this.allowTake()) return
+    const marked = by === this.keyFolder
+    if (!hasPlainContent(this.stored)) {
+      if (!marked) this.stored.transact(() => getSeal(this.stored).set('key', this.keyFolder), BRIDGE)
+      return
+    }
+    // an edit to the open note: sealed by onOpenUpdate
+    Y.applyUpdate(this.open, plainUpdate(this.stored))
+    await this.flush()
+    if (this.destroyed) return
+    this.stored.transact(() => {
+      if (!marked) getSeal(this.stored).set('key', this.keyFolder)
+      clearPlainContent(this.stored)
+    }, BRIDGE)
+  }
+
+  /** Seal the edits made so far and add them to the stored note. */
+  flush(): Promise<void> {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    this.writing = this.writing.then(async () => {
+      if (!this.pending.length) return
+      const u = Y.mergeUpdates(this.pending)
+      this.pending = []
+      this.firstPendingAt = 0
+      const piece = await sealBytes(this.key, u, noteContext(this.noteId))
+      this.applied.add(pieceId(piece))
+      // a local change to the stored note (so it's sent and counted as unsynced) – but not read back
+      this.stored.transact(() => getSealed(this.stored).push([piece]), BRIDGE)
+      if (getSealed(this.stored).length >= this.compactAt) await this.compactNow()
+    })
+    return this.writing
+  }
+
+  /**
+   * One sealed copy of the whole note in place of the pieces already in it.
+   * Only when the open note holds all of them (no updates waiting on others).
+   */
+  private async compactNow() {
+    const store = this.open.store as unknown as { pendingStructs: unknown; pendingDs: unknown }
+    if (store.pendingStructs || store.pendingDs) return
+    const pieces = getSealed(this.stored).toArray()
+    const done = new Set(pieces.filter((b) => b instanceof Uint8Array && this.applied.has(pieceId(b))).map(pieceId))
+    if (done.size < 2) return
+    const whole = await sealBytes(this.key, Y.encodeStateAsUpdate(this.open), noteContext(this.noteId))
+    if (this.destroyed) return
+    this.applied.add(pieceId(whole))
+    this.stored.transact(() => {
+      const arr = getSealed(this.stored)
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const b = arr.get(i)
+        if (b instanceof Uint8Array && done.has(pieceId(b))) arr.delete(i, 1)
+      }
+      arr.push([whole])
+    }, BRIDGE)
+  }
+
+  /** Compact now if it's worth it (e.g. after opening a note with many pieces). */
+  async compact() {
+    await this.ready
+    await this.flush()
+    if (getSealed(this.stored).length > 1) await this.compactNow()
+  }
+
+  /** Pieces this device couldn't open (sealed under another key, or damaged). */
+  get unreadableCount() {
+    return this.unreadable.size
+  }
+
+  async destroy() {
+    await this.flush().catch(() => undefined)
+    this.destroyed = true
+    this.open.off('update', this.onOpenUpdate)
+    this.stored.off('afterTransaction', this.onStoredChange)
+  }
+}
+
+/**
+ * Turn a sealed note back into a readable one (it was moved out of an
+ * encrypted folder, or the folder's encryption was turned off): the open
+ * note's content is copied into the stored note as new content, then the
+ * sealed pieces and the marker are deleted. False if some piece couldn't be
+ * opened (then nothing changes).
+ */
+export async function unsealNote(stored: Y.Doc, key: CryptoKey, noteId: string, origin?: unknown): Promise<boolean> {
+  const pieces = getSealed(stored).toArray()
+  const opened = await Promise.all(pieces.map((b) => openBytes(key, b, noteContext(noteId))))
+  if (opened.some((u) => !u)) return false
+  const open = new Y.Doc()
+  if (opened.length) Y.applyUpdate(open, Y.mergeUpdates(opened as Uint8Array[]))
+  stored.transact(() => {
+    copyContent(open, stored)
+    const arr = getSealed(stored)
+    if (arr.length) arr.delete(0, arr.length)
+    const m = getSeal(stored)
+    for (const k of [...m.keys()]) m.delete(k)
+  }, origin)
+  open.destroy()
+  return true
+}
+
+/**
+ * Move a sealed note under another folder's key (it was moved from one
+ * encrypted folder to another), without it ever being readable in between:
+ * its pieces are opened with the old key and sealed again, as one, with the
+ * new. False if some piece couldn't be opened (then nothing changes).
+ */
+export async function resealNote(stored: Y.Doc, from: CryptoKey, to: CryptoKey, toFolder: string, noteId: string, origin?: unknown): Promise<boolean> {
+  const pieces = getSealed(stored).toArray()
+  const opened = await Promise.all(pieces.map((b) => openBytes(from, b, noteContext(noteId))))
+  if (opened.some((u) => !u)) return false
+  const whole = opened.length ? Y.mergeUpdates(opened as Uint8Array[]) : null
+  const piece = whole ? await sealBytes(to, whole, noteContext(noteId)) : null
+  stored.transact(() => {
+    const arr = getSealed(stored)
+    if (arr.length) arr.delete(0, arr.length)
+    if (piece) arr.push([piece])
+    getSeal(stored).set('key', toFolder)
+  }, origin)
+  return true
+}
+
+/**
+ * Copy a note's content into another as new items, after what's there. (Not
+ * the same items: the stored note may already know them as deleted, from when
+ * they were moved into the sealed note.)
+ */
+function copyContent(from: Y.Doc, to: Y.Doc) {
+  const src = from.getXmlFragment(CONTENT_FIELD)
+  const dst = to.getXmlFragment(CONTENT_FIELD)
+  const nodes = src.toArray().map((n) => (n as Y.XmlElement | Y.XmlText).clone())
+  if (nodes.length) dst.insert(dst.length, nodes)
+  for (const [name, t] of from.share) {
+    if (name === CONTENT_FIELD || name === SEALED_FIELD || name === SEAL_FIELD) continue
+    if (name.startsWith('ink:')) {
+      const items = from.getArray(name).toArray()
+      if (items.length) to.getArray(name).push(items)
+    } else if (t instanceof Y.Map || (t as unknown as { _map: Map<string, unknown> })._map.size) {
+      const dm = to.getMap(name)
+      from.getMap(name).forEach((v, k) => dm.set(k, v instanceof Y.AbstractType ? (v as unknown as { clone(): unknown }).clone() : v))
+    }
+  }
+}

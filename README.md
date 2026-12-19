@@ -150,7 +150,10 @@ It's built for one person's daily notes, and anyone can run it.
   due dates with a time for the reminder (`!friday 3pm`), repeating ones (`!every monday`) and a
   calendar. Folders can be *kept offline*, and a single
   note can be shared as a **read-only link**. Saved searches can be pinned to the sidebar as
-  smart folders, and folders can have a password (opened with Face ID in the app).
+  smart folders, and folders can have a password (opened with Face ID in the app). A locked folder
+  can also be **encrypted**: its notes and titles are encrypted on your devices, so the server only
+  keeps what it can't read (no server search, AI or version history for that folder; its photos and
+  files aren't encrypted yet).
 - **iPhone and iPad extras.** Scan documents with the camera, and add notes from the Home Screen or
   Lock Screen widget or from Siri and Shortcuts. Tap your handwriting to hear what was being said
   while you wrote it.

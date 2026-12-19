@@ -501,6 +501,28 @@ export function runScript(o: { dir: string; command: string; session: string; pu
 }
 
 /** A project's AI work, for its badges in the app: to-dos waiting (Ready for AI), being worked on, and automations running. */
+/** A run as the Jobs tab shows it. */
+export interface JobRun {
+  id: string
+  automation: string
+  projectId: string
+  at: number
+  ended: number | null
+  ok: boolean | null
+  why: string
+  agent: string | null
+  tasks: { ref: string; text: string; status: string | null }[]
+  outcome: string | null
+}
+
+/** The lines Nodaro adds at the end of a run's output that say what came of it (🔀 commit, ⚠ problems), or its last line. */
+export function outcomeOf(output: string): string | null {
+  const lines = output.split('\n').map((l) => l.trim()).filter(Boolean)
+  const marked = lines.filter((l) => /^(🔀|⚠)/.test(l)).slice(-3)
+  const out = marked.length ? marked.join(' ') : (lines.at(-1) ?? '')
+  return out ? (out.length > 300 ? `${out.slice(0, 299).trimEnd()}…` : out) : null
+}
+
 export interface ProjectWork {
   projectId: string
   name: string
@@ -834,6 +856,49 @@ export class Automations {
     } catch (e) {
       run.output += `\n\n⚠ Couldn’t commit what it changed: ${(e as Error).message}`
     }
+  }
+
+  /**
+   * A project's AI work, for the Workspace's Jobs tab: the notes its to-dos come from (its key's view), how it commits,
+   * and its automations' runs, newest first (the running ones too), each with its to-dos and what it said at the end.
+   */
+  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; commitMode: string | null; runs: JobRun[] } {
+    const p = this.ctx.projects.get(projectId)
+    const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
+    const notes: string[] = []
+    if (key) {
+      try {
+        const v = viewFor(this.ctx.sync, key)
+        for (const n of v.meta.values()) if (v.canRead(n)) notes.push(n.id)
+      } catch {
+        // its folder is gone: no notes
+      }
+    }
+    const names = new Map(this.list(projectId).map((a) => [a.id, a.name]))
+    const runs = this.runs()
+      .filter((r) => names.has(r.automationId))
+      .sort((a, b) => (b.ended ?? Infinity) - (a.ended ?? Infinity) || b.at - a.at)
+      .slice(0, limit)
+      .map((r) => ({
+        id: r.id,
+        automation: names.get(r.automationId) ?? 'Automation',
+        projectId,
+        at: r.at,
+        ended: r.ended,
+        ok: r.ok,
+        why: r.why,
+        agent: r.agent ?? null,
+        tasks: (r.tasks ?? []).map((t) => ({ ref: t.ref, text: t.text, status: t.status ?? null })),
+        outcome: outcomeOf(r.output),
+      }))
+    let next: string[] = []
+    try {
+      // the order its runs take them in ("noteId:aiId")
+      next = this.readyItems(projectId).map((t) => t.ref)
+    } catch {
+      next = []
+    }
+    return { notes, next, commitMode: p.commitMode ?? null, runs }
   }
 
   /** What became of a to-do: its status and who has it (null: it's gone). */

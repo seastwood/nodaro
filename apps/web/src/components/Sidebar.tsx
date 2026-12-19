@@ -29,6 +29,7 @@ import {
   X,
   Lock,
   LockOpen,
+  ShieldCheck,
   SearchX,
   Users,
   PenOff,
@@ -61,6 +62,8 @@ import { openWorkspace, watchAutomation } from '../lib/terminal'
 import { useFeature } from '../lib/features'
 import { openToday } from '../lib/daily'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
+import { useWaitingOnYou } from '../lib/aiQueue'
+import { SHOW_AI_QUEUE } from './TasksList'
 import { lockFolder, useFolderAccess } from '../lib/folderLock'
 import { setSearchFolders, toggleSearchFolder, useSearchScope } from '../lib/searchScope'
 import { useSavedSearches } from '../lib/searchHistory'
@@ -362,7 +365,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
             </button>
             {f.lock ? (
               locked ? (
-                <Lock size={16} className="folder-icon" aria-label="Locked" />
+                <Lock size={16} className="folder-icon" aria-label={f.lock.seal && !f.lock.seal.off ? 'Locked and encrypted' : 'Locked'} />
               ) : (
                 <LockOpen size={16} className="folder-icon" aria-label="Unlocked" />
               )
@@ -538,6 +541,16 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                       <Lock size={14} /> Lock now
                     </button>
                     <button onClick={() => (setMenuFor(null), setPw({ folderId: f.id, mode: 'change' }))}>Change password…</button>
+                    {f.lock.seal && !f.lock.seal.off ? (
+                      <button onClick={() => (setMenuFor(null), setPw({ folderId: f.id, mode: 'decrypt' }))}>Stop encrypting…</button>
+                    ) : (
+                      <button
+                        title="Encrypt its notes on your devices: your server only keeps what it can’t read"
+                        onClick={() => (setMenuFor(null), setPw({ folderId: f.id, mode: 'encrypt' }))}
+                      >
+                        <ShieldCheck size={14} /> Encrypt its notes…
+                      </button>
+                    )}
                     <button onClick={() => (setMenuFor(null), setPw({ folderId: f.id, mode: 'remove' }))}>Remove password…</button>
                   </>
                 ) : (
@@ -684,6 +697,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
         {isSyncConfigured() && (
           <div className={`folder-row special${view.kind === 'tasks' ? ' active' : ''}`} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
             <ListChecks size={16} /> <span className="folder-name">Tasks</span>
+            <WaitingOnYou />
           </div>
         )}
         {isSyncConfigured() && <JobsRow active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />}
@@ -916,6 +930,20 @@ function WorkspaceRow() {
       )}
     </div>
   )
+}
+
+/** Beside Tasks: how many AI to-dos wait on you (an AI asked, or finished and left you something to do). Opens Tasks › AI. */
+function WaitingOnYou() {
+  const n = useWaitingOnYou()
+  return n ? (
+    <span
+      className="count you"
+      title={`${n} AI to-do${n === 1 ? '' : 's'} waiting on you – open them in Tasks › AI`}
+      onClick={() => (safeLocalSet('nodaro.tasksState', 'ai'), setTimeout(() => window.dispatchEvent(new Event(SHOW_AI_QUEUE))))}
+    >
+      {n}
+    </span>
+  ) : null
 }
 
 /** Beside Chats: how many chats have an answer not read yet. */

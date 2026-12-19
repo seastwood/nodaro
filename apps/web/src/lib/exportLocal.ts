@@ -97,7 +97,8 @@ export async function exportAllLocal(onProgress?: (done: number, total: number) 
         },
       })
       out.push({ name: file, data: enc.encode(md) })
-      exact(`notes/${note.id}.bin`, doc)
+      // as stored: an encrypted note stays encrypted in the copy
+      exact(`notes/${note.id}.bin`, handle.stored)
     } finally {
       close()
     }
@@ -108,7 +109,7 @@ export async function exportAllLocal(onProgress?: (done: number, total: number) 
     const { handle, close } = sync.open(noteDocName(note.id))
     try {
       await handle.loaded
-      exact(`notes/${note.id}.bin`, handle.doc)
+      exact(`notes/${note.id}.bin`, handle.stored)
     } finally {
       close()
     }

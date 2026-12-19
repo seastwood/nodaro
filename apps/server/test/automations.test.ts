@@ -12,7 +12,7 @@ function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ADOPTED, Automations, DEFAULT_PROMPT, aboutTodos, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { ADOPTED, Automations, DEFAULT_PROMPT, aboutTodos, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { recentMemory } from '../src/projects'
 
@@ -482,5 +482,14 @@ describe('runs on your own model', () => {
     expect(finalAnswer('→ Bash git status\n\nAll pushed.\n\nUsed: 1k\n\n✓ All pushed.\nClean tree.')).toBe('All pushed.\nClean tree.')
     expect(finalAnswer('→ Bash x\n\n✓ success')).toBe('')
     expect(finalAnswer('✗ error_max_turns')).toBe('')
+  })
+})
+
+describe('outcomeOf', () => {
+  it('says what came of a run: its commit and problems, else its last line', () => {
+    expect(outcomeOf('Working…\nDone it.\n\n🔀 Committed abc1234 (2 files) and pushed to main.')).toBe('🔀 Committed abc1234 (2 files) and pushed to main.')
+    expect(outcomeOf('a\n⚠ Couldn’t push\nb\n🔀 Committed x')).toBe('⚠ Couldn’t push 🔀 Committed x')
+    expect(outcomeOf('step 1\nAll finished.')).toBe('All finished.')
+    expect(outcomeOf('')).toBeNull()
   })
 })

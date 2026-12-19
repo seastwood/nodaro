@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, Lock, ScanFace } from 'lucide-react'
-import { removeFolderPassword, setFolderPassword, unlockFolder } from '../lib/folderLock'
+import { encryptFolder, removeFolderPassword, setFolderPassword, stopEncrypting, unlockFolder } from '../lib/folderLock'
+import { canEncrypt } from '@nodaro/core'
+import { showToast } from '../lib/toast'
 import { biometricName, forgetBiometricPassword, hasBiometricPassword, readBiometricPassword, saveBiometricPassword } from '../lib/biometric'
 
-export type PasswordMode = 'set' | 'unlock' | 'change' | 'remove'
+export type PasswordMode = 'set' | 'unlock' | 'change' | 'remove' | 'encrypt' | 'decrypt'
 
 /**
  * Asks for a folder's password: to set one, open the folder, change it, or
@@ -16,6 +18,7 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
   const [again, setAgain] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [encrypt, setEncrypt] = useState(false)
   const needsCurrent = mode !== 'set'
   // Face ID / Touch ID (iPhone / iPad app): open with it, or offer to keep the password for it
   const [bio, setBio] = useState<string | null>(null)
@@ -46,7 +49,18 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const needsNew = mode === 'set' || mode === 'change'
-  const title = mode === 'set' ? `Lock “${folderName}”` : mode === 'unlock' ? `“${folderName}” is locked` : mode === 'change' ? `Change the password for “${folderName}”` : `Remove the password from “${folderName}”`
+  const title =
+    mode === 'set'
+      ? `Lock “${folderName}”`
+      : mode === 'unlock'
+        ? `“${folderName}” is locked`
+        : mode === 'change'
+          ? `Change the password for “${folderName}”`
+          : mode === 'encrypt'
+            ? `Encrypt “${folderName}”`
+            : mode === 'decrypt'
+              ? `Stop encrypting “${folderName}”`
+              : `Remove the password from “${folderName}”`
 
   const submit = async () => {
     setError(null)
@@ -54,7 +68,15 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
     if (needsNew && pw !== again) return setError('The two passwords don’t match.')
     setBusy(true)
     try {
-      if (mode === 'set') await setFolderPassword(folderId, pw)
+      if (mode === 'set') await setFolderPassword(folderId, pw, { encrypt })
+      else if (mode === 'encrypt') {
+        if (!(await encryptFolder(folderId, current))) return setError('That’s not the password.')
+        showToast('Encrypting its notes on this device – keep Nodaro open for a moment.')
+      } else if (mode === 'decrypt') {
+        const left = await stopEncrypting(folderId, current)
+        if (left === false) return setError('That’s not the password.')
+        showToast(left ? `${left} notes aren’t on this device yet – they’ll be made readable when they arrive (unlock it here again).` : 'Its notes are readable again.')
+      }
       else if (mode === 'unlock') {
         if (!(await unlockFolder(folderId, current))) return setError('That’s not the password.')
       } else if (mode === 'change') {
@@ -62,7 +84,9 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
         await setFolderPassword(folderId, pw)
       } else if (!(await removeFolderPassword(folderId, current))) return setError('That’s not the password.')
       if (mode === 'remove') forgetBiometricPassword(folderId)
-      else if (bio && (saved || useBio)) {
+      else if (mode === 'encrypt' || mode === 'decrypt') {
+        /* the password didn't change */
+      } else if (bio && (saved || useBio)) {
         const keep = mode === 'unlock' ? current : pw
         await saveBiometricPassword(folderId, keep).catch(() => forgetBiometricPassword(folderId))
       } else if (mode === 'change') forgetBiometricPassword(folderId)
@@ -95,8 +119,19 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
         {mode === 'set' && (
           <p className="hint">
             Its notes (and its subfolders’) are hidden – in lists, search, tags and “Ask your notes” – until it’s unlocked with this password, on any of your
-            devices. It locks again after a minute in the background. This keeps them private on screen; it doesn’t encrypt them on your server. There’s no way
-            to recover a forgotten password.
+            devices. It locks again after a minute in the background. There’s no way to recover a forgotten password.
+          </p>
+        )}
+        {mode === 'set' && canEncrypt() && (
+          <label className="check">
+            <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} /> Encrypt its notes too
+          </label>
+        )}
+        {((mode === 'set' && encrypt) || mode === 'encrypt') && <EncryptHint />}
+        {mode === 'decrypt' && (
+          <p className="hint">
+            Its notes are made readable again on this device and synced that way: your server can search them, and its AI read them when you ask from an unlocked
+            device. The password stays.
           </p>
         )}
         {needsCurrent && (
@@ -147,11 +182,34 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
               if (Date.now() - liftedAt.current < 800) e.preventDefault()
             }}
           >
-            {busy && <Loader2 size={15} className="spin" />} {mode === 'unlock' ? 'Unlock' : mode === 'remove' ? 'Remove password' : mode === 'set' ? 'Lock folder' : 'Change'}
+            {busy && <Loader2 size={15} className="spin" />}{' '}
+            {mode === 'unlock' ? 'Unlock' : mode === 'remove' ? 'Remove password' : mode === 'set' ? 'Lock folder' : mode === 'encrypt' ? 'Encrypt' : mode === 'decrypt' ? 'Stop encrypting' : 'Change'}
           </button>
         </div>
       </form>
     </div>,
     document.body,
+  )
+}
+
+/** What encrypting a folder gives, and what it costs. */
+function EncryptHint() {
+  return (
+    <div className="hint encrypt-hint">
+      <p>
+        Its notes are encrypted on your devices before they’re synced: your server only keeps scrambled pieces it can’t read, and so does each device’s
+        storage. Its titles too.
+      </p>
+      <p>In return, for this folder:</p>
+      <ul>
+        <li>no search on the server – only on a device where it’s unlocked;</li>
+        <li>your server’s AI can’t read, summarise or answer from its notes, or work on their AI to-dos;</li>
+        <li>no handwriting, photo or recording text worked out on the server;</li>
+        <li>no version history on the server;</li>
+        <li>photos, files and recordings in it are not encrypted yet;</li>
+        <li>every device needs this version of Nodaro, and an https address.</li>
+      </ul>
+      <p>Forget the password and the notes are gone for good.</p>
+    </div>
   )
 }

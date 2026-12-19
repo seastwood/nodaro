@@ -90,7 +90,7 @@ export async function restoreExact(entries: Map<string, Blob>): Promise<string[]
     const { handle, close } = sync.open(noteDocName(id))
     try {
       await handle.loaded
-      Y.applyUpdate(handle.doc, u)
+      Y.applyUpdate(handle.stored, u) // as stored (an encrypted note stays sealed)
     } finally {
       close()
     }

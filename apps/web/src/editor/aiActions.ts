@@ -157,6 +157,21 @@ export function followUp(editor: Editor, aiId: string, reply: string, pictures: 
   editor.view.dispatch(tr.scrollIntoView())
 }
 
+/**
+ * Go ahead with a to-do you were asked to decide on: Ready for AI to do it (not only a question). What you wrote goes
+ * under it as a 💬 Follow-up line, so the AI that takes it reads it as its instructions.
+ */
+export function doItem(editor: Editor, aiId: string, text: string, pictures: PMNode[] = []) {
+  if (text || pictures.length) return followUp(editor, aiId, text, pictures)
+  let attrs: Record<string, unknown> | null = null
+  editor.state.doc.descendants((n) => {
+    if (attrs) return false
+    if (n.type.name === 'taskItem' && n.attrs.aiId === aiId) attrs = n.attrs
+    return true
+  })
+  if (attrs) patchItem(editor, aiId, { ...readyAgain(attrs), aiFor: (attrs as Record<string, unknown>).aiFor ?? null })
+}
+
 /** Is this item a to-do (not in a checklist you tick through), and not handed to AI yet? */
 export function canHandToAi(editor: Editor, itemPos: number): boolean {
   const $p = editor.state.doc.resolve(itemPos)

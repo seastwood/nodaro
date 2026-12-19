@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
@@ -12,6 +12,8 @@ import { FileTree } from './FileTree'
 import { DiffTab, GitPanel } from './GitPanel'
 import { NotesPanel } from './NotesPanel'
 import { AutomationsPanel } from './AutomationsPanel'
+import { JobsTab } from './JobsTab'
+import { useAiQueue } from '../../lib/aiQueue'
 import { Machines } from './Machines'
 import { type ClaudeHere } from './ClaudeSignIn'
 import { takeComputers, takeWatch, type WatchRequest } from '../../lib/terminal'
@@ -41,7 +43,7 @@ const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab
  */
 
 type Tab = { id: string; kind: 'term'; session: string; label: string } | { id: string; kind: 'code'; path: string; dirty?: boolean } | { id: string; kind: 'diff'; path: string }
-type Side = 'files' | 'git' | 'notes' | 'auto'
+type Side = 'files' | 'git' | 'notes' | 'auto' | 'jobs'
 /** one of your own AI agents (Ollama) that Claude Code can run on */
 type Engine = { id: string; name: string; model: string; command: string }
 type PhoneView = Side | 'tabs'
@@ -78,7 +80,7 @@ type Props = {
   /** the side panel (Files, Git…): which side of the terminal tabs */
   side?: WsSide
   onClose: () => void
-  onOpenNote: (id: string) => void
+  onOpenNote: (id: string, find?: string) => void
 }
 
 export function Workspace({ hidden, docked = false, onDock, place = 'right', side: sidePlace = 'left', onClose, onOpenNote }: Props) {
@@ -302,6 +304,12 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   }, [runsHere.length, waiting])
   // an automation of this project running now: Auto spins, as Jobs does
   const autoBusy = Boolean(current && runningAutos.some((a) => a.projectId === current))
+  // to-dos in this project's notes waiting on you (an AI asked, or left you something to do): a badge on Jobs
+  const aiQ = useAiQueue(hidden ? 300_000 : 60_000).q
+  const youHere = (() => {
+    const notes = new Set(aiQ?.projects?.find((p) => p.id === current)?.notes ?? [])
+    return aiQ ? aiQ.items.filter((t) => (t.state === 'question' || t.state === 'needs') && notes.has(t.noteId)).length : 0
+  })()
   const tabs = (current && tabsBy[current]) || []
   const active = (current && activeBy[current]) || null
   const setTabs = (fn: (t: Tab[]) => Tab[]) => current && setTabsBy((m) => ({ ...m, [current]: fn(m[current] ?? []) }))
@@ -455,7 +463,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
     setSessions(await wapi<{ sessions: Session[] }>('GET', `/api/projects/${current}/sessions`).then((r) => r.sessions, () => []))
   }
 
-  const openNote = (id: string) => onOpenNote(id)
+  const openNote = (id: string, find?: string) => onOpenNote(id, find)
 
   if (!check || !usable(check)) {
     if (hidden) return null
@@ -489,6 +497,8 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       <FileTree project={project.id} live={!hidden} onOpen={(p) => openTab({ id: uid(), kind: 'code', path: p })} onSendToClaude={toClaude} />
     ) : which === 'git' ? (
       <GitPanel project={project.id} live={!hidden} refreshKey={gitKey} onDiff={(p) => openTab({ id: uid(), kind: 'diff', path: p })} onRunInTerminal={runInTerm} />
+    ) : which === 'jobs' ? (
+      <JobsTab project={project.id} onWatch={openWatched} onOpenNote={openNote} />
     ) : which === 'auto' ? (
       <AutomationsPanel
         project={project.id}
@@ -599,6 +609,16 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
     { id: 'files', icon: <FolderTree size={16} />, label: 'Files' },
     { id: 'git', icon: <GitBranch size={16} />, label: 'Git' },
     { id: 'notes', icon: <NotebookText size={16} />, label: 'Notes' },
+    {
+      id: 'jobs',
+      icon: (
+        <span className="ws-side-icon">
+          <ListOrdered size={16} />
+          {youHere > 0 && <span className="ws-side-badge" title={`${youHere} waiting on you`}>{youHere > 9 ? '9+' : youHere}</span>}
+        </span>
+      ),
+      label: 'Jobs',
+    },
     { id: 'auto', icon: autoBusy ? <Loader2 size={16} className="spin" /> : <Zap size={16} />, label: 'Auto' },
   ]
   const shownSide: Side = phone ? (view === 'tabs' ? side : view) : side

@@ -1,4 +1,5 @@
-import { WORKSPACE_DOC, effectiveFolderId, findAiTasks, folderPaths, listFolders, noteDocName, priorityRank, type Priority } from '@nodaro/core'
+import * as Y from 'yjs'
+import { WORKSPACE_DOC, effectiveFolderId, findAiTasks, folderPaths, listFolders, noteDocName, plainOf, priorityRank, type Priority } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 import { TaskGraph } from './taskGraph'
 
@@ -36,6 +37,46 @@ export interface QueueItem {
   ask: boolean
   /** waiting: the unfinished to-dos it comes after */
   after: { noteId: string; text: string }[]
+  /** finished (or asked, or answered): what the AI wrote – its last ✅ / 🚫 / 💡 / ❓ line, without the mark */
+  summary: string | null
+  /** the commit its changes went into (autoCommit's "· committed abc1234 pushed to main" at the end of its ✅ line) */
+  commit: TaskCommit | null
+}
+
+export interface TaskCommit {
+  hash: string
+  branch: string
+  pushed: boolean
+  /** a pull request (a branch of its own per to-do) */
+  pr: boolean
+  url: string | null
+}
+
+const REPLY = /^(✅|🚫|💡|❓)\s*/
+const COMMITTED = /\s·\s*committed ([0-9a-f]{7,40}) (?:(pushed to|on) (\S+)(?: \(pull request\))?)( \(not pushed\))?\s*$/
+
+/** The AI's last reply line under a to-do, as text, and the commit linked at its end (see AutoCommit.link). */
+export function replyOf(el: Y.XmlElement): { summary: string | null; commit: TaskCommit | null } {
+  const line = el
+    .toArray()
+    .filter((c): c is Y.XmlElement => c instanceof Y.XmlElement && c.nodeName === 'paragraph')
+    .reverse()
+    .find((p) => REPLY.test(plainOf(p).trim()))
+  if (!line) return { summary: null, commit: null }
+  let text = plainOf(line).trim()
+  let commit: TaskCommit | null = null
+  const m = COMMITTED.exec(text)
+  if (m) {
+    let url: string | null = null
+    for (const x of line.toArray())
+      if (x instanceof Y.XmlText)
+        for (const d of x.toDelta() as { insert?: unknown; attributes?: { link?: { href?: string } } }[])
+          if (typeof d.insert === 'string' && d.attributes?.link?.href && /^[0-9a-f]{7,40}$/.test(d.insert.trim().split(/\s/)[0]) && m[1].startsWith(d.insert.trim().split(/\s/)[0])) url = d.attributes.link.href
+    commit = { hash: m[1], branch: m[3], pushed: m[2] === 'pushed to' && !m[4], pr: /\(pull request\)/.test(m[0]), url }
+    text = text.slice(0, m.index).trim()
+  }
+  text = text.replace(REPLY, '').replace(/\s*→\s*\[\[[^\]]*\]\]\s*$/, '').trim()
+  return { summary: text ? (text.length > 400 ? `${text.slice(0, 399).trimEnd()}…` : text) : null, commit }
 }
 
 const ORDER: QueueState[] = ['question', 'needs', 'working', 'queued', 'waiting', 'done', 'dropped']
@@ -78,6 +119,7 @@ export function aiQueue(sync: SyncEngine, allowed: (noteId: string) => boolean, 
         ask: t.ask,
         // a blocker you can't see is named only as "a to-do"
         after: state === 'waiting' ? blockers.map((b) => ({ noteId: b.noteId, text: allowed(b.noteId) ? b.text : '' })) : [],
+        ...(state === 'queued' || state === 'waiting' || state === 'working' ? { summary: null, commit: null } : replyOf(t.el)),
       })
     }
   }

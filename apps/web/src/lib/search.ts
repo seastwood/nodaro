@@ -23,16 +23,43 @@ const ready = (async () => {
   }
 })()
 
-export async function saveNoteText(id: string, title: string, text: string) {
+/** `memoryOnly`: an encrypted note's text – searchable while the app is open, never stored on the device. */
+export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean } = {}) {
   await ready
   const doc = { id, title, text }
   if (index.has(id)) index.replace(doc)
   else index.add(doc)
+  if (opts.memoryOnly) return (memoryOnly.add(id), forgetStored(id))
+  memoryOnly.delete(id)
   try {
     await (await metaDb()).put('texts', doc)
   } catch {
     /* ignore */
   }
+}
+
+/** encrypted notes' text: only in memory, dropped when their folders lock */
+const memoryOnly = new Set<string>()
+
+/** Forget the encrypted notes' text (a folder locked). */
+export function forgetMemoryOnly() {
+  for (const id of memoryOnly) if (index.has(id)) index.discard(id)
+  memoryOnly.clear()
+}
+
+async function forgetStored(id: string) {
+  try {
+    await (await metaDb()).delete('texts', id)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Take a note's text out of search, here and in the device's storage (it's encrypted now). */
+export async function forgetNoteText(id: string) {
+  await ready
+  if (index.has(id) && !memoryOnly.has(id)) index.discard(id)
+  await forgetStored(id)
 }
 
 export interface SearchResult {

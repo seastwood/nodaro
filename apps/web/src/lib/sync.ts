@@ -1,19 +1,31 @@
 import * as Y from 'yjs'
-import { IndexeddbPersistence } from 'y-indexeddb'
+import { IndexeddbPersistence, storeState } from 'y-indexeddb'
 import { dropLegacyDb, legacyDocDb } from './legacyStorage'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import {
+  ENCRYPTED_TITLE,
+  SealedNote,
   WORKSPACE_DOC,
+  encryptedFolderOf,
   extractDue,
   extractNote,
   getNotes,
+  hasPlainContent,
+  listFolders,
   noteDocName,
   noteIdFromDocName,
+  openMeta,
+  readNote,
+  resealNote,
+  sealMeta,
+  sealedBy,
+  unsealNote,
   updateNote,
 } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet } from './store'
 import { isSyncConfigured, settings, syncUrl } from './settings'
-import { saveNoteText } from './search'
+import { forgetNoteText, saveNoteText } from './search'
+import { folderKey, folderKeys } from './folderKeys'
 import { flushUploads } from './attachments'
 
 /**
@@ -68,34 +80,68 @@ function confirmed(name: string) {
   syncStatus.set({ unsynced: unsynced.size })
 }
 
+/**
+ * How a note is opened on this device:
+ * - plain: as it's stored (and synced);
+ * - sealed: in an encrypted folder (see sealed.ts in core). `doc` is the open
+ *   note, only in memory, kept in step with the stored (encrypted) one while
+ *   the folder's key is here; without the key it stays empty.
+ */
+export type NoteMode = { kind: 'plain' } | { kind: 'sealed'; folder: string; unlocked: boolean }
+const modeKey = (m: NoteMode) => (m.kind === 'plain' ? 'plain' : `sealed:${m.folder}:${m.unlocked ? 1 : 0}`)
+
 class DocHandle {
-  readonly doc = new Y.Doc()
+  /** the document as stored here and on the server */
+  readonly stored = new Y.Doc()
+  /** the document to read and edit: the stored one, or for an encrypted note the open one */
+  readonly doc: Y.Doc
   readonly idb: IndexeddbPersistence
   provider: HocuspocusProvider | null = null
+  sealed: SealedNote | null = null
   refs = 0
   readonly loaded: Promise<void>
+  /** its mode no longer fits (encrypted, moved, locked): replaced as soon as it's free */
+  retired = false
   private releaseTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
     readonly name: string,
     private manager: SyncManager,
+    readonly mode: NoteMode = { kind: 'plain' },
   ) {
-    this.idb = new IndexeddbPersistence(`nodaro:${name}`, this.doc)
+    this.doc = mode.kind === 'sealed' ? new Y.Doc() : this.stored
+    this.idb = new IndexeddbPersistence(`nodaro:${name}`, this.stored)
     // this device's copy from when the app was called Reconnotes: read into the new one, then dropped
     let legacy: IndexeddbPersistence | null = null
     const fromLegacy = legacyDocDb(name).then(async (old) => {
       if (!old) return
       await this.idb.whenSynced // the new copy stores updates only once it's open
-      legacy = new IndexeddbPersistence(old, this.doc)
+      legacy = new IndexeddbPersistence(old, this.stored)
       await legacy.whenSynced
       await legacy.destroy()
       dropLegacyDb(old)
     })
-    this.loaded = Promise.all([this.idb.whenSynced, fromLegacy.catch(() => {})]).then(() => undefined)
+    const fromDisk = Promise.all([this.idb.whenSynced, fromLegacy.catch(() => {})]).then(() => undefined)
+    this.loaded = mode.kind === 'sealed' && mode.unlocked ? fromDisk.then(() => this.openSealed(mode.folder)) : fromDisk
     // a change made here (not one from the server or read back from this device's copy)
-    this.doc.on('update', (_u: Uint8Array, origin: unknown) => {
+    this.stored.on('update', (_u: Uint8Array, origin: unknown) => {
       if (origin !== this.provider && origin !== this.idb && (!legacy || origin !== legacy)) changedHere(name)
     })
+  }
+
+  private async openSealed(folder: string) {
+    const key = folderKey(folder)
+    const noteId = noteIdFromDocName(this.name)
+    if (!key || !noteId) return
+    const hadPlain = hasPlainContent(this.stored)
+    // readable content is sealed only while the note is (still) meant to be in this folder
+    this.sealed = new SealedNote(this.stored, this.doc, key, folder, noteId, () => this.manager.targetFolder(noteId) === folder)
+    await this.sealed.ready
+    // what this device kept from when it was readable: written over with the encrypted copy
+    if (hadPlain) {
+      await storeState(this.idb, true).catch(() => undefined)
+      void forgetNoteText(noteId)
+    }
   }
 
   attach(socket: HocuspocusProviderWebsocket) {
@@ -103,7 +149,7 @@ class DocHandle {
     this.provider = new HocuspocusProvider({
       websocketProvider: socket,
       name: this.name,
-      document: this.doc,
+      document: this.stored,
       token: () => settings.get().token,
       onAuthenticationFailed: () => syncStatus.set({ state: 'unauthorized' }),
       onSynced: () => this.manager.recount(),
@@ -121,6 +167,12 @@ class DocHandle {
     return Boolean(this.provider?.isSynced && this.provider.unsyncedChanges === 0)
   }
 
+  /** In step with the server, if there is one and it's reachable (or there's none to wait for). */
+  async settle(timeout = 20_000) {
+    if (!this.manager.online) return
+    await waitUntil(() => this.synced, timeout).catch(() => undefined)
+  }
+
   retain() {
     this.refs++
     if (this.releaseTimer) clearTimeout(this.releaseTimer)
@@ -130,17 +182,22 @@ class DocHandle {
   release() {
     this.refs--
     if (this.refs > 0 || this.name === WORKSPACE_DOC) return
+    if (this.retired) return this.manager.destroy(this)
     // Keep recently used notes warm for a bit so switching back is instant.
     this.releaseTimer = setTimeout(() => this.manager.destroy(this), 60_000)
   }
 
   beforeDestroy: () => void = () => {}
 
-  destroy() {
+  /** Done once its last edits are sealed and sent. */
+  async destroy() {
+    if (this.releaseTimer) clearTimeout(this.releaseTimer)
     this.beforeDestroy()
+    await this.sealed?.destroy().catch(() => undefined)
     this.detach()
     void this.idb.destroy().catch(() => undefined) // closes the IndexedDB connection; data stays
-    this.doc.destroy()
+    if (this.doc !== this.stored) this.doc.destroy()
+    this.stored.destroy()
   }
 }
 
@@ -148,12 +205,34 @@ export class SyncManager {
   private socket: HocuspocusProviderWebsocket | null = null
   private handles = new Map<string, DocHandle>()
   private bgTimer: ReturnType<typeof setInterval> | null = null
+  /** handles being closed (their last sealed edits on the way): a new one for the name waits for it */
+  private closing = new Map<string, Promise<void>>()
   readonly workspace: DocHandle
+  /** goes up when open notes have to be opened afresh (a folder was encrypted, locked, a note moved…) */
+  readonly generation = new Store<{ n: number }>({ n: 0 })
 
   constructor() {
     this.workspace = this.handle(WORKSPACE_DOC)
     this.workspace.retain()
     this.configure()
+    // encryption: a note whose mode no longer fits is opened afresh
+    let t: ReturnType<typeof setTimeout> | null = null
+    const later = () => {
+      if (t) clearTimeout(t)
+      t = setTimeout(() => this.refit(), 200)
+    }
+    let r: ReturnType<typeof setTimeout> | null = null
+    this.workspace.stored.on('update', (_u: Uint8Array, origin: unknown) => {
+      later()
+      // a change made here (a move, a folder encrypted): convert what it affects
+      if (origin === this.workspace.provider || origin === this.workspace.idb || !folderKeys.get().keys.size) return
+      if (r) clearTimeout(r)
+      r = setTimeout(() => void this.reconcile(), 1000)
+    })
+    folderKeys.subscribe(() => {
+      this.refit()
+      if (folderKeys.get().keys.size) void this.reconcile()
+    })
     settings.subscribe(() => {
       const s = settings.get()
       if (s.serverUrl !== this.configured.url || s.token !== this.configured.token) this.configure()
@@ -194,13 +273,42 @@ export class SyncManager {
     this.bgTimer = setInterval(() => void this.backgroundSync(), 10 * 60_000)
   }
 
+  get online() {
+    return Boolean(this.socket) && syncStatus.get().state === 'online'
+  }
+
+  /** The encrypted folder a note is in now (its key should seal it), or null. */
+  targetFolder(noteId: string): string | null {
+    const ws = this.workspace.doc
+    const m = getNotes(ws).get(noteId)
+    return m ? encryptedFolderOf(readNote(m), listFolders(ws)) : null
+  }
+
+  /** How a note should be opened here now (see NoteMode). */
+  modeFor(name: string): NoteMode {
+    const noteId = noteIdFromDocName(name)
+    if (!noteId || !this.workspace) return { kind: 'plain' }
+    const ws = this.workspace.doc
+    const m = getNotes(ws).get(noteId)
+    if (!m) return { kind: 'plain' }
+    const note = readNote(m)
+    // sealed under a folder's key already, or going to be
+    const folder = note.sealedMeta?.k ?? encryptedFolderOf(note, listFolders(ws))
+    return folder ? { kind: 'sealed', folder, unlocked: Boolean(folderKey(folder)) } : { kind: 'plain' }
+  }
+
   private handle(name: string): DocHandle {
     let h = this.handles.get(name)
+    if (h?.retired && h.refs <= 0) {
+      this.destroy(h)
+      h = undefined
+    }
     if (!h) {
-      h = new DocHandle(name, this)
+      h = new DocHandle(name, this, this.modeFor(name))
       this.handles.set(name, h)
       const handle = h
-      void h.loaded.then(() => {
+      const before = this.closing.get(name)
+      void Promise.all([h.loaded, before]).then(() => {
         if (this.socket && this.handles.get(name) === handle) handle.attach(this.socket)
       })
       if (noteIdFromDocName(name)) this.watchNote(h)
@@ -226,8 +334,36 @@ export class SyncManager {
     if (h.refs > 0 || this.handles.get(h.name) !== h) return
     if (h.synced) confirmed(h.name)
     this.handles.delete(h.name)
-    h.destroy()
+    const done = h.destroy().finally(() => {
+      if (this.closing.get(h.name) === done) this.closing.delete(h.name)
+    })
+    this.closing.set(h.name, done)
     this.recount()
+  }
+
+  /**
+   * Notes open in a mode that no longer fits – their folder was encrypted or
+   * locked, a key arrived, they were moved – are replaced: at once if nothing
+   * uses them, else when the last user lets go (and `generation` tells the
+   * open editor to reopen).
+   */
+  refit() {
+    let bump = false
+    for (const h of [...this.handles.values()]) {
+      if (h.name === WORKSPACE_DOC || h.retired) continue
+      if (modeKey(this.modeFor(h.name)) === modeKey(h.mode)) continue
+      h.retired = true
+      if (h.refs <= 0) this.destroy(h)
+      else bump = true
+    }
+    if (bump) this.generation.set((g) => ({ n: g.n + 1 }))
+  }
+
+  /** A note's handle is being replaced (a conversion changed its mode). */
+  retire(h: DocHandle) {
+    h.retired = true
+    if (h.refs <= 0) this.destroy(h)
+    else this.generation.set((g) => ({ n: g.n + 1 }))
   }
 
   recount() {
@@ -248,13 +384,21 @@ export class SyncManager {
    */
   private watchNote(h: DocHandle) {
     const noteId = noteIdFromDocName(h.name)!
+    const sealed = h.mode.kind === 'sealed'
+    // an encrypted note without its key: nothing here to read, nothing to write
+    if (sealed && !h.mode.unlocked) return
     let timer: ReturnType<typeof setTimeout> | null = null
     let localChange = false
     const flush = () => {
       timer = null
+      // a readable note still sealed here (moved out of an encrypted folder, its key not here yet): its details stay as they are
+      if (!sealed && sealedBy(h.stored)) return
       const ex = extractNote(h.doc)
       const ws = this.workspace.doc
       const meta = getNotes(ws).get(noteId)
+      const touched = localChange
+      localChange = false
+      if (sealed) return void this.sealDetails(h, noteId, ex, touched).catch(() => undefined)
       if (meta) {
         const patch: Record<string, unknown> = { title: ex.title, snippet: ex.snippet }
         const oldTags = (meta.get('tags') as string[] | undefined) ?? []
@@ -263,14 +407,15 @@ export class SyncManager {
         if (oldLinks.join('\u0000') !== ex.links.join('\u0000')) patch.links = ex.links
         const due = extractDue(h.doc)
         if (JSON.stringify(meta.get('due') ?? []) !== JSON.stringify(due)) patch.due = due
-        if (localChange) patch.updatedAt = Date.now()
+        if (touched) patch.updatedAt = Date.now()
+        if (meta.get('sealedMeta')) patch.sealedMeta = null
         updateNote(ws, noteId, patch)
       }
-      localChange = false
       void saveNoteText(noteId, ex.title, ex.text)
     }
     h.doc.on('update', (_u: Uint8Array, origin: unknown) => {
-      if (origin !== h.provider && origin !== h.idb) localChange = true
+      // (an encrypted note's open doc only changes from here or from the sealed pieces)
+      if (origin !== h.provider && origin !== h.idb && !(sealed && typeof origin === 'symbol')) localChange = true
       if (timer) clearTimeout(timer)
       timer = setTimeout(flush, 600)
     })
@@ -281,9 +426,154 @@ export class SyncManager {
         flush()
       }
     }
-    void h.loaded.then(() => {
-      if (h.doc.share.size) flush()
+    void h.loaded.then(async () => {
+      if (sealed || h.doc.share.size) flush()
+      if (!sealed && sealedBy(h.stored)) await this.unsealHere(h, noteId)
     })
+  }
+
+  /** An encrypted note's title, preview, tags, links and dates: sealed in its workspace entry. */
+  private async sealDetails(h: DocHandle, noteId: string, ex: ReturnType<typeof extractNote>, touched: boolean) {
+    if (h.mode.kind !== 'sealed') return
+    const folder = h.mode.folder
+    const key = folderKey(folder)
+    const ws = this.workspace.doc
+    const m = getNotes(ws).get(noteId)
+    if (!key || !m) return
+    const details = { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.doc) as unknown[] }
+    const now = readNote(m).sealedMeta
+    const same = now?.k === folder && JSON.stringify(await openMeta(key, noteId, now)) === JSON.stringify(details)
+    // searchable on this device while it's unlocked – never written to its storage
+    void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true })
+    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE) return
+    const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
+    if (!same) patch.sealedMeta = await sealMeta(key, folder, noteId, details)
+    if (touched) patch.updatedAt = Date.now()
+    updateNote(ws, noteId, patch)
+  }
+
+  /**
+   * A readable note still sealed (moved out of an encrypted folder, or the
+   * folder's encryption turned off): made readable once its folder's key is
+   * here and every sealed piece has arrived.
+   */
+  private async unsealHere(h: DocHandle, noteId: string) {
+    const by = sealedBy(h.stored)
+    const key = folderKey(by)
+    if (!by || !key) return
+    // only with all the pieces (online and in step, or with no server)
+    if (isSyncConfigured()) {
+      if (!this.online) return
+      await h.settle()
+      if (!h.synced) return
+    }
+    if (h.retired || !(await unsealNote(h.stored, key, noteId))) return
+    await storeState(h.idb, true).catch(() => undefined)
+    const ex = extractNote(h.stored)
+    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
+    void saveNoteText(noteId, ex.title, ex.text)
+  }
+
+  /**
+   * An encrypted note whose folder changed: under the new folder's key (both
+   * keys here), or readable again (moved out of every encrypted folder).
+   */
+  private async moveSealed(h: DocHandle, noteId: string): Promise<boolean> {
+    if (h.mode.kind !== 'sealed' || h.retired) return false
+    const target = this.targetFolder(noteId)
+    const from = h.mode.folder
+    if (target === from) return true
+    const fromKey = folderKey(from)
+    const toKey = folderKey(target)
+    if (!fromKey || (target && !toKey)) return false
+    // only with all the pieces (online and in step, or with no server)
+    if (isSyncConfigured()) {
+      if (!this.online) return false
+      await h.settle()
+      if (!h.synced) return false
+    }
+    // stop keeping the open note in step first (it would mark the note as its folder's again)
+    await h.sealed?.destroy()
+    h.sealed = null
+    try {
+      if (target) {
+        if (!(await resealNote(h.stored, fromKey, toKey!, target, noteId))) return false
+        const ex = extractNote(h.doc)
+        updateNote(this.workspace.doc, noteId, { sealedMeta: await sealMeta(toKey!, target, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.doc) as unknown[] }) })
+      } else {
+        if (!(await unsealNote(h.stored, fromKey, noteId))) return false
+        await storeState(h.idb, true).catch(() => undefined)
+        const ex = extractNote(h.stored)
+        updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
+        void saveNoteText(noteId, ex.title, ex.text)
+      }
+      return true
+    } finally {
+      this.retire(h)
+    }
+  }
+
+  /**
+   * Bring notes in line with their folders' encryption, with the keys here:
+   * notes in an encrypted folder get sealed, notes moved out (or whose folder
+   * stopped encrypting) made readable, notes moved between encrypted folders
+   * put under the new key. Runs after a change made on this device (a move,
+   * an unlock, turning encryption on or off) – so two devices don't both make
+   * the same note readable (that would copy its text twice).
+   * Returns how many notes still need it (offline, or a key not here).
+   */
+  private reconciling: Promise<number> | null = null
+  private reconcileAgain = false
+  reconcile(): Promise<number> {
+    if (this.reconciling) {
+      this.reconcileAgain = true
+      return this.reconciling
+    }
+    this.reconciling = (async () => {
+      let left = 0
+      do {
+        this.reconcileAgain = false
+        left = 0
+        await this.workspace.loaded
+        const ws = this.workspace.doc
+        const todo: { id: string; ok: boolean }[] = []
+        getNotes(ws).forEach((m, id) => {
+          const n = readNote(m)
+          if (n.trashedAt && !n.sealedMeta) return
+          const actual = n.sealedMeta?.k ?? null
+          const target = this.targetFolder(id)
+          if (actual === target) return
+          // sealing: needs the target's key; anything else needs the key it's under now (and the new one)
+          const ok = actual ? Boolean(folderKey(actual) && (!target || folderKey(target))) : Boolean(folderKey(target))
+          todo.push({ id, ok })
+        })
+        for (const { id, ok } of todo) {
+          if (!ok) {
+            left++
+            continue
+          }
+          const { handle, close } = this.open(noteDocName(id))
+          try {
+            await handle.loaded
+            if (handle.mode.kind === 'sealed' && handle.mode.unlocked && handle.mode.folder !== this.targetFolder(id)) {
+              if (!(await this.moveSealed(handle, id))) left++
+            } else {
+              // sealing happens on opening; wait for the server's copy so all of it is sealed
+              await handle.settle()
+              await handle.sealed?.flush()
+            }
+          } catch {
+            left++
+          } finally {
+            close()
+          }
+        }
+      } while (this.reconcileAgain)
+      return left
+    })().finally(() => {
+      this.reconciling = null
+    })
+    return this.reconciling
   }
 
   /**

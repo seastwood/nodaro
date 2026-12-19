@@ -3,6 +3,7 @@ import { FolderCode, ListChecks, MessagesSquare, NotebookText, Search } from 'lu
 import { Store, useStore } from '../lib/store'
 import { useKeyboardOpen } from '../lib/keyboard'
 import { useUnreadChats } from '../lib/chatList'
+import { useWaitingOnYou } from '../lib/aiQueue'
 import { useRunningAutomations } from '../lib/jobs'
 
 export type PhoneTab = 'notes' | 'tasks' | 'search' | 'chats' | 'workspace'
@@ -45,6 +46,7 @@ export function PhoneNav({
   const min = useStore(phoneNav, (s) => s.min)
   const keyboardOpen = useKeyboardOpen()
   const unread = useUnreadChats()
+  const forYou = useWaitingOnYou(tasks)
   const running = useRunningAutomations().length > 0
   useShrinkOnScroll()
   // another screen: the bar comes back (unless it was swiped away)
@@ -54,7 +56,9 @@ export function PhoneNav({
 
   const tabs: Tab[] = [
     { id: 'notes', label: 'Notes', icon: <NotebookText size={22} strokeWidth={1.9} />, go: () => onTab('notes') },
-    ...(tasks ? [{ id: 'tasks' as const, label: 'Tasks', icon: <ListChecks size={22} strokeWidth={1.9} />, go: () => onTab('tasks') }] : []),
+    ...(tasks
+      ? [{ id: 'tasks' as const, label: 'Tasks', icon: <ListChecks size={22} strokeWidth={1.9} />, badge: forYou ? <span className="phone-nav-badge you" title={`${forYou} waiting on you`}>{forYou > 9 ? '9+' : forYou}</span> : null, go: () => onTab('tasks') }]
+      : []),
     { id: 'search', label: 'Search', icon: <Search size={22} strokeWidth={1.9} />, go: () => onTab('search') },
     ...(chats
       ? [{ id: 'chats' as const, label: 'Chats', icon: <MessagesSquare size={22} strokeWidth={1.9} />, badge: unread ? <span className="phone-nav-badge">{unread > 9 ? '9+' : unread}</span> : null, go: () => onTab('chats') }]
