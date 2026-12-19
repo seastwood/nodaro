@@ -6,7 +6,9 @@ It uses the server's own web import, so a clipped page looks like one imported w
 
 ## Install it
 
-The extension is in the repo at `extensions/clipper`. It has nothing to build.
+**The easy way:** in Nodaro, open *Settings › Sync & devices › Browser clipper*. It picks your browser and shows the steps. **Download the clipper** gives you a zip that's already connected: it carries your server's address and a key of its own (it shows under *Devices*, e.g. "Chrome clipper"), so there's nothing to type in. The same place has a **Save to Nodaro bookmark** that works in any browser, Safari and phones included, with nothing to install. It opens *Import a page* with the page you're on. The server fetches that page itself, so it has to be public.
+
+By hand: the extension is in the repo at `extensions/clipper`. It has nothing to build.
 
 **Chrome, Edge, Brave, Arc**
 
@@ -31,7 +33,7 @@ Xcode opens the project. Run it once (choose *My Mac*). Then in Safari: *Setting
 
 ## Connect it
 
-The first time, its settings page opens (later: right-click the button › **Options**).
+Downloaded from Settings, it's already connected (its `config.json` is read the first time). Otherwise its settings page opens the first time (later: right-click the button › **Options**). You can paste a device's **web link** (*Devices › Add a device › Copy web link*) into either box instead of typing the address and key.
 
 1. In Nodaro: *Settings › Sync & devices › Devices › Add a device*. Name it after the browser, e.g. "Chrome clipper", and copy the key it shows.
 2. In the clipper's settings, enter your server's address (the one your browser opens Nodaro at, like `https://notes.example.com` or `https://<server address>:8443`) and the key. Click **Save and test**.

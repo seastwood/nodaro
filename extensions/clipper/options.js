@@ -1,15 +1,18 @@
 /* global Nodaro */
 const $ = (id) => document.getElementById(id)
 
-Nodaro.settings().then((s) => {
+Nodaro.fromConfig().then((s) => {
   $('server').value = s.server
   $('key').value = s.key
 })
 
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const s = { server: Nodaro.cleanServer($('server').value), key: $('key').value.trim() }
+  // a setup link pasted in either box: it holds both
+  const link = Nodaro.parseSetupLink($('key').value) || Nodaro.parseSetupLink($('server').value)
+  const s = link || { server: Nodaro.cleanServer($('server').value), key: $('key').value.trim() }
   $('server').value = s.server
+  $('key').value = s.key
   $('status').className = ''
   $('status').textContent = 'Testing…'
   try {

@@ -33,6 +33,7 @@ const BackupsSection = lazy(() => import('./BackupsSection').then((m) => ({ defa
 const SharingSection = lazy(() => import('./SharingSection').then((m) => ({ default: m.SharingSection })))
 const OffsiteSection = lazy(() => import('./OffsiteSection').then((m) => ({ default: m.OffsiteSection })))
 const ExportImportSection = lazy(() => import('./ExportImportSection').then((m) => ({ default: m.ExportImportSection })))
+const ClipperSection = lazy(() => import('./ClipperSection').then((m) => ({ default: m.ClipperSection })))
 const DevicesSection = lazy(() => import('./DevicesSection').then((m) => ({ default: m.DevicesSection })))
 const AiAppsSection = lazy(() => import('./AiAppsSection').then((m) => ({ default: m.AiAppsSection })))
 const ServerVersionSection = lazy(() => import('./ServerVersionSection').then((m) => ({ default: m.ServerVersionSection })))
@@ -272,6 +273,12 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
               <section>
                 <h3>Devices</h3>
                 <DevicesSection key={key} />
+              </section>
+            )}
+            {connected && (
+              <section>
+                <h3>Browser clipper</h3>
+                <ClipperSection key={key} />
               </section>
             )}
           </>

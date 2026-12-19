@@ -190,7 +190,7 @@ export function App() {
   }, [])
   const [paletteOpen, setPaletteOpen] = useState(false)
   /** Import a web page (from ⌘K): the folder it goes in */
-  const [webImport, setWebImport] = useState<{ folderId: string | null; startOn?: { tab: ImportTab; kind?: PhotoKind } } | null>(null)
+  const [webImport, setWebImport] = useState<{ folderId: string | null; startOn?: { tab: ImportTab; kind?: PhotoKind }; url?: string } | null>(null)
   const [tourOpen, setTourOpen] = useState(shouldShowTour)
   // "Here's what your server can do" as a window (lib/guide: ⌘K, the tips, Settings › General › Help)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -249,6 +249,7 @@ export function App() {
     if (a.kind === 'open') return openFromReminder.current(a.noteId, a.find)
     if (a.kind === 'search') return showSearch(a.query)
     if (a.kind === 'chat') return openChatRef(a)
+    if (a.kind === 'clip') return setWebImport({ folderId: nav.view.kind === 'folder' ? nav.view.folderId : null, startOn: { tab: 'web' }, url: a.url })
     if (a.kind === 'today') return void openToday().then((id) => openFromReminder.current(id))
     const id = createNote(workspaceDoc, { folderId: nav.view.kind === 'folder' ? nav.view.folderId : null })
     if (a.text) {
@@ -941,7 +942,7 @@ export function App() {
       <Suspense fallback={null}>
         {tourOpen && <Tour onClose={() => setTourOpen(false)} onSettings={() => setSettingsOpen('sync')} onGuide={() => setGuideOpen(true)} />}
         {guideOpen && <ServerGuideDialog onClose={() => setGuideOpen(false)} onSettings={(tab) => setSettingsOpen(tab ?? true)} />}
-        {webImport && <WebImportDialog folderId={webImport.folderId} startOn={webImport.startOn} onClose={() => setWebImport(null)} onOpen={(id) => openNote(id)} />}
+        {webImport && <WebImportDialog key={webImport.url ?? ''} folderId={webImport.folderId} startOn={webImport.startOn} initialUrl={webImport.url} onClose={() => setWebImport(null)} onOpen={(id) => openNote(id)} />}
       </Suspense>
       {paletteOpen && (
         <CommandPalette

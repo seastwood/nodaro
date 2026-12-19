@@ -9,14 +9,15 @@
     <header><img src="icons/icon.png" alt="" /> <strong>Nodaro Clipper</strong></header>
     <form id="form">
       <label>Your server’s address
-        <input id="server" type="url" placeholder="https://notes.example.com" required autocomplete="off" />
+        <input id="server" type="text" placeholder="https://notes.example.com" required autocomplete="off" />
       </label>
       <label>Device key
-        <input id="key" type="password" placeholder="rn_…" required autocomplete="off" />
+        <input id="key" type="password" placeholder="rn_… or a setup link" autocomplete="off" />
       </label>
       <p class="muted">
-        Make a key in Nodaro: <em>Settings › Sync &amp; devices › Devices › Add a device</em>, named e.g. “Chrome clipper”.
-        You can switch it off there at any time.
+        The easy way: in Nodaro, <em>Settings › Sync &amp; devices › Browser clipper › Download the clipper</em> gives you this extension
+        already connected. Or make a key in <em>Settings › Sync &amp; devices › Devices › Add a device</em> (named e.g. “Chrome clipper”) and
+        paste it here, or paste the device’s <em>web link</em> in either box. You can switch it off there at any time.
       </p>
       <div class="buttons"><button class="primary" type="submit">Save and test</button></div>
     </form>

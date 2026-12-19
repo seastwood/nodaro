@@ -1,0 +1,43 @@
+/* Settings › Browser clipper */
+.clipper-choice {
+  margin: 8px 0 4px;
+  flex-wrap: wrap;
+}
+.clipper-choice button {
+  white-space: nowrap;
+}
+.clipper-steps {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+.clipper-steps li {
+  margin: 6px 0;
+}
+.clipper-steps li .hint {
+  margin: 6px 0 0;
+}
+.clipper-bookmark {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+}
+.clipper-bookmark .row {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.clipper-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px dashed var(--accent, var(--line));
+  color: var(--text);
+  text-decoration: none;
+  cursor: grab;
+  font-weight: 600;
+}
+.clipper-steps .row {
+  margin: 0;
+}

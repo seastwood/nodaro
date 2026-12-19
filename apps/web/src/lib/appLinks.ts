@@ -14,6 +14,7 @@ import { applyConnectData } from './connectLink'
  *   nodaro://search?q=…    search
  *   nodaro://chat?thread=ID[&note=ID|&folder=ID]  a chat at a conversation (an answer)
  *   nodaro://connect?data= connect to a server (setup link)
+ *   nodaro://clip?url=…    Import a page, with that address (the clipper bookmark: #clip=…)
  *
  * They come from the Home Screen / Lock Screen widget and Siri / Shortcuts
  * in the iOS app, and as #new, #record, #scan, #today from the web app's own
@@ -26,6 +27,7 @@ export type LinkAction =
   | { kind: 'search'; query: string }
   | { kind: 'today' }
   | { kind: 'chat'; thread: string; note?: string; folder?: string }
+  | { kind: 'clip'; url: string }
 
 interface AppLinksPlugin {
   take(): Promise<{ urls: string[] }>
@@ -77,6 +79,10 @@ export function parseLink(raw: string): LinkAction | 'connected' | null {
       return { kind: 'search', query: p.get('q') ?? '' }
     case 'chat':
       return p.get('thread') ? { kind: 'chat', thread: p.get('thread')!, note: p.get('note') ?? undefined, folder: p.get('folder') ?? undefined } : null
+    case 'clip': {
+      const u = p.get('url') ?? ''
+      return /^https?:\/\//i.test(u) ? { kind: 'clip', url: u } : null
+    }
     case 'connect':
       return p.get('data') && applyConnectData(p.get('data')!) ? 'connected' : null
     default:
@@ -105,8 +111,11 @@ export function startAppLinks(handle: (a: LinkAction) => void) {
     const m = /^#(new|record|scan|today)$/.exec(location.hash)
     // (#note=ID&find=… – a calendar event: land on its item)
     const note = /^#note=([a-z0-9]{8,64})(?:&find=([^&]*))?$/.exec(location.hash)
-    if (!m && !note) return
+    // (#clip=<address> – the clipper bookmark)
+    const clip = /^#clip=(.+)$/.exec(location.hash)
+    if (!m && !note && !clip) return
     history.replaceState(null, '', location.pathname + location.search)
+    if (clip) return run(`nodaro://clip?url=${clip[1]}`)
     run(note ? `nodaro://open?note=${note[1]}${note[2] ? `&find=${note[2]}` : ''}` : `nodaro://${m![1]}`)
   }
   fromHash()

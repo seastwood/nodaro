@@ -19,6 +19,44 @@ var Nodaro = (function () {
     await ext.storage.local.set(values)
   }
 
+  /**
+   * Downloaded from Nodaro's Settings › Browser clipper, the extension comes
+   * with a config.json holding the server's address and its own key: take it
+   * the first time, so there's nothing to set up. Returns the settings.
+   */
+  async function fromConfig() {
+    const s = await settings()
+    if (s.server && s.key) return s
+    try {
+      const r = await fetch(ext.runtime.getURL('config.json'))
+      if (!r.ok) return s
+      const c = await r.json()
+      if (c && typeof c.server === 'string' && typeof c.key === 'string' && c.key) {
+        await save({ server: cleanServer(c.server), key: c.key.trim() })
+        return settings()
+      }
+    } catch (e) {
+      /* no config.json: set up by hand */
+    }
+    return s
+  }
+
+  /**
+   * A setup link from Nodaro (Settings › Devices › Add a device: "Copy web
+   * link"), https://notes.example.com/#connect=<base64url {u, t}>, pasted
+   * instead of a key. Returns { server, key } or null.
+   */
+  function parseSetupLink(text) {
+    const m = /#connect=([A-Za-z0-9_-]+)/.exec(String(text || '').trim())
+    if (!m) return null
+    try {
+      const j = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))
+      return j && typeof j.u === 'string' && typeof j.t === 'string' && /^https?:\/\//.test(j.u) ? { server: cleanServer(j.u), key: j.t } : null
+    } catch (e) {
+      return null
+    }
+  }
+
   /** https://notes.example.com – no slash at the end; http:// for a server on your network */
   function cleanServer(s) {
     s = String(s || '').trim().replace(/\/+$/, '')
@@ -162,7 +200,7 @@ var Nodaro = (function () {
     return server + '/#note=' + noteId
   }
 
-  return { settings, save, cleanServer, call, folders, inTab, clip, finished, noteUrl }
+  return { settings, save, fromConfig, parseSetupLink, cleanServer, call, folders, inTab, clip, finished, noteUrl }
 })()
 
 if (typeof self !== 'undefined') self.Nodaro = Nodaro

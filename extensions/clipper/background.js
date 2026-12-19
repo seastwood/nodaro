@@ -12,7 +12,10 @@ ext.runtime.onInstalled.addListener((details) => {
     ext.contextMenus.create({ id: 'selection', title: 'Save selection to Nodaro', contexts: ['selection'] })
     ext.contextMenus.create({ id: 'link', title: 'Save linked page to Nodaro', contexts: ['link'] })
   })
-  if (details.reason === 'install') ext.runtime.openOptionsPage()
+  // downloaded from Nodaro's settings: already connected; otherwise ask for the server and key
+  Nodaro.fromConfig().then((s) => {
+    if (details.reason === 'install' && !(s.server && s.key)) ext.runtime.openOptionsPage()
+  })
 })
 
 function notify(title, message) {

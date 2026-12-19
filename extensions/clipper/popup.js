@@ -17,7 +17,7 @@ $('settings-link').addEventListener('click', openOptions)
 let tab = null
 
 async function start() {
-  const s = await Nodaro.settings()
+  const s = await Nodaro.fromConfig()
   if (!s.server || !s.key) {
     $('setup').hidden = false
     return
