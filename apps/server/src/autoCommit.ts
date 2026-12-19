@@ -11,8 +11,10 @@ import { sh, type UserSsh } from './userSsh'
  * ===================================
  *
  * When an Automation's run finishes its to-do, the files Claude changed during
- * that run become one commit, with a message made from the to-do and the
- * summary Claude wrote under it, and it's pushed. The commit is linked at the
+ * that run become one commit and it's pushed. The message is the one the AI
+ * wrote for it (complete_task's commit_message), else one made from the summary
+ * it wrote under the to-do. The to-do's own words never go in: they're the
+ * user's prompt, written for the AI, not for the project's history. The commit is linked at the
  * end of the ✅ line, so each finished to-do points at its own commit.
  *
  * "Changed during the run": the dirty files (against HEAD, new ones too) are
@@ -125,14 +127,30 @@ export function modeFor(chosen: CommitMode | null | undefined, snap: Pick<Snapsh
   return chosen && COMMIT_MODES.includes(chosen) ? chosen : snap.ci ? 'main' : 'off'
 }
 
-/** The to-do's line as a commit subject: links and dates as plain words, one line, 72 characters at most. */
-export function subjectOf(todo: string): string {
-  const s = todo
-    .replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]/g, '$1')
+/** Text as one plain line: links and dates as plain words, no Markdown marks. */
+function plainLine(text: string): string {
+  return text
+    .replace(/\[\[([^\]|]+)(\|([^\]]*))?\]\]/g, (_, a: string, _b, c?: string) => c || a.replace(/^[^:\]]{8,}:\w+$/, 'to-do'))
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/(^|\s)!\d{4}-\d{2}-\d{2}\b/g, '$1')
+    .replace(/[`*_]+/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-  return s.length > 72 ? s.slice(0, 71).trimEnd() + '…' : s || 'AI to-do'
+}
+
+/** A line cut to 72 characters at most, at a word, without a trailing full stop. */
+function fit(line: string): string {
+  const s = line.replace(/[.\s]+$/, '')
+  if (s.length <= 72) return s
+  const cut = s.slice(0, 72).replace(/\s+\S*$/, '').replace(/[,;:\s–-]+$/, '')
+  return cut.length >= 30 ? cut : s.slice(0, 72).trimEnd()
+}
+
+/** A subject made from text (a summary, a to-do): its first sentence, plain, 72 characters at most. */
+export function subjectOf(text: string): string {
+  const s = plainLine(text)
+  const first = /^(.+?[.!?])(\s|$)/.exec(s)?.[1] ?? s
+  return fit(first.charAt(0).toUpperCase() + first.slice(1)) || 'Update from an AI to-do'
 }
 
 /** The summary the AI wrote in its ✅ line, without the mark, its name and the result note's link. */
@@ -144,19 +162,39 @@ export function summaryOf(lines: string[]): string {
     .replace(/^✅\s*/, '')
     .replace(/^[^:\n]{1,80}:\s+/, '')
     .replace(/\s*→\s*\[?\[?Result:.*$/s, '')
+    .replace(/\s*·\s*committed \w+ .*$/s, '')
     .trim()
 }
 
-/** The commit message: the to-do as subject, then what the AI said it did, then the to-do in full (when cut) and its id. */
-export function commitMessage(todo: string, summary: string, ref: string): string {
-  const subject = subjectOf(todo)
-  const full = todo.replace(/\s+/g, ' ').trim()
-  return [subject, summary.trim(), subject.endsWith('…') ? `To-do: ${full}` : '', `Nodaro-Todo: ${ref}`].filter(Boolean).join('\n\n')
+/** A message the AI wrote (complete_task's commit_message): subject cut to 72, a blank line before the body, no trailing blanks. */
+export function cleanMessage(written: string): string {
+  const lines = written.replace(/\r/g, '').trim().split('\n')
+  const subject = fit(plainLine(lines[0] ?? ''))
+  const body = lines.slice(1).join('\n').replace(/^\s*\n/, '').trimEnd()
+  return subject ? [subject, body].filter(Boolean).join('\n\n') : ''
 }
 
-/** A branch for one to-do: ai/<its words>-<its id's start>. */
-export function branchFor(todo: string, aiId: string): string {
-  const words = subjectOf(todo)
+/**
+ * The commit message, never with the to-do's words in it (they're the user's prompt): the message the AI wrote, else
+ * a subject from its summary with the summary as body; then the to-do's id as a trailer.
+ */
+export function commitMessage(o: { written?: string; summary: string; ref: string }): string {
+  const written = cleanMessage(o.written ?? '')
+  const summary = plainLine(o.summary)
+  const main = written || [subjectOf(summary), summary && subjectOf(summary) !== fit(summary) ? summary : ''].filter(Boolean).join('\n\n')
+  return `${main}\n\nNodaro-Todo: ${o.ref}`
+}
+
+/** One commit for several to-dos finished in one run: a subject naming how many, then each one's subject and body. */
+export function manyMessage(todos: { written?: string; summary: string; ref: string }[]): string {
+  const parts = todos.map((t) => commitMessage(t).replace(/\n\nNodaro-Todo: .*$/, ''))
+  const list = parts.map((p) => `- ${p.replace(/\n\n/, '\n\n  ').replace(/\n(?!\s)/g, '\n  ')}`).join('\n\n')
+  return `Changes from ${todos.length} AI to-dos\n\n${list}\n\nNodaro-Todo: ${todos.map((t) => t.ref).join(', ')}`
+}
+
+/** A branch for one to-do: ai/<its commit subject's words>-<its id's start>. */
+export function branchFor(subject: string, aiId: string): string {
+  const words = subjectOf(subject)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -284,9 +322,10 @@ export class AutoCommit {
     const todo = this.todo(first)
     const message =
       o.done.length === 1
-        ? commitMessage(todo.text, todo.summary, first)
-        : commitMessage(todo.text, o.done.map((r) => `- ${subjectOf(this.todo(r).text)}${this.todo(r).summary ? `: ${this.todo(r).summary}` : ''}`).join('\n'), o.done.join(', '))
-    const branch = mode === 'branch' ? branchFor(todo.text, first.split(':')[1] ?? first) : after.branch
+        ? commitMessage({ written: this.written.get(first), summary: todo.summary, ref: first })
+        : manyMessage(o.done.map((r) => ({ written: this.written.get(r), summary: this.todo(r).summary, ref: r })))
+    for (const r of o.done) this.written.delete(r)
+    const branch = mode === 'branch' ? branchFor(message.split('\n')[0], first.split(':')[1] ?? first) : after.branch
     const hasOrigin = Boolean(after.origin)
     if (!files.length) {
       // nothing of ours to commit: only push what Claude committed
@@ -331,6 +370,16 @@ export class AutoCommit {
   private commitUrl(origin: string, hash: string): string | null {
     const web = webOf(origin || null)
     return web ? `${web}/commit/${hash}` : null
+  }
+
+  /** Commit messages the AI wrote when it finished a to-do (complete_task's commit_message), by ref, until its run's commit. */
+  private written = new Map<string, string>()
+
+  /** The AI finished `ref` and wrote this commit message for its changes. */
+  wrote(ref: string, message: string): void {
+    const m = message.trim()
+    if (m) this.written.set(ref, m.slice(0, 4000))
+    else this.written.delete(ref)
   }
 
   /** A to-do's line and the summary in its ✅ line. */

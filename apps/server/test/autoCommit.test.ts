@@ -5,7 +5,7 @@ import path from 'node:path'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { afterAll, describe, expect, it } from 'vitest'
-import { AutoCommit, branchFor, changedPaths, commitMessage, isSecret, modeFor, parseSnapshot, subjectOf, summaryOf } from '../src/autoCommit'
+import { AutoCommit, branchFor, changedPaths, cleanMessage, commitMessage, isSecret, manyMessage, modeFor, parseSnapshot, subjectOf, summaryOf } from '../src/autoCommit'
 
 /** runs commands here, like the terminal user's SSH would */
 const local = {
@@ -83,7 +83,7 @@ describe('committing what an AI to-do changed', () => {
     if (!c || 'error' in c) throw new Error(JSON.stringify(c))
     expect(c.pushed).toBe(true)
     expect(git(remote, 'rev-parse', 'main')).toBe(c.hash)
-    expect(git(dir, 'log', '--format=%s', '-3')).toBe('AI to-do\nother\nx')
+    expect(git(dir, 'log', '--format=%s', '-3')).toBe('Update from an AI to-do\nother\nx')
   })
 
   it('a branch per to-do: pushed there, and the copy goes back to where it was', async () => {
@@ -92,7 +92,7 @@ describe('committing what an AI to-do changed', () => {
     fs.writeFileSync(path.join(dir, 'a.txt'), 'on a branch\n')
     const c = await commits.afterRun({ ssh: local, dir, mode: 'branch', before, done: ['n1:abcdefgh'] })
     if (!c || 'error' in c) throw new Error(JSON.stringify(c))
-    expect(c.branch).toBe('ai/ai-to-do-abcdef')
+    expect(c.branch).toBe('ai/update-from-an-ai-to-do-abcdef')
     expect(c.pushed).toBe(true)
     expect(git(remote, 'rev-parse', c.branch)).toBe(c.hash)
     expect(git(dir, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
@@ -151,7 +151,7 @@ describe('committing what an AI to-do changed', () => {
     expect(git(dir, 'rev-list', '--count', 'HEAD')).toBe('1')
   })
 
-  it('links the commit at the end of the ✅ line, and names the commit after the to-do', async () => {
+  it('links the commit at the end of the ✅ line, and writes the message without the to-do’s words', async () => {
     const doc = new Y.Doc()
     const para = (t: string) => {
       const p = new Y.XmlElement('paragraph')
@@ -172,7 +172,15 @@ describe('committing what an AI to-do changed', () => {
     fs.writeFileSync(path.join(dir, 'a.txt'), 'works\n')
     const c = await ac.afterRun({ ssh: local, dir, mode: 'main', before, done: ['note1:task01'] })
     if (!c || 'error' in c) throw new Error(JSON.stringify(c))
-    expect(git(dir, 'log', '-1', '--format=%B')).toBe('Make the Thing work\n\nMade it work.\n\nNodaro-Todo: note1:task01')
+    expect(git(dir, 'log', '-1', '--format=%B')).toBe('Made it work\n\nNodaro-Todo: note1:task01')
+    // the message the AI wrote in complete_task wins
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'works better\n')
+    ac.wrote('note1:task01', 'Make the thing work on every device\n\nIt failed on phones.')
+    const before2 = (await ac.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'works best\n')
+    const c2 = await ac.afterRun({ ssh: local, dir, mode: 'main', before: before2, done: ['note1:task01'] })
+    if (!c2 || 'error' in c2) throw new Error(JSON.stringify(c2))
+    expect(git(dir, 'log', '-1', '--format=%B')).toBe('Make the thing work on every device\n\nIt failed on phones.\n\nNodaro-Todo: note1:task01')
     await ac.link('note1:task01', { ...c, url: 'https://github.com/me/site/commit/abc' })
     const line = (item.get(1) as Y.XmlElement).toArray().map((x) => (x as Y.XmlText).toDelta()).flat() as { insert: string; attributes?: { link?: { href: string } } }[]
     expect(line.map((d) => d.insert).join('')).toBe(`✅ Claude – site: Made it work. · committed ${c.hash.slice(0, 7)} pushed to main`)
@@ -187,8 +195,15 @@ describe('committing what an AI to-do changed', () => {
     expect(modeFor('branch', { ci: false })).toBe('branch')
     expect(subjectOf('Fix [[My note]] by  !2026-12-20 now')).toBe('Fix My note by now')
     expect(subjectOf('x'.repeat(100))).toHaveLength(72)
+    expect(subjectOf('the banner now has an × to close it. It stays closed.')).toBe('The banner now has an × to close it')
+    expect(subjectOf('Linked [[n1abcdefgh:i2]] and `code`.')).toBe('Linked to-do and code')
     expect(summaryOf(['some line', '✅ Claude – nodaro: Added the thing. → [[Result: Fix it]]'])).toBe('Added the thing.')
-    expect(commitMessage('Fix it', 'Did it.', 'n:t')).toBe('Fix it\n\nDid it.\n\nNodaro-Todo: n:t')
+    expect(summaryOf(['✅ Claude: Added it. · committed abc1234 pushed to main'])).toBe('Added it.')
+    expect(commitMessage({ summary: 'Did it.', ref: 'n:t' })).toBe('Did it\n\nNodaro-Todo: n:t')
+    expect(commitMessage({ summary: 'Did it. Also tests.', ref: 'n:t' })).toBe('Did it\n\nDid it. Also tests.\n\nNodaro-Todo: n:t')
+    expect(commitMessage({ written: 'Add a close button.\nBody here.', summary: 'x', ref: 'n:t' })).toBe('Add a close button\n\nBody here.\n\nNodaro-Todo: n:t')
+    expect(cleanMessage('   ')).toBe('')
+    expect(manyMessage([{ written: 'Fix A', summary: '', ref: 'n:a' }, { summary: 'Did B.', ref: 'n:b' }])).toBe('Changes from 2 AI to-dos\n\n- Fix A\n\n- Did B\n\nNodaro-Todo: n:a, n:b')
     expect(branchFor('Nodaro #1a: commit it!', 'mxtl6erau4')).toBe('ai/nodaro-1a-commit-it-mxtl6e')
     const before = parseSnapshot('@@head\nabc\n@@branch\nmain\n@@ci\nyes\n@@origin\n\n@@files\nh1\ta\0h2\tb\0')!
     const after = parseSnapshot('@@head\nabc\n@@branch\nmain\n@@ci\nyes\n@@origin\n\n@@files\nh1\ta\0h3\tb\0h4\tc d\0')!

@@ -153,7 +153,7 @@ export function localSteps(tasks: RunTask[], commits = false): string {
  * to go and find) about work that was committed and pushed a minute later.
  */
 export const COMMITS_NOTE =
-  '\n\nNodaro commits and pushes what this run changes once you complete_task, and links the commit under the to-do. So don\'t write "not committed" in your summary, and don\'t ask the user to look over, commit or push files.'
+  '\n\nNodaro commits and pushes what this run changes once you complete_task, and links the commit under the to-do. So don\'t write "not committed" in your summary, and don\'t ask the user to look over, commit or push files. Pass complete_task a commit_message you write yourself, in a professional tone: an imperative subject of 72 characters at most that describes the change (never the user\'s prompt or to-do wording), then a short body if useful.'
 
 
 /** Claude Code's final answer in a run's formatted output (after the last "✓ "), or '' (none, or it failed). */

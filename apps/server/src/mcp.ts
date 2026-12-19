@@ -104,6 +104,8 @@ interface Ctx {
   jobs?: Jobs
   /** who a project's key really is while one of its automations runs on your own model (automations.ts agentName) */
   agentName?: (keyId: string, ref: string) => string | null
+  /** keeps the commit message an AI wrote in complete_task, for the commit of its run's changes (autoCommit.ts) */
+  commitMessage?: (ref: string, message: string) => void
   /** a project's other computers (projects.ts alsoOn): which, and running a command on one */
   computers?: {
     of(key: AgentKeyRow): { name: string; here: string; others: { id: string; name: string }[] } | null
@@ -389,6 +391,11 @@ const TASK_TOOLS = [
             'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. Never make them search for anything: whatever you ask them to look at or answer is a link they can tap – [[Note title#Heading]] for a place in a note (a picture, a section), [[noteId:itemId]] for a to-do, a full URL for a commit or pull request. Not a bare file path: say what to check, and put the files and changes in details (the result note) and link that. It shows as its own “👉 For you” line and the to-do is flagged “For you” until they mark it handled. Leave it out when nothing is needed from them.',
         },
         details: { type: 'string', description: 'Optional, Markdown: the full result, as a note of its own. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
+        commit_message: {
+          type: 'string',
+          description:
+            'When you changed files: the git commit message for those changes, written by you in a professional tone (Nodaro commits them). A subject line in the imperative mood, 72 characters at most, no trailing full stop (e.g. "Add a close button to the update banner"); then a blank line and a short body on what changed and why, if useful. Describe the change itself: never quote or paraphrase the user’s to-do or prompt, and no note links, emoji or chat.',
+        },
       },
       required: ['task', 'summary'],
       additionalProperties: false,
@@ -848,6 +855,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       if (!words) throw new ToolError(name === 'complete_task' ? 'Give a short summary of what was done.' : name === 'drop_task' ? 'Say why it’s dropped.' : 'Ask your question.')
       const details = name === 'complete_task' ? String(args.details ?? '').trim() : ''
       const needsYou = name === 'complete_task' ? String(args.needs_you ?? '').trim() : ''
+      const commitMsg = name === 'complete_task' ? String(args.commit_message ?? '').trim() : ''
       const status: AiStatus = name === 'complete_task' ? 'done' : name === 'drop_task' ? 'dropped' : 'question'
       const { note, aiId } = taskRef(v, args.task)
       // the user wrote to it (the box under the to-do) since it last looked: it reads that before finishing
@@ -873,6 +881,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           if (!mine(t) && !(t.status === 'working' && t.stale && t.key === key.id)) throw new ToolError('You aren’t working on this task: claim it first.')
         },
       })
+      if (status === 'done' && !asked) ctx.commitMessage?.(`${note.id}:${aiId}`, commitMsg)
       return [
         {
           type: 'text',
