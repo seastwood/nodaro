@@ -1,0 +1,110 @@
+import { Extension } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state'
+import { ySyncPluginKey } from '@tiptap/y-tiptap'
+
+/**
+ * Keep your place when the note changes from elsewhere
+ * ====================================================
+ *
+ * A change from elsewhere (your other device, or the server marking an AI to-do as working, done or
+ * answered) rebuilds the whole note in the editor. The sync then puts the cursor back from a saved
+ * position. Sometimes that position can't be found: the cursor sat in something that changed, or
+ * you'd just tapped a widget. Then the cursor lands at the very start or end of the note, and the
+ * editor scrolls there ("tapping jumps me to the top or bottom").
+ *
+ * When that happens, this puts the cursor back where it was. It compares the note before and after,
+ * so text before the change keeps its position and text after it moves by the size of the change.
+ */
+
+const key = new PluginKey('keepPlace')
+
+/** where `pos` in `before` is in `after`: positions past the changed part move by its size */
+export function placeAcross(before: PMNode, after: PMNode, pos: number): number {
+  const size = after.content.size
+  const clamp = (p: number) => Math.max(0, Math.min(p, size))
+  const start = before.content.findDiffStart(after.content)
+  if (start == null || pos <= start) return clamp(pos)
+  const end = before.content.findDiffEnd(after.content)
+  // (repeated text can make the two ends overlap: the change then starts at `start`)
+  const endBefore = end ? Math.max(end.a, start) : before.content.size
+  if (pos >= endBefore) return clamp(pos + size - before.content.size)
+  // inside what changed: its start
+  return clamp(start)
+}
+
+const atStart = (sel: Selection, doc: PMNode) => sel.from <= Selection.atStart(doc).from
+const atEnd = (sel: Selection, doc: PMNode) => sel.to >= Selection.atEnd(doc).to
+const atEdge = (sel: Selection, doc: PMNode) => atStart(sel, doc) || atEnd(sel, doc)
+
+/** `sel` (in `before`) moved over to `after` */
+export function selectionAcross(sel: Selection, before: PMNode, after: PMNode): Selection {
+  const anchor = placeAcross(before, after, sel.anchor)
+  const head = placeAcross(before, after, sel.head)
+  if (sel instanceof NodeSelection) {
+    const node = after.nodeAt(anchor)
+    if (node && node.type === sel.node.type) return NodeSelection.create(after, anchor)
+  }
+  return TextSelection.between(after.resolve(anchor), after.resolve(head))
+}
+
+export const KeepPlace = Extension.create({
+  name: 'keepPlace',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key,
+        appendTransaction(trs, oldState, newState) {
+          const remote = trs.some((tr) => {
+            const meta = tr.getMeta(ySyncPluginKey)
+            return meta?.isChangeOrigin && !meta.isUndoRedoOperation && tr.docChanged
+          })
+          if (!remote) return null
+          // only when the cursor was thrown to an end of the note, from somewhere else
+          if (!atEdge(newState.selection, newState.doc) || atEdge(oldState.selection, oldState.doc)) return null
+          const sel = selectionAcross(oldState.selection, oldState.doc, newState.doc)
+          if (sel.eq(newState.selection)) return null
+          return newState.tr.setSelection(sel).setMeta('addToHistory', false).setMeta(key, true)
+        },
+      }),
+    ]
+  },
+})
+
+/** the bits of ProseMirror's DOM observer this needs (not in its public types) */
+interface DomObserver {
+  currentSelection: { eq(sel: { anchorNode: Node | null }): boolean }
+  flush(): void
+}
+
+/**
+ * Keys right after a click use where you clicked
+ * ===============================================
+ *
+ * The editor learns where a click put the cursor from the browser's "selection changed" event,
+ * which Chrome sends a frame later. A key pressed in that frame (Enter, typing) went to where the
+ * cursor was before, e.g. the very start of the note. Before a key is handled, this reads the
+ * cursor from the page if it moved without the editor knowing.
+ */
+export const CatchUpSelection = Extension.create({
+  name: 'catchUpSelection',
+  // before the other key handlers (Enter's, the lists'…), which act on the editor's cursor
+  priority: 1000,
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('catchUpSelection'),
+        props: {
+          handleKeyDown(view, event) {
+            if (view.composing || event.keyCode === 229 || !view.hasFocus()) return false
+            const observer = (view as unknown as { domObserver?: DomObserver }).domObserver
+            const sel = view.dom.ownerDocument.getSelection()
+            if (!observer || !sel?.anchorNode || !view.dom.contains(sel.anchorNode)) return false
+            if (!observer.currentSelection.eq(sel)) observer.flush()
+            return false
+          },
+        },
+      }),
+    ]
+  },
+})

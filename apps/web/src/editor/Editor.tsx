@@ -16,6 +16,7 @@ import { ItemAddRow } from './itemAddRow'
 import { TableTools } from './tableTools'
 import { ColorMarks } from './colors'
 import { BlockClipboard } from './blockClipboard'
+import { CatchUpSelection, KeepPlace } from './keepPlace'
 import type * as Y from 'yjs'
 import { CONTENT_FIELD, getTranscripts, newId } from '@nodaro/core'
 import { DrawingNode, NoteContext } from '../drawing/DrawingNode'
@@ -36,6 +37,7 @@ import { compileNote, convertAllHandwriting, noteAction } from '../lib/ai'
 import { saveAsTemplate } from '../lib/templates'
 import { rememberScroll, scrollPlace } from '../lib/scrollMemory'
 import { isSyncConfigured, settings } from '../lib/settings'
+import { noteHasContent } from '../lib/workspace'
 import { useInputDebugLog } from './debugInput'
 import { FindInNote } from './find'
 import { FindBar } from './FindBar'
@@ -130,6 +132,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           link: { openOnClick: false, autolink: true, isAllowedUri: (url, ctx) => /^listen:[a-z0-9]+@\d+$/i.test(url) || ctx.defaultValidate(url) },
         }),
         Collaboration.configure({ document: doc, field: CONTENT_FIELD, yUndoOptions: { undoManager } }),
+        KeepPlace,
+        CatchUpSelection,
         LinkOpener,
         ColorMarks,
         CodeCopy,
@@ -376,9 +380,11 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId, Boolean(editor)])
 
-  // New, empty note: put the cursor in it.
+  // New, empty note: put the cursor in it. (Not one whose text just hasn't arrived from another
+  // device yet: the cursor would sit at the very start, and the keyboard would open on a phone.)
   useEffect(() => {
-    if (editor && editor.isEmpty && editor.isEditable) editor.commands.focus('start')
+    if (editor && editor.isEmpty && editor.isEditable && !noteHasContent(noteId)) editor.commands.focus('start')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor])
 
   /**

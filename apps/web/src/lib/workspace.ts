@@ -1,8 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as Y from 'yjs'
-import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, listFolders, readNote, type FolderData, type NoteData, type SortMode } from '@nodaro/core'
+import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, listFolders, openMeta, readNote, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
 import { sync } from './sync'
 import { Store } from './store'
+import { folderKey, folderKeys } from './folderKeys'
 
 /** folders whose password was given on this device (see folderLock.ts) */
 export const unlockedFolders = new Store<{ ids: Set<string> }>({ ids: new Set() })
@@ -38,11 +39,53 @@ function readNotes(): NoteData[] {
   const out: NoteData[] = []
   getNotes(doc).forEach((m) => {
     let n = noteCache.get(m)
-    if (!n) noteCache.set(m, (n = readNote(m)))
+    if (!n) noteCache.set(m, (n = withOpened(readNote(m))))
     out.push(n)
   })
   return out
 }
+
+/**
+ * Encrypted notes' details (title, preview, tags, links, dates), opened with
+ * their folder's key while it's unlocked here – kept by the sealed bytes, so
+ * a change opens them again. Only in memory.
+ */
+const opened = new Map<string, { k: string; d: Uint8Array; meta: OpenMeta }>()
+const opening = new Set<string>()
+function withOpened(n: NoteData): NoteData {
+  const s = n.sealedMeta
+  if (!s) return n
+  const key = folderKey(s.k)
+  if (!key) return n
+  const have = opened.get(n.id)
+  if (have && have.d === s.d) {
+    const m = have.meta
+    return { ...n, title: m.title, snippet: m.snippet, tags: m.tags ?? [], links: m.links ?? [], due: (m.due ?? []) as NoteData['due'] }
+  }
+  if (!opening.has(n.id)) {
+    opening.add(n.id)
+    void openMeta(key, n.id, s)
+      .then((meta) => {
+        if (meta && folderKey(s.k) === key) opened.set(n.id, { k: s.k, d: s.d, meta })
+      })
+      .finally(() => {
+        opening.delete(n.id)
+        // read that note again
+        const m = getNotes(doc).get(n.id)
+        if (m) noteCache.delete(m)
+        schedule()
+      })
+  }
+  return n
+}
+folderKeys.subscribe(() => {
+  // a key came or went: every encrypted note is read again (and what's opened forgotten when locked)
+  for (const [id, o] of opened) if (!folderKey(o.k)) opened.delete(id)
+  getNotes(doc).forEach((m) => {
+    if (m.get('sealedMeta')) noteCache.delete(m)
+  })
+  schedule()
+})
 
 function recompute() {
   const folders = listFolders(doc)
@@ -105,6 +148,8 @@ export const workspaceDoc = doc
 /** Open a note document for the lifetime of a component. */
 export function useNoteDoc(noteId: string | null): { doc: Y.Doc; ready: boolean; provider: unknown } | null {
   const [state, setState] = useState<{ doc: Y.Doc; ready: boolean; provider: unknown } | null>(null)
+  // opened afresh when its mode changes (its folder was encrypted, a key arrived…)
+  const generation = useSyncExternalStore(sync.generation.subscribe, () => sync.generation.get().n)
   useEffect(() => {
     if (!noteId) {
       setState(null)
@@ -118,7 +163,7 @@ export function useNoteDoc(noteId: string | null): { doc: Y.Doc; ready: boolean;
       alive = false
       close()
     }
-  }, [noteId])
+  }, [noteId, generation])
   return state
 }
 
@@ -128,4 +173,13 @@ export function onWorkspaceChange(fn: (s: WorkspaceSnapshot) => void): () => voi
   listeners.add(l)
   if (snapshot.loaded) l()
   return () => listeners.delete(l)
+}
+
+/**
+ * The note list says this note has something in it (a title, a preview or sealed details).
+ * On a second device a note can open before its text has arrived: it looks empty, but isn't new.
+ */
+export function noteHasContent(noteId: string): boolean {
+  const m = getNotes(doc).get(noteId)
+  return Boolean(m && (m.get('title') || m.get('snippet') || m.get('sealedMeta')))
 }
