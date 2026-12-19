@@ -20,7 +20,7 @@ import type { GraphItem, TaskGraph } from './taskGraph'
  *  1. the item and what's under it (earlier replies, questions, answers);
  *  2. where it sits: the headings above it, the items it's part of, what's
  *     done and left around it;
- *  3. the graph: what it waited for, what it frees up, what it was found while doing;
+ *  3. the graph: what it waited for, what it frees up, what it was created while doing;
  *  4. the user's #ai-context notes for its folder;
  *  5. the notes it links to, as short excerpts;
  *  6. a few passages from other notes closest in meaning (or in words, without an embedding model).
@@ -97,7 +97,7 @@ function links(v: ContextView, graph: TaskGraph, ref: string): string[] {
   if (deps.length) out.push(`Waiting for it: ${deps.slice(0, 6).map((d) => itemName(v, d, me.noteId)).join('; ')}${deps.length > 6 ? ` and ${deps.length - 6} more` : ''}.`)
   if (me.from) {
     const f = graph.get(me.from)
-    if (f) out.push(`Found while working on: ${itemName(v, f, me.noteId)}.`)
+    if (f) out.push(`Created while working on: ${itemName(v, f, me.noteId)}.`)
   }
   if (me.priority) out.push(`Priority: ${me.priority}.`)
   return out

@@ -933,26 +933,24 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         const head = paras(text)[0] ?? plain()
         // where it came from, on the to-do itself, so the link travels with it when it's moved or put away (a step inside that very task needs none)
         const stepOfFrom = from && under && under.note.id === from.note.id && under.aiId === from.aiId
-        const source = from && !stepOfFrom ? paras(`↩ Found while working on [[${from.note.id}:${from.aiId}]]`) : []
+        const source = from && !stepOfFrom ? paras(`↩ Created from [[${from.note.id}:${from.aiId}]]`) : []
         item.insert(0, [head, ...paras(details).slice(0, 20), ...source])
         const target = under ?? (from && from.note.id === note.id && !args.note ? from : null)
         const el = target ? findAiTasks(doc).find((t) => t.id === target.aiId)?.el : undefined
         if (target && !el) throw new ToolError('That task is gone from its note.')
         if (followUps && from) {
-          // under a "From: [[source task]]" line: the one for this task if there is one, else a new one at the end
+          // into the list at the end of the note; the to-do's own "Created from" line says where it came from
+          // (not one under an older "From: [[task]]" heading: that list is that task's)
           const root = getContent(doc)
-          const kids = root.toArray()
-          const at = kids.findIndex((c) => c instanceof Y.XmlElement && c.nodeName === 'paragraph' && linksItem(c, from.aiId))
-          const list = at >= 0 ? kids[at + 1] : undefined
-          if (list instanceof Y.XmlElement && list.nodeName === 'taskList') list.push([item])
+          const last = root.length ? root.get(root.length - 1) : null
+          const prev = root.length > 1 ? root.get(root.length - 2) : null
+          if (last instanceof Y.XmlElement && last.nodeName === 'taskList' && last.getAttribute('kind') !== 'list' && !isFromHeading(prev)) last.push([item])
           else {
-            const line = paras(`From: [[${from.note.id}:${from.aiId}]] in [[${from.note.title || 'Untitled'}]]`)
             const fresh = new Y.XmlElement('taskList')
             fresh.insert(0, [item])
-            if (at >= 0) root.insert(at + 1, [fresh])
-            else root.push([...line, fresh])
+            root.push([fresh])
           }
-          placed = `in “${FOLLOW_UPS}”, under the task you’re on`
+          placed = `in “${FOLLOW_UPS}”, linked to the task you’re on`
         } else if (el && under) {
           // a step inside it: into its own list of sub-items (made the first time)
           let list = el.toArray().find((c): c is Y.XmlElement => c instanceof Y.XmlElement && c.nodeName === 'taskList')
@@ -1024,9 +1022,11 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
 /** What the note of AI-filed to-dos is called: one per folder. */
 const FOLLOW_UPS = 'AI follow-ups'
 
-/** Does this paragraph hold a link to the to-do with this id? */
-function linksItem(p: Y.XmlElement, aiId: string): boolean {
-  return p.toArray().some((c) => c instanceof Y.XmlElement && c.nodeName === 'noteLink' && c.getAttribute('item') === (aiId as unknown))
+/** Is this an older "From: [[task]] in [[note]]" heading (follow-ups used to be grouped under them)? */
+function isFromHeading(p: unknown): boolean {
+  if (!(p instanceof Y.XmlElement) || p.nodeName !== 'paragraph') return false
+  const first = p.get(0)
+  return first instanceof Y.XmlText && first.toJSON().startsWith('From: ')
 }
 
 /**
@@ -1044,7 +1044,7 @@ async function followUpsNote(ctx: Ctx, v: View, source: NoteData): Promise<NoteD
   let id = ''
   await ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title: FOLLOW_UPS, folderId })))
   await ctx.sync.change(noteDocName(id), (doc) => {
-    getContent(doc).insert(0, [...blocksFrom(v, `# ${FOLLOW_UPS}`), ...blocksFrom(v, 'To-dos that AI filed while working on your tasks, each under the task it came from. Move one wherever you like.')])
+    getContent(doc).insert(0, [...blocksFrom(v, `# ${FOLLOW_UPS}`), ...blocksFrom(v, 'To-dos that AI filed while working on your tasks. Each one links back to the task it was created from. Move one wherever you like.')])
   })
   await refreshMeta(ctx, id, true)
   const made = ctx.sync.noteMeta().get(id)

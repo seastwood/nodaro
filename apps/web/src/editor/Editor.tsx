@@ -239,7 +239,15 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   useEffect(() => {
     if (!editor) return
     const show = (aiId: string) => goToItem(editor, aiId, false)
-    setItemOpener({ noteId, show, open: (id) => onFollowLinkRef.current(id) })
+    // a link in this note to a to-do that was in it: if it has been moved or put away since, open it where it is now
+    const showHere = (aiId: string) => {
+      if (itemPos(editor, aiId) >= 0) return void show(aiId)
+      void whereIsItem(aiId).then((at) => {
+        if (at && at !== noteId) openItem(at, aiId, true)
+        else show(aiId)
+      })
+    }
+    setItemOpener({ noteId, show: showHere, open: (id) => onFollowLinkRef.current(id) })
     const jump = takeItemJump(noteId)
     let timer = 0
     let alive = true

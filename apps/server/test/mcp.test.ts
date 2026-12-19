@@ -295,6 +295,10 @@ describe('tasks for AI', () => {
     const results = listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === resultNote.folderId)!
     expect(results).toMatchObject({ name: 'AI results', parentId: F.site })
     expect(text(await tool(worker, 'read_note', { note: resultNote.id }))).toContain('login.ts')
+    // it leads straight back to the to-do it came from, not only to its note
+    const footer = getContent(app.sync.getDoc(noteDocName(resultNote.id))!).toArray().at(-1)!.toString()
+    expect(footer).toContain('item="aitask0000001"')
+    expect(footer).toContain('noteId="notemcptasks0001"')
     // explaining the tag doesn't make the result a context note (sent to every session after it)
     expect(resultNote.tags).not.toContain('ai-context')
     expect(text(await tool(worker, 'read_note', { note: resultNote.id }))).toContain('#\u2060ai-context')
@@ -766,7 +770,7 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     const before = (getContent(app.sync.getDoc(noteDocName(NOTE))!).get(1) as Y.XmlElement).length
     const r = text(await tool(worker, 'create_task', { text: 'Add an index on users.email', found_while: `${NOTE}:graphdesign01`, priority: 'high', details: 'Queries by email are slow.' }))
     const ref = /Filed (\S+:\S+) /.exec(r)![1]
-    expect(r).toContain('in “AI follow-ups”, under the task you’re on')
+    expect(r).toContain('in “AI follow-ups”, linked to the task you’re on')
     const [fid, id] = ref.split(':')
     expect(fid).not.toBe(NOTE)
     const meta = app.sync.noteMeta()
@@ -780,28 +784,29 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(a.aiPri).toBe('high')
     expect(a.aiFrom).toBe(`${NOTE}:graphdesign01`)
     const kids = fdoc().toArray() as Y.XmlElement[]
-    const from = kids.findIndex((k) => k.nodeName === 'paragraph' && /item="graphdesign01"/.test(k.toString()))
-    expect(from).toBeGreaterThan(0)
-    expect(kids[from + 1].nodeName).toBe('taskList')
-    expect(kids[from + 1].toString()).toContain('Add an index on users.email')
-    expect(kids[from + 1].toString()).toContain('Queries by email are slow.')
-    // the to-do itself links the task it was found while working on
-    const filed = (kids[from + 1].get(0) as Y.XmlElement).toString()
-    expect(filed).toContain('Found while working on')
+    // no "From:" heading above it: the to-do's own line says where it came from (said once)
+    expect(kids.some((k) => k.nodeName === 'paragraph' && /item="graphdesign01"/.test(k.toString()))).toBe(false)
+    const list = kids.at(-1)!
+    expect(list.nodeName).toBe('taskList')
+    expect(list.toString()).toContain('Add an index on users.email')
+    expect(list.toString()).toContain('Queries by email are slow.')
+    // the to-do itself links the task it was created from
+    const filed = (list.get(0) as Y.XmlElement).toString()
+    expect(filed).toContain('Created from')
     expect(filed).toMatch(/item="graphdesign01"/)
-    // a second one from the same task joins the same list, in the same note
+    // a second one joins the same list, in the same note
     const r2 = text(await tool(worker, 'create_task', { text: 'Add an index on users.name', found_while: `${NOTE}:graphdesign01` }))
     expect(/Filed (\S+):/.exec(r2)![1]).toBe(fid)
     expect(fdoc().length).toBe(kids.length)
-    expect((fdoc().get(from + 1) as Y.XmlElement).length).toBe(2)
+    expect((fdoc().get(kids.length - 1) as Y.XmlElement).length).toBe(2)
     // a step inside a task
     const step = text(await tool(worker, 'create_task', { text: 'Draw the tables', under: `${NOTE}:graphdesign01`, ready: false }))
     expect(step).toContain('inside it, as a step')
     expect(step).toContain('as a to-do for the user')
-    // a step inside the very task it was found under needs no "found while" line
+    // a step inside the very task it was created from needs no "Created from" line
     const nested = text(await tool(worker, 'create_task', { text: 'Name the columns', under: `${NOTE}:graphdesign01`, found_while: `${NOTE}:graphdesign01`, ready: false }))
     expect(nested).toContain('inside it, as a step')
-    expect(getContent(app.sync.getDoc(noteDocName(NOTE))!).toString()).not.toContain('Found while working on')
+    expect(getContent(app.sync.getDoc(noteDocName(NOTE))!).toString()).not.toContain('Created from')
     // [[Note title]] in the text or details becomes a note link; one that isn't found is reported
     const linked = text(await tool(worker, 'create_task', { text: 'Check [[Graph plan]] again', note: NOTE, details: 'Notes: [[No such note]]', ready: false }))
     expect(linked).toContain('No note found for [[No such note]]')
