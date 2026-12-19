@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { hideGuide, openGuide, openTips, useGuideHidden } from '../lib/guide'
 import { FolderCode, Laptop, Search, X } from 'lucide-react'
-import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PencilInTextMode, type Theme } from '../lib/settings'
+import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PenPressure, type PencilInTextMode, type Theme } from '../lib/settings'
 
 const ACCENT_PRESETS = [
   { label: 'Ring gold', color: '#deba70' },
@@ -388,6 +388,16 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 <option value="none">Plain</option>
               </select>
             </label>
+            <label>
+              Pen pressure (how much pressing harder thickens the line)
+              <select value={s.penPressure ?? 'normal'} onChange={(e) => settings.set({ penPressure: e.target.value as PenPressure })}>
+                <option value="off">Off – even lines</option>
+                <option value="light">Light</option>
+                <option value="normal">Normal</option>
+                <option value="strong">Strong – like a brush pen</option>
+              </select>
+            </label>
+            <p className="hint">Applies to what you write from now on, and looks the same on every device.</p>
             <label className="check">
               <input type="checkbox" checked={s.shapeSnap !== false} onChange={(e) => settings.set({ shapeSnap: e.target.checked })} />
               Hold the pen still at the end of a line, box, circle or arrow to make it a clean shape

@@ -183,6 +183,12 @@ export interface Stroke {
   pts: number[]
   /** when it was written (ms since 1970) – links it to a recording made at the time */
   t?: number
+  /**
+   * How much pen pressure changes the width (0 = not at all, 1 = normal),
+   * fixed when it was written so the ink looks the same on every device.
+   * Unset (older ink): the original gentle response.
+   */
+  pr?: number
 }
 
 export const DRAWING_WIDTH = 1000

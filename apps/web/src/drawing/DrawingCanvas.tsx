@@ -16,6 +16,7 @@ import {
   strokeInLasso,
   strokeOpacity,
   strokePath,
+  PEN_PRESSURE,
   translateStroke,
   unionBounds,
   type DrawnShape,
@@ -569,6 +570,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
           size: t.sizes[inkTool],
           pts: [round1(x), round1(y), round2(e.pointerType === 'pen' ? e.pressure || 0.5 : 0.5)],
           t: Date.now(),
+          pr: PEN_PRESSURE[settings.get().penPressure ?? 'normal'] ?? 1,
         },
         focusTap: opening,
       }

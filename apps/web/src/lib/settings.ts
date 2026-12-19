@@ -1,4 +1,5 @@
 import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
+import type { PenPressure } from '@nodaro/core'
 
 export type PencilInTextMode = 'draw' | 'scribble'
 export type Theme = 'system' | 'light' | 'dark'
@@ -22,6 +23,7 @@ export function accentVars(color: string, dark: boolean): Record<string, string>
   }
 }
 
+export type { PenPressure }
 export type DrawingPaper = 'dots' | 'lines' | 'grid' | 'none'
 
 export interface Settings {
@@ -51,6 +53,8 @@ export interface Settings {
   inkToolbar?: 'pencil-hidden' | 'always'
   /** the background of a drawing: dots while it's open (the default), ruled lines, squares, or plain */
   drawingPaper?: DrawingPaper
+  /** how much Apple Pencil pressure changes the line's width (new ink only); unset: normal */
+  penPressure?: PenPressure
   /** hold the pen still at the end of a stroke to snap it to a clean shape */
   shapeSnap?: boolean
   /** ticking a checklist item moves it below the unticked ones (unticking moves it back up) */

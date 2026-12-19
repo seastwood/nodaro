@@ -46,7 +46,7 @@ export const SETTINGS_TABS: SettingsTabInfo[] = [
     id: 'pencil',
     label: 'Pencil & drawing',
     icon: PenTool,
-    blurb: 'Apple Pencil, finger drawing and shapes.',
+    blurb: 'Apple Pencil, pen pressure, finger drawing and shapes.',
   },
   {
     id: 'notifications',
@@ -119,7 +119,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { tab: 'recognition', keywords: 'ocr handwriting recognition read automatically transcription whisper audio recordings speaker labels voices your words vocabulary' },
   { tab: 'recognition', title: 'Handwriting recognition on this device', keywords: 'apple ocr convert to text on-device background searchable' },
   { tab: 'recognition', title: 'Audio transcription on this device', keywords: 'apple speech transcribe dictation' },
-  { tab: 'pencil', title: 'Apple Pencil & drawing', keywords: 'finger draw scribble ink toolbar shapes snap double-tap squeeze' },
+  { tab: 'pencil', title: 'Apple Pencil & drawing', keywords: 'finger draw scribble ink toolbar shapes snap double-tap squeeze pressure sensitivity thickness paper lines' },
   { tab: 'notifications', title: 'Reminders', keywords: 'due date remind alarm' },
   { tab: 'notifications', title: 'Notifications', keywords: 'push alerts sound' },
   { tab: 'notifications', title: 'Calendar & weekly digest', keywords: 'ics feed email summary week' },

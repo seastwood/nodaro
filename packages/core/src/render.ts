@@ -23,6 +23,29 @@ export const TOOL_STYLES: Record<Tool, ToolStyle> = {
   highlighter: { sizeMul: 5, thinning: 0, opacity: 0.35, simulatePressure: false },
 }
 
+/** Pen pressure sensitivity presets (Settings › Pencil), stored on each stroke as `pr`. */
+export const PEN_PRESSURE = { off: 0, light: 0.5, normal: 1, strong: 1.6 } as const
+export type PenPressure = keyof typeof PEN_PRESSURE
+
+// How strongly each tool follows pressure (a marker stays fairly even).
+const PRESSURE_GAIN: Record<Tool, number> = { pen: 1, pencil: 1.15, marker: 0.4, highlighter: 0 }
+
+// Width at the Pencil's usual writing pressure (≈0.3) matches the original
+// look, so changing the sensitivity doesn't make all ink thicker or thinner.
+const BASE_WIDTH = 0.623
+const TYPICAL = Math.sqrt(0.3)
+
+/**
+ * Stroke radius ÷ size for a pressure (0–1) at sensitivity `k`. A square-root
+ * curve, because the Pencil reports most writing between 0.1 and 0.5: light
+ * strokes get visibly thinner and firm ones fuller, like ink from a real pen.
+ * k = 0.5 is about the original response; k = 1 is about 3× from light to firm.
+ */
+export function pressureWidth(p: number, k: number): number {
+  const m = 1 + 1.6 * k * (Math.sqrt(Math.min(1, Math.max(0, p))) - TYPICAL)
+  return BASE_WIDTH * Math.min(2.2, Math.max(0.3, m))
+}
+
 export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?: number }): number[][] {
   const style = { ...(TOOL_STYLES[s.tool] ?? TOOL_STYLES.pen), ...(override ?? {}) }
   const pts: number[][] = []
@@ -33,14 +56,32 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
     pts.push([s.pts[i], s.pts[i + 1], s.pts[i + 2]])
     if (i > 0 && s.pts[i + 2] !== s.pts[2]) constant = false
   }
+  const size = override?.size ?? s.size * style.sizeMul
+  const simulate = style.simulatePressure || (constant && s.tool !== 'highlighter')
+  // Real pen pressure with a chosen sensitivity: map pressure to width
+  // ourselves (thinning 1 hands the raw pressure to the easing function).
+  if (s.pr !== undefined && !simulate && style.thinning > 0 && override?.thinning === undefined) {
+    const k = s.pr * PRESSURE_GAIN[s.tool]
+    return getStroke(pts, {
+      size,
+      thinning: 1,
+      easing: (p: number) => pressureWidth(p, k),
+      smoothing: 0.62,
+      streamline: 0.5,
+      simulatePressure: false,
+      last: true,
+      start: { cap: true },
+      end: { cap: true },
+    })
+  }
   return getStroke(pts, {
-    size: override?.size ?? s.size * style.sizeMul,
+    size,
     thinning: style.thinning,
     // lifts light pressure (the Pencil's first and last samples are very light)
     easing: (t: number) => Math.sin((t * Math.PI) / 2),
     smoothing: 0.62,
     streamline: 0.5,
-    simulatePressure: style.simulatePressure || (constant && s.tool !== 'highlighter'),
+    simulatePressure: simulate,
     last: true,
     start: { cap: true },
     end: { cap: true },
