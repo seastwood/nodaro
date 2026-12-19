@@ -571,6 +571,8 @@ export class Automations {
       commits?: AutoCommit
       /** your model with room for Claude Code's instructions (tests replace it) */
       engineContext?: (e: Engine) => Promise<{ engine: Engine; note: string | null }>
+      /** a server update is about to restart Nodaro (autoUpdate.ts holding()): start no new runs */
+      held?: () => boolean
     },
   ) {}
 
@@ -767,6 +769,8 @@ export class Automations {
   async tick(now = Date.now(), again = false): Promise<string[]> {
     const started: string[] = []
     if (!this.ctx.ready()) return started
+    // they'd be cut short by the restart: they start once the server is back (the to-dos stay Ready for AI)
+    if (this.ctx.held?.()) return started
     if (again) this.seen.clear()
     const all = this.list()
     // a project's to-dos go to one automation: the first that can take them (see the top)
@@ -1045,6 +1049,11 @@ export class Automations {
     run.step = step
     run.detail = detail
     this.ctx.onChange?.()
+  }
+
+  /** Names of all the automations running right now (a server restart would cut them short). */
+  busyNames(): string[] {
+    return [...this.running.keys()].map((id) => this.list().find((a) => a.id === id)?.name ?? id)
   }
 
   /** Names of the switched-on automations that start on Ready for AI and are running right now. */

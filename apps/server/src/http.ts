@@ -143,6 +143,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     dataDir: config.dataDir,
     check: updates,
     githubToken: config.githubToken,
+    // installing restarts Nodaro: it waits until no Automation run is going (automations is made below)
+    busy: (): string[] => automations.busyNames(),
     settings: { get: () => store.getSetting<UpdateMode>('updates.mode'), set: (m) => store.setSetting('updates.mode', m) },
   })
   if (config.updateCheck) autoUpdate.start()
@@ -165,7 +167,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       .filter((a) => a.enabled && a.kind === 'ollama' && a.model)
       // the address as the terminal's user reaches it: a Docker-only name means this machine
       .map((a) => ({ id: a.id, name: a.name, model: a.model, apiUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, ''), baseUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/\/(host\.docker\.internal|gateway\.docker\.internal)(?=[:/]|$)/, '//127.0.0.1') }))
-  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, commits: new AutoCommit({ store, sync }), onChange: () => jobs.poke(), signedOut: (where) => claudeSignIn.signedOut(where) })
+  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, commits: new AutoCommit({ store, sync }), onChange: () => jobs.poke(), signedOut: (where) => claudeSignIn.signedOut(where), held: (): boolean => autoUpdate.holding() })
   automations.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
@@ -243,10 +245,10 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // Settings › Updates and the "Update ready" banner: Off / Ask me / Automatically, Install, Roll back
   route('GET', '/api/server/updates', async (_req, res, _p, url) => json(res, 200, await autoUpdate.status(url.searchParams.has('refresh'))))
   route('POST', '/api/server/updates', async (req, res) => {
-    const b = await readJson<{ action?: string; mode?: string }>(req)
+    const b = await readJson<{ action?: string; mode?: string; now?: boolean }>(req)
     try {
       if (b.action === 'mode') autoUpdate.setMode(b.mode as UpdateMode)
-      else if (b.action === 'install') return json(res, 200, await autoUpdate.install())
+      else if (b.action === 'install') return json(res, 200, await autoUpdate.install(b.now === true))
       else if (b.action === 'rollback') return json(res, 200, await autoUpdate.rollBack())
       else throw new HttpError(400, 'mode, install or rollback')
     } catch (e) {

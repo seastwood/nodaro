@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Download, RefreshCw, X } from 'lucide-react'
-import { installUpdate, installable, short, startUpdateWatch, updates, useUpdates } from '../lib/serverUpdates'
+import { installUpdate, installable, runsText, short, startUpdateWatch, updates, useUpdates } from '../lib/serverUpdates'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useSettings } from '../lib/settings'
 
@@ -30,6 +30,9 @@ export function UpdateBanner() {
   let close: (() => void) | null = null
   if (following) {
     text = following.action === 'install' ? 'Updating the server… it restarts, back in a minute or two.' : 'Going back to the version before…'
+    buttons = <RefreshCw size={15} className="spin" />
+  } else if (s.waitingFor?.length) {
+    text = `Update ${short(installable(s)?.sha)} waits for ${runsText(s.waitingFor)} to end, then installs.`
     buttons = <RefreshCw size={15} className="spin" />
   } else if (failed) {
     text = `Couldn’t update: ${failed}`

@@ -10,7 +10,7 @@ const NEW = 'ccccccc2222222222222222222222222222222222'
 const dirs: string[] = []
 afterEach(() => dirs.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true })))
 
-function setup(o: { behind?: number; runs?: { status: string; conclusion: string | null }[]; mode?: UpdateMode; helper?: boolean } = {}) {
+function setup(o: { behind?: number; runs?: { status: string; conclusion: string | null }[]; mode?: UpdateMode; helper?: boolean; busy?: () => string[] } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-upd-'))
   dirs.push(dataDir)
   const asked: string[] = []
@@ -21,7 +21,7 @@ function setup(o: { behind?: number; runs?: { status: string; conclusion: string
     return Response.json({ check_runs: runs })
   }) as unknown as typeof fetch
   let mode: UpdateMode | null = o.mode ?? null
-  const u = new AutoUpdater({ dataDir, check: new UpdateCheck(true, build, fetchFn), build, fetchFn, settings: { get: () => mode, set: (m) => (mode = m) } })
+  const u = new AutoUpdater({ dataDir, check: new UpdateCheck(true, build, fetchFn), build, fetchFn, busy: o.busy, settings: { get: () => mode, set: (m) => (mode = m) } })
   const put = (name: string, v: unknown) => (fs.mkdirSync(u.dir, { recursive: true }), fs.writeFileSync(path.join(u.dir, name), JSON.stringify(v)))
   if (o.helper !== false) put('agent.json', { at: Math.floor(Date.now() / 1000), previous: 'bbbbbbb' })
   const request = () => (fs.existsSync(path.join(u.dir, 'request.json')) ? JSON.parse(fs.readFileSync(path.join(u.dir, 'request.json'), 'utf8')) : null)
@@ -97,6 +97,38 @@ describe('the server updates itself', () => {
     await u.tick()
     expect(request()).toBeNull()
     expect((await u.status()).last).toMatchObject({ state: 'rolled-back' })
+  })
+
+  it('waits until no Automation run is going, holds new runs meanwhile, then installs', async () => {
+    let busy = ['Calendar']
+    const { u, request } = setup({ mode: 'auto', busy: () => busy })
+    await u.tick()
+    expect(request()).toBeNull()
+    expect(u.holding()).toBe(true)
+    expect((await u.status()).waitingFor).toEqual(['Calendar'])
+    await u.afterRuns()
+    expect(request()).toBeNull()
+    busy = []
+    await u.afterRuns()
+    expect(request()).toMatchObject({ action: 'install', sha: NEW })
+    expect((await u.status()).waitingFor).toBeNull()
+    // asked: still no new runs until the restart
+    expect(u.holding()).toBe(true)
+    u.close()
+  })
+
+  it('Install now doesn’t wait; Off stops a waiting install', async () => {
+    const a = setup({ busy: () => ['Calendar'] })
+    expect((await a.u.install()).waitingFor).toEqual(['Calendar'])
+    expect(a.request()).toBeNull()
+    await a.u.install(true)
+    expect(a.request()).toMatchObject({ action: 'install', sha: NEW })
+    const b = setup({ busy: () => ['Calendar'] })
+    await b.u.install()
+    b.u.setMode('off')
+    expect(b.u.holding()).toBe(false)
+    a.u.close()
+    b.u.close()
   })
 
   it('Off: doesn’t even look', async () => {

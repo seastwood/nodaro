@@ -30,6 +30,12 @@ import { BUILD, type UpdateCheck, type UpdateStatus } from './updates'
  * (cancel-in-progress), and AI to-dos push every few minutes, so the newest commit
  * is often still being tested. With Automatically, it asks the helper to install
  * it. A commit that was rolled back isn't tried again by itself.
+ *
+ * Installing restarts Nodaro, which cuts an Automation run short (its output and
+ * its view in Jobs). So while one is going, Install (and Automatically) waits:
+ * it looks every 30 seconds and asks the helper once none is. While it waits and
+ * until the restart, no new run starts (holding()), so a steady stream of AI
+ * to-dos can't put the update off for ever. "Install now" doesn't wait.
  */
 
 export type UpdateMode = 'off' | 'ask' | 'auto'
@@ -65,6 +71,8 @@ export interface AutoUpdateStatus {
   /** an install or rollback asked for and not yet picked up */
   requested: { action: string; sha?: string; at: number } | null
   last: UpdateResult | null
+  /** Install is waiting for these Automation runs to end (null: not waiting) */
+  waitingFor: string[] | null
   installCommand: string
   manualCommand: string
 }
@@ -76,12 +84,16 @@ const HELPER_STALE = 15 * MIN
 const LOOK_BACK = 10
 
 const SHA = /^[0-9a-f]{7,40}$/
+/** how often a waiting install looks whether the runs ended */
+const WAIT_LOOK = 30_000
 
 export class AutoUpdater {
   readonly dir: string
   private ci = new Map<string, { state: CiState; at: number }>()
   private timer: NodeJS.Timeout | null = null
   private ticking: Promise<void> | null = null
+  /** an install waiting for Automation runs to end */
+  private waiting: { since: number; timer: NodeJS.Timeout } | null = null
 
   constructor(
     private ctx: {
@@ -92,6 +104,8 @@ export class AutoUpdater {
       fetchFn?: typeof fetch
       githubToken?: string | null
       now?: () => number
+      /** names of the Automation runs going now (a restart would cut them short) */
+      busy?: () => string[]
     },
   ) {
     this.dir = path.join(ctx.dataDir, 'updates')
@@ -112,6 +126,7 @@ export class AutoUpdater {
   setMode(m: UpdateMode) {
     if (m !== 'off' && m !== 'ask' && m !== 'auto') throw new Error('off, ask or auto')
     this.ctx.settings.set(m)
+    if (m === 'off') this.stopWaiting()
     if (m === 'auto') void this.tick()
   }
 
@@ -124,6 +139,43 @@ export class AutoUpdater {
   close() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.stopWaiting()
+  }
+
+  private busy(): string[] {
+    try {
+      return this.ctx.busy?.() ?? []
+    } catch {
+      return []
+    }
+  }
+
+  private stopWaiting() {
+    if (this.waiting) clearInterval(this.waiting.timer)
+    this.waiting = null
+  }
+
+  /**
+   * Don't start new Automation runs now: an install is waiting for the runs going to end, or the helper was asked
+   * and the server is about to restart (kept to 30 minutes, so a helper that never answers can't stop them for good).
+   */
+  holding(): boolean {
+    if (this.waiting) return true
+    const r = this.requested()
+    if (r && this.now - r.at < 30 * MIN) return true
+    const l = this.last()
+    return l?.state === 'installing' && this.now - l.at < 30 * MIN
+  }
+
+  /** Waiting: once no run is going, ask the helper. */
+  async afterRuns(): Promise<void> {
+    if (!this.waiting || this.busy().length) return
+    this.stopWaiting()
+    try {
+      await this.install(true)
+    } catch (e) {
+      log.warn(`update: ${(e as Error).message}`)
+    }
   }
 
   private read<T>(name: string): T | null {
@@ -216,13 +268,17 @@ export class AutoUpdater {
       helper,
       requested: this.requested(),
       last,
+      waitingFor: this.waiting ? this.busy() : null,
       installCommand: `sudo bash ${codeDir()}/scripts/install-autoupdate.sh`,
       manualCommand: u.command,
     }
   }
 
-  /** Ask the helper to install the newest green commit of main (Install, or Automatically). */
-  async install(): Promise<AutoUpdateStatus> {
+  /**
+   * Ask the helper to install the newest green commit of main (Install, or Automatically). While an Automation
+   * run is going it waits for the runs to end first (see the top), unless now.
+   */
+  async install(now = false): Promise<AutoUpdateStatus> {
     const s = await this.status(true)
     if (!s.helper.installed) throw new Error(`The updater isn’t installed on the server yet. Run once: ${s.installCommand}`)
     if (!s.behind || !s.latest) throw new Error('The server already runs the newest version.')
@@ -230,6 +286,17 @@ export class AutoUpdater {
       throw new Error(
         s.ci === 'failed' ? 'CI failed on the newest commit, and none of the ones before it passed, so nothing is installed.' : 'None of the newer commits has passed CI yet (the newest is still being tested).',
       )
+    const busy = now ? [] : this.busy()
+    if (busy.length) {
+      if (!this.waiting) {
+        const timer = setInterval(() => void this.afterRuns(), WAIT_LOOK)
+        timer.unref?.()
+        this.waiting = { since: this.now, timer }
+        log.info(`update: ${s.target.slice(0, 7)} waits for ${busy.length === 1 ? 'an Automation run' : `${busy.length} Automation runs`} to end (${busy.join(', ')})`)
+      }
+      return { ...s, waitingFor: busy }
+    }
+    this.stopWaiting()
     this.write('request.json', { action: 'install', sha: s.target, at: this.now })
     log.info(`update: asked the helper to install ${s.target.slice(0, 7)}${s.target === s.latest ? '' : ` (the newest that passed CI; ${s.latest.slice(0, 7)} is ${s.ci})`}`)
     return { ...s, requested: this.requested() }

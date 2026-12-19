@@ -38,6 +38,8 @@ export interface AutoUpdateStatus {
   helper: { installed: boolean; seenAt: number | null; previous: string | null }
   requested: { action: string; sha?: string; at: number } | null
   last: UpdateResult | null
+  /** Install waits for these Automation runs to end before the restart (null or left out: not waiting) */
+  waitingFor?: string[] | null
   installCommand: string
   manualCommand: string
 }
@@ -99,11 +101,14 @@ async function act(body: Record<string, unknown>) {
 
 export const setUpdateMode = (mode: UpdateMode) => act({ action: 'mode', mode })
 
-export async function installUpdate() {
+/** now: don't wait for the Automation runs going (they're cut short by the restart) */
+export async function installUpdate(now = false) {
   const from = updates.get().status?.commit ?? null
   updates.set({ following: { action: 'install', from, since: Date.now() } })
   try {
-    await act({ action: 'install' })
+    const s = await act({ action: 'install', ...(now ? { now: true } : {}) })
+    // waiting for runs to end: nothing to follow yet (the 15-minute look and the Settings page show it)
+    if (s.waitingFor?.length) updates.set({ following: null })
   } catch (e) {
     updates.set({ following: null })
     throw e
@@ -129,7 +134,8 @@ export function startUpdateWatch() {
   let last = 0
   const look = () => {
     const following = updates.get().following
-    if (!following && Date.now() - last < 15 * 60_000) return
+    const waiting = Boolean(updates.get().status?.waitingFor?.length)
+    if (!following && Date.now() - last < (waiting ? 30_000 : 15 * 60_000)) return
     last = Date.now()
     void loadUpdates()
   }
@@ -141,6 +147,11 @@ export function startUpdateWatch() {
       void loadUpdates()
     }
   })
+}
+
+/** "the Calendar run" / "2 Automation runs (A, B)" */
+export function runsText(names: string[]): string {
+  return names.length === 1 ? `the “${names[0]}” run` : `${names.length} Automation runs (${names.join(', ')})`
 }
 
 export const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : '')

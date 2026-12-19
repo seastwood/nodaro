@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Copy, RefreshCw, RotateCcw, Download } from 'lucide-react'
-import { installUpdate, installable, loadUpdates, rollBackUpdate, setUpdateMode, short, useUpdates, type UpdateMode } from '../lib/serverUpdates'
+import { installUpdate, installable, loadUpdates, rollBackUpdate, runsText, setUpdateMode, short, useUpdates, type UpdateMode } from '../lib/serverUpdates'
 
 const MODES: { id: UpdateMode; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'The server only updates when you run the command below.' },
@@ -97,6 +97,17 @@ export function ServerVersionSection() {
           </label>
           {mode && <p className="hint">{mode.hint}</p>}
 
+          {!following && !!s.waitingFor?.length && (
+            <div className="row">
+              <p className="status">
+                ⏳ The update waits for {runsText(s.waitingFor)} to end: installing restarts Nodaro, which would cut it short. No new run starts meanwhile.
+              </p>
+              <button onClick={() => void run(() => installUpdate(true))} disabled={busy} title="Install now: the runs going are cut short by the restart">
+                <Download size={14} /> Install now
+              </button>
+            </div>
+          )}
+
           {following ? (
             <p className="status">{following.action === 'install' ? 'Installing the update' : 'Going back'} – the server restarts, which takes a minute or two…</p>
           ) : (
@@ -110,7 +121,7 @@ export function ServerVersionSection() {
           {s.helper.installed ? (
             <div className="row">
               {s.behind !== null && s.behind > 0 && (
-                <button onClick={() => void run(installUpdate)} disabled={busy || !!following || !s.ready} title={s.ready && target ? `Install ${short(target.sha)}` : 'Only versions that passed CI are installed'}>
+                <button onClick={() => void run(installUpdate)} disabled={busy || !!following || !s.ready || !!s.waitingFor?.length} title={s.ready && target ? `Install ${short(target.sha)}` : 'Only versions that passed CI are installed'}>
                   <Download size={14} /> Install {short(target?.sha ?? s.latest)}
                 </button>
               )}

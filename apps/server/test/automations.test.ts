@@ -16,7 +16,7 @@ import { ADOPTED, Automations, DEFAULT_PROMPT, aboutTodos, outcomeOf, FORMATTER,
 import { OTHER_MACHINE } from '../src/userSsh'
 import { recentMemory } from '../src/projects'
 
-function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>) {
+function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>, held?: () => boolean) {
   const settings = new Map<string, unknown>()
   const commands: string[] = []
   const alerts: string[] = []
@@ -32,6 +32,7 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
     ready: () => true,
     engines: () => engines,
     engineContext: async (e) => ({ engine: e, note: null }),
+    held,
   })
   a.readyItems = () => readyNow.map((ref) => ({ ref, text: `to-do ${ref}` }))
   const setReady = (r: string[]) => (readyNow = r)
@@ -153,6 +154,24 @@ describe('automations', () => {
     await settle()
     expect(commands).toHaveLength(2)
     expect(a.runs()[0]).toMatchObject({ ok: true, why: '1 to-do marked Ready for AI', output: 'Done: 1 to-do.' })
+  })
+
+  it('starts no run while a server update waits to restart, and names the runs going', async () => {
+    let held = true
+    let open: () => void = () => {}
+    const gate = new Promise<void>((r) => (open = r))
+    const { a, commands, setReady } = make([], [], gate, () => held)
+    a.create({ projectId: 'p1', onReady: true, name: 'Calendar' })
+    setReady(['n1:t1'])
+    expect(await a.tick()).toEqual([])
+    expect(commands).toHaveLength(0)
+    held = false
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(a.busyNames()).toEqual(['Calendar'])
+    open()
+    await settle()
+    expect(a.busyNames()).toEqual([])
   })
 
   it('one to-do per Claude session: a fresh run for each, one notification for the batch', async () => {
