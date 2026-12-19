@@ -414,13 +414,13 @@ const TASK_TOOLS = [
     name: 'create_task',
     title: 'File a new to-do',
     description:
-      'Add a to-do to the user’s notes – for work you found that should be done but isn’t part of your task (a bug you noticed, a follow-up), or to split a task into steps. Link the notes it refers to (a result note, the note with the decision, a spec) by writing [[Note title]] in text or details: they become note links the user can tap, and the reply says which titles weren’t found. [[noteId:itemId]] (a to-do’s id, as create_task or list_tasks give it) links that one to-do: the user taps it to go straight to it. With found_while (your current task) it goes right after that one, linked to it; with under it becomes a step nested in that task; otherwise at the end of `note`. It is Ready for AI unless ready is false (then it’s a to-do for the user). Don’t file what you’ll do yourself now.',
+      'Add a to-do to the user’s notes – for work you found that should be done but isn’t part of your task (a bug you noticed, a follow-up), or to split a task into steps. Link the notes it refers to (a result note, the note with the decision, a spec) by writing [[Note title]] in text or details: they become note links the user can tap, and the reply says which titles weren’t found. [[noteId:itemId]] (a to-do’s id, as create_task or list_tasks give it) links that one to-do: the user taps it to go straight to it. With found_while (your current task) it goes into the folder’s “AI follow-ups” note (made the first time), under a line linking that task; with under it becomes a step nested in that task; otherwise at the end of `note`. It is Ready for AI unless ready is false (then it’s a to-do for the user). Don’t file what you’ll do yourself now.',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', description: 'The to-do, one line (Markdown; [[Note title]] links a note).' },
         details: { type: 'string', description: 'Optional: what to know about it, as lines under it (Markdown; [[Note title]] links a note).' },
-        found_while: { ...TASK_REF, description: 'The task you were working on when you found this (it goes after that one, in the same note).' },
+        found_while: { ...TASK_REF, description: 'The task you were working on when you found this (it goes into the folder’s “AI follow-ups” note, under a line linking that task).' },
         under: { ...TASK_REF, description: 'A task this is a step of: it goes nested inside it.' },
         note: { type: 'string', description: 'Or: the note (id or title) to add it to, at the end.' },
         after: { type: 'array', items: TASK_REF, description: 'Tasks that must be finished before this one can start.' },
@@ -895,7 +895,9 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const priority = priorityArg(args.priority)
       const from = args.found_while ? taskRef(v, args.found_while) : null
       const under = args.under ? taskRef(v, args.under) : null
-      const note = under ? under.note : args.note ? findNote(v, args.note) : from ? from.note : null
+      // found along the way (no under, no note): into the folder's "AI follow-ups" note, so the user's own note stays what they asked for
+      const followUps = from && !under && !args.note ? await followUpsNote(ctx, v, from.note) : null
+      const note = under ? under.note : args.note ? findNote(v, args.note) : (followUps ?? from?.note ?? null)
       if (!note) throw new ToolError('Say where it goes: found_while (your current task), under (a task it’s a step of) or note.')
       if (noteReadOnly(note, v.rules).readOnly) throw new ToolError(`“${note.title || 'Untitled'}” is read only.`)
       const graph = TaskGraph.build(ctx.sync)
@@ -924,7 +926,22 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         const target = under ?? (from && from.note.id === note.id && !args.note ? from : null)
         const el = target ? findAiTasks(doc).find((t) => t.id === target.aiId)?.el : undefined
         if (target && !el) throw new ToolError('That task is gone from its note.')
-        if (el && under) {
+        if (followUps && from) {
+          // under a "From: [[source task]]" line: the one for this task if there is one, else a new one at the end
+          const root = getContent(doc)
+          const kids = root.toArray()
+          const at = kids.findIndex((c) => c instanceof Y.XmlElement && c.nodeName === 'paragraph' && linksItem(c, from.aiId))
+          const list = at >= 0 ? kids[at + 1] : undefined
+          if (list instanceof Y.XmlElement && list.nodeName === 'taskList') list.push([item])
+          else {
+            const line = paras(`From: [[${from.note.id}:${from.aiId}]] in [[${from.note.title || 'Untitled'}]]`)
+            const fresh = new Y.XmlElement('taskList')
+            fresh.insert(0, [item])
+            if (at >= 0) root.insert(at + 1, [fresh])
+            else root.push([...line, fresh])
+          }
+          placed = `in “${FOLLOW_UPS}”, under the task you’re on`
+        } else if (el && under) {
           // a step inside it: into its own list of sub-items (made the first time)
           let list = el.toArray().find((c): c is Y.XmlElement => c instanceof Y.XmlElement && c.nodeName === 'taskList')
           if (!list) {
@@ -990,6 +1007,37 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
     }
   }
   return null
+}
+
+/** What the note of AI-filed to-dos is called: one per folder. */
+const FOLLOW_UPS = 'AI follow-ups'
+
+/** Does this paragraph hold a link to the to-do with this id? */
+function linksItem(p: Y.XmlElement, aiId: string): boolean {
+  return p.toArray().some((c) => c instanceof Y.XmlElement && c.nodeName === 'noteLink' && c.getAttribute('item') === (aiId as unknown))
+}
+
+/**
+ * The "AI follow-ups" note in the folder of the note a task is in, made the
+ * first time it's needed. Null when it can't be (the folder is read only),
+ * and the to-do then goes right after its task as before.
+ */
+async function followUpsNote(ctx: Ctx, v: View, source: NoteData): Promise<NoteData | null> {
+  const folderId = effectiveFolderId(source, v.liveFolders)
+  if (folderId ? v.rules.get(folderId)?.readOnlyBy || !v.folders.has(folderId) : !v.key.all) return null
+  const have = [...v.meta.values()]
+    .filter((n) => v.canRead(n) && n.title.trim() === FOLLOW_UPS && (effectiveFolderId(n, v.liveFolders) ?? null) === folderId)
+    .sort((a, b) => a.createdAt - b.createdAt)[0]
+  if (have) return noteReadOnly(have, v.rules).readOnly ? null : have
+  let id = ''
+  await ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title: FOLLOW_UPS, folderId })))
+  await ctx.sync.change(noteDocName(id), (doc) => {
+    getContent(doc).insert(0, [...blocksFrom(v, `# ${FOLLOW_UPS}`), ...blocksFrom(v, 'To-dos that AI filed while working on your tasks, each under the task it came from. Move one wherever you like.')])
+  })
+  await refreshMeta(ctx, id, true)
+  const made = ctx.sync.noteMeta().get(id)
+  if (made) v.meta.set(id, made)
+  return made ?? null
 }
 
 const priorityArg = (x: unknown): Priority | null => {

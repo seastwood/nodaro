@@ -683,7 +683,7 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     item.insert(0, [para(text)])
     return item
   }
-  const attrsOf = (aiId: string) => {
+  const attrsOf = (aiId: string, noteId = NOTE) => {
     let out: Record<string, unknown> | null = null
     const walk = (el: Y.XmlElement | Y.XmlFragment) => {
       for (const c of el.toArray()) {
@@ -692,7 +692,7 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
         walk(c)
       }
     }
-    walk(getContent(app.sync.getDoc(noteDocName(NOTE))!))
+    walk(getContent(app.sync.getDoc(noteDocName(noteId))!))
     return out as Record<string, unknown> | null
   }
 
@@ -732,19 +732,34 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(c).toMatch(/Beside it: 0 done, 4 still open/)
   })
 
-  it('files work found along the way right after the task, linked to it', async () => {
+  it('files work found along the way in the folder’s “AI follow-ups” note, under its task', async () => {
+    const before = (getContent(app.sync.getDoc(noteDocName(NOTE))!).get(1) as Y.XmlElement).length
     const r = text(await tool(worker, 'create_task', { text: 'Add an index on users.email', found_while: `${NOTE}:graphdesign01`, priority: 'high', details: 'Queries by email are slow.' }))
     const ref = /Filed (\S+:\S+) /.exec(r)![1]
-    expect(r).toContain('right after the task you’re on')
-    const id = ref.split(':')[1]
-    const a = attrsOf(id)!
+    expect(r).toContain('in “AI follow-ups”, under the task you’re on')
+    const [fid, id] = ref.split(':')
+    expect(fid).not.toBe(NOTE)
+    const meta = app.sync.noteMeta()
+    expect(meta.get(fid)!.title).toBe('AI follow-ups')
+    expect(meta.get(fid)!.folderId).toBe(meta.get(NOTE)!.folderId)
+    // the user's own note is left as it was
+    expect((getContent(app.sync.getDoc(noteDocName(NOTE))!).get(1) as Y.XmlElement).length).toBe(before)
+    const fdoc = () => getContent(app.sync.getDoc(noteDocName(fid))!)
+    const a = attrsOf(id, fid)!
     expect(a.aiStatus).toBe('ready')
     expect(a.aiPri).toBe('high')
     expect(a.aiFrom).toBe(`${NOTE}:graphdesign01`)
-    const doc = app.sync.getDoc(noteDocName(NOTE))!
-    const texts = (getContent(doc).get(1) as Y.XmlElement).toArray().map((i) => (i as Y.XmlElement).toArray().map((p) => (p as Y.XmlElement).toString()).join('|'))
-    expect(texts[1]).toContain('Add an index on users.email')
-    expect(texts[1]).toContain('Queries by email are slow.')
+    const kids = fdoc().toArray() as Y.XmlElement[]
+    const from = kids.findIndex((k) => k.nodeName === 'paragraph' && /item="graphdesign01"/.test(k.toString()))
+    expect(from).toBeGreaterThan(0)
+    expect(kids[from + 1].nodeName).toBe('taskList')
+    expect(kids[from + 1].toString()).toContain('Add an index on users.email')
+    expect(kids[from + 1].toString()).toContain('Queries by email are slow.')
+    // a second one from the same task joins the same list, in the same note
+    const r2 = text(await tool(worker, 'create_task', { text: 'Add an index on users.name', found_while: `${NOTE}:graphdesign01` }))
+    expect(/Filed (\S+):/.exec(r2)![1]).toBe(fid)
+    expect(fdoc().length).toBe(kids.length)
+    expect((fdoc().get(from + 1) as Y.XmlElement).length).toBe(2)
     // a step inside a task
     const step = text(await tool(worker, 'create_task', { text: 'Draw the tables', under: `${NOTE}:graphdesign01`, ready: false }))
     expect(step).toContain('inside it, as a step')
