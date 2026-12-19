@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
-    "ios:sync": "vite build && cap sync ios",
+    "ios:sync": "vite build --mode ios && node scripts/no-sourcemaps.mjs && cap sync ios",
     "ios:open": "cap open ios",
     "ios:add-share-extension": "ruby ios/scripts/add-share-extension.rb",
     "ios:add-extensions": "ruby ios/scripts/add-share-extension.rb && ruby ios/scripts/add-widget.rb",
@@ -16,7 +16,8 @@
     "ios:disable-push": "ruby ios/scripts/disable-push.rb",
     "ios:enable-icloud": "ruby ios/scripts/enable-icloud.rb",
     "ios:disable-icloud": "ruby ios/scripts/disable-icloud.rb",
-    "ios:setup": "ruby ios/scripts/add-share-extension.rb && ruby ios/scripts/add-widget.rb && ruby ios/scripts/enable-push.rb --auto && ruby ios/scripts/enable-icloud.rb --auto"
+    "ios:setup": "ruby ios/scripts/add-share-extension.rb && ruby ios/scripts/add-widget.rb && ruby ios/scripts/enable-push.rb --auto && ruby ios/scripts/enable-icloud.rb --auto",
+    "test": "vitest run"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.0",
@@ -61,7 +62,9 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^6.0.0",
+    "jsdom": "^26.1.0",
     "typescript": "~5.9.0",
-    "vite": "^8.0.0"
+    "vite": "^8.0.0",
+    "vitest": "^3.2.7"
   }
 }

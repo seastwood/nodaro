@@ -14,7 +14,7 @@ import { sshProblem, type SshTarget } from './userSsh'
  * A terminal on the server, in the app
  * ====================================
  *
- * Settings › Sync › Terminal opens a shell on the server – to run `claude`,
+ * Settings › Advanced › Workspace opens a shell on the server – to run `claude`,
  * `nodaro-update` or anything else – from any device signed in to it.
  * A shell is the whole machine, so it is guarded more than anything else:
  *
@@ -329,7 +329,7 @@ export class Terminal {
     if (list.some((r) => r.hash === h)) this.saveRemembered(list.filter((r) => r.hash !== h))
   }
 
-  /** Forget a remembered device (Settings › Sync › Terminal): it asks for the password again. */
+  /** Forget a remembered device (Settings › Advanced › Workspace): it asks for the password again. */
   forget(id: string) {
     this.saveRemembered(this.rememberedList().filter((r) => r.id !== id))
   }

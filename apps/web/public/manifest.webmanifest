@@ -28,6 +28,18 @@
   ],
   "shortcuts": [
     {
+      "name": "Today's note",
+      "short_name": "Today",
+      "url": "/#today",
+      "icons": [
+        {
+          "src": "/icon-180.png",
+          "sizes": "180x180",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "New note",
       "short_name": "Note",
       "url": "/#new",

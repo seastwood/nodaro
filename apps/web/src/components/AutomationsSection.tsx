@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { openWorkspace } from '../lib/terminal'
 import { ago, PERMISSIONS, when, type AutomationList } from './workspace/AutomationsPanel'
 
-/** Settings › Sync › Terminal: every automation (Claude run by itself), to switch off or delete at a glance. Made and edited in the workspace. */
+/** Settings › Advanced › Workspace: every automation (Claude run by itself), to switch off or delete at a glance. Made and edited in the workspace. */
 export function AutomationsSection() {
   const [data, setData] = useState<AutomationList | null>(null)
   const [msg, setMsg] = useState<string | null>(null)

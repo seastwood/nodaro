@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpDown, FileText, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
 import { buildTree, effectiveFolderId, folderPaths, foldersNamedIn, type FolderData, type NoteData, type TreeNode } from '@nodaro/core'
 import { localText, searchNotes, type SearchResult } from '../lib/search'
@@ -10,8 +10,10 @@ import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useWorkspace } from '../lib/workspace'
 import { useRecentNotes } from '../lib/recentNotes'
 import { useProgressive } from '../lib/progressive'
-import { AskPanel } from './AskPanel'
 import { Popover } from './Popover'
+
+// "Ask your notes" (and its Markdown) loads when it's first opened
+const AskPanel = lazy(() => import('./AskPanel').then((m) => ({ default: m.AskPanel })))
 
 /**
  * Results are kept for each search text, so opening a result and coming back
@@ -283,7 +285,11 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
             <div className="note-snippet">“{q}” – an answer from your notes, with sources</div>
           </li>
         )}
-        {asked && <AskPanel question={q} where={{ folders: scope, unlocked: access.unlockedIds }} onOpen={onOpen} />}
+        {asked && (
+          <Suspense fallback={null}>
+            <AskPanel question={q} where={{ folders: scope, unlocked: access.unlockedIds }} onOpen={onOpen} />
+          </Suspense>
+        )}
         {results?.slice(0, shown.limit).map((r) => (
           <li key={r.noteId} className={`note-row${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => (addRecentSearch(q), onOpen(r.noteId, findTermFor(r, parsed)))}>
             <div className="note-title">

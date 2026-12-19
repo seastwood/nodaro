@@ -1,0 +1,418 @@
+/* -------------------------------------------------------------- settings
+   A page of its own: categories down the side on a wide screen, a strip of
+   tabs along the top on a phone. (It keeps .dialog for its fields' styles.) */
+.settings-page.dialog {
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
+  width: auto;
+  max-height: none;
+  z-index: 100;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    'head head'
+    'nav pane';
+}
+.settings-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.settings-head h2 {
+  margin: 0;
+}
+.settings-nav {
+  grid-area: nav;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  border-right: 1px solid var(--line);
+  background: var(--paper);
+  overflow-y: auto;
+}
+.settings-tabs,
+.settings-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* Settings search, at the top of the list */
+.settings-page .settings-search {
+  display: flex;
+  /* (a row, not the column every .dialog label is) */
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg, transparent);
+  color: var(--muted);
+}
+.settings-page .settings-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 8px 0;
+  font-size: 14px;
+  color: var(--text);
+  outline: none;
+}
+.settings-search:focus-within {
+  border-color: var(--accent);
+}
+/* "Advanced": the heading over AI agents, Prompts, Workspace, Add-ons and Computers */
+.settings-group {
+  margin: 14px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.settings-results button span {
+  display: flex;
+  flex-direction: column;
+  white-space: normal;
+}
+.settings-results small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.settings-results .hint {
+  padding: 6px 12px;
+}
+/* a search result just opened: its section lights up for a moment */
+.settings-found {
+  animation: settings-found 1.6s ease-out;
+}
+@keyframes settings-found {
+  0%,
+  30% {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 14px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.settings-nav button svg {
+  flex: none;
+  color: var(--muted);
+}
+.settings-nav button:hover:not(.on) {
+  background: var(--fill-soft);
+}
+.settings-nav button.on {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  font-weight: 600;
+}
+.settings-nav button.on svg {
+  color: var(--accent-text);
+}
+.settings-pane {
+  grid-area: pane;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px max(24px, env(safe-area-inset-right)) max(40px, calc(env(safe-area-inset-bottom) + 24px)) 28px;
+}
+/* a readable line length on a big screen */
+.settings-pane > * {
+  max-width: 720px;
+}
+.settings-pane > .hint:first-of-type {
+  margin-top: 2px;
+}
+.settings-title {
+  font-size: 22px;
+  margin: 4px 0 0;
+}
+.settings-pane > section {
+  margin-top: 14px;
+  padding: 2px 18px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+.accent-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.accent-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dialog .accent-swatches label.accent-swatch {
+  margin: 0;
+}
+.accent-swatch {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+}
+.accent-swatch.on,
+.accent-own.on {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.accent-own {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+/* any colour: a rainbow ring around the system colour picker */
+.accent-custom {
+  background: conic-gradient(#f66, #fc4, #6d6, #4cf, #86f, #f6c, #f66);
+  overflow: hidden;
+}
+.dialog .accent-custom input[type='color'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.settings-pane > .setup-problem {
+  margin-top: 14px;
+}
+.settings-pane > .ai-agents h3:first-child,
+.settings-pane > section > .ai-agents > h3:first-of-type {
+  margin-top: 14px;
+}
+@media (max-width: 760px) {
+  .settings-page.dialog {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'head'
+      'nav'
+      'pane';
+  }
+  .settings-head {
+    border-bottom: none;
+    padding-bottom: 2px;
+  }
+  .settings-nav {
+    gap: 0;
+    padding: 6px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    overflow: visible;
+  }
+  .settings-tabs {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  /* on the strip, "Advanced" is a small label before its pills */
+  .settings-group {
+    flex: none;
+    margin: 0 0 0 8px;
+  }
+  /* results: a short list under the search box, not the whole page */
+  .settings-results {
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+  .settings-results button {
+    border: none;
+    border-radius: var(--radius-sm);
+  }
+  .settings-nav button {
+    flex: none;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .settings-nav button.on {
+    border-color: transparent;
+  }
+  .settings-pane {
+    padding: 12px max(16px, env(safe-area-inset-right)) max(32px, calc(env(safe-area-inset-bottom) + 20px)) max(16px, env(safe-area-inset-left));
+  }
+  .settings-pane > section {
+    padding: 2px 14px 12px;
+  }
+}
+
+/* fixing a word the speech-to-text misheard, above a recording's transcript */
+.word-fix {
+  width: min(440px, 100%);
+  font-size: 14px;
+}
+.word-fix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.word-fix-fields {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.word-fix-fields label {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.word-fix input:not([type='checkbox']) {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+}
+.word-fix label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.word-fix-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.word-fix-actions .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.word-fix-actions .primary:disabled {
+  opacity: 0.5;
+}
+
+/* the meeting setup: how many people (a −/+ stepper) */
+.meeting-setup-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.meeting-setup-count .stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.meeting-setup-count .stepper button {
+  width: 40px;
+  height: 34px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text);
+}
+.meeting-setup-count .stepper button:disabled {
+  opacity: 0.35;
+}
+.meeting-setup-count .stepper b {
+  min-width: 72px;
+  text-align: center;
+  color: var(--text);
+  font-size: 15px;
+}
+
+/* Settings › Prompts */
+.prompt-editor {
+  margin: 12px 0 16px;
+}
+.prompt-editor .prompt-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+}
+.prompt-editor .prompt-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.prompt-editor textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.prompt-editor.changed textarea {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+.prompt-editor .row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.meeting-knobs {
+  margin-bottom: 8px;
+}
+

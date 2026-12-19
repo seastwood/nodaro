@@ -41,8 +41,15 @@ self.addEventListener('fetch', (e) => {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), serviceWorker()],
   server: { host: true, port: 5173 },
-  build: { target: 'es2022', sourcemap: true, chunkSizeWarningLimit: 2000 },
-})
+  build: {
+    target: 'es2022',
+    // web: the .map files are written (for reading a stack trace from the server's copy) but the
+    // chunks don't point at them, so browsers never fetch them. The iOS app (`--mode ios`, see
+    // ios:sync) gets none: they'd add megabytes to the app for nothing.
+    sourcemap: mode === 'ios' ? false : 'hidden',
+    chunkSizeWarningLimit: 2000,
+  },
+}))

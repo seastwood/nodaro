@@ -1,7 +1,7 @@
 name: CI
 
 # Every push and pull request: typecheck, unit tests, the web build, an
-# end-to-end run in a real browser, and a build of the iOS app (with its
+# end-to-end run in a real browser, a startup-time check, and a build of the iOS app (with its
 # extensions) for the simulator – so Swift mistakes show up here, not on
 # the Mac.
 
@@ -9,6 +9,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      update_screenshots:
+        description: Update the screenshot baselines (after a deliberate design change) and commit them
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -28,7 +33,7 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Unit tests (core + server)
+      - name: Unit tests (core, server, web app)
         run: npm test
       - name: Build web app and server
         run: npm run build
@@ -38,6 +43,8 @@ jobs:
         run: npm run e2e -- e2e-screenshots
       - name: End-to-end features (chat Edit, suggestions, due times, Due views, Undo, sync status)
         run: npm run e2e:features -- e2e-screenshots
+      - name: Startup time with 1,000 notes (CPU 4× slower; the numbers go in the job summary)
+        run: npm run e2e:startup
       - name: Keep screenshots
         if: always()
         uses: actions/upload-artifact@v5
@@ -45,6 +52,67 @@ jobs:
           name: e2e-screenshots
           path: e2e-screenshots
           if-no-files-found: ignore
+
+  screens:
+    name: Screens (themes × phone and desktop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # the same browser and fonts every time, so pictures compare pixel for pixel;
+    # keep the version in step with @playwright/test in package.json
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: npm ci
+      - name: Build web app and server
+        run: npm run build
+      - name: Screenshots and cut-off check
+        env:
+          HOME: /root
+        run: |
+          # no baselines yet (the first run): make them, and keep them as an artifact
+          if [ "${{ inputs.update_screenshots }}" = "true" ] || [ -z "$(ls e2e/visual/baseline 2>/dev/null)" ]; then
+            npx playwright test --update-snapshots=all
+          else
+            npx playwright test
+          fi
+      - name: New baselines?
+        if: always()
+        id: new
+        run: |
+          mkdir -p e2e/visual/baseline && git add -N e2e/visual/baseline
+          if [ -n "$(git status --porcelain e2e/visual/baseline)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::New screenshot baselines were made (kept as the screenshot-baselines artifact). Run CI by hand with 'Update the screenshot baselines' ticked to commit them."
+          fi
+      - name: Commit the new baselines
+        if: inputs.update_screenshots && steps.new.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add e2e/visual/baseline
+          git commit -m "Update screenshot baselines"
+          git push
+      - name: Keep the new baselines
+        if: always() && steps.new.outputs.changed == 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: screenshot-baselines
+          path: e2e/visual/baseline
+      - name: Keep the differences
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: screenshot-differences
+          path: |
+            test-results/visual
+            test-results/visual-report
 
   ios:
     name: iOS app builds

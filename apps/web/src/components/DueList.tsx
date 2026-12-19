@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as Y from 'yjs'
 import { findTextFor } from '../lib/findText'
@@ -11,7 +11,9 @@ import { addDueItem, completeDue, createNote, daysUntil, formatDue, formatTime, 
 import { showToast } from '../lib/toast'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
-import { SubscribeCalendar } from './CalendarDigestSection'
+
+// the calendar-subscription box shares its code with Settings › Calendar, loaded when shown
+const SubscribeCalendar = lazy(() => import('./CalendarDigestSection').then((m) => ({ default: m.SubscribeCalendar })))
 
 interface Row {
   noteId: string
@@ -320,7 +322,9 @@ function DueWeek({ rows, activeNoteId, onOpen }: { rows: Row[]; activeNoteId: st
         })}
       </div>
       {drag.layer}
-      <SubscribeCalendar />
+      <Suspense fallback={null}>
+        <SubscribeCalendar />
+      </Suspense>
     </li>
   )
 }
@@ -620,7 +624,9 @@ function DueCalendar({ rows, activeNoteId, onOpen }: { rows: Row[]; activeNoteId
           />
         </li>
       </ul>
-      <SubscribeCalendar />
+      <Suspense fallback={null}>
+        <SubscribeCalendar />
+      </Suspense>
       {drag.layer}
     </li>
   )

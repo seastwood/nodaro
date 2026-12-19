@@ -1,0 +1,90 @@
+/* Daily note: the to-dos due on its day, at its top (editor/DailyAgenda.tsx) */
+.daily-agenda {
+  margin: 12px 16px 4px;
+  padding: 8px 12px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--fill-soft);
+  max-width: 640px;
+}
+@media (min-width: 700px) {
+  .daily-agenda {
+    margin: 16px auto 4px;
+  }
+}
+.daily-agenda-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  cursor: pointer;
+}
+.daily-agenda-head .count {
+  font-weight: 500;
+}
+.daily-agenda-overdue {
+  margin-left: auto;
+  color: var(--danger);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.daily-agenda ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.daily-agenda li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.daily-agenda li:hover {
+  background: var(--hover);
+}
+.daily-agenda li input[type='checkbox'] {
+  flex: none;
+  align-self: center;
+  margin: 0;
+}
+.daily-agenda-text {
+  flex: 1 1 12em;
+  min-width: 0;
+  color: var(--text);
+}
+.daily-agenda-meta {
+  font-size: 13px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.daily-agenda li.overdue .daily-agenda-meta {
+  color: var(--danger);
+}
+.daily-agenda-empty {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.daily-agenda-empty kbd {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--fill);
+}

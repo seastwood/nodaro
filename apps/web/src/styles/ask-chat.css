@@ -1,0 +1,761 @@
+/* Ask about this note: a chat window over the note */
+.ask-chat {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-top, 0px);
+  height: var(--app-height, 100dvh);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+@media (min-width: 900px) {
+  /* on a big screen: a panel at the side, the note still in view */
+  .ask-chat {
+    left: auto;
+    width: 440px;
+    border-left: 1px solid var(--line);
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.18);
+  }
+}
+.ask-chat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: calc(env(safe-area-inset-top) + 6px) 8px 6px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+/* keyboard up: the status bar's room only if iOS hasn't already slid the page down by it
+   (in the app it doesn't – the title would sit under the clock) */
+.keyboard-open .ask-chat-head {
+  padding-top: calc(max(0px, env(safe-area-inset-top) - var(--app-top, 0px)) + 6px);
+}
+.ask-chat-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 6px 6px 6px 0;
+  font-size: 16px;
+  flex: none;
+}
+.ask-chat-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+/* phone: the chat slides in over the note from the right (and a finger can pull it) */
+.ask-chat:not(.docked) {
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.18);
+  will-change: transform;
+}
+.ask-chat.slides-in {
+  animation: chat-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes chat-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-chat.slides-in {
+    animation: none;
+  }
+}
+button.ask-chat-title {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button.ask-chat-title:hover:not(:disabled) {
+  background: var(--fill-soft);
+}
+button.ask-chat-title:disabled {
+  cursor: default;
+  opacity: 1;
+}
+/* the chat beside the note (big screens): part of the page, not over it */
+.ask-dock {
+  flex: none;
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.ask-dock .ask-chat.docked {
+  position: static;
+  width: auto;
+  height: auto;
+  flex: 1;
+  min-height: 0;
+  box-shadow: none;
+  border-left: 0;
+  z-index: auto;
+}
+.ask-dock .ask-chat-head {
+  padding-top: 6px;
+}
+.ask-dock-edge {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+.ask-dock-edge:hover,
+.resizing-chat .ask-dock-edge {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.resizing-chat {
+  cursor: col-resize;
+  user-select: none;
+}
+/* the list of every chat */
+.ask-browser-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 8px 12px 0;
+}
+.ask-browser-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  color: var(--muted);
+}
+.ask-browser-sort select {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  padding: 7px 6px;
+}
+.ask-browser-flat {
+  margin-bottom: 14px;
+}
+.ask-chat-row-about {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ask-chat-row-about svg {
+  flex: none;
+}
+.ask-browser-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+.ask-browser-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 8px 0;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.ask-browser-group {
+  margin-bottom: 14px;
+}
+.ask-browser-group .menu-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ask-browser-here {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  color: var(--accent-text);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.ask-chat-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 11px;
+  color: var(--muted);
+}
+.ask-chat-name {
+  max-width: 100%;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask-chat-head .icon.active {
+  color: var(--accent);
+}
+.ask-chat-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 12px 14px 20px;
+}
+.ask-chat-empty {
+  margin: 12vh auto 0;
+  max-width: 340px;
+  text-align: center;
+  color: var(--muted);
+}
+.ask-chat-empty p {
+  margin: 10px 0 0;
+}
+.ask-chat-turn {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 18px;
+}
+.ask-chat-q {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 9px 13px;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--accent);
+  color: var(--on-accent);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-chat-time {
+  display: block;
+  font-size: 11px;
+  opacity: 0.65;
+  text-align: right;
+  margin-top: 2px;
+}
+.ask-chat-a.ask-panel {
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 8px 0 0;
+  border-radius: 4px 18px 18px 18px;
+}
+.ask-chat-list .menu-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ask-chat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 11px 6px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.ask-chat-row:hover,
+.ask-chat-row.active {
+  background: var(--fill-soft);
+}
+.ask-chat-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ask-chat-row-q {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask-chat-row-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ask-chat-none {
+  text-align: center;
+  margin-top: 20vh;
+}
+.ask-chat-input {
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px);
+}
+.keyboard-open .ask-chat-input {
+  padding-bottom: 8px;
+}
+.ask-chat-input .error-text {
+  margin: 0 4px 6px;
+}
+.ask-chat-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: 5px 5px 5px 14px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.ask-chat-input textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text);
+  /* 16px: iOS doesn't zoom in on it */
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.35;
+  padding: 6px 0;
+  max-height: 140px;
+}
+.ask-chat-input button {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+}
+.ask-chat-input button:disabled {
+  background: rgba(127, 127, 127, 0.2);
+  color: var(--muted);
+}
+/* the chat put aside while a source is read */
+.ask-chat-pill {
+  position: fixed;
+  left: 50%;
+  /* from the bottom of the visible area – above the keyboard when it's open */
+  --pill-gap: calc(env(safe-area-inset-bottom) + 70px);
+  top: calc(var(--app-top, 0px) + var(--app-height, 100dvh) - var(--pill-gap));
+  transform: translate(-50%, -100%);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 6px;
+  border-radius: 22px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-md);
+}
+.ask-chat-pill button {
+  color: inherit;
+}
+.ask-chat-pill-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+.ask-go-chat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+/* under an answer: what it read to answer */
+.ask-read {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ask-read summary {
+  cursor: pointer;
+}
+.ask-read ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+/* Ask: the notes it also reads (a manual this note refers to) */
+.ask-refs {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13px;
+}
+.ask-refs-label,
+.ask-refs-none {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+}
+.ask-refs-none {
+  padding: 10px;
+}
+/* folded up in the chat: "References · 2" */
+.ask-refs-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 0;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: left;
+}
+.ask-refs-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+}
+.ask-refs-todo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--accent-text);
+  font-size: 12px;
+}
+.ask-refs > .ask-refs-panel {
+  max-height: 55vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 6px;
+}
+.ask-refs-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ask-refs-panel .ask-refs-add {
+  align-self: flex-start;
+}
+.ask-refs-ref {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.ask-refs-ref:last-child {
+  border-bottom: 0;
+}
+.ask-refs-ref-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px;
+  text-align: left;
+  font-size: 15px;
+  border-radius: 0;
+}
+.ask-refs-ref-open .ask-refs-option-text {
+  white-space: nowrap;
+  display: block;
+}
+.ask-refs-ref-open svg {
+  flex: none;
+  color: var(--accent);
+}
+.ask-refs-ref .icon {
+  flex: none;
+  margin-right: 4px;
+}
+.ask-refs-suggest .ask-refs-where {
+  overflow-wrap: anywhere;
+}
+/* the References window */
+.refs-dialog h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.refs-dialog h2 svg {
+  flex: none;
+  align-self: center;
+}
+.refs-dialog-note {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.refs-dialog-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+/* in the note list: how many references a note has */
+.ref-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  vertical-align: 1px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ask-refs-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+}
+.ask-refs-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ask-refs-pick input {
+  font: inherit;
+  font-size: 16px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--text);
+}
+.ask-refs-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+}
+.ask-refs-crumbs .icon {
+  width: 28px;
+  height: 28px;
+}
+.ask-refs-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+}
+.ask-refs-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(46vh, 380px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.ask-refs-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+  padding: 10px 10px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.ask-refs-option:last-child {
+  border-bottom: 0;
+}
+.ask-refs-option:hover {
+  background: var(--fill-soft);
+}
+.ask-refs-option.chosen {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ask-refs-option.folder svg:first-child {
+  color: var(--accent);
+}
+.ask-refs-option-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ask-refs-where {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ask-refs-check {
+  flex: none;
+  color: var(--accent);
+}
+/* what the note refers to: notes to add, documents to import */
+.ask-refs-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: 6px;
+}
+.ask-refs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ask-refs-suggest {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.ask-refs-suggest.missing {
+  background: var(--hover);
+}
+.ask-refs-suggest .text {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: 13px;
+}
+.ask-refs-all {
+  align-self: flex-start;
+  font-size: 13px;
+}
+.ask-refs-rules {
+  padding: 2px 2px 0;
+}
+/* references: ignoring what isn't needed */
+.ask-refs-ignore {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+.ask-refs-rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 2px 0 0 4px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 12px;
+}
+.ask-refs-ignored {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ask-refs-ignored-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ask-refs-suggest.ignored {
+  background: transparent;
+  border: 1px dashed var(--line);
+}
+.ask-refs-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: 13px;
+}
+.ask-refs-ref .ask-refs-view {
+  padding: 0 6px;
+}
+.ask-refs-rule button {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+}
+.ask-refs-rule button:first-child {
+  color: var(--accent-text);
+}
+/* after following a link in a note: back to where the link was – the same pill as "Back to chat" */
+.editor-col {
+  position: relative;
+}
+.link-back {
+  position: fixed;
+  left: 50%;
+  --pill-gap: calc(env(safe-area-inset-bottom) + 70px);
+  top: calc(var(--app-top, 0px) + var(--app-height, 100dvh) - var(--pill-gap));
+  transform: translate(-50%, -100%);
+  z-index: 89;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100vw - 32px);
+  padding: 4px 4px 4px 6px;
+  border-radius: 22px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-md);
+}
+/* the keyboard is open: just above it (it covers the home-indicator area) */
+.keyboard-open .ask-chat-pill,
+.keyboard-open .link-back {
+  --pill-gap: 14px;
+}
+.keyboard-open .link-back.above-chat {
+  --pill-gap: 66px;
+}
+/* "Back to chat" is showing too: just above it */
+.link-back.above-chat {
+  --pill-gap: calc(env(safe-area-inset-bottom) + 122px);
+}
+.link-back button {
+  color: inherit;
+}
+.link-back-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+.link-back-to {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the keyboard's hide button sits at the right just above it: leave it room */
+.keyboard-open .link-back,
+.keyboard-open .ask-chat-pill {
+  max-width: calc(100vw - 170px);
+}

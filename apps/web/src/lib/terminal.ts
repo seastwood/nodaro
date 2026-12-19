@@ -1,4 +1,4 @@
-import { Store } from './store'
+import { setFeature } from './features'
 
 /** Open the terminal on the server from anywhere (Settings, the command list): App.tsx listens. */
 export const openTerminal = () => window.dispatchEvent(new Event('nodaro:terminal'))
@@ -34,22 +34,21 @@ export function takeWatch(): WatchRequest | null {
   return w
 }
 
-const HIDE = 'nodaro.hideWorkspace'
-const read = () => {
-  try {
-    return localStorage.getItem(HIDE) === '1'
-  } catch {
-    return false
-  }
+let pendingComputers = false
+/** Open the workspace on its Computers page (Settings › Advanced › Computers). */
+export function openComputers() {
+  pendingComputers = true
+  openWorkspace()
+  window.dispatchEvent(new Event('nodaro:computers'))
 }
-/** Workspace in the sidebar: shown unless hidden (from its setup checklist; Settings › Sync › Terminal shows it again). */
-export const workspaceHidden = new Store<{ hidden: boolean }>({ hidden: read() })
+/** Workspace.tsx: whether Computers was asked for, once. */
+export function takeComputers(): boolean {
+  const c = pendingComputers
+  pendingComputers = false
+  return c
+}
+
+/** Workspace off (its setup checklist's "Hide", or Settings › General › Features): a feature switch now (lib/features). */
 export function hideWorkspace(hidden: boolean) {
-  try {
-    if (hidden) localStorage.setItem(HIDE, '1')
-    else localStorage.removeItem(HIDE)
-  } catch {
-    /* private mode: for now only */
-  }
-  workspaceHidden.set({ hidden })
+  setFeature('workspace', !hidden)
 }

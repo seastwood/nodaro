@@ -1,0 +1,292 @@
+/* ── Phones: the bar along the bottom (PhoneNav) ──────────────────────────────────────────────
+   A frosted capsule floating just above the home indicator, like the tab bars of iOS apps.
+   Scrolling down (or a swipe down on it) shrinks it to one round button; the pills that used to
+   float on their own ("Back to chat", "Back to …", a recording) sit just above it, or beside the
+   round button when it's shrunk. */
+:root:has(.phone-nav) {
+  /* from the bottom edge: clear of the home indicator, never flush with the screen's edge */
+  --nav-b: max(10px, calc(env(safe-area-inset-bottom) - 8px));
+  --nav-h: 62px;
+  --nav-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.phone-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  /* over the screens, under the chat (90), dialogs (100) and the workspace (190) */
+  z-index: 85;
+}
+/* Liquid glass: see-through tinted glass that bends and brightens what's behind it, with a bright
+   rim along the top edge, a soft glow along the bottom and a sheen across it (::before) */
+.phone-nav-bar,
+.phone-nav-mini {
+  position: absolute;
+  bottom: var(--nav-b);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #fff 10%, transparent), transparent 55%),
+    color-mix(in srgb, var(--paper) 52%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(210%) brightness(1.06);
+  backdrop-filter: blur(16px) saturate(210%) brightness(1.06);
+  border: 0.5px solid color-mix(in srgb, #fff 26%, transparent);
+  box-shadow:
+    inset 0 1px 0.5px color-mix(in srgb, #fff 55%, transparent),
+    inset 0 -1px 1px color-mix(in srgb, #fff 14%, transparent),
+    inset 0 0 18px color-mix(in srgb, #fff 6%, transparent),
+    0 12px 32px rgba(0, 0, 0, 0.2),
+    0 2px 6px rgba(0, 0, 0, 0.1);
+  transition:
+    transform 0.34s var(--nav-ease),
+    opacity 0.22s ease;
+}
+.phone-nav-bar {
+  left: max(12px, calc(env(safe-area-inset-left) + 8px));
+  right: max(12px, calc(env(safe-area-inset-right) + 8px));
+  max-width: 460px;
+  margin: 0 auto;
+  height: var(--nav-h);
+  border-radius: var(--radius-pill);
+  padding: 5px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  /* it shrinks into the round button at the left */
+  transform-origin: 26px 50%;
+  touch-action: none;
+}
+.phone-nav-bar::before,
+.phone-nav-mini::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 18% -20%, color-mix(in srgb, #fff 22%, transparent), transparent 55%),
+    radial-gradient(90% 70% at 90% 130%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%);
+  mix-blend-mode: screen;
+}
+.phone-nav-mini > *,
+.phone-nav-tab {
+  position: relative;
+}
+.phone-nav-tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.15s ease;
+}
+.phone-nav-tab:active {
+  transform: scale(0.93);
+}
+.phone-nav-tab.on {
+  color: var(--accent-text);
+  /* the chosen tab: a lens of glass within the glass */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #fff 14%, transparent), color-mix(in srgb, #fff 3%, transparent)),
+    color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow:
+    inset 0 1px 0.5px color-mix(in srgb, #fff 40%, transparent),
+    inset 0 -0.5px 0.5px color-mix(in srgb, #fff 12%, transparent),
+    0 1px 4px rgba(0, 0, 0, 0.12);
+}
+/* Nodaro Dark: the tabs in the icon's gold, the one you're on brightest */
+:root[data-palette='nodaro'] .phone-nav-tab:not(.on) {
+  color: color-mix(in srgb, var(--accent) 62%, var(--muted));
+}
+/* no blur (Reduce Transparency, old browsers): solid enough to read */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .phone-nav-bar,
+  .phone-nav-mini {
+    background: var(--paper);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .phone-nav-bar,
+  .phone-nav-mini {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.phone-nav-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-nav-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.phone-nav-badge {
+  position: absolute;
+  top: -4px;
+  left: calc(100% - 8px);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: var(--on-strong);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+.phone-nav-dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--paper);
+  animation: phone-nav-pulse 1.6s ease-in-out infinite;
+}
+@keyframes phone-nav-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+/* shrunk: one round button with the place you're in */
+.phone-nav-mini {
+  left: max(14px, calc(env(safe-area-inset-left) + 10px));
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--accent-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  opacity: 0;
+  transform: scale(0.5);
+  pointer-events: none;
+}
+.phone-nav.min .phone-nav-bar {
+  opacity: 0;
+  transform: scale(0.3, 0.75);
+  pointer-events: none;
+}
+.phone-nav.min .phone-nav-mini {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.phone-nav.min .phone-nav-mini:active {
+  transform: scale(0.92);
+}
+/* the keyboard is up, or a drawing's tools are there: out of the way */
+.phone-nav.away .phone-nav-bar,
+.phone-nav.away .phone-nav-mini {
+  opacity: 0;
+  transform: translateY(calc(100% + 40px));
+  pointer-events: none;
+}
+:root:has(.ink-toolbar) .phone-nav {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-nav-bar,
+  .phone-nav-mini,
+  .phone-nav-tab {
+    transition: opacity 0.15s ease;
+  }
+}
+
+/* lists end clear of the bar */
+.app.narrow .folders,
+.app.narrow .notes:not(.sidebar-results .notes) {
+  padding-bottom: calc(var(--nav-b, 0px) + var(--nav-h, 0px) + 32px);
+}
+
+/* the pills: just above the bar… */
+body:has(.phone-nav:not(.away)) :is(.ask-chat-pill, .link-back) {
+  --pill-gap: calc(var(--nav-b) + var(--nav-h) + 10px);
+}
+body:has(.phone-nav:not(.away)) .link-back.above-chat {
+  --pill-gap: calc(var(--nav-b) + var(--nav-h) + 62px);
+}
+body:has(.phone-nav:not(.away)) .recording-pill {
+  bottom: calc(var(--nav-b) + var(--nav-h) + 10px);
+}
+body:has(.phone-nav:not(.away)) .toast {
+  bottom: calc(var(--nav-b) + var(--nav-h) + 12px);
+}
+/* …or, with it shrunk, beside the round button */
+body:has(.phone-nav.min:not(.away)) :is(.ask-chat-pill, .link-back, .recording-pill) {
+  left: calc(50% + 33px);
+  max-width: calc(100vw - 104px);
+}
+body:has(.phone-nav.min:not(.away)) :is(.ask-chat-pill, .link-back) {
+  --pill-gap: calc(var(--nav-b) + 4px);
+}
+body:has(.phone-nav.min:not(.away)) .link-back.above-chat {
+  --pill-gap: calc(var(--nav-b) + 56px);
+}
+body:has(.phone-nav.min:not(.away)) .recording-pill {
+  bottom: calc(var(--nav-b) + 4px);
+}
+body:has(.phone-nav.min:not(.away)) .toast {
+  bottom: calc(var(--nav-b) + 64px);
+}
+
+/* Wider screens: every column's top bar (folders, notes list, note toolbar, docked chat, workspace
+   docked beside the notes) is the same height with equal padding above and below, so their buttons
+   share one centre line. They used to differ (56/48/59px tall, buttons centred at 31/29/31px).
+   The bars with a line under them draw it as an inset shadow, so the line doesn't push their
+   content up by half a pixel against the bars without one. */
+@media (min-width: 700px) {
+  :root {
+    --col-head-h: 58px;
+  }
+  .sidebar-head,
+  .list-head,
+  .editor-toolbar,
+  .ask-dock .ask-chat-head,
+  .ws-overlay.ws-docked:is(.ws-at-left, .ws-at-right) > .ws-top {
+    box-sizing: border-box;
+    height: var(--col-head-h);
+    min-height: var(--col-head-h);
+    padding-top: 10px;
+    padding-bottom: 10px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .editor-toolbar,
+  .ask-dock .ask-chat-head,
+  .ws-overlay.ws-docked:is(.ws-at-left, .ws-at-right) > .ws-top {
+    border-bottom: 0;
+  }
+  .editor-toolbar,
+  .ask-dock .ask-chat-head {
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
+  .ws-overlay.ws-docked:is(.ws-at-left, .ws-at-right) > .ws-top {
+    box-shadow: inset 0 -1px 0 var(--ws-line);
+  }
+}
+

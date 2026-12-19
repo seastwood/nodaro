@@ -1,0 +1,238 @@
+/* follow-up questions under an answer */
+.ask-followup {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.ask-followup .ask-q {
+  font-size: 14px;
+}
+.ask-followup-box {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.ask-followup-box textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  padding: 6px 0;
+  field-sizing: content;
+  max-height: 120px;
+}
+.ask-followup-box button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-xl);
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+}
+.ask-followup-box button:disabled {
+  background: rgba(127, 127, 127, 0.2);
+  color: var(--muted);
+}
+.ask-followup-box .error-text {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* search results: where a note is, and the words that matched */
+.note-path {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.note-path svg {
+  flex: none;
+}
+.note-path.named {
+  color: var(--accent-text);
+}
+.note-snippet mark {
+  /* coloured text, not a background: a preview cut off with "…" mid-word
+     would otherwise highlight the "…" too */
+  background: none;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* where a search matched (handwriting, picture, recording, file) */
+.note-where {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.where-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--accent-text);
+  transform: translateY(1px);
+}
+
+/* saved & recent searches under the empty search box */
+.search-suggestions {
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+.search-suggestions .section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.search-suggestions .section-label .text {
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 15px;
+}
+.suggestion:hover {
+  background: var(--hover);
+}
+.suggestion-icon {
+  flex: none;
+  color: var(--accent-text);
+}
+.suggestion-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-tips {
+  margin: 8px 4px 2px;
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--muted);
+}
+.search-tips code {
+  font-size: 11px;
+  padding: 1px 5px;
+  margin-right: 2px;
+  border-radius: 5px;
+  background: var(--fill);
+  white-space: nowrap;
+}
+
+.related-notes h4 {
+  margin-top: 4px;
+}
+
+/* Tasks */
+.due-group-label.tasks-note {
+  cursor: pointer;
+}
+.due-row.done .note-title {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.note-snippet.overdue {
+  color: var(--danger);
+}
+.feed-url {
+  width: 100%;
+  font-size: 13px;
+}
+
+/* Settings › Backups › Offsite copy */
+.offsite {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.offsite h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.offsite .row label {
+  flex: 1;
+  min-width: 0;
+}
+.offsite .hint svg,
+.offsite .error-text svg {
+  vertical-align: -2px;
+}
+
+/* a held checkbox: let go to copy the item */
+.tasks-note.current {
+  /* the open note's group: marked by its heading, not every row filled in */
+  color: var(--accent-text);
+}
+.item-copy {
+  position: fixed;
+  z-index: 30;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  opacity: 0.85;
+}
+.item-copy:active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 20%, var(--paper));
+}
+.item-copy.open {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 20%, var(--paper));
+}
+.item-copy.copied {
+  opacity: 1;
+  color: var(--on-strong);
+  background: var(--success);
+  border-color: var(--success);
+}
+.copy-armed {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.search-scope {
+  align-items: center;
+  padding: 0 14px 8px;
+  font-size: 13px;
+}
+.search-scope .text {
+  font-size: 13px;
+  padding: 2px 4px;
+}
+

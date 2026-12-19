@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { FolderCode, SquareTerminal } from 'lucide-react'
 import { api } from '../lib/api'
-import { hideWorkspace, openTerminal, openWorkspace, workspaceHidden } from '../lib/terminal'
-import { useStore } from '../lib/store'
+import { hideWorkspace, openTerminal, openWorkspace } from '../lib/terminal'
+import { useFeature } from '../lib/features'
 import { AutomationsSection } from './AutomationsSection'
 
 interface Status {
@@ -18,11 +18,11 @@ interface Status {
 const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
 const minutes = (a: number, b: number) => Math.max(1, Math.round((b - a) / 60_000))
 
-/** Settings › Sync › Terminal: whether the server has one, open it, and every session so far. */
+/** Settings › Advanced › Workspace: whether the server has one, open it, and every session so far. */
 export function TerminalSection() {
   const [s, setS] = useState<Status | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
-  const hidden = useStore(workspaceHidden, (w) => w.hidden)
+  const hidden = !useFeature('workspace')
   useEffect(() => {
     api<Status>('GET', '/api/terminal').then(setS, (e: Error) => setFailed(e.message))
   }, [])
@@ -49,7 +49,7 @@ export function TerminalSection() {
           <p className="hint">
             A shell on your server as <strong>{s.user}</strong>. It asks for its own password each time, and every session is listed below. Your devices are told when one opens.
           </p>
-          {!s.secure && <p className="status warn-text">It opens only over HTTPS: change the server address above to https://.</p>}
+          {!s.secure && <p className="status warn-text">It opens only over HTTPS: change the server address under Sync &amp; devices to https://.</p>}
           {s.lockedUntil && <p className="status warn-text">Locked after too many wrong passwords, until {new Date(s.lockedUntil).toLocaleTimeString()}.</p>}
           <div className="row">
             <button className="primary" onClick={openTerminal} disabled={!s.secure}>
@@ -81,9 +81,9 @@ export function TerminalSection() {
       {s.ready && <AutomationsSection />}
       {hidden && (
         <p className="hint">
-          Workspace is hidden from the sidebar.{' '}
+          The workspace is turned off (Settings › General › Features).{' '}
           <button className="text" onClick={() => hideWorkspace(false)}>
-            Show it again
+            Turn it on
           </button>
         </p>
       )}

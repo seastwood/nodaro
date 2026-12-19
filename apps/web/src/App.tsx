@@ -6,13 +6,14 @@ import { Sidebar, type View } from './components/Sidebar'
 import { NoteList } from './components/NoteList'
 import { setJobNavigator, useRunningAutomations } from './lib/jobs'
 import { PhoneNav, type PhoneTab } from './components/PhoneNav'
-import { watchAutomation, workspaceHidden } from './lib/terminal'
-import { SETTINGS_TABS, type SettingsTab } from './components/settingsTabs'
+import { watchAutomation } from './lib/terminal'
+import { isFeatureOn, setFeature, useFeature } from './lib/features'
+import { showActionToast } from './lib/toast'
+import { SETTINGS_ENTRIES, SETTINGS_TABS, type SettingsTab } from './components/settingsTabs'
 import type { MoveTarget } from './components/MoveDialog'
-import { NoteEditor } from './editor/Editor'
 import { useNoteDoc, useWorkspace, workspaceDoc } from './lib/workspace'
-import { accentVars, isSyncConfigured, settings, useSettings } from './lib/settings'
-import { usePencilInteractions } from './drawing/PencilPalette'
+import { isSyncConfigured, settings } from './lib/settings'
+import { usePencilInteractions } from './drawing/pencilInteractions'
 import { safeLocalGet, safeLocalSet, useStore } from './lib/store'
 import { ALL_NOTES, DOCK_MEDIA, askChat, browseChats, hideAskChat, openAskChat, openChatRef, stopBrowsing, toggleAskChat } from './lib/askChat'
 import { startReminders } from './lib/reminders'
@@ -21,11 +22,12 @@ import { resumeRecording } from './lib/recorder'
 import { RecordingPill } from './components/RecordingPill'
 import { LockedScreen } from './components/LockedScreen'
 import type { ImportTab, PhotoKind } from './components/WebImportDialog'
-import { AskChatHost } from './components/AskChat'
+import { AskChatHost } from './components/AskChatHost'
 import { ReferencesHost } from './components/References'
 import { useFolderAccess } from './lib/folderLock'
 import { startShareInbox } from './lib/shareInbox'
 import { Toaster } from './components/Toaster'
+import { UpdateBanner } from './components/UpdateBanner'
 import { HideKeyboardButton } from './components/HideKeyboardButton'
 import { Panel } from './components/Panel'
 import { refreshAiApps } from './lib/aiApps'
@@ -36,21 +38,53 @@ import { useWsLayout, wsLayout, wasWorkspaceShown, rememberWorkspaceShown, setWs
 import { DEFAULT_LAYOUT, columnLayout, columnOf, hasStacks, isStacked, moveColumns, stackPanel, useColumnLayout, type PanelId } from './lib/columns'
 import { ImageViewerHost } from './components/ImageViewer'
 import { CommandPalette } from './components/CommandPalette'
-import { shouldShowTour } from './components/Tour'
+import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
-import { registerCommands } from './lib/commands'
-import { createFolder, createNote, listNotes, updateNote } from '@nodaro/core'
+import { registerCommands, type Command } from './lib/commands'
+import { createFolder, createNote, listNotes } from '@nodaro/core'
 import { pinNotes, trashNotes } from './lib/noteActions'
 import { newNoteFromTemplate } from './lib/templates'
+import { openToday } from './lib/daily'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { sync } from './lib/sync'
 import { useMedia } from './lib/media'
+import { type Column, useSideSwipe, type Pane, usePaneSwipe } from './appSwipe'
+import { useTheme } from './useTheme'
 import { startMeeting } from './lib/meeting'
 
 // opened now and then: loaded the first time they are (a smaller app to start)
+/**
+ * The note editor (tiptap and ProseMirror, the app's biggest part) isn't needed to show the folders
+ * and the note list, so it loads beside them: at once when a note is open at start, otherwise as
+ * soon as the app is idle, so opening a note doesn't wait for it.
+ *
+ * Not React.lazy: a render that resumes after a lazy component loads is time-sliced, and tiptap's
+ * useEditor destroys its editor if the render isn't committed within 1 ms ("The editor view is not
+ * available"). Rendered from state once the module is here, the editor mounts in one go as before.
+ */
+type EditorModule = typeof import('./editor/Editor')
+let editorModule: EditorModule | null = null
+let editorLoading: Promise<EditorModule> | null = null
+const loadEditor = () =>
+  (editorLoading ??= import('./editor/Editor').then((m) => (editorModule = m)).catch((err) => {
+    editorLoading = null
+    throw err
+  }))
+function useEditorModule(wanted: boolean): EditorModule | null {
+  const [mod, setMod] = useState(editorModule)
+  useEffect(() => {
+    if (mod || !wanted) return
+    let live = true
+    loadEditor().then((m) => live && setMod(() => m), (err) => console.error('Nodaro: could not load the editor', err))
+    return () => {
+      live = false
+    }
+  }, [mod, wanted])
+  return mod
+}
 const SettingsDialog = lazy(() => import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })))
 const Workspace = lazy(() => import('./components/workspace/Workspace').then((m) => ({ default: m.Workspace })))
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))
@@ -58,285 +92,7 @@ const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ d
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
 const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.Tour })))
-
-function useTheme() {
-  const theme = useSettings((s) => s.theme)
-  const darkTheme = useSettings((s) => s.darkTheme)
-  const accentColor = useSettings((s) => s.accentColor)
-  const checklistStyle = useSettings((s) => s.checklistStyle)
-  useEffect(() => {
-    document.documentElement.classList.toggle('checklist-bubbles', checklistStyle !== 'plain')
-  }, [checklistStyle])
-  const systemDark = useMedia('(prefers-color-scheme: dark)')
-  useEffect(() => {
-    const mode = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
-    document.documentElement.dataset.theme = mode
-    // which dark theme (data-theme stays "dark" for both, so everything dark-aware keeps working)
-    if (mode === 'dark' && darkTheme === 'nodaro') document.documentElement.dataset.palette = 'nodaro'
-    else delete document.documentElement.dataset.palette
-    // a colour of your own: inline, so it wins over every theme
-    const root = document.documentElement
-    for (const k of Object.keys(accentVars('#000', false))) root.style.removeProperty(k)
-    if (accentColor && /^#[0-9a-f]{6}$/i.test(accentColor)) {
-      for (const [k, v] of Object.entries(accentVars(accentColor, mode === 'dark'))) root.style.setProperty(k, v)
-      root.dataset.accent = 'custom'
-    } else delete root.dataset.accent
-    // Safari (and the home-screen app) colour the status bar and toolbar areas with
-    // the theme colour: follow the app's appearance, not just the phone's
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
-    if (!bg) return
-    const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')]
-    metas.slice(1).forEach((m) => m.remove())
-    const meta = metas[0] ?? document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }))
-    meta.removeAttribute('media')
-    meta.content = bg
-  }, [theme, systemDark, darkTheme, accentColor])
-}
-
-/**
- * iPad (and touch computers): the folders and notes columns follow the finger. Swipe right from the
- * left edge, or on a column, and the next column slides in as you drag – the note making room; swipe
- * left on a column and it slides away. Let go far enough along (or with a flick) and it goes there,
- * else it slides back. What can't follow (the folders over the note, on a narrower screen; the link
- * trail) happens on the flick, as before. Pencil and mouse are ignored, and so are vertical moves.
- */
-type Column = 'folders' | 'list'
-function useSideSwipe(
-  enabled: boolean,
-  api: {
-    /** the column a swipe right brings in (null: one that can't follow the finger – `open` does it) */
-    willOpen: () => Column | null
-    /** the column a swipe left puts away (null: as above, with `close`) */
-    willClose: () => Column | null
-    open: () => void
-    close: () => void
-    /** a note reached by a link: back along the links (no sliding), if there is one */
-    linkBack: () => boolean
-    /** the finger is moving this column (opening: it's on screen, starting fully to the left) */
-    begin: (c: Column, opening: boolean) => void
-    /** done: shown or not; `undo` puts the columns back as they were before an opening that went back */
-    end: (undo: boolean) => void
-  },
-) {
-  const ref = useRef({ enabled, api })
-  ref.current = { enabled, api }
-  useEffect(() => {
-    const EDGE = 28
-    type Drag = { x0: number; y0: number; fromEdge: boolean; onPanel: boolean; t0: number; locked: null | { opening: boolean; col: Column | null }; last: { x: number; t: number }[] }
-    let d: Drag | null = null
-    const CLS: Record<Column, string> = { folders: '.panel-sidebar', list: '.panel-list' }
-    const el = (c: Column) => document.querySelector<HTMLElement>(CLS[c])
-    const width = (c: Column) => el(c)?.getBoundingClientRect().width || 300
-    const put = (c: Column, margin: number, animate: boolean) => {
-      const e = el(c)
-      if (!e) return
-      e.style.transition = animate ? 'margin-left 200ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none'
-      e.style.marginLeft = `${margin}px`
-    }
-    const clear = (c: Column) => {
-      const e = el(c)
-      if (e) e.style.transition = e.style.marginLeft = ''
-    }
-    const down = (e: TouchEvent) => {
-      d = null
-      const t = e.touches[0]
-      if (!ref.current.enabled || e.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
-      const target = e.target as Element
-      // the picture viewer and the chat have their own gestures
-      if (target.closest?.('.image-viewer, .ask-chat, .ask-dock, .dialog, .menu, .cook-mode, .ws-overlay:not(.ws-docked)') || document.querySelector('.ask-chat:not(.docked)')) return
-      const fromEdge = t.clientX <= EDGE
-      const onPanel = Boolean(target.closest?.('.sidebar, .list-col')) && !target.closest?.('input, textarea, [contenteditable="true"]')
-      if (!fromEdge && !onPanel) return
-      d = { x0: t.clientX, y0: t.clientY, fromEdge, onPanel, t0: Date.now(), locked: null, last: [] }
-    }
-    const move = (e: TouchEvent) => {
-      const t = e.touches[0]
-      if (!d || !t) return
-      const dx = t.clientX - d.x0
-      const dy = t.clientY - d.y0
-      if (!d.locked) {
-        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
-        if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return
-        const opening = dx > 0
-        if (!opening && !d.onPanel) return void (d = null)
-        if (opening && d.fromEdge && ref.current.api.linkBack()) return void (d = null)
-        const col = opening ? ref.current.api.willOpen() : ref.current.api.willClose()
-        d.locked = { opening, col }
-        if (col) {
-          ref.current.api.begin(col, opening)
-          if (opening) ref.current.api.open()
-        }
-      }
-      if (e.cancelable) e.preventDefault()
-      const { opening, col } = d.locked
-      if (!col) return
-      d.last = [...d.last.slice(-4), { x: t.clientX, t: performance.now() }]
-      const w = width(col)
-      put(col, opening ? Math.min(0, Math.max(-w, -w + dx)) : Math.min(0, Math.max(-w, dx)), false)
-    }
-    const up = (e: TouchEvent) => {
-      const drag = d
-      d = null
-      if (!drag?.locked) return
-      const t = e.changedTouches[0]
-      const dx = (t?.clientX ?? drag.x0) - drag.x0
-      const { opening, col } = drag.locked
-      if (!col) {
-        // what can't follow the finger: on a flick, as before
-        if (Date.now() - drag.t0 < 800 && Math.abs(dx) > 60) (opening ? ref.current.api.open : ref.current.api.close)()
-        return
-      }
-      const a = drag.last[0]
-      const b = drag.last[drag.last.length - 1]
-      const v = a && b && b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0
-      const w = width(col)
-      const go = opening ? dx > w * 0.35 || v > 0.45 : -dx > w * 0.35 || v < -0.45
-      if (opening) {
-        put(col, go ? 0 : -w, true)
-        setTimeout(() => {
-          ref.current.api.end(!go)
-          // (let go too soon: it's leaving – kept out of sight until it's gone)
-          if (go) clear(col)
-        }, 210)
-      } else {
-        put(col, go ? -w : 0, true)
-        setTimeout(() => {
-          if (go) ref.current.api.close()
-          ref.current.api.end(false)
-          if (!go) clear(col)
-        }, 210)
-      }
-    }
-    window.addEventListener('touchstart', down, { passive: true, capture: true })
-    window.addEventListener('touchmove', move, { passive: false, capture: true })
-    window.addEventListener('touchend', up, { passive: true, capture: true })
-    window.addEventListener('touchcancel', up, { passive: true, capture: true })
-    return () => {
-      window.removeEventListener('touchstart', down, { capture: true })
-      window.removeEventListener('touchmove', move, { capture: true })
-      window.removeEventListener('touchend', up, { capture: true })
-      window.removeEventListener('touchcancel', up, { capture: true })
-    }
-  }, [])
-}
-
-type Pane = 'folders' | 'list' | 'note'
-const PANE_CLASS: Record<Pane, string> = { folders: '.panel-sidebar', list: '.panel-list', note: '.panel-editor' }
-
-/**
- * Phones: the screens – folders › notes › note (› chat, AskChat.tsx) – move with the finger, like
- * iOS: swipe right (from the left edge, or anywhere on the folders or notes) and the screen slides
- * away to show the one before underneath; swipe left (from the right edge, or anywhere on the
- * folders or notes) and the next slides in over it. Let go far enough along (or with a flick) and
- * it goes there; else it slides back. On a note reached through links, the left edge goes back
- * along the links first.
- */
-function usePaneSwipe(
-  enabled: boolean,
-  api: {
-    current: () => Pane
-    prev: () => Pane | null
-    next: () => Pane | null
-    /** a note reached by a link: back to that note (no sliding), if there is one */
-    linkBack: () => boolean
-    begin: (p: Pane) => void
-    finish: (p: Pane | null) => void
-  },
-) {
-  const ref = useRef({ enabled, api })
-  ref.current = { enabled, api }
-  useEffect(() => {
-    const EDGE = 24
-    type Drag = { x0: number; y0: number; edge: 'left' | 'right' | null; onPanel: boolean; locked: null | { dir: 'back' | 'fwd'; to: Pane | 'link' }; last: { x: number; t: number }[] }
-    let d: Drag | null = null
-    const W = () => innerWidth
-    const els = (to: Pane) => [document.querySelector<HTMLElement>(PANE_CLASS[ref.current.api.current()]), document.querySelector<HTMLElement>(PANE_CLASS[to])] as const
-    const paint = (dir: 'back' | 'fwd', to: Pane, p: number, animate: boolean) => {
-      const [cur, other] = els(to)
-      const tr = animate ? 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms' : 'none'
-      for (const e of [cur, other]) if (e) e.style.transition = tr
-      if (dir === 'back') {
-        if (cur) Object.assign(cur.style, { transform: `translateX(${p * W()}px)`, zIndex: '3', boxShadow: '-8px 0 24px rgba(0,0,0,0.12)' })
-        if (other) Object.assign(other.style, { transform: `translateX(${-28 * (1 - p)}%)`, opacity: String(0.7 + 0.3 * p), zIndex: '1' })
-      } else {
-        if (other) Object.assign(other.style, { transform: `translateX(${(1 - p) * W()}px)`, zIndex: '3', boxShadow: '-8px 0 24px rgba(0,0,0,0.12)' })
-        if (cur) Object.assign(cur.style, { transform: `translateX(${-28 * p}%)`, opacity: String(1 - 0.3 * p), zIndex: '1' })
-      }
-    }
-    const clear = () =>
-      document.querySelectorAll<HTMLElement>('.app.narrow > .panel').forEach((e) => {
-        for (const k of ['transition', 'transform', 'opacity', 'zIndex', 'boxShadow'] as const) e.style[k] = ''
-      })
-    const down = (e: TouchEvent) => {
-      d = null
-      const t = e.touches[0]
-      if (!ref.current.enabled || e.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
-      const el = e.target as Element
-      // the chat, the picture viewer and cook mode have their own gestures
-      if (el.closest?.('.ask-chat, .image-viewer, .cook-mode, .dialog, .menu, .ws-overlay:not(.ws-docked)') || document.querySelector('.ask-chat:not(.docked)')) return
-      const edge = t.clientX <= EDGE ? 'left' : t.clientX >= W() - EDGE ? 'right' : null
-      const onPanel = Boolean(el.closest?.('.sidebar, .list-col')) && !el.closest?.('input, textarea, [contenteditable="true"]')
-      if (!edge && !onPanel) return
-      d = { x0: t.clientX, y0: t.clientY, edge, onPanel, locked: null, last: [] }
-    }
-    const move = (e: TouchEvent) => {
-      const t = e.touches[0]
-      if (!d || !t) return
-      const dx = t.clientX - d.x0
-      const dy = t.clientY - d.y0
-      if (!d.locked) {
-        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
-        if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return
-        const dir = dx > 0 ? 'back' : 'fwd'
-        const cur = ref.current.api.current()
-        // the note's right edge is the chat's
-        if (dir === 'fwd' && (cur === 'note' || !(d.edge === 'right' || d.onPanel))) return void (d = null)
-        if (dir === 'back' && !(d.edge === 'left' || d.onPanel)) return void (d = null)
-        if (dir === 'back' && cur === 'note' && d.edge === 'left' && ref.current.api.linkBack()) {
-          d.locked = { dir, to: 'link' }
-          return
-        }
-        const to = dir === 'back' ? ref.current.api.prev() : ref.current.api.next()
-        if (!to) return void (d = null)
-        d.locked = { dir, to }
-        ref.current.api.begin(to)
-      }
-      if (e.cancelable) e.preventDefault()
-      if (d.locked.to === 'link') return
-      d.last = [...d.last.slice(-4), { x: t.clientX, t: performance.now() }]
-      const p = Math.max(0, Math.min(1, Math.abs(dx) / W()))
-      paint(d.locked.dir, d.locked.to, (d.locked.dir === 'back') === dx > 0 ? p : 0, false)
-    }
-    const up = (e: TouchEvent) => {
-      const drag = d
-      d = null
-      if (!drag?.locked) return
-      const { dir, to } = drag.locked
-      if (to === 'link') return // went back along the links already
-      const t = e.changedTouches[0]
-      const dx = (t?.clientX ?? drag.x0) - drag.x0
-      const a = drag.last[0]
-      const b = drag.last[drag.last.length - 1]
-      const v = a && b && b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0
-      const go = Math.abs(dx) > W() * 0.35 ? (dir === 'back') === dx > 0 : dir === 'back' ? v > 0.45 : v < -0.45
-      paint(dir, to, go ? 1 : 0, true)
-      setTimeout(() => {
-        ref.current.api.finish(go ? to : null)
-        requestAnimationFrame(() => requestAnimationFrame(clear))
-      }, 230)
-    }
-    window.addEventListener('touchstart', down, { passive: true })
-    window.addEventListener('touchmove', move, { passive: false })
-    window.addEventListener('touchend', up, { passive: true })
-    window.addEventListener('touchcancel', up, { passive: true })
-    return () => {
-      window.removeEventListener('touchstart', down)
-      window.removeEventListener('touchmove', move)
-      window.removeEventListener('touchend', up)
-      window.removeEventListener('touchcancel', up)
-    }
-  }, [])
-}
+const ServerGuideDialog = lazy(() => import('./components/ServerGuide').then((m) => ({ default: m.ServerGuideDialog })))
 
 interface Nav {
   view: View
@@ -346,6 +102,11 @@ interface Nav {
 export function App() {
   useTheme()
   usePencilInteractions()
+  useEffect(() => {
+    // the editor, ready before the first note is opened (see loadEditor)
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 200))
+    idle(() => void loadEditor())
+  }, [])
   const ws = useWorkspace()
   // whether the server has an AI of its own ("Give it to your AI"): asked here, not only by the
   // folder list – on a phone that opens straight into a note, the folder list isn't there
@@ -368,7 +129,7 @@ export function App() {
   const [overlay, setOverlay] = useState(false)
   // open: on the category you were last in (true), or a given one
   const [settingsOpen, setSettingsOpen] = useState<boolean | SettingsTab>(false)
-  // the terminal on the server (Settings › Sync › Terminal, or the command list)
+  // the terminal on the server (Settings › Advanced › Workspace, or the command list)
   const [terminalOpen, setTerminalOpen] = useState(false)
   useEffect(() => {
     const open = () => (setSettingsOpen(false), setTerminalOpen(true))
@@ -399,14 +160,16 @@ export function App() {
   // …at the right, the left or along the bottom (lib/workspaceLayout; drag its top bar to move it)
   const wsLay = useWsLayout()
   const setDocked = (v: boolean) => setWsLayout({ docked: v })
-  const wsDocked = canDock && wsLay.docked && workspace === 'open'
+  // Settings › General › Features: the workspace turned off – it isn't loaded or shown, and nothing opens it
+  const wsOn = useFeature('workspace')
+  const wsDocked = wsOn && canDock && wsLay.docked && workspace === 'open'
   const wsPlace = wsDocked ? wsLay.place : null
   // Ctrl+` (like an editor's terminal): the workspace and back (caught first, so a terminal in it doesn't take it)
   const workspaceRef = useRef(workspace)
   workspaceRef.current = workspace
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.code !== 'Backquote' || !isSyncConfigured()) return
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.code !== 'Backquote' || !isSyncConfigured() || !isFeatureOn('workspace')) return
       e.preventDefault()
       e.stopPropagation()
       setSettingsOpen(false)
@@ -417,7 +180,11 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
-    const open = () => (setSettingsOpen(false), setWorkspace('open'))
+    const open = () => {
+      if (!isFeatureOn('workspace')) return showActionToast('The workspace is turned off', 'Turn it on', () => (setFeature('workspace', true), setSettingsOpen(false), setWorkspace('open')))
+      setSettingsOpen(false)
+      setWorkspace('open')
+    }
     window.addEventListener('nodaro:workspace', open)
     return () => window.removeEventListener('nodaro:workspace', open)
   }, [])
@@ -425,6 +192,18 @@ export function App() {
   /** Import a web page (from ⌘K): the folder it goes in */
   const [webImport, setWebImport] = useState<{ folderId: string | null; startOn?: { tab: ImportTab; kind?: PhotoKind } } | null>(null)
   const [tourOpen, setTourOpen] = useState(shouldShowTour)
+  // "Here's what your server can do" as a window (lib/guide: ⌘K, the tips, Settings › General › Help)
+  const [guideOpen, setGuideOpen] = useState(false)
+  useEffect(() => {
+    const guide = () => (setSettingsOpen(false), setTourOpen(false), setGuideOpen(true))
+    const tips = () => (setSettingsOpen(false), setGuideOpen(false), setTourOpen(true))
+    window.addEventListener('nodaro:guide', guide)
+    window.addEventListener('nodaro:tips', tips)
+    return () => {
+      window.removeEventListener('nodaro:guide', guide)
+      window.removeEventListener('nodaro:tips', tips)
+    }
+  }, [])
   const [moving, setMoving] = useState<MoveTarget | null>(null)
 
   const setNav = (n: Nav) => {
@@ -470,6 +249,7 @@ export function App() {
     if (a.kind === 'open') return openFromReminder.current(a.noteId, a.find)
     if (a.kind === 'search') return showSearch(a.query)
     if (a.kind === 'chat') return openChatRef(a)
+    if (a.kind === 'today') return void openToday().then((id) => openFromReminder.current(id))
     const id = createNote(workspaceDoc, { folderId: nav.view.kind === 'folder' ? nav.view.folderId : null })
     if (a.text) {
       const { handle, close } = sync.open(noteDocName(id))
@@ -489,6 +269,7 @@ export function App() {
   const access = useFolderAccess()
   const noteLockedBy = note && access.noteHidden(note) ? access.lockOwner(note.folderId!) : null
   const noteDoc = useNoteDoc(note && !note.trashedAt && !noteLockedBy ? nav.noteId : null)
+  const Editor = useEditorModule(Boolean(nav.noteId))
 
   /** a note opened from search results opens with the find bar on the search text */
   const [findOnOpen, setFindOnOpen] = useState<{ noteId: string; query: string; n: number } | null>(null)
@@ -770,8 +551,8 @@ export function App() {
     else if (layout === 1) setLayout(2)
   }
   // phones: the bar along the bottom (PhoneNav) – where you are, and its tabs
+  const chatOn = useFeature('chat')
   const chatOnScreen = useStore(askChat, (s) => s.browsing || Boolean(s.target && !s.hidden))
-  const workspaceOff = useStore(workspaceHidden, (w) => w.hidden)
   const synced = isSyncConfigured()
   const runningAutos = useRunningAutomations()
   /** a phone's chat screen, put aside ("Back to chat" brings a chat back) */
@@ -835,16 +616,16 @@ export function App() {
     const G = 'Go to'
     const N = 'Notes'
     const folderNow = () => (a().nav.view.kind === 'folder' ? (a().nav.view as { folderId: string }).folderId : null)
-    const commands = [
+    const commands: Command[] = [
       { id: 'new-note', label: 'New note', section: N, keywords: 'create add', run: () => a().openNote(createNote(workspaceDoc, { folderId: folderNow() })) },
-      { id: 'ask-chat', label: 'Ask your notes (chat)', section: N, keywords: 'question ai chat answer', run: () => openAskChat(ALL_NOTES) },
-      { id: 'chat-toggle', label: 'Show or hide the chat', section: N, keywords: 'ask ai panel side', run: () => toggleAskChat(null) },
+      { id: 'ask-chat', feature: 'chat', label: 'Ask your notes (chat)', section: N, keywords: 'question ai chat answer', run: () => openAskChat(ALL_NOTES) },
+      { id: 'chat-toggle', feature: 'chat', label: 'Show or hide the chat', section: N, keywords: 'ask ai panel side', run: () => toggleAskChat(null) },
       // stacked columns (lib/columns): the same moves as dragging a column's header, undoable
       { id: 'cols-folders', label: 'Stack the folders above the notes list', section: N, keywords: 'columns layout panels split cramped', run: () => moveColumns(stackPanel(columnLayout.get(), 'folders', 'notes', 'above'), 'Folders and Notes share a column now') },
-      { id: 'cols-chat', label: 'Stack the chat under the notes list', section: N, keywords: 'columns layout panels split cramped ask', run: () => moveColumns(stackPanel(columnLayout.get(), 'chat', 'notes', 'below'), 'The chat is under the notes list now') },
+      { id: 'cols-chat', feature: 'chat', label: 'Stack the chat under the notes list', section: N, keywords: 'columns layout panels split cramped ask', run: () => moveColumns(stackPanel(columnLayout.get(), 'chat', 'notes', 'below'), 'The chat is under the notes list now') },
       { id: 'cols-reset', label: 'Put the columns side by side again', section: N, keywords: 'columns layout panels unstack reset', run: () => moveColumns(DEFAULT_LAYOUT, 'The columns are side by side again') },
-      { id: 'chats', label: 'All chats', section: N, keywords: 'ask ai history conversations', run: () => browseChats() },
-      { id: 'new-meeting', label: 'New meeting', section: N, keywords: 'record minutes agenda action items', run: () => void startMeeting(folderNow()).then((id) => a().openNote(id)) },
+      { id: 'chats', feature: 'chat', label: 'All chats', section: N, keywords: 'ask ai history conversations', run: () => browseChats() },
+      { id: 'new-meeting', feature: 'meetings', label: 'New meeting', section: N, keywords: 'record minutes agenda action items', run: () => void startMeeting(folderNow()).then((id) => a().openNote(id)) },
       {
         id: 'new-folder',
         label: 'New folder',
@@ -859,36 +640,56 @@ export function App() {
         .map((t) => ({ id: `tpl-${t.id}`, label: `New note from template: ${t.title || 'Untitled'}`, section: N, run: () => void newNoteFromTemplate(t.id, folderNow()).then((id) => a().openNote(id)) })),
       { id: 'import', label: 'Import or paste…', section: N, keywords: 'paste clipboard text markdown csv table file document drop', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'auto' } }) },
       { id: 'web-import', label: 'Import a web page…', section: N, keywords: 'website url guide manual article download save link', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'web' } }) },
-      { id: 'recipe-photos', label: 'Recipe from photos…', section: N, keywords: 'hello fresh meal kit card cookbook scan picture camera', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos', kind: 'recipe' } }) },
+      { id: 'recipe-photos', feature: 'recipes', label: 'Recipe from photos…', section: N, keywords: 'hello fresh meal kit card cookbook scan picture camera', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos', kind: 'recipe' } }) },
       { id: 'photo-pages', label: 'Import photos of pages…', section: N, keywords: 'handwriting book page printed directions trail hike route scan picture camera ocr', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos' } }) },
+      { id: 'today', feature: 'daily', label: 'Today’s note', section: G, keywords: 'daily note journal diary agenda due today', run: () => void openToday().then((id) => a().openNote(id)) },
       { id: 'all', label: 'All Notes', section: G, run: () => a().showView({ kind: 'all' }) },
       { id: 'unfiled', label: 'Not in a folder', section: G, run: () => a().showView({ kind: 'unfiled' }) },
       { id: 'jobs', label: 'Jobs (AI and processing)', section: G, keywords: 'queue ai running tasks progress', run: () => a().showView({ kind: 'jobs' }) },
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
+      {
+        id: 'ai-queue',
+        label: 'AI queue',
+        section: G,
+        keywords: 'ready for ai queued running waiting question agents automations start now',
+        run: () => (safeLocalSet('nodaro.tasksState', 'ai'), a().showView({ kind: 'tasks' }), window.dispatchEvent(new Event('nodaro:ai-queue'))),
+      },
       { id: 'due', label: 'Due items', section: G, keywords: 'reminders deadlines calendar', run: () => a().showView({ kind: 'due' }) },
       { id: 'templates', label: 'Templates', section: G, run: () => a().showView({ kind: 'templates' }) },
       { id: 'trash', label: 'Recently Deleted', section: G, keywords: 'trash bin', run: () => a().showView({ kind: 'trash' }) },
       { id: 'tips', label: 'Show the tips again', section: 'App', keywords: 'help tour welcome how', run: () => setTourOpen(true) },
-      { id: 'workspace', label: 'Workspace: projects, code and terminals', section: 'App', keywords: 'project code files git terminal claude ide repository github', shortcut: 'Ctrl+`', run: () => setWorkspace('open') },
+      { id: 'guide', label: 'What your server can do', section: 'App', keywords: 'help guide features tour welcome extras getting started', run: () => setGuideOpen(true) },
+      { id: 'workspace', feature: 'workspace', label: 'Workspace: projects, code and terminals', section: 'App', keywords: 'project code files git terminal claude ide repository github', shortcut: 'Ctrl+`', run: () => setWorkspace('open') },
       // where the workspace sits (lib/workspaceLayout): the same moves as dragging its top bar or its side panel's tabs
       ...(['right', 'left', 'bottom'] as WsPlace[]).map((place) => ({
         id: `ws-place-${place}`,
+        feature: 'workspace' as const,
         label: PLACE_TEXT[place],
         section: 'App',
         keywords: 'workspace dock move beside side by side layout terminal panel',
         run: () => (moveWorkspace({ docked: true, place }, `${PLACE_TEXT[place]} now`), setWorkspace('open')),
       })),
-      { id: 'ws-full', label: 'Workspace full screen, over the notes', section: 'App', keywords: 'workspace undock maximize layout', run: () => (moveWorkspace({ docked: false }, 'The workspace is over the notes now'), setWorkspace('open')) },
+      { id: 'ws-full', feature: 'workspace', label: 'Workspace full screen, over the notes', section: 'App', keywords: 'workspace undock maximize layout', run: () => (moveWorkspace({ docked: false }, 'The workspace is over the notes now'), setWorkspace('open')) },
       ...(['left', 'right', 'top', 'bottom'] as WsSide[]).map((side) => ({
         id: `ws-side-${side}`,
+        feature: 'workspace' as const,
         label: `Workspace: ${SIDE_TEXT[side]}`,
         section: 'App',
         keywords: 'workspace files git notes auto panel layout move above below terminal tabs',
         run: () => (moveWorkspace({ side }, `${SIDE_TEXT[side]} now`), setWorkspace('open')),
       })),
-      { id: 'terminal', label: 'Terminal on the server', section: 'App', keywords: 'shell ssh console command line claude bash', run: () => setTerminalOpen(true) },
+      { id: 'terminal', feature: 'workspace', label: 'Terminal on the server', section: 'App', keywords: 'shell ssh console command line claude bash', run: () => setTerminalOpen(true) },
+      { id: 'features', label: 'Turn features on or off…', section: 'App', keywords: 'hide remove simplify meetings 3d recipes workspace chat flash cards trackers menu sidebar', run: () => setSettingsOpen('general') },
       { id: 'settings', label: 'Settings', section: 'App', keywords: 'preferences server backups devices export import', run: () => setSettingsOpen(true) },
-      ...SETTINGS_TABS.map((t) => ({ id: `settings-${t.id}`, label: `Settings › ${t.label}`, section: 'App', keywords: `preferences ${t.blurb}`, run: () => setSettingsOpen(t.id) })),
+      ...SETTINGS_TABS.map((t) => ({
+        id: `settings-${t.id}`,
+        label: `Settings › ${t.advanced ? 'Advanced › ' : ''}${t.label}`,
+        section: 'App',
+        keywords: `preferences ${t.blurb} ${SETTINGS_ENTRIES.filter((e) => e.tab === t.id)
+          .map((e) => `${e.title ?? ''} ${e.keywords}`)
+          .join(' ')}`,
+        run: () => setSettingsOpen(t.id),
+      })),
       { id: 'theme-light', label: 'Light appearance', section: 'App', keywords: 'theme', run: () => a().setTheme('light') },
       { id: 'theme-dark', label: 'Dark appearance', section: 'App', keywords: 'theme night', run: () => a().setTheme('dark') },
       { id: 'theme-system', label: 'Match system appearance', section: 'App', keywords: 'theme auto', run: () => a().setTheme('system') },
@@ -1016,7 +817,10 @@ export function App() {
           {noteLockedBy ? (
             <LockedScreen folderId={noteLockedBy} what="note" />
           ) : noteDoc?.ready && nav.noteId ? (
-            <NoteEditor
+            !Editor ? (
+              <div className="editor-loading" />
+            ) : (
+            <Editor.NoteEditor
               key={nav.noteId}
               noteId={nav.noteId}
               doc={noteDoc.doc}
@@ -1038,6 +842,7 @@ export function App() {
                 else if (layout === 1) setLayout(2)
               }}
             />
+            )
           ) : (
             <div className="no-note">
               {narrow ? null : (
@@ -1063,7 +868,7 @@ export function App() {
         slot={!narrow && columnOf(colLayout, 'chat') ? chatSlot : null}
       />
       <Suspense fallback={null}>
-        {workspace !== 'never' && (
+        {wsOn && workspace !== 'never' && (
           <Suspense fallback={null}>
             <Workspace
               hidden={workspace !== 'open'}
@@ -1081,7 +886,7 @@ export function App() {
           </Suspense>
         )}
         {/* (phones: the bar's Workspace tab) */}
-        {!narrow && (workspace === 'hidden' || workspace === 'closed') && !wsPillOff && (
+        {!narrow && wsOn && (workspace === 'hidden' || workspace === 'closed') && !wsPillOff && (
           <div className={`ws-back-pill${backTo.length > 0 && nav.noteId && editorVisible ? ' above-link' : ''}`}>
             <button className="ws-back-go" onClick={() => setWorkspace('open')} title="Open the workspace again (Ctrl+`)">
               <FolderCode size={16} /> {workspace === 'hidden' ? 'Back to the workspace' : 'Workspace'}
@@ -1120,20 +925,22 @@ export function App() {
           active={phoneTab}
           where={`${pane}:${nav.view.kind}:${nav.noteId ?? ''}`}
           tasks={synced}
-          chats={synced}
-          workspace={synced && !workspaceOff}
+          chats={synced && chatOn}
+          workspace={synced && wsOn}
           onTab={onPhoneTab}
         />
       )}
       <ColumnDrag enabled={!narrow} />
       <Toaster />
+      <UpdateBanner />
       <HideKeyboardButton />
       <RecordingPill shownNoteId={editorVisible ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />
       <ImageViewerHost />
 
       <ReferencesHost onOpen={followLink} />
       <Suspense fallback={null}>
-        {tourOpen && <Tour onClose={() => setTourOpen(false)} onSettings={() => setSettingsOpen('sync')} />}
+        {tourOpen && <Tour onClose={() => setTourOpen(false)} onSettings={() => setSettingsOpen('sync')} onGuide={() => setGuideOpen(true)} />}
+        {guideOpen && <ServerGuideDialog onClose={() => setGuideOpen(false)} onSettings={(tab) => setSettingsOpen(tab ?? true)} />}
         {webImport && <WebImportDialog folderId={webImport.folderId} startOn={webImport.startOn} onClose={() => setWebImport(null)} onOpen={(id) => openNote(id)} />}
       </Suspense>
       {paletteOpen && (

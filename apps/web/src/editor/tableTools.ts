@@ -12,7 +12,7 @@ type Cmd = (state: EditorState, dispatch?: EditorView['dispatch']) => boolean
  * "Delete row" / "Delete column" (the one the cursor is in) while the cursor is in
  * that table. Before, the only way was the toolbar's table menu, which on a phone
  * is under More formatting and only there while the cursor is in a table, so
- * adding or deleting rows looked impossible. Hidden in read-only notes (styles.css).
+ * adding or deleting rows looked impossible. Hidden in read-only notes (styles/checklist-items.css).
  */
 export const TableTools = Extension.create({
   name: 'tableTools',

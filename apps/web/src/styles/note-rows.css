@@ -1,0 +1,113 @@
+/* note rows: swipe actions and select mode */
+.note-row.swipe-row {
+  padding: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.swipe-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+  position: relative;
+  border-radius: inherit;
+}
+.note-row.active .swipe-content {
+  background: var(--active);
+}
+.swipe-content.settle {
+  transition: transform 0.2s ease;
+}
+.swipe-body {
+  flex: 1;
+  min-width: 0;
+}
+.swipe-actions {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+}
+.swipe-actions button {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  color: var(--on-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.swipe-move {
+  background: #5b6cf0;
+}
+.swipe-pin-btn {
+  background: #f0a020;
+}
+.swipe-delete {
+  background: #e5484d;
+}
+.swipe-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f0a020;
+  color: var(--on-strong);
+}
+.select-tick {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  display: grid;
+  place-items: center;
+  color: var(--on-strong);
+}
+.select-tick.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.note-row.selected .swipe-content {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+}
+.list-head .icon.on {
+  color: var(--accent-text);
+}
+.note-list {
+  position: relative;
+}
+.select-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  overflow-x: auto;
+}
+.select-bar button.text {
+  white-space: nowrap;
+}
+.select-bar .spacer {
+  flex: 1;
+}
+.select-bar button:not(.text) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.select-bar button.danger {
+  color: var(--danger);
+}
+

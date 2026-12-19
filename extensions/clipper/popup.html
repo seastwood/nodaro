@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="popup">
+    <header><img src="icons/icon.png" alt="" /> <strong>Save to Nodaro</strong></header>
+
+    <section id="setup" hidden>
+      <p>First connect the clipper to your Nodaro server.</p>
+      <button id="open-options" class="primary">Set up…</button>
+    </section>
+
+    <section id="main" hidden>
+      <p id="page-title" class="muted"></p>
+      <label>Folder <select id="folder"><option value="">No folder</option></select></label>
+      <label class="check"><input type="checkbox" id="tidy" /> Tidy with AI (takes out website leftovers)</label>
+      <div class="buttons">
+        <button id="save-selection" class="primary" hidden>Save selection</button>
+        <button id="save-page">Save page</button>
+      </div>
+    </section>
+
+    <p id="status" role="status"></p>
+    <footer><a href="#" id="settings-link">Settings</a></footer>
+    <script src="clip.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

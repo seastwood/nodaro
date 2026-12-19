@@ -17,6 +17,8 @@ export interface Project {
   machineId?: string | null
   /** other computers Claude working on it may run commands on: machine ids, or 'server' */
   alsoOn?: string[]
+  /** when an Automation finishes one of its to-dos: commit and push, a branch per to-do, or nothing; none: commit and push when it has CI */
+  commitMode?: 'main' | 'branch' | 'off'
   folderId: string | null
   memoryNoteId: string | null
   keyId: string | null
@@ -74,7 +76,7 @@ export interface Session {
  *  - remembered on this device (30 days unused): in the iPhone / iPad app behind
  *    Face ID in the Keychain, so opening takes a glance; in a browser in
  *    localStorage. The server accepts it only with this device's own key, and a
- *    new terminal password, Lock, or Forget (Settings › Sync › Terminal) ends it.
+ *    new terminal password, Lock, or Forget (Settings › Advanced › Workspace) ends it.
  */
 const KEY = 'nodaro.workspaceUnlock'
 const REMEMBERED = 'nodaro.workspaceRemembered'

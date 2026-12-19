@@ -1,0 +1,118 @@
+/* the workspace's setup checklist (workspace/Setup.tsx) */
+.ws-scroll {
+  flex: 1;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.ws-setup {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 20px;
+}
+.ws-setup.compact {
+  padding: 8px 0 0;
+}
+.ws-setup h3 {
+  margin: 0 0 6px;
+}
+.ws-setup .hint {
+  color: var(--ws-soft);
+}
+.ws-setup ol {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ws-setup li {
+  display: flex;
+  gap: 10px;
+}
+/* the step's text: may shrink, so a long command scrolls in its box instead of pushing the step off a phone's screen */
+.ws-setup li > div {
+  flex: 1;
+  min-width: 0;
+}
+.ws-setup li p {
+  margin: 4px 0;
+  color: var(--ws-soft);
+}
+.ws-setup li.done {
+  color: var(--ws-soft);
+}
+.ws-setup-mark {
+  flex: 0 0 auto;
+  padding-top: 1px;
+  color: var(--ws-soft);
+}
+.ws-setup li.done .ws-setup-mark {
+  color: #4cc274;
+}
+.ws-setup-fix {
+  margin-top: 6px;
+  background: var(--accent);
+  color: var(--on-strong);
+  border: none;
+  border-radius: 7px;
+  padding: 7px 12px;
+  font-weight: 600;
+}
+.ws-setup-fix:disabled {
+  opacity: 0.6;
+}
+.ws-setup-cmd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: 6px;
+  background: var(--ws-deep);
+  border: 1px solid var(--ws-line);
+  border-radius: 7px;
+  padding: 4px 4px 4px 10px;
+}
+.ws-setup-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ws-overlay .ws-setup-guide {
+  padding: 4px 0;
+  color: var(--ws-link);
+}
+.ws-setup .row,
+.ws-setup-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.ws-setup-done {
+  justify-content: center;
+  padding-bottom: 20px;
+}
+.terminal-login .ws-setup.compact {
+  margin-top: 16px;
+  border-top: 1px solid var(--ws-line);
+}
+.ws-overlay > .terminal-login {
+  margin-top: 8vh;
+  overflow: auto;
+  padding-bottom: 20px;
+}
+.ws-remember {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  color: var(--ws-text);
+}
+.ws-remember input {
+  margin-top: 3px;
+}
+.ws-remember small {
+  color: var(--ws-soft);
+}
+

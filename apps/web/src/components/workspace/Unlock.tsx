@@ -1,0 +1,69 @@
+// Workspace (Workspace.tsx): the terminal's password, asked before it opens.
+import { useEffect, useState } from 'react'
+import { rememberedWithFaceId, unlock, unlockWithFaceId } from '../../lib/workspaceApi'
+import { biometricName } from '../../lib/biometric'
+import { DockResizer } from './Resizers'
+import type { WsPlace } from '../../lib/workspaceLayout'
+
+/** The terminal's password, for the workspace (it works through the terminal on the server). */
+export function Unlock({ className, docked, place, topEnd, extras }: { className: string; docked: boolean; place: WsPlace; topEnd: React.ReactNode; extras?: React.ReactNode }) {
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // remembered by default only where Face ID guards it; in a browser, by choice
+  const [remember, setRemember] = useState(false)
+  const [bio, setBio] = useState<string | null>(null)
+  const faceId = rememberedWithFaceId()
+  useEffect(() => {
+    void biometricName().then((b) => (setBio(b), b && setRemember(true)))
+    // remembered behind Face ID: ask straight away
+    if (faceId) void unlockWithFaceId()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return (
+    <div className={className} role="dialog" aria-label="Workspace">
+      {docked && <DockResizer place={place} />}
+      <div className="ws-top">
+        <span className="ws-title">Workspace</span>
+        <span className="ws-grow" />
+        {topEnd}
+      </div>
+      <form
+        className="terminal-login"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setBusy(true)
+          unlock(password, remember)
+            .catch((err: Error) => setError(err.message))
+            .finally(() => (setBusy(false), setPassword('')))
+        }}
+      >
+        <p>Your projects’ code, terminals and notes in one place. It works through the terminal on your server, so it opens with the terminal’s password, and stays open while you use it.</p>
+        <input type="password" autoFocus={!faceId} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" placeholder="The terminal’s password" />
+        <label className="ws-remember">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          <span>
+            Remember this device for 30 days{bio ? `, opening with ${bio}` : ''}
+            <small>
+              {' '}
+              – only this device’s key can use it; Lock, a new terminal password or Settings › Advanced › Workspace › Forget ends it.{' '}
+              {!bio && 'Anyone who can use this device’s browser could open the workspace: leave it off on a shared computer.'}
+            </small>
+          </span>
+        </label>
+        {error && <p className="status">❌ {error}</p>}
+        <div className="row">
+          <button className="primary" type="submit" disabled={!password || busy}>
+            {busy ? 'Opening…' : 'Open'}
+          </button>
+          {faceId && bio && (
+            <button type="button" onClick={() => void unlockWithFaceId()}>
+              Use {bio}
+            </button>
+          )}
+        </div>
+        {extras}
+      </form>
+    </div>
+  )
+}

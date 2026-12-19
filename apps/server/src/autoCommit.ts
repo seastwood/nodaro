@@ -1,0 +1,294 @@
+import * as Y from 'yjs'
+import { findAiTasks, noteDocName, plainOf } from '@nodaro/core'
+import type { Store } from './store'
+import type { SyncEngine } from './sync'
+import { changeTask } from './aiTaskWrite'
+import { COMMIT_MODES, behindRemote, webOf, type CommitMode } from './projects'
+import { sh, type UserSsh } from './userSsh'
+
+/**
+ * Committing what an AI to-do changed
+ * ===================================
+ *
+ * When an Automation's run finishes its to-do, the files Claude changed during
+ * that run become one commit, with a message made from the to-do and the
+ * summary Claude wrote under it, and it's pushed. The commit is linked at the
+ * end of the ✅ line, so each finished to-do points at its own commit.
+ *
+ * "Changed during the run": the dirty files (against HEAD, new ones too) are
+ * looked at before the run starts and after it ends, each with its content's
+ * hash. Only those that are new or different afterwards go in: your own
+ * uncommitted work that the run didn't touch is left as it was. Files that
+ * look like secrets (.env, keys, credentials, settings.local.json) never go in.
+ *
+ * Per project (Workspace › Edit project › When an AI to-do is done):
+ *  - main:   commit on the branch it's on and push (after a rebase onto the
+ *            remote when it's behind);
+ *  - branch: a branch of its own per to-do (ai/…), pushed, with a pull request
+ *            when gh is signed in; the copy goes back to the branch it was on,
+ *            so those changes leave the working folder;
+ *  - off:    nothing is committed.
+ * Not chosen: main when the project has CI (.github/workflows, .gitlab-ci.yml),
+ * else off.
+ */
+
+export type { CommitMode }
+
+/** What the project's git looked like at one moment. */
+export interface Snapshot {
+  head: string
+  branch: string
+  ci: boolean
+  origin: string
+  /** dirty paths (against HEAD, untracked too) → their content's hash ('-': deleted) */
+  files: Map<string, string>
+}
+
+/** What became of the commit. */
+export interface CommitResult {
+  hash: string
+  branch: string
+  pushed: boolean
+  /** the commit (or pull request) on the web, when the remote is GitHub or the like */
+  url: string | null
+  pr: string | null
+  files: string[]
+  /** files Claude changed that were left out (they look like secrets) */
+  skipped: string[]
+  /** what went wrong pushing, said plainly */
+  problem: string | null
+}
+
+/** The shell lines that print a snapshot (see parseSnapshot). */
+export function snapshotScript(dir: string): string {
+  return [
+    `cd ${sh(dir)} || exit 3`,
+    'git rev-parse --git-dir >/dev/null 2>&1 || exit 4',
+    `printf '@@head\\n'; git rev-parse -q --verify HEAD 2>/dev/null`,
+    `printf '@@branch\\n'; git symbolic-ref -q --short HEAD 2>/dev/null`,
+    `printf '@@ci\\n'; if ls .github/workflows/*.yml .github/workflows/*.yaml .gitlab-ci.yml 2>/dev/null | grep -q .; then echo yes; fi`,
+    `printf '@@origin\\n'; git remote get-url origin 2>/dev/null`,
+    `printf '@@files\\n'`,
+    // (no HEAD yet: nothing to compare with, and nothing is committed)
+    `git rev-parse -q --verify HEAD >/dev/null && { git diff --name-only -z HEAD 2>/dev/null; git ls-files -z -o --exclude-standard 2>/dev/null; } | sort -zu | while IFS= read -r -d '' f; do if [ -f "$f" ] || [ -L "$f" ]; then h=$(git hash-object -- "$f" 2>/dev/null || echo '?'); else h=-; fi; printf '%s\\t%s\\0' "$h" "$f"; done`,
+    'true',
+  ].join('\n')
+}
+
+export function parseSnapshot(out: string): Snapshot | null {
+  const m = /@@head\n([\s\S]*?)@@branch\n([\s\S]*?)@@ci\n([\s\S]*?)@@origin\n([\s\S]*?)@@files\n([\s\S]*)$/.exec(out)
+  if (!m) return null
+  const files = new Map<string, string>()
+  for (const rec of m[5].split('\0')) {
+    const tab = rec.indexOf('\t')
+    if (tab > 0) files.set(rec.slice(tab + 1), rec.slice(0, tab))
+  }
+  return { head: m[1].trim(), branch: m[2].trim(), ci: m[3].trim() === 'yes', origin: m[4].trim(), files }
+}
+
+/** The paths that are new or different after the run. */
+export function changedPaths(before: Snapshot, after: Snapshot): string[] {
+  return [...after.files].filter(([path, hash]) => before.files.get(path) !== hash).map(([path]) => path)
+}
+
+/** Files that must never be committed by itself: environment files, keys, credentials, local settings. */
+export function isSecret(path: string): boolean {
+  const base = path.split('/').pop() ?? path
+  if (/^\.env(\..+)?$/i.test(base) && !/\.(example|sample|template|dist)$/i.test(base)) return true
+  if (/\.(pem|key|p12|pfx|keystore|jks|ppk|kdbx)$/i.test(base)) return true
+  if (/^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i.test(base)) return true
+  if (/^(\.netrc|\.npmrc|\.pypirc|\.git-credentials|settings\.local\.json)$/i.test(base)) return true
+  if (/credentials|secrets?\.(json|ya?ml|toml|env|txt)$/i.test(base)) return true
+  return false
+}
+
+/** The mode a project has, or the one it gets when none was chosen. */
+export function modeFor(chosen: CommitMode | null | undefined, snap: Pick<Snapshot, 'ci'>): CommitMode {
+  return chosen && COMMIT_MODES.includes(chosen) ? chosen : snap.ci ? 'main' : 'off'
+}
+
+/** The to-do's line as a commit subject: links and dates as plain words, one line, 72 characters at most. */
+export function subjectOf(todo: string): string {
+  const s = todo
+    .replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]/g, '$1')
+    .replace(/(^|\s)!\d{4}-\d{2}-\d{2}\b/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return s.length > 72 ? s.slice(0, 71).trimEnd() + '…' : s || 'AI to-do'
+}
+
+/** The summary the AI wrote in its ✅ line, without the mark, its name and the result note's link. */
+export function summaryOf(lines: string[]): string {
+  const line = [...lines].reverse().find((l) => l.trim().startsWith('✅'))
+  if (!line) return ''
+  return line
+    .trim()
+    .replace(/^✅\s*/, '')
+    .replace(/^[^:\n]{1,80}:\s+/, '')
+    .replace(/\s*→\s*\[?\[?Result:.*$/s, '')
+    .trim()
+}
+
+/** The commit message: the to-do as subject, then what the AI said it did, then the to-do in full (when cut) and its id. */
+export function commitMessage(todo: string, summary: string, ref: string): string {
+  const subject = subjectOf(todo)
+  const full = todo.replace(/\s+/g, ' ').trim()
+  return [subject, summary.trim(), subject.endsWith('…') ? `To-do: ${full}` : '', `Nodaro-Todo: ${ref}`].filter(Boolean).join('\n\n')
+}
+
+/** A branch for one to-do: ai/<its words>-<its id's start>. */
+export function branchFor(todo: string, aiId: string): string {
+  const words = subjectOf(todo)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '')
+  return `ai/${words || 'todo'}-${aiId.replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase()}`
+}
+
+const PUSH_ENV = 'GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"'
+
+/**
+ * The shell script that commits the paths (NUL-separated, on stdin) and pushes. Prints
+ * "@@commit <hash>", "@@pushed yes|no", "@@pr <url>" and git's words after "@@said".
+ * Exits 3 (no folder), 4 (no git identity), 5 (nothing to commit), else 0 (pushing may still have failed).
+ */
+export function commitScript(o: { dir: string; message: string; mode: Exclude<CommitMode, 'off'>; branch?: string; push: boolean }): string {
+  const ps = '--pathspec-from-file="$ps" --pathspec-file-nul'
+  return [
+    `cd ${sh(o.dir)} || exit 3`,
+    'git config user.email >/dev/null || exit 4',
+    `ps=$(mktemp) || exit 1; said=$(mktemp) || exit 1; trap 'rm -f "$ps" "$said"' EXIT; cat > "$ps"`,
+    'orig=$(git symbolic-ref -q --short HEAD)',
+    o.mode === 'branch' ? `git switch -q -c ${sh(o.branch!)} >>"$said" 2>&1 || { echo '@@said'; cat "$said"; exit 1; }` : '',
+    `git add -A ${ps} >>"$said" 2>&1`,
+    // only these paths: anything else you had staged stays staged, not committed
+    `if git diff --cached --quiet ${ps}; then ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; ' : ''}exit 5; fi`,
+    `git commit -q -m ${sh(o.message)} ${ps} >>"$said" 2>&1 || { ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; git branch -q -D ' + sh(o.branch!) + ' 2>/dev/null; ' : ''}echo '@@said'; cat "$said"; exit 1; }`,
+    `printf '@@commit %s\\n' "$(git rev-parse HEAD)"`,
+    o.push
+      ? [
+          `push() { ${PUSH_ENV} timeout 90 git push -u origin HEAD >>"$said" 2>&1; }`,
+          o.mode === 'main'
+            ? // the remote moved on meanwhile: put this commit on top of it (never a merge), then push again
+              `if push; then echo '@@pushed yes'; elif grep -qiE 'rejected|non-fast-forward|fetch first' "$said" && ${PUSH_ENV} timeout 90 git pull -q --rebase --autostash >>"$said" 2>&1 && push; then echo '@@pushed yes'; printf '@@commit %s\\n' "$(git rev-parse HEAD)"; else git rebase --abort >/dev/null 2>&1; echo '@@pushed no'; fi`
+            : `if push; then echo '@@pushed yes'; if command -v gh >/dev/null 2>&1; then pr=$(timeout 60 gh pr create --head ${sh(o.branch!)} --fill 2>>"$said" | tail -n 1); [ -n "$pr" ] && printf '@@pr %s\\n' "$pr"; fi; else echo '@@pushed no'; fi`,
+        ].join('\n')
+      : `echo '@@pushed no'`,
+    o.mode === 'branch' ? 'git switch -q "$orig" >>"$said" 2>&1' : '',
+    `echo '@@said'; tail -n 20 "$said"`,
+    'exit 0',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** Why a push failed, in a few words. */
+export function pushProblem(said: string, hasOrigin: boolean): string {
+  if (!hasOrigin) return 'the project has no remote (origin) to push to'
+  if (/GH007|email privacy/i.test(said)) return 'GitHub refused it: the commit carries your private email (Git tab › push to fix it)'
+  if (/Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|403/i.test(said)) return 'the remote wants you to sign in (Git tab › Connect GitHub)'
+  if (behindRemote(said) || /CONFLICT|could not apply/i.test(said)) return 'the remote has changes that clash with it: pull and push in the Git tab'
+  return said.trim().split('\n').slice(-2).join(' ').slice(0, 200) || 'git failed'
+}
+
+interface Ctx {
+  store: Store
+  sync: SyncEngine
+}
+
+/** Before a run: what's dirty now. After it: commit what the run changed. */
+export class AutoCommit {
+  constructor(private ctx: Ctx) {}
+
+  async snapshot(ssh: UserSsh, dir: string): Promise<Snapshot | null> {
+    try {
+      const r = await ssh.exec(snapshotScript(dir), { timeoutMs: 60_000 })
+      if (r.code !== 0) return null
+      const s = parseSnapshot(r.stdout)
+      return s?.head ? s : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * The run is over and `done` (refs "noteId:aiId") were finished by it: commit what it changed and push.
+   * null: nothing to do (off, no changes, no git).
+   */
+  async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[] }): Promise<CommitResult | { error: string } | null> {
+    if (!o.done.length) return null
+    const mode = modeFor(o.mode, o.before)
+    if (mode === 'off') return null
+    const after = await this.snapshot(o.ssh, o.dir)
+    if (!after) return null
+    const changed = changedPaths(o.before, after)
+    const skipped = changed.filter(isSecret)
+    const files = changed.filter((f) => !isSecret(f))
+    // Claude committed itself: its commits are pushed along (main only), even with nothing left to commit
+    const moved = after.head !== o.before.head
+    if (!files.length && !(moved && mode === 'main')) return skipped.length ? { error: `Not committed: the only files it changed look like secrets (${skipped.join(', ')}).` } : null
+    const [first] = o.done
+    const todo = this.todo(first)
+    const message =
+      o.done.length === 1
+        ? commitMessage(todo.text, todo.summary, first)
+        : commitMessage(todo.text, o.done.map((r) => `- ${subjectOf(this.todo(r).text)}${this.todo(r).summary ? `: ${this.todo(r).summary}` : ''}`).join('\n'), o.done.join(', '))
+    const branch = mode === 'branch' ? branchFor(todo.text, first.split(':')[1] ?? first) : after.branch
+    const hasOrigin = Boolean(after.origin)
+    if (!files.length) {
+      // nothing of ours to commit: only push what Claude committed
+      const r = await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`, { timeoutMs: 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
+      const pushed = hasOrigin && r.code === 0
+      const head = after.head
+      return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
+    }
+    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input: files.join('\0') + '\0', timeoutMs: 240_000 })
+    if (r.code === 3) return { error: `${o.dir} isn’t there any more.` }
+    if (r.code === 4) return { error: 'Not committed: git doesn’t know who you are yet (Workspace › Git: fill in your name and email).' }
+    if (r.code === 5) return null
+    const said = r.stdout.split('@@said\n')[1] ?? r.stderr
+    const hash = [...r.stdout.matchAll(/^@@commit (\w+)$/gm)].pop()?.[1]
+    if (r.code !== 0 || !hash) return { error: `Couldn’t commit: ${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'git failed'}` }
+    const pushed = /^@@pushed yes$/m.test(r.stdout)
+    const pr = /^@@pr (https?:\/\/\S+)$/m.exec(r.stdout)?.[1] ?? null
+    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files, skipped, problem: pushed ? null : pushProblem(said, hasOrigin) }
+  }
+
+  private commitUrl(origin: string, hash: string): string | null {
+    const web = webOf(origin || null)
+    return web ? `${web}/commit/${hash}` : null
+  }
+
+  /** A to-do's line and the summary in its ✅ line. */
+  private todo(ref: string): { text: string; summary: string } {
+    const [noteId, aiId] = ref.split(':')
+    const doc = this.ctx.sync.getDoc(noteDocName(noteId))
+    const t = doc ? findAiTasks(doc).find((x) => x.id === aiId) : undefined
+    return { text: t?.text ?? 'AI to-do', summary: t ? summaryOf(t.details) : '' }
+  }
+
+  /** At the end of the to-do's ✅ line: where its commit is ("· committed abc1234 to main"), linked. */
+  async link(ref: string, c: CommitResult): Promise<void> {
+    const [noteId, aiId] = ref.split(':')
+    const short = c.hash.slice(0, 7)
+    const where = c.pr ? `on ${c.branch} (pull request)` : `${c.pushed ? 'pushed to' : 'on'} ${c.branch || 'this branch'}`
+    await changeTask(this.ctx, noteId, aiId, (t) => {
+      const line = t.el
+        .toArray()
+        .filter((c): c is Y.XmlElement => c instanceof Y.XmlElement && c.nodeName === 'paragraph')
+        .reverse()
+        .find((p) => plainOf(p).trim().startsWith('✅'))
+      if (!line) return
+      let text = line.toArray().filter((x): x is Y.XmlText => x instanceof Y.XmlText).pop()
+      if (!text || line.toArray().pop() !== text) {
+        text = new Y.XmlText()
+        line.push([text])
+      }
+      text.insert(text.length, ' · committed ', {})
+      text.insert(text.length, short, c.url ? { link: { href: c.url, target: '_blank', rel: 'noopener noreferrer nofollow', class: null } } : {})
+      text.insert(text.length, ` ${where}${c.pushed ? '' : ' (not pushed)'}`, {})
+    }).catch(() => {})
+  }
+}

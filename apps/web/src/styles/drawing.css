@@ -1,0 +1,317 @@
+/* -------------------------------------------------------------- drawing */
+.drawing-block {
+  margin: 0.6em -8px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  position: relative;
+  /* a press on a drawing is never a text selection */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.drawing-block::selection,
+.drawing-block *::selection {
+  background: transparent;
+}
+.drawing-block.active {
+  border-color: var(--line);
+  background-image: radial-gradient(circle, rgba(127, 127, 127, 0.22) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.drawing-block.selected {
+  border-color: var(--accent);
+}
+.drawing-canvas {
+  position: relative;
+  width: 100%;
+}
+.ink-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.ink-input {
+  cursor: crosshair;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.ink-input.tool-shape {
+  cursor: crosshair;
+}
+.ink-input.tool-eraser {
+  cursor: cell;
+}
+.drawing-header {
+  /* stays in view under the toolbar while you scroll down a tall drawing */
+  position: sticky;
+  top: var(--sticky-top, 0px);
+  transition: top 0.2s ease;
+  z-index: 4;
+  background: var(--paper);
+  border-radius: 10px 10px 0 0;
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.drawing-footer {
+  border-top: 1px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Big, easy target for finger, mouse and Pencil: the whole strip resizes. */
+.drawing-resize-bar {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  cursor: ns-resize;
+  touch-action: none;
+  background: color-mix(in srgb, var(--muted) 8%, transparent);
+}
+.drawing-resize-bar:hover,
+.drawing-resize-bar.dragging {
+  background: color-mix(in srgb, var(--accent, var(--muted)) 18%, transparent);
+}
+.resize-grip {
+  width: 56px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--muted);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.drawing-resize-bar.dragging .resize-grip {
+  opacity: 1;
+}
+.drawing-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  cursor: default;
+}
+.drawing-footer-actions .spacer {
+  flex: 1;
+}
+.drawing-footer-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 13px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--accent-text);
+  touch-action: manipulation;
+}
+.drag-grip {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 38px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line);
+}
+.drag-grip:active {
+  cursor: grabbing;
+}
+.drawing-block.dragging {
+  opacity: 0.55;
+}
+.drop-indicator {
+  position: fixed;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  z-index: 1000;
+  pointer-events: none;
+}
+.drawing-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: var(--space-1);
+}
+.drawing-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 5px 9px;
+  font-size: 13px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--accent-text);
+}
+.drawing-error {
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 6px 8px;
+}
+.drawing-error a {
+  color: var(--blue);
+  margin-right: 10px;
+}
+.drawing-transcript {
+  display: none;
+}
+
+/* bottom ink toolbar */
+.ink-toolbar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 6px 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  z-index: 20;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.keyboard-open .ink-toolbar {
+  bottom: 8px;
+}
+.ink-toolbar > button {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+.ink-tools,
+.ink-shapes {
+  display: flex;
+  gap: 2px;
+}
+.ink-shapes {
+  padding: 0 4px;
+  border-radius: var(--radius);
+  background: var(--fill-soft);
+}
+.ink-tool {
+  width: 42px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: var(--text);
+  flex-shrink: 0;
+}
+.ink-tool.on {
+  background: var(--active);
+  transform: translateY(-3px);
+}
+.ink-tool .badge {
+  position: absolute;
+  bottom: 1px;
+  font-size: 9px;
+  color: var(--muted);
+}
+.ink-colors {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 4px;
+}
+.swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+  box-shadow: 0 0 0 1px var(--line);
+  flex-shrink: 0;
+  padding: 0;
+}
+.swatch.on {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.swatch.custom {
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.swatch.custom input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.ink-sizes {
+  display: flex;
+  gap: 2px;
+}
+.size {
+  width: 30px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.size span {
+  background: var(--text);
+  border-radius: 50%;
+  display: block;
+}
+.size.on {
+  background: var(--active);
+}
+.sel-label {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* pencil squeeze palette */
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+.pencil-palette {
+  position: fixed;
+  z-index: 71;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+}
+.palette-row {
+  display: flex;
+  gap: var(--space-2);
+}
+.palette-row button {
+  width: 48px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--fill-soft);
+  color: var(--accent-text);
+}
+.pencil-palette .ink-colors {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+

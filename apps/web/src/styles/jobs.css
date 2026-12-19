@@ -1,0 +1,641 @@
+/* --- Jobs ------------------------------------------------------------------- */
+.jobs-scroll {
+  padding: 0 8px 40px;
+}
+.jobs-section {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 14px 8px 6px;
+}
+.jobs-paused,
+.jobs-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--active);
+  font-size: 13px;
+}
+.jobs-error {
+  background: none;
+  color: var(--danger);
+}
+.jobs-paused .text {
+  margin-left: auto;
+}
+.jobs-show-auto {
+  display: block;
+  margin: 14px auto 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.job-row {
+  position: relative;
+  border-radius: var(--radius);
+  margin-bottom: 2px;
+}
+.job-row.open {
+  background: var(--panel);
+}
+.job-row.auto {
+  opacity: 0.75;
+}
+.job-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.job-row:not(.open) .job-head:hover {
+  background: var(--panel);
+}
+.job-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--accent-text);
+}
+.status-failed .job-icon {
+  color: var(--danger);
+}
+.status-cancelled .job-icon,
+.status-paused .job-icon {
+  color: var(--muted);
+}
+.job-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.job-title {
+  font-weight: 600;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-of {
+  font-weight: 400;
+  color: var(--muted);
+}
+.job-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-done .job-status svg {
+  color: var(--success);
+  flex-shrink: 0;
+}
+.status-failed .job-status {
+  color: var(--danger);
+}
+.job-error-line {
+  font-size: 12px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.job-chevron {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.job-row.open .job-chevron {
+  transform: rotate(180deg);
+}
+/* pause / cancel without opening the job */
+.job-quick {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  display: flex;
+  gap: 2px;
+}
+.job-quick .icon {
+  padding: 4px;
+}
+.job-detail {
+  padding: 0 12px 12px 37px;
+  font-size: 13px;
+}
+.job-detail dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+}
+.job-detail dt {
+  color: var(--muted);
+}
+.job-detail dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.job-detail .muted {
+  color: var(--muted);
+}
+.job-detail button.link {
+  padding: 0;
+  text-align: left;
+  color: var(--blue);
+}
+.job-prompt {
+  font-style: italic;
+}
+.job-error,
+.job-result {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.job-error {
+  color: var(--danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.job-result pre {
+  margin: 0 0 6px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.45 var(--font);
+}
+.job-error button,
+.job-result button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  margin-top: 6px;
+}
+.job-redo textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 14px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--text);
+  resize: vertical;
+}
+.job-redo-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin: 6px 0 4px;
+}
+.job-redo-actions .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.job-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--text);
+  font-size: 13px;
+}
+.job-actions button.danger {
+  color: var(--danger);
+}
+.job-row.status-running:not(.open) .job-head,
+.job-row.status-queued:not(.open) .job-head,
+.job-row.status-paused:not(.open) .job-head {
+  padding-right: 76px;
+}
+.job-row.status-running:not(.open) .job-chevron,
+.job-row.status-queued:not(.open) .job-chevron,
+.job-row.status-paused:not(.open) .job-chevron {
+  display: none;
+}
+.notify-server {
+  margin-top: 10px;
+}
+.notify-server .row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* Copy / Cut on pictures, recordings and files */
+.block-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 7px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  touch-action: manipulation;
+}
+.audio-head .block-copy {
+  margin-left: 2px;
+}
+.related-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-text);
+  background: var(--active);
+  vertical-align: 1px;
+}
+.reread {
+  margin-top: 10px;
+}
+.reread button {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--accent-text);
+}
+
+/* a word the AI guessed: tap to accept */
+.uncertain-word {
+  text-decoration: underline dotted var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.vocab textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--text);
+}
+.learned {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+  font-size: 14px;
+}
+.learned li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+.learned s {
+  color: var(--muted);
+}
+
+/* AI health: Settings › AI and the top of Jobs */
+.ai-health {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 14px;
+}
+.ai-health.down,
+.ai-health.degraded {
+  border-color: var(--danger);
+}
+.ai-health-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.ai-health-head span {
+  flex: 1;
+  min-width: 0;
+}
+.ai-health ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+}
+.ai-health li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+}
+.ai-health li svg {
+  flex: none;
+  margin-top: 3px;
+}
+.ai-loaded {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  color: var(--accent-text);
+  background: var(--active);
+}
+.ai-health-err {
+  color: var(--danger);
+}
+.ai-health-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  color: var(--danger);
+  background: var(--active);
+}
+
+/* model test bench */
+.bench-samples {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.bench-samples li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+}
+.bench-title {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.bench-edit {
+  flex: 1;
+}
+.bench-edit textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--text);
+}
+.bench .row button:not(.text) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--accent-text);
+}
+.bench-table {
+  width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.bench-table th,
+.bench-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.bench-table td:not(:first-child),
+.bench-table th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+/* the search box has its own clear button */
+.search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* sort and filter for search results */
+.search-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 6px 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.search-count {
+  flex: 1;
+  min-width: 0;
+}
+.search-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.search-tools button.on {
+  color: var(--accent-text);
+  background: var(--active);
+}
+.search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 6px 8px;
+}
+.search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 4px 2px 9px;
+  border-radius: var(--radius-lg);
+  font-size: 12px;
+  color: var(--accent-text);
+  background: var(--active);
+}
+.search-chip button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+
+/* Settings › Notifications: push from the server through Apple */
+.push-section h4 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
+.push-section ol {
+  padding-left: 18px;
+  margin: 4px 0;
+}
+.push-section ol li {
+  margin: 3px 0;
+}
+.push-setup textarea {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+/* Jobs: the AI models in memory now */
+.ai-loaded-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 4px 2px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--fill-soft);
+}
+.ai-loaded-line > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.ai-loaded-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.ai-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+/* how full the GPU is: a segment per model, the rest free */
+.gpu-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.gpu-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: rgba(127, 127, 127, 0.22);
+}
+.gpu-bar.full {
+  box-shadow: 0 0 0 1px var(--danger);
+}
+.gpu-bar > span {
+  height: 100%;
+  min-width: 2px;
+}
+.gpu-bar > span + span {
+  border-left: 1px solid rgba(0, 0, 0, 0.25);
+}
+.gpu-bar > .gpu-other {
+  background: rgba(127, 127, 127, 0.55);
+}
+.gpu-hint {
+  font-size: 12px;
+}
+
+/* a recording running while you're elsewhere in the app */
+.recording-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border-radius: 22px;
+  background: #1c1c1e;
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.recording-pill button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  color: inherit;
+  background: none;
+  font-size: 14px;
+}
+.recording-pill-open {
+  min-width: 0;
+}
+.recording-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recording-pill .rec-dot {
+  flex: none;
+  color: #ff453a;
+  animation: rec-blink 1.2s ease-in-out infinite;
+}
+.recording-pill-stop {
+  flex: none;
+  background: #ff453a !important;
+}
+@keyframes rec-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+

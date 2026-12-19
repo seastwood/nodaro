@@ -12,12 +12,12 @@ sudo nodaro-server terminal-setup yourname
 
 It makes the user if needed, installs the SSH server, tmux, git, `gh` and Claude Code, sets the terminal's password and restarts Nodaro. It asks before each step. [[Terminal in the app]] explains every step.
 
-Then open **Workspace** in the sidebar. Until everything is ready, it shows a checklist of what's done and what's left, with the command for each missing piece and a **Check again** button. After that, the checklist is in each project's menu (**⋯ › Setup checklist**). If you don't want the workspace, choose **Hide Workspace from the sidebar** on the checklist. *Settings › Sync › Terminal* brings it back.
+Then open **Workspace** in the sidebar. Until everything is ready, it shows a checklist of what's done and what's left, with the command for each missing piece and a **Check again** button. After that, the checklist is in each project's menu (**⋯ › Setup checklist**). If you don't want the workspace, choose **Hide Workspace from the sidebar** on the checklist. *Settings › Advanced › Workspace* brings it back.
 
 ## Open it
 
 - **Workspace** in the sidebar,
-- *Settings › Sync › Terminal › Open the workspace*, or
+- *Settings › Advanced › Workspace › Open the workspace*, or
 - **Workspace** in the command list (⌘K).
 
 It asks for the terminal's password. With **Remember this device** ticked, that device opens it without the password for 30 days from its last use:
@@ -25,7 +25,7 @@ It asks for the terminal's password. With **Remember this device** ticked, that 
 - In the iPhone and iPad app, the unlock sits in the Keychain behind Face ID, so opening takes a glance.
 - In a browser, it's kept for that browser. Leave the box unticked on a shared computer.
 - On the server, only that device's own key can use the unlock.
-- **Lock**, a new terminal password, or *Settings › Sync › Terminal › Forget* ends it.
+- **Lock**, a new terminal password, or *Settings › Advanced › Workspace › Forget* ends it.
 
 Without the box ticked, it stays open while you use it (up to 12 hours, or 2 hours idle).
 
@@ -82,7 +82,7 @@ Each automation has a prompt (by default: work on the Ready for AI to-dos) and a
 
 Every run happens in a terminal tab of its own, named `auto-…`. Use **Watch** (or **Its terminal** afterwards) to follow Claude's steps as they happen, or to read what it did. The tab stays open after the run until the next one starts. Every run is also listed with its output, and your devices are notified when one finishes.
 
-With **Get the latest from git first** (on for new automations), each run pulls before it starts, so Claude works on the newest code. It only pulls when that needs no merge; otherwise it says so and works on what's there. The Git tab's ⤓ button does the same by hand. Switch any automation off, or delete it, in the Auto tab or in *Settings › Sync › Terminal*. Switching one off or deleting it needs no password. Switching one on or editing it happens in the workspace.
+With **Get the latest from git first** (on for new automations), each run pulls before it starts, so Claude works on the newest code. It only pulls when that needs no merge; otherwise it says so and works on what's there. The Git tab's ⤓ button does the same by hand. Switch any automation off, or delete it, in the Auto tab or in *Settings › Advanced › Workspace*. Switching one off or deleting it needs no password. Switching one on or editing it happens in the workspace.
 
 ## Claude Code on your own AI
 

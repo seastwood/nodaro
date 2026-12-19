@@ -1,0 +1,79 @@
+/* AI to-dos have a look of their own (aiTask.tsx pills → li.ai-card): a card, its edge in the
+   colour of how it's going, holding the status, the chat thread and the result link. A plain
+   to-do stays a checkbox line. */
+.note-content ul[data-type='taskList'] li.ai-card {
+  --card: var(--accent);
+  margin: 8px 0;
+  padding: 8px 10px 8px 9px;
+  border: 1px solid color-mix(in srgb, var(--card) 28%, var(--line));
+  border-left: 3px solid var(--card);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--card) 5%, var(--paper));
+}
+.note-content ul[data-type='taskList'] li.ai-card-working {
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--card) 18%, transparent);
+}
+.note-content ul[data-type='taskList'] li.ai-card-question {
+  --card: var(--attention);
+}
+.note-content ul[data-type='taskList'] li.ai-card-done {
+  --card: var(--success);
+  background: transparent;
+}
+/* a finished AI to-do reads as done through its green edge, ticked box and ✅ reply, so the
+   prompt itself isn't crossed out or greyed: finished prompts stay easy to scan and read */
+.note-content ul[data-type='taskList'] li.ai-card[data-checked='true'] > div > :is(p, h1, h2, h3) {
+  color: var(--text);
+}
+.note-content ul[data-type='taskList'] li.ai-card[data-checked='true'] > div > :is(p, h1, h2, h3):first-child {
+  text-decoration: none;
+}
+.note-content ul[data-type='taskList'] li.ai-card-dropped,
+.note-content ul[data-type='taskList'] li.ai-card-waiting {
+  --card: var(--muted);
+  background: transparent;
+}
+/* in a For AI list, a to-do not handed over yet: an empty card */
+.note-content ul[data-type='taskList'] li.ai-card-draft {
+  --card: var(--muted);
+  border-style: dashed;
+  border-left-style: dashed;
+  background: transparent;
+}
+.note-content ul[data-type='taskList'] li.ai-card > div > :first-child {
+  margin-top: 0;
+}
+.note-content ul[data-type='taskList'] li.ai-card > div > :last-child {
+  margin-bottom: 0;
+}
+/* the card is the box: no to-do bubble inside it (Settings › Checklists) */
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li.ai-card > div,
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li.ai-card:focus-within > div {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li.ai-card > label {
+  margin-top: 0.22em;
+}
+.note-content ul[data-type='taskList'] li.ai-card:focus-within {
+  border-color: color-mix(in srgb, var(--card) 55%, var(--line));
+}
+/* a For AI list says so above its cards */
+.note-content ul[data-type='taskList'][data-kind='ai']::before {
+  content: 'For AI';
+  display: block;
+  margin: 4px 0 2px;
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+.note-content li ul[data-type='taskList'][data-kind='ai']::before {
+  display: none;
+}
+

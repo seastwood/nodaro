@@ -21,7 +21,7 @@ async function loadNoteDoc(noteId: string) {
 }
 
 /** Copy one note's content into another (empty) note. */
-async function copyContent(fromId: string, toId: string, fill: boolean) {
+export async function copyContent(fromId: string, toId: string, fill: boolean) {
   const from = await loadNoteDoc(fromId)
   const to = sync.open(noteDocName(toId))
   try {

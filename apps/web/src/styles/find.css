@@ -1,0 +1,91 @@
+/* ---------------------------------------------------------------- find */
+.find-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.replace-bar {
+  border-top: 0;
+}
+.find-bar button.text {
+  padding: 5px 10px;
+  font-size: 14px;
+  color: var(--accent-text);
+  border-radius: var(--radius-sm);
+  background: var(--fill-soft);
+  flex-shrink: 0;
+}
+.find-bar button.text:disabled {
+  opacity: 0.4;
+}
+.find-bar .icon.on {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.find-bar .find-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.find-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 16px; /* no zoom-on-focus on iOS */
+  color: var(--text);
+  padding: 6px 4px;
+  outline: none;
+}
+.find-count {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.find-match {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 2px;
+}
+.find-match.current {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.find-block.find-match {
+  background: none;
+  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+.find-block.find-match.current {
+  background: none;
+  /* a whole block (a recording, a picture) keeps its own colours: only the matched words are dark-on-yellow */
+  color: inherit;
+  outline-color: var(--accent);
+}
+/* matching words inside handwriting and pictures */
+.word-highlights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.word-highlight {
+  position: absolute;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.word-highlight.current {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.menu-shortcut {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+

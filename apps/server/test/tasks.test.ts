@@ -166,3 +166,47 @@ I hope this helps!`
     expect(oneLine('IRP Backwash Procedure\nPreparation Open main drain valve!\n1. Turn off wells')).toBe('IRP Backwash Procedure')
   })
 })
+
+describe('AI queue', () => {
+  const ai = (text: string, attrs: Record<string, string | number>) => {
+    const li = item(text, attrs.aiStatus === 'done')
+    for (const [k, v] of Object.entries(attrs)) li.setAttribute(k, v as unknown as string)
+    return li
+  }
+
+  it('lists to-dos handed to AI by what they need, across notes', async () => {
+    const id = 'noteaiqueue000001'
+    const now = Date.now()
+    await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: 'Robot' }))
+    await app.sync.change(noteDocName(id), (doc) => {
+      const list = new Y.XmlElement('taskList')
+      list.insert(0, [
+        ai('Wire the arm', { aiStatus: 'ready', aiId: 'aitask1' }),
+        ai('Test the arm', { aiStatus: 'ready', aiId: 'aitask2', aiAfter: 'aitask1' }),
+        ai('Paint it', { aiStatus: 'working', aiId: 'aitask3', aiBy: 'Claude', aiLease: now + 600_000, aiNote: 'Mixing colours' }),
+        ai('Pick a name', { aiStatus: 'question', aiId: 'aitask4', aiBy: 'Claude', aiAt: now }),
+        ai('Order bolts', { aiStatus: 'ready', aiId: 'aitask5', aiPri: 'high' }),
+        ai('Old one', { aiStatus: 'done', aiId: 'aitask6', aiAt: now - 3 * 86_400_000 }),
+        ai('Fresh one', { aiStatus: 'done', aiId: 'aitask7', aiAt: now - 60_000 }),
+        ai('Stalled', { aiStatus: 'working', aiId: 'aitask8', aiLease: now - 1000 }),
+      ])
+      getContent(doc).insert(0, [list])
+    })
+    const r = await api('GET', '/api/ai-queue')
+    expect(r.status).toBe(200)
+    const items = r.body.items as { text: string; state: string; title: string; after: { text: string }[]; note: string | null }[]
+    expect(items.map((t) => [t.text, t.state])).toEqual([
+      ['Pick a name', 'question'],
+      ['Paint it', 'working'],
+      ['Order bolts', 'queued'],
+      ['Wire the arm', 'queued'],
+      ['Stalled', 'queued'],
+      ['Test the arm', 'waiting'],
+      ['Fresh one', 'done'],
+    ])
+    expect(items[0].title).toBe('Robot')
+    expect(items[1].note).toBe('Mixing colours')
+    expect(items[5].after).toEqual([{ noteId: id, text: 'Wire the arm' }])
+    expect(r.body.automations).toEqual({ onReady: [], running: [] })
+  })
+})

@@ -1,0 +1,203 @@
+/* Design tokens: every colour, shadow, radius and spacing the app's styles use comes from here.
+
+   - Each theme block below (Light, Recon Dark, Nodaro Dark) defines the SAME full set of colour and
+     shadow tokens. Nodaro Dark sits on top of Recon Dark, so a token it forgot would quietly show
+     Recon's value: src/theme.test.ts fails if any theme is missing one, so themes can't drift apart.
+   - Add a colour by adding it to all three blocks, then use var(--name) in styles.css. Don't write a
+     hex colour in styles.css unless it really is the same in every theme (black behind photos,
+     white glass highlights); theme.test.ts caps how many are left there.
+   - A colour of your own (Settings › General › Accent colour) overrides --accent, --accent-text,
+     --active, --blue and --ws-link inline on <html> (lib/settings.ts accentVars).
+   - Keep --bg in step with index.html's first-paint theme-color. */
+
+/* --- the same in every theme: shape, spacing, type ---------------------------------- */
+:root {
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/* --- Light ---------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  /* surfaces */
+  --bg: #f7f5ef;
+  --panel: #efece4;
+  --paper: #ffffff;
+  --line: #e2ded4;
+  --hover: rgba(127, 127, 127, 0.12);
+  --fill: rgba(127, 127, 127, 0.14);
+  --fill-soft: rgba(127, 127, 127, 0.1);
+  --stage: #f4f5f7;
+  /* text */
+  --text: #1c1c1e;
+  --muted: #7a7670;
+  --on-accent: #1c1c1e;
+  --on-strong: #ffffff;
+  /* accent */
+  --accent: #e0a100;
+  --accent-text: #8a6200;
+  --active: #fbe7a6;
+  --blue: #0a84ff;
+  /* status */
+  --danger: #d92d20;
+  --success: #2f9e44;
+  --success-text: #2f7d3a;
+  --warning: #e0912b;
+  --warning-text: #b36b12;
+  --attention: #d9480f;
+  /* shadows */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.14);
+  /* text and highlighter colours: kept in notes by these names */
+  --tc-red: #d92d20;
+  --tc-orange: #d66a00;
+  --tc-green: #1f8a3b;
+  --tc-blue: #1a66d6;
+  --tc-purple: #8a3ccf;
+  --tc-gray: #77736c;
+  --hl-yellow: #fff08a;
+  --hl-green: #c7f0c2;
+  --hl-blue: #c8e1ff;
+  --hl-pink: #ffd0e6;
+  --hl-orange: #ffdcb0;
+  --hl-purple: #e3d2ff;
+  /* the workspace (terminal, files, git) is dark in every theme */
+  --ws-bg: #16181d;
+  --ws-text: #e6e6e6;
+  --ws-line: #2c2f36;
+  --ws-soft: #9aa0aa;
+  --ws-hover: #23262d;
+  --ws-raised: #262a31;
+  --ws-border: #353a43;
+  --ws-input: #1d2026;
+  --ws-menu: #1f2228;
+  --ws-deep: #0f1115;
+  --ws-link: #8ab4ff;
+}
+
+/* --- Recon Dark ----------------------------------------------------------------------- */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #1c1c1e;
+  --panel: #232325;
+  --paper: #141415;
+  --line: #333336;
+  --hover: rgba(127, 127, 127, 0.12);
+  --fill: rgba(127, 127, 127, 0.14);
+  --fill-soft: rgba(127, 127, 127, 0.1);
+  --stage: #23262d;
+  --text: #f2f2f7;
+  --muted: #98989f;
+  --on-accent: #1c1c1e;
+  --on-strong: #ffffff;
+  --accent: #ffc83d;
+  --accent-text: #ffd36b;
+  --active: #4a3c12;
+  --blue: #0a84ff;
+  --danger: #ff6b5e;
+  --success: #2f9e44;
+  --success-text: #8ce99a;
+  --warning: #e0912b;
+  --warning-text: #f0a64a;
+  --attention: #d9480f;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  --tc-red: #ff6b5e;
+  --tc-orange: #ff9f45;
+  --tc-green: #5fd47a;
+  --tc-blue: #6aa8ff;
+  --tc-purple: #c08bff;
+  --tc-gray: #a19d96;
+  --hl-yellow: #6b5a00;
+  --hl-green: #1f5a2a;
+  --hl-blue: #1d3f6e;
+  --hl-pink: #6e2448;
+  --hl-orange: #6e3d0c;
+  --hl-purple: #46306e;
+  --ws-bg: #16181d;
+  --ws-text: #e6e6e6;
+  --ws-line: #2c2f36;
+  --ws-soft: #9aa0aa;
+  --ws-hover: #23262d;
+  --ws-raised: #262a31;
+  --ws-border: #353a43;
+  --ws-input: #1d2026;
+  --ws-menu: #1f2228;
+  --ws-deep: #0f1115;
+  --ws-link: #8ab4ff;
+}
+
+/* --- Nodaro Dark (Settings › General › Dark theme) --------------------------------------
+   The app icon's colours, made warm: a deep graphite with only a breath of navy in it, surfaces
+   and lines with a breath of the ring's gold, gold accents and candle-lit cream text. Panels sit a
+   step above the page and the paper a step below, so the layers read without hard borders. */
+:root[data-theme='dark'][data-palette='nodaro'] {
+  color-scheme: dark;
+  accent-color: var(--accent);
+  --bg: #15161b;
+  --panel: #1b1c22;
+  --paper: #111216;
+  --line: #2b2b32;
+  --hover: rgba(127, 127, 127, 0.12);
+  --fill: rgba(127, 127, 127, 0.14);
+  --fill-soft: rgba(127, 127, 127, 0.1);
+  --stage: #1d1e24;
+  --text: #f4ead4;
+  --muted: #b3a88c;
+  --on-accent: #1c1c1e;
+  --on-strong: #ffffff;
+  --accent: #e2bb6c;
+  --accent-text: #f3d58e;
+  --active: #3b301b;
+  /* links and every "blue" bit of the UI: the icon's gold ring (#f3d58e → #c9a052), not blue */
+  --blue: #ecc97a;
+  --danger: #f07a5f;
+  --success: #2f9e44;
+  --success-text: #8ce99a;
+  --warning: #e0912b;
+  --warning-text: #f0a64a;
+  --attention: #d9480f;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
+  --shadow: 0 8px 30px rgba(2, 3, 8, 0.7);
+  --tc-red: #ff6b5e;
+  --tc-orange: #ff9f45;
+  --tc-green: #5fd47a;
+  --tc-blue: #6aa8ff;
+  --tc-purple: #c08bff;
+  --tc-gray: #a19d96;
+  --hl-yellow: #5e4a17;
+  --hl-green: #1f5a2a;
+  --hl-blue: #24325a;
+  --hl-pink: #6e2448;
+  --hl-orange: #6e3d0c;
+  --hl-purple: #46306e;
+  /* the workspace in the same warm ink instead of its blue-grey */
+  --ws-bg: #121317;
+  --ws-text: #ece4d2;
+  --ws-line: #29292f;
+  --ws-soft: #aea58f;
+  --ws-hover: #1d1e24;
+  --ws-raised: #1f2026;
+  --ws-border: #34343b;
+  --ws-input: #18191e;
+  --ws-menu: #1b1c21;
+  --ws-deep: #0d0e11;
+  --ws-link: #e9c677;
+}

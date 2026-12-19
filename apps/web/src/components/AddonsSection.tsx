@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { unlockState, wapi } from '../lib/workspaceApi'
 
 /**
- * Settings › Sync › Add-ons: programs the server uses beside Nodaro, kept
+ * Settings › Advanced › Add-ons: programs the server uses beside Nodaro, kept
  * up to date. Sculta (3D models): its version and the newest, Update (the new
  * one is tried before it's used, and the one before kept), Roll back, and
  * automatic updates (once a day, tried the same way). Claude Code for the

@@ -39,6 +39,7 @@ import { Shares, type PersonRow, type ShareRow } from './shares'
 import { serveShare } from './shareServer'
 import { AgentKeys, KEY_PERMISSIONS } from './agentKeys'
 import { BUILD, UpdateCheck } from './updates'
+import { AutoUpdater, type UpdateMode } from './autoUpdate'
 import { Terminal, TerminalError } from './terminal'
 import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
@@ -47,6 +48,7 @@ import { GithubLoginFlow } from './githubLogin'
 import { ClaudeSignIn } from './claudeSignIn'
 import { TmuxSetup } from './tmuxSetup'
 import { checkWorkspace } from './workspaceCheck'
+import { AutoCommit } from './autoCommit'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
 import { refreshMeta } from './aiTaskWrite'
@@ -66,6 +68,7 @@ import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
 import { Tasks } from './tasks'
+import { aiQueue } from './aiQueue'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
 import { notePieces, whereMatched } from './notePieces'
@@ -134,6 +137,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const tasks = new Tasks(store, sync)
   const agentKeys = new AgentKeys(store)
   const updates = new UpdateCheck(config.updateCheck)
+  // Settings › Updates: the server installs a newer main by itself once CI is green (autoUpdate.ts, scripts/auto-update.sh)
+  const autoUpdate = new AutoUpdater({
+    dataDir: config.dataDir,
+    check: updates,
+    githubToken: config.githubToken,
+    settings: { get: () => store.getSetting<UpdateMode>('updates.mode'), set: (m) => store.setSetting('updates.mode', m) },
+  })
+  if (config.updateCheck) autoUpdate.start()
   // the terminal's user, for the workspace's files, git and Claude (userSsh.ts, projects.ts)
   const userSsh = new UserSsh(config)
   const localHost = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host
@@ -153,7 +164,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       .filter((a) => a.enabled && a.kind === 'ollama' && a.model)
       // the address as the terminal's user reaches it: a Docker-only name means this machine
       .map((a) => ({ id: a.id, name: a.name, model: a.model, apiUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, ''), baseUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/\/(host\.docker\.internal|gateway\.docker\.internal)(?=[:/]|$)/, '//127.0.0.1') }))
-  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, onChange: () => jobs.poke(), signedOut: (where) => claudeSignIn.signedOut(where) })
+  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, commits: new AutoCommit({ store, sync }), onChange: () => jobs.poke(), signedOut: (where) => claudeSignIn.signedOut(where) })
   automations.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
@@ -165,7 +176,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     yourAi,
     // "Made by: Claude": Claude Code on your plan, as the terminal's user – one answer, no tools, the prompt on stdin
     claudeCode: async (prompt) => {
-      if (!terminal.user) throw new Error('Claude needs the terminal set up on the server (Settings › Sync › Terminal).')
+      if (!terminal.user) throw new Error('Claude needs the terminal set up on the server (Settings › Advanced › Workspace).')
       const r = await userSsh.exec(
         `cd && command -v claude >/dev/null || { echo 'Claude Code isn’t installed for the terminal’s user.' >&2; exit 127; }; claude -p --max-turns 1 --tools '' --output-format text`,
         { input: prompt, timeoutMs: 5 * 60_000 },
@@ -228,6 +239,21 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   // which version this server runs, and how far behind GitHub it is
   route('GET', '/api/server/update', async (_req, res, _p, url) => json(res, 200, await updates.status(url.searchParams.has('refresh'))))
+  // Settings › Updates and the "Update ready" banner: Off / Ask me / Automatically, Install, Roll back
+  route('GET', '/api/server/updates', async (_req, res, _p, url) => json(res, 200, await autoUpdate.status(url.searchParams.has('refresh'))))
+  route('POST', '/api/server/updates', async (req, res) => {
+    const b = await readJson<{ action?: string; mode?: string }>(req)
+    try {
+      if (b.action === 'mode') autoUpdate.setMode(b.mode as UpdateMode)
+      else if (b.action === 'install') return json(res, 200, await autoUpdate.install())
+      else if (b.action === 'rollback') return json(res, 200, await autoUpdate.rollBack())
+      else throw new HttpError(400, 'mode, install or rollback')
+    } catch (e) {
+      if (e instanceof HttpError) throw e
+      throw new HttpError(409, (e as Error).message)
+    }
+    json(res, 200, await autoUpdate.status())
+  })
   route('GET', '/api/terminal', (req, res) => json(res, 200, terminal.status(req)))
   // a ticket for one terminal session: with the password, or the workspace's unlock (then it may be a project's tab)
   route('POST', '/api/terminal/open', async (req, res) => {
@@ -255,7 +281,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', '/api/workspace/check', async (req, res) => json(res, 200, await checkWorkspace(terminal.status(req), userSsh)))
   // --- the workspace: projects, their files, git and terminal tabs (projects.ts), all behind the terminal's unlock
   const unlocked = (req: http.IncomingMessage) => {
-    if (!terminal.user) throw new HttpError(409, 'The terminal isn’t set up on the server: the workspace works through it (Settings › Sync › Terminal).')
+    if (!terminal.user) throw new HttpError(409, 'The terminal isn’t set up on the server: the workspace works through it (Settings › Advanced › Workspace).')
     if (!terminal.checkUnlock(req, String(req.headers['x-terminal-unlock'] ?? ''), callers.get(req))) throw new HttpError(423, 'Locked: enter the terminal’s password.')
   }
   const path_ = (url: URL) => url.searchParams.get('path') ?? ''
@@ -1621,6 +1647,15 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     res.end(zip)
   })
 
+  /** The folders, for pickers outside the app (the clipper extension): never a password-protected one. */
+  route('GET', '/api/folders', (_req, res) => {
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    const all = ws ? listFolders(ws).filter((f) => !f.trashedAt) : []
+    const rules = folderRules(all)
+    const folders = all.filter((f) => !rules.get(f.id)?.lockedBy).map((f) => ({ id: f.id, name: f.name, parentId: f.parentId, order: f.order }))
+    json(res, 200, { folders })
+  })
+
   /** Import a Markdown file, or a zip of them (with folders, pictures and files). */
   route('POST', '/api/import', async (req, res, _p, url) => {
     const data = await readBody(req, config.maxUploadBytes)
@@ -1642,6 +1677,12 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const state = url.searchParams.get('state') ?? 'open'
     const list = tasks.list(noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }), state === 'all' ? {} : { done: state === 'done' })
     json(res, 200, { tasks: list })
+  })
+  // every to-do handed to AI, across the notes: a question for you, being worked on, queued, waiting, finished lately
+  route('GET', '/api/ai-queue', (_req, res, _p, url) => {
+    const items = aiQueue(sync, noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }))
+    const autos = automations.list().filter((a) => a.enabled && a.onReady)
+    json(res, 200, { items, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) } })
   })
   route('POST', '/api/tasks/done', async (req, res) => {
     const b = await readJson<{ noteId?: string; i?: number; text?: string; done?: boolean }>(req)
@@ -1962,6 +2003,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     for (const ws of wss.clients) ws.terminate()
     wss.close()
     terminal.close()
+    autoUpdate.close()
     automations.stop()
     models3d.sculta.stop()
     userSsh.close()

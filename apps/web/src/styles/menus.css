@@ -1,0 +1,132 @@
+/* ----------------------------------------------------------------- menus */
+.menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 50;
+  min-width: 220px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: normal;
+  color: var(--text);
+  font-size: 15px;
+}
+.folder-row .menu {
+  top: 34px;
+}
+.menu.right {
+  left: auto;
+  right: 0;
+}
+/* dropdowns rendered in a portal above the whole app */
+.menu.floating {
+  position: fixed;
+  z-index: 200;
+  /* a menu's width, never wider than the screen (long items wrap) */
+  max-width: min(360px, calc(100vw - 16px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.setup-problem {
+  border: 1px solid var(--accent);
+  background: var(--active);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.setup-problem pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--paper);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  margin: 6px 0;
+  width: 100%;
+}
+.setup-problem button {
+  padding: 6px 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.warn-text {
+  color: var(--accent-text);
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+}
+.menu button:hover {
+  background: var(--hover);
+}
+.menu button > span {
+  min-width: 0;
+}
+.menu-sub {
+  display: block;
+  white-space: normal;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.menu button.checked::after {
+  content: '✓';
+  margin-left: auto;
+  color: var(--accent-text);
+}
+.menu-sep {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+.menu-label {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 10px 2px;
+  /* in a menu too tall for the screen (it scrolls), never squeezed to a sliver */
+  flex-shrink: 0;
+  /* a long name (a file name with a web address in it): two lines at most, broken anywhere */
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.menu .st-title {
+  font-size: 24px;
+  font-weight: 700;
+}
+.menu .st-heading {
+  font-size: 20px;
+  font-weight: 700;
+}
+.menu .st-subheading {
+  font-size: 17px;
+  font-weight: 600;
+}
+.menu .st-mono {
+  font-family: var(--mono);
+}
+

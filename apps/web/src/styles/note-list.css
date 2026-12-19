@@ -1,0 +1,162 @@
+/* ------------------------------------------------------------- note list */
+.note-list {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 12px 10px 8px 16px;
+}
+.list-head {
+  padding-bottom: 2px;
+}
+.list-head-gap {
+  flex: 1;
+}
+/* a narrow list: the less-used buttons go into ⋯ so New note stays in view */
+.note-list {
+  container-type: inline-size;
+}
+.list-head .lh-more {
+  display: none;
+}
+@container (max-width: 400px) {
+  .list-head .lh-extra {
+    display: none;
+  }
+  .list-head .lh-more {
+    display: inline-flex;
+  }
+}
+@container (max-width: 250px) {
+  .list-head .expand-col {
+    display: none;
+  }
+}
+.list-title {
+  margin: 0;
+  padding: 0 16px 8px;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  /* a long name: two lines, then … */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.notes {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 40px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+.note-row {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  position: relative;
+  border-bottom: 1px solid var(--line);
+}
+.note-row.active {
+  background: var(--active);
+  border-color: transparent;
+}
+.note-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.note-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-title .pin {
+  color: var(--accent-text);
+}
+.note-meta,
+.note-snippet {
+  font-size: 14px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.note-date {
+  color: var(--text);
+  opacity: 0.8;
+  margin-right: 4px;
+}
+.row-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.row-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 13px;
+  padding: 4px 8px;
+  background: var(--hover);
+}
+/* a note's ••• menu button: shown on hover with a mouse, always with a finger */
+.row-more {
+  position: absolute;
+  /* over the title (a long one runs under it until it's cut short) */
+  z-index: 2;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--accent-text);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.note-row:hover .row-more,
+.row-more.open,
+.row-more:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.row-more:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+}
+@media (hover: none) {
+  .row-more {
+    opacity: 1;
+    pointer-events: auto;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    color: var(--muted);
+  }
+  .row-more.open {
+    color: var(--accent-text);
+  }
+  .note-row .swipe-content:has(.row-more) {
+    padding-right: 42px;
+  }
+}
+.drop-end {
+  height: 40px;
+  list-style: none;
+}
+

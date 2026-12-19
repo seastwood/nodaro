@@ -101,7 +101,8 @@ main() {
   fi
   say "Nodaro runs $(git log -1 --format='%h – %s (%cd)' --date=short)"
   echo "Next time: sudo nodaro-update. Reload the app on your devices to get the new version."
-  if [ -d /opt/reconnotes ] || systemctl cat reconnotes >/dev/null 2>&1; then
+  # (after migrate-to-nodaro.sh, /opt/reconnotes is only a link and "reconnotes" an alias of nodaro.service)
+  if { [ -d /opt/reconnotes ] && [ ! -L /opt/reconnotes ]; } || { command -v systemctl >/dev/null && ! systemctl cat nodaro >/dev/null 2>&1 && systemctl cat reconnotes >/dev/null 2>&1; }; then
     say "This server still uses the app's old name (Reconnotes) for its folders and service. It works as it is."
     echo "To move it to the Nodaro names once (notes and settings kept): sudo bash $dir/scripts/migrate-to-nodaro.sh"
   fi

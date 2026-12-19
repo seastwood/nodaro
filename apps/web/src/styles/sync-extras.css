@@ -1,0 +1,112 @@
+/* Settings › Sync & devices: the daily iCloud Drive backup (TierSection.tsx IcloudBackupPanel) */
+.icloud-backup {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.icloud-backup > label.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.icloud-backup > label.row input {
+  margin-top: 3px;
+}
+.icloud-backup > .row:not(label) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.icloud-backup button svg {
+  vertical-align: -3px;
+  margin-right: 4px;
+}
+.icloud-restore ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.icloud-restore li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Edit project › Claude can also use (other computers) */
+.ws-new .ws-also-on {
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-sm);
+  margin: 0;
+  padding: 8px 10px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ws-new .ws-also-on .ws-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ws-new .ws-also-on .ws-check small {
+  opacity: 0.7;
+}
+.ws-new .ws-also-on .hint {
+  margin: 2px 0 0;
+}
+
+/* the server updating itself (UpdateBanner): "Update ready – Install", progress, Reload */
+.update-banner {
+  position: fixed;
+  left: 50%;
+  top: calc(10px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  z-index: 255;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  padding: 4px 4px 4px 14px;
+  border-radius: 20px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+.update-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-banner button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-xl);
+  background: none;
+  color: inherit;
+}
+.update-banner .update-banner-go {
+  background: var(--blue);
+  color: var(--bg);
+  font-weight: 600;
+}
+.update-banner > .spin {
+  flex: none;
+  margin-right: 8px;
+}
+@media (max-width: 600px) {
+  .update-banner-text {
+    white-space: normal;
+  }
+}

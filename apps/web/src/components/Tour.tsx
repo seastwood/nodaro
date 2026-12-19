@@ -1,17 +1,9 @@
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, Command, Link2, PenLine, Search, Sparkles, Hand, X } from 'lucide-react'
-import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { isSyncConfigured } from '../lib/settings'
+import { markTourSeen } from '../lib/tourSeen'
 
-const KEY = 'nodaro.tourSeen'
-
-/** Show the tour on a device's first start (not to automated test browsers). */
-export function shouldShowTour(): boolean {
-  return !safeLocalGet<boolean>(KEY, false) && !navigator.webdriver
-}
-export function markTourSeen() {
-  safeLocalSet(KEY, true)
-}
+export { markTourSeen, shouldShowTour } from '../lib/tourSeen'
 
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 const phone = touch && typeof screen !== 'undefined' && Math.min(screen.width, screen.height) < 600
@@ -84,7 +76,7 @@ function cards(): Card[] {
   ]
 }
 
-export function Tour({ onClose, onSettings }: { onClose: () => void; onSettings: () => void }) {
+export function Tour({ onClose, onSettings, onGuide }: { onClose: () => void; onSettings: () => void; onGuide?: () => void }) {
   const all = cards()
   const [i, setI] = useState(0)
   const card = all[i]
@@ -128,6 +120,17 @@ export function Tour({ onClose, onSettings }: { onClose: () => void; onSettings:
             }}
           >
             Connect a server…
+          </button>
+        )}
+        {last && onGuide && (
+          <button
+            className="text"
+            onClick={() => {
+              close()
+              onGuide()
+            }}
+          >
+            See what your server can do…
           </button>
         )}
         <div className="tour-dots" aria-hidden="true">

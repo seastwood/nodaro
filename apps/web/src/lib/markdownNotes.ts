@@ -23,7 +23,7 @@ import { sync } from './sync'
  * attached to a note ("Open as note").
  */
 
-export const isMarkdownFile = (name: string, mime = '') => /\.(md|markdown|mdown|mkd)$/i.test(name) || /^text\/(x-)?markdown$/.test(mime)
+export { isMarkdownFile } from './markdownFile'
 
 /** The note's node types, without an editor on screen (made on first use: these modules import each other). */
 const makeExtensions = () => [

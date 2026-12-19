@@ -1,0 +1,168 @@
+/* Computers a project can be on (workspace/Machines.tsx) */
+.ws-machines {
+  max-width: 560px;
+}
+.ws-machine,
+.ws-machine-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.ws-machine-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ws-machine-addr {
+  color: var(--ws-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ws-machine-state {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ws-soft);
+}
+.ws-machine-state.on {
+  background: rgba(46, 160, 67, 0.2);
+  color: #7ee08f;
+}
+.ws-machine-state.off {
+  background: rgba(218, 54, 51, 0.2);
+  color: #ff9b97;
+}
+.ws-machine-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ws-machine-steps li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ws-machine-cmd {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: rgba(0, 0, 0, 0.35);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.ws-machine-tools {
+  flex-wrap: wrap;
+}
+.ws-machines .row button,
+.ws-machine-steps button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ws-dir-machine {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 6px;
+  font-weight: 600;
+}
+.ws-dir-machine.off {
+  color: #ff9b97;
+}
+
+/* Claude on a computer: not installed / not signed in for Nodaro, and signing it in (ClaudeSignIn.tsx) */
+.ws-notice.ws-claude-warn {
+  background: #2e2716;
+  align-items: flex-start;
+}
+.ws-notice.ws-claude-warn > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--accent);
+}
+.ws-claude {
+  margin: 6px 0;
+}
+.ws-claude p,
+.ws-claude-line {
+  margin: 4px 0;
+}
+.ws-claude button,
+.ws-claude-warn button,
+.ws-claude-steps a.button,
+.ws-claude-line button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+.ws-claude-steps {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.ws-claude-steps li {
+  margin: 8px 0;
+}
+.ws-claude-code {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  max-width: 460px;
+}
+.ws-claude-code input {
+  flex: 1;
+  min-width: 0;
+}
+.ws-claude-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #7fd18b;
+}
+.ws-claude .primary,
+.ws-claude-warn .primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+/* a workspace project's notes folder: AI working (spinner) and to-dos waiting for AI (Sidebar.tsx ProjectWorkBadge) */
+.project-work {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  font-variant-numeric: tabular-nums;
+}
+.project-work.busy {
+  color: var(--accent-text);
+  background: rgba(232, 182, 76, 0.16);
+}
+.project-work.watch {
+  cursor: pointer;
+}
+.project-work.busy .spin + svg {
+  margin-left: 3px;
+}
+.note-title .project-work {
+  margin: 0 4px 0 0;
+  vertical-align: 1px;
+}
+

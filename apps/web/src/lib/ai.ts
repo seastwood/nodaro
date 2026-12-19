@@ -1,5 +1,4 @@
 import type { Editor } from '@tiptap/core'
-import { generateJSON } from '@tiptap/core'
 import { marked } from './markdown'
 import * as Y from 'yjs'
 import { encodeWordTimes, getNotes, readNote, getStrokes, getTranscripts, heardByKey, inkHash, noteDocName, timingKey, transcriptSourceKey } from '@nodaro/core'
@@ -52,7 +51,10 @@ export function markdownToHtml(md: string): string {
  * (odd Markdown from a model), fall back to plain paragraphs rather than
  * losing the result.
  */
-function insertConverted(editor: Editor, at: number, markdown: string, jobId?: string) {
+async function insertConverted(editor: Editor, at: number, markdown: string, jobId?: string) {
+  // tiptap is loaded already (an editor is open), but not imported here: this file is part of the
+  // app's start, the editor isn't. A loaded module resolves at once, before anything can edit the note.
+  const { generateJSON } = await import('@tiptap/core')
   const tag = (nodes: NodeJSON[]) => (jobId ? nodes.map((n) => ({ ...n, attrs: { ...(n.attrs ?? {}), job: jobId } })) : nodes)
   try {
     const json = generateJSON(markdownToHtml(markdown), editor.extensionManager.extensions) as NodeJSON
@@ -106,7 +108,7 @@ export async function convertHandwriting(editor: Editor, noteId: string, drawing
     })
     if (at === null) throw new Error('Drawing no longer exists')
     const id = localJobId()
-    insertConverted(editor, at, text, id)
+    await insertConverted(editor, at, text, id)
     recordJob({ id, kind: 'convert-drawing', title: noteTitle(noteId), noteId, input, result: { noteId, text: text.slice(0, 1500) }, agent: serverError ? `${APPLE_TEXT} – the server couldn’t: ${serverError.message.slice(0, 120)}` : APPLE_TEXT, startedAt })
     return
   }
@@ -132,7 +134,7 @@ async function convertOnDevice(editor: Editor, noteId: string, drawingId: string
   })
   if (at === null) throw new Error('Drawing no longer exists')
   const id = localJobId()
-  insertConverted(editor, at, text, id)
+  await insertConverted(editor, at, text, id)
   recordJob({ id, kind: 'convert-drawing', title: noteTitle(noteId), noteId, input: { drawingId }, result: { noteId, text: text.slice(0, 1500) }, agent: APPLE_TEXT, startedAt })
 }
 
@@ -283,7 +285,7 @@ export async function convertImage(editor: Editor, noteId: string, attachmentId:
       const at = insertAt()
       if (at === undefined) throw new Error('The picture no longer exists')
       const id = localJobId()
-      insertConverted(editor, at, text, id)
+      await insertConverted(editor, at, text, id)
       recordJob({ id, kind: 'convert-picture', title: noteTitle(noteId), noteId, input: { attachmentId }, result: { noteId, text: text.slice(0, 1500) }, agent: APPLE_TEXT, startedAt })
       return
     }

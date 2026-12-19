@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { useFeature } from '../lib/features'
 import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
@@ -40,9 +41,11 @@ import { useStore } from '../lib/store'
 import { loadRefs, openRefs, refsStore } from '../lib/refs'
 import { copyNoteLink } from '../lib/copyNoteLink'
 import { showToast } from '../lib/toast'
+import { useGuideHidden } from '../lib/guide'
 
 // opened now and then: loaded the first time it is
 const WebImportDialog = lazy(() => import('./WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
+const ServerGuide = lazy(() => import('./ServerGuide').then((m) => ({ default: m.ServerGuide })))
 
 interface Props {
   view: View
@@ -74,6 +77,7 @@ function formatDate(ts: number) {
 }
 
 export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide, expanded, onToggleExpand, onMoveNote, onMoveNotes, onOpenFolder }: Props) {
+  const chatOn = useFeature('chat')
   // how many references each note has (the notes Ask reads with it)
   const allRefs = useStore(refsStore, (s) => s.all)
   useEffect(() => void loadRefs(), [])
@@ -82,6 +86,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     return Boolean(m && !readNote(m).trashedAt)
   }
   const ws = useWorkspace()
+  const guideHidden = useGuideHidden()
   // where AI works now, or to-dos wait for it: marked on those notes
   const projectWork = useProjectWork()
   const runningAutos = useRunningAutomations()
@@ -223,6 +228,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
 
   const [webImport, setWebImport] = useState(false)
   const trashedFolders = view.kind === 'trash' ? ws.folders.filter((f) => f.trashedAt) : []
+  // an empty library (no notes anywhere, not just here): the guide to what the server adds, in All Notes
+  const firstRun = view.kind === 'all' && ws.loaded && !guideHidden && !ws.allNotes.some((n) => !n.trashedAt && !n.template)
   // big folders: rows in pieces as you scroll (the open note always shown)
   const shown = useProgressive(notes.length, JSON.stringify(view), notes.findIndex((n) => n.id === noteId))
   const canSelect = notes.length > 0 && view.kind !== 'due' && view.kind !== 'tasks'
@@ -562,6 +569,14 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         {view.kind !== 'due' && view.kind !== 'tasks' && !notes.length && !trashedFolders.length && !subfolders.length && (
           <li className="empty-hint">{view.kind === 'trash' ? 'Nothing here.' : 'No notes yet.'}</li>
         )}
+        {/* a new, empty library: what the server adds, until it's put away (lib/guide) */}
+        {firstRun && (
+          <li className="guide-slot">
+            <Suspense fallback={null}>
+              <ServerGuide mode="inline" onSettings={(tab) => window.dispatchEvent(new CustomEvent('nodaro:settings', { detail: tab }))} />
+            </Suspense>
+          </li>
+        )}
         {view.kind === 'folder' && notes.length > 0 && (
           <li className="drop-end" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropNote(e, notes[notes.length - 1], -1)} />
         )}
@@ -577,9 +592,11 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           return (
             <Popover anchorRef={menuFor.anchor} align="right" onClose={() => setMenuFor(null)}>
               <div className="menu-label">{n.title || 'New Note'}</div>
-              <button onClick={act(() => openAskChat({ noteId: n.id, title: n.title }))}>
-                <MessageCircleQuestion size={16} /> Ask about this note
-              </button>
+              {chatOn && (
+                <button onClick={act(() => openAskChat({ noteId: n.id, title: n.title }))}>
+                  <MessageCircleQuestion size={16} /> Ask about this note
+                </button>
+              )}
               <button onClick={act(() => openRefs(n.id))}>
                 <BookOpen size={16} /> References…
               </button>

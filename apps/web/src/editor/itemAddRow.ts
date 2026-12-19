@@ -9,7 +9,7 @@ const key = new PluginKey('itemAddRow')
  * A "+ Add item" row under each checklist (the outer ones: not under nested lists):
  * one tap puts a new empty item at the end of the list with the cursor in it, so
  * you don't have to get the cursor to the end of the last item and press Enter.
- * Hidden in read-only notes (styles.css: .item-add).
+ * Hidden in read-only notes (styles/checklist-items.css: .item-add).
  */
 export const ItemAddRow = Extension.create({
   name: 'itemAddRow',

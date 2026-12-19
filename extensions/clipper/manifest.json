@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Nodaro Clipper",
+  "short_name": "Nodaro",
+  "version": "1.0.0",
+  "description": "Save the page you're on, or the part you've selected, as a note in your Nodaro.",
+  "icons": { "16": "icons/icon.png", "32": "icons/icon.png", "48": "icons/icon.png", "128": "icons/icon.png" },
+  "action": {
+    "default_title": "Save to Nodaro",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon.png", "32": "icons/icon.png" }
+  },
+  "background": { "service_worker": "background.js", "scripts": ["clip.js", "background.js"] },
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "permissions": ["activeTab", "scripting", "contextMenus", "storage", "notifications"],
+  "commands": {
+    "save-page": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Save this page (or the selection) to Nodaro" }
+  },
+  "browser_specific_settings": {
+    "gecko": { "id": "clipper@nodaro.app", "strict_min_version": "121.0" }
+  }
+}

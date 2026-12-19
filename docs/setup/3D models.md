@@ -36,7 +36,7 @@ They get a picture of the result back, or Sculta's errors to fix. Claude in the 
 
 ## Keeping Sculta up to date
 
-*Settings › Sync › Add-ons* shows Sculta's version and the newest one.
+*Settings › Advanced › Add-ons* shows Sculta's version and the newest one.
 
 - **Update:** the new version is installed next to the one in use and tried before it's used. If it doesn't work, nothing changes. The version before is kept, so you can go back to it.
 - **Update automatically:** once a day, tried the same way.
@@ -44,6 +44,6 @@ They get a picture of the result back, or Sculta's errors to fix. Claude in the 
 
 ## If something goes wrong
 
-- **"Couldn't install Sculta":** the server needs to reach npm (registry.npmjs.org). Try again from *Settings › Sync › Add-ons*.
+- **"Couldn't install Sculta":** the server needs to reach npm (registry.npmjs.org). Try again from *Settings › Advanced › Add-ons*.
 - **It keeps failing to build:** say more about the shape, or edit the script. A bigger model of your own AI writes better scripts.
 - **"This is taking much longer than it should":** the job may have stopped (a server restart, say). Ask again.

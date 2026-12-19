@@ -169,8 +169,8 @@ export function Setup({ check, onRecheck, onOpenGuide, onClose, compact }: { che
           </button>
         )}
         {!compact && !usable(check) && (
-          <button className="text" onClick={() => (hideWorkspace(true), onClose?.())} title="Settings › Sync › Terminal shows it again">
-            <EyeOff size={14} /> Hide Workspace from the sidebar
+          <button className="text" onClick={() => (hideWorkspace(true), onClose?.())} title="It leaves the sidebar, menus and ⌘K – Settings › General › Features turns it on again">
+            <EyeOff size={14} /> Turn the workspace off
           </button>
         )}
         {compact && onClose && (

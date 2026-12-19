@@ -19,14 +19,17 @@
         var st = JSON.parse(localStorage.getItem('nodaro.settings') || '{}') || {}
         var t = st.theme
         var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
-        var navy = dark && st.darkTheme === 'nodaro' // Nodaro Dark: keep in step with its --bg in styles.css
+        var navy = dark && st.darkTheme === 'nodaro' // Nodaro Dark: keep in step with its --bg in theme.css
         document.documentElement.dataset.theme = dark ? 'dark' : 'light'
         if (navy) document.documentElement.dataset.palette = 'nodaro'
         document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
           m.removeAttribute('media')
           m.content = navy ? '#15161b' : dark ? '#1c1c1e' : '#f7f5ef'
         })
-      } catch (e) {}
+      } catch (e) {
+        // no settings to read: follow the phone (theme.css's dark themes need data-theme)
+        document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      }
     </script>
   </head>
   <body>

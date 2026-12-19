@@ -111,7 +111,7 @@ export function ItemCopyButton({ editor, doc }: { editor: Editor; doc: Y.Doc | n
     // (kept for a tap after the note lost focus: only while it still points at that item's text)
     if (shown.end > view.state.doc.content.size || view.state.doc.resolve(shown.item).parent.type.name !== 'taskItem') return menuEl || null
     // level with the item's first line, in the room kept free at its right end
-    // (styles.css: li.item-here): it stays put while you type, never over the text
+    // (styles/checklist-items.css: li.item-here): it stays put while you type, never over the text
     const first = view.coordsAtPos(shown.item + 1)
     const box = view.dom.getBoundingClientRect()
     const pad = parseFloat(getComputedStyle(view.dom).paddingRight) || 0

@@ -5,7 +5,11 @@ import { addAttachment } from './attachments'
 import { sync } from './sync'
 import { onWorkspaceChange, type WorkspaceSnapshot } from './workspace'
 import { onRecentNotes, recentNoteIds } from './recentNotes'
-import { isMarkdownFile, noteFromMarkdown } from './markdownNotes'
+import { isMarkdownFile } from './markdownFile'
+
+/** Markdown → note needs the editor's node types: loaded only when something is shared */
+const noteFromMarkdown = async (...a: Parameters<typeof import('./markdownNotes').noteFromMarkdown>) =>
+  (await import('./markdownNotes')).noteFromMarkdown(...a)
 
 /**
  * Things shared to Nodaro (iOS share sheet, or "Open in / Copy to

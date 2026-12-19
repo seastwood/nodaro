@@ -1,7 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { listNotes } from '@nodaro/core'
 import { exportAllLocal } from './exportLocal'
-import { readZip, restoreExact, exactCopyIn } from './importLocal'
 import { settings } from './settings'
 import { safeLocalGet, safeLocalSet, Store } from './store'
 import { sync } from './sync'
@@ -130,6 +129,8 @@ export async function restoreFromIcloud(name: string): Promise<number> {
     const res = await fetch(Capacitor.convertFileSrc(path))
     if (!res.ok) throw new Error('Couldn’t open the downloaded backup')
     set({ message: 'Restoring…' })
+    // the restore code (importLocal brings in the editor's node types) loads only for a restore
+    const { readZip, restoreExact, exactCopyIn } = await import('./importLocal')
     const entries = await readZip(await res.blob())
     if (exactCopyIn(entries) === null) throw new Error('That isn’t a Nodaro backup.')
     const ids = await restoreExact(entries)

@@ -1,0 +1,95 @@
+/* answering an AI's question (a dialog from its tag) */
+.ai-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-answer h2 {
+  margin: 0;
+}
+.ai-answer-q {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-answer textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  /* room to write a real answer, growing with what's typed (where the browser can) */
+  min-height: 9em;
+  max-height: 50vh;
+  field-sizing: content;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  resize: vertical;
+}
+/* long lines wrap at the box's edge (nothing scrolls sideways) */
+.ai-answer textarea,
+.ws-auto-edit textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+}
+.ws-auto-edit textarea {
+  min-height: 8em;
+  max-height: 60vh;
+  field-sizing: content;
+  line-height: 1.45;
+}
+/* on a phone the answer dialog uses the whole width */
+@media (max-width: 600px) {
+  .dialog.ai-answer {
+    width: 100%;
+    padding: 8px 14px 14px;
+  }
+}
+.ai-answer .row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* To-do items as bubbles (Settings › Checklists): each item of a to-do list a soft
+   rounded box to write in, lit up while you're in it. Only the note's own
+   to-do lists, at the top: sub-items and plain checklists (round checks) stay as lines. */
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li {
+  margin: 6px 0;
+}
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > div {
+  background: color-mix(in srgb, var(--text) 5%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: var(--radius-lg);
+  padding: 7px 12px;
+  cursor: text;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > div > :first-child {
+  margin-top: 0;
+}
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > div > :last-child {
+  margin-bottom: 0;
+}
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:focus-within > div {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+}
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li[data-checked='true'] > div {
+  background: transparent;
+}
+/* the checkbox level with the first line inside the bubble (7px padding + 1px border) */
+.checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > label {
+  margin-top: calc(0.22em + 2px);
+}
+/* a read-only note: no text cursor */
+.checklist-bubbles .note-content.read-only > ul[data-type='taskList']:not([data-kind='list']) > li > div {
+  cursor: default;
+}
+

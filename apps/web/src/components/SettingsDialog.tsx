@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
-import { PromptsSection } from './PromptsSection'
+import { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { hideGuide, openGuide, openTips, useGuideHidden } from '../lib/guide'
+import { FolderCode, Laptop, Search, X } from 'lucide-react'
 import { DARK_THEMES, settings, useSettings, type DarkTheme, type PencilInTextMode, type Theme } from '../lib/settings'
 
 const ACCENT_PRESETS = [
@@ -14,27 +14,33 @@ const ACCENT_PRESETS = [
   { label: 'Green', color: '#4caf63' },
 ]
 import { serverInfo } from '../lib/ai'
-import { AiAgentsSection } from './AiAgentsSection'
-import { TestBenchSection } from './AiHealth'
-import { BackupsSection } from './BackupsSection'
-import { SharingSection } from './SharingSection'
-import { OffsiteSection } from './OffsiteSection'
-import { ExportImportSection } from './ExportImportSection'
-import { DevicesSection } from './DevicesSection'
-import { AiAppsSection } from './AiAppsSection'
-import { ServerVersionSection } from './ServerVersionSection'
-import { AddonsSection } from './AddonsSection'
-import { TierSection } from './TierSection'
-import { TerminalSection } from './TerminalSection'
-import { NotificationsSection } from './NotificationsSection'
-import { CalendarDigestSection } from './CalendarDigestSection'
 import { notificationsSupported } from '../lib/notify'
 import { deviceOcrAvailable } from '../lib/deviceOcr'
 import { deviceSpeechAvailable } from '../lib/speech'
 
-import { SETTINGS_TABS, type SettingsTab } from './settingsTabs'
+import { SETTINGS_TABS, searchSettings, type SettingsEntry, type SettingsTab } from './settingsTabs'
+import { openComputers } from '../lib/terminal'
+import { useFeature } from '../lib/features'
 
 export { SETTINGS_TABS, type SettingsTab } from './settingsTabs'
+
+// each category's sections load when it's first opened, so Settings opens quickly
+const PromptsSection = lazy(() => import('./PromptsSection').then((m) => ({ default: m.PromptsSection })))
+const FeaturesSection = lazy(() => import('./FeaturesSection').then((m) => ({ default: m.FeaturesSection })))
+const AiAgentsSection = lazy(() => import('./AiAgentsSection').then((m) => ({ default: m.AiAgentsSection })))
+const TestBenchSection = lazy(() => import('./AiHealth').then((m) => ({ default: m.TestBenchSection })))
+const BackupsSection = lazy(() => import('./BackupsSection').then((m) => ({ default: m.BackupsSection })))
+const SharingSection = lazy(() => import('./SharingSection').then((m) => ({ default: m.SharingSection })))
+const OffsiteSection = lazy(() => import('./OffsiteSection').then((m) => ({ default: m.OffsiteSection })))
+const ExportImportSection = lazy(() => import('./ExportImportSection').then((m) => ({ default: m.ExportImportSection })))
+const DevicesSection = lazy(() => import('./DevicesSection').then((m) => ({ default: m.DevicesSection })))
+const AiAppsSection = lazy(() => import('./AiAppsSection').then((m) => ({ default: m.AiAppsSection })))
+const ServerVersionSection = lazy(() => import('./ServerVersionSection').then((m) => ({ default: m.ServerVersionSection })))
+const AddonsSection = lazy(() => import('./AddonsSection').then((m) => ({ default: m.AddonsSection })))
+const TierSection = lazy(() => import('./TierSection').then((m) => ({ default: m.TierSection })))
+const TerminalSection = lazy(() => import('./TerminalSection').then((m) => ({ default: m.TerminalSection })))
+const NotificationsSection = lazy(() => import('./NotificationsSection').then((m) => ({ default: m.NotificationsSection })))
+const CalendarDigestSection = lazy(() => import('./CalendarDigestSection').then((m) => ({ default: m.CalendarDigestSection })))
 
 const LAST_TAB = 'nodaro.settingsTab'
 
@@ -55,9 +61,19 @@ function lastTab(): SettingsTab {
 export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void; tab?: SettingsTab }) {
   const s = useSettings((x) => x)
   const connected = Boolean(s.serverUrl && s.token)
+  const guideHidden = useGuideHidden()
   // nothing set up yet: start where you connect your server
   const [tab, setTab] = useState<SettingsTab>(() => initial ?? (connected ? lastTab() : 'sync'))
   const pane = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const found = searchSettings(query)
+  // a search result: its section, to scroll to once its page is showing
+  const [target, setTarget] = useState<string | null>(null)
+  const go = (e: SettingsEntry) => {
+    setQuery('')
+    setTab(e.tab)
+    setTarget(e.title ?? null)
+  }
   useEffect(() => {
     try {
       localStorage.setItem(LAST_TAB, tab)
@@ -69,7 +85,27 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
     document.querySelector('.settings-nav .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab])
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    if (!target) return
+    // sections that load from the server show their heading a moment later: look a few times
+    let tries = 0
+    const find = () => {
+      const want = target.toLowerCase()
+      const h = [...(pane.current?.querySelectorAll('h3, h4') ?? [])].find((x) => x.textContent?.trim().toLowerCase() === want)
+      if (h) {
+        const box = h.closest('section') ?? h
+        box.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        box.classList.remove('settings-found')
+        void (box as HTMLElement).offsetWidth // restart the highlight
+        box.classList.add('settings-found')
+        setTarget(null)
+      } else if (++tries < 20) timer = window.setTimeout(find, 150)
+      else setTarget(null)
+    }
+    let timer = window.setTimeout(find, 0)
+    return () => window.clearTimeout(timer)
+  }, [target, tab])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
@@ -86,18 +122,63 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
           <X size={20} />
         </button>
       </header>
-      <nav className="settings-nav" role="tablist" aria-label="Settings categories">
-        {SETTINGS_TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={t.id === tab} className={t.id === tab ? 'on' : ''} onClick={() => setTab(t.id)}>
-            <t.icon size={17} />
-            <span>{t.label}</span>
-          </button>
-        ))}
+      <nav className="settings-nav" aria-label="Settings categories">
+        <label className="settings-search">
+          <Search size={15} />
+          <input
+            type="search"
+            value={query}
+            placeholder="Search settings"
+            aria-label="Search settings"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && found[0]) go(found[0])
+              if (e.key === 'Escape' && query) (e.preventDefault(), e.stopPropagation(), setQuery(''))
+            }}
+          />
+        </label>
+        {query.trim() ? (
+          <div className="settings-results" role="listbox" aria-label="Matching settings">
+            {found.length ? (
+              found.map((e, i) => {
+                const t = SETTINGS_TABS.find((x) => x.id === e.tab)!
+                return (
+                  <button key={i} role="option" aria-selected={false} onClick={() => go(e)}>
+                    <t.icon size={17} />
+                    <span>
+                      {e.title ?? t.label}
+                      {e.title && e.title !== t.label && <small>{t.advanced ? `Advanced › ${t.label}` : t.label}</small>}
+                    </span>
+                  </button>
+                )
+              })
+            ) : (
+              <p className="hint">Nothing matches “{query.trim()}”.</p>
+            )}
+          </div>
+        ) : (
+          <div role="tablist" aria-label="Settings categories" className="settings-tabs" data-scroll-x>
+            {SETTINGS_TABS.map((t, i) => (
+              <Fragment key={t.id}>
+                {t.advanced && !SETTINGS_TABS[i - 1]?.advanced && (
+                  <div className="settings-group" role="presentation">
+                    Advanced
+                  </div>
+                )}
+                <button role="tab" aria-selected={t.id === tab} className={t.id === tab ? 'on' : ''} onClick={() => setTab(t.id)}>
+                  <t.icon size={17} />
+                  <span>{t.label}</span>
+                </button>
+              </Fragment>
+            ))}
+          </div>
+        )}
       </nav>
       <div className="settings-pane" ref={pane} role="tabpanel" aria-label={current.label}>
         <h2 className="settings-title">{current.label}</h2>
         <p className="hint">{current.blurb}</p>
 
+        <Suspense fallback={<p className="hint settings-loading">Loading…</p>}>
         {tab === 'general' && (
           <>
             <section>
@@ -165,6 +246,20 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 Show to-do items as boxes to write in (off: plain lines)
               </label>
             </section>
+
+            <FeaturesSection />
+
+            <section>
+              <h3>Help</h3>
+              <div className="help-buttons">
+                <button onClick={openGuide}>What your server can do</button>
+                <button onClick={openTips}>Show the tips again</button>
+              </div>
+              <label className="check">
+                <input type="checkbox" checked={!guideHidden} onChange={(e) => hideGuide(!e.target.checked)} />
+                Show “What your server can do” while All Notes is empty
+              </label>
+            </section>
           </>
         )}
 
@@ -173,8 +268,6 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
             <TierSection />
             <SyncServerSection />
             {connected && <ServerVersionSection />}
-            {connected && <AddonsSection />}
-            {connected && <TerminalSection />}
             {connected && (
               <section>
                 <h3>Devices</h3>
@@ -368,8 +461,40 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
               <p className="hint">Automatic nightly backups, offsite copies and sharing folders with others need a server.</p>
             </section>
           ))}
+
+        {tab === 'workspace' && (connected ? <TerminalSection /> : needsServer('The terminal and the workspace run on your server'))}
+
+        {tab === 'addons' && (connected ? <AddonsSection /> : needsServer('Add-ons are programs on your server'))}
+
+        {tab === 'machines' && (connected ? <ComputersSection /> : needsServer('Projects on other computers are reached from your server'))}
+        </Suspense>
       </div>
     </div>
+  )
+}
+
+/** Settings › Advanced › Computers: they're added and checked in the workspace (it holds the unlock their SSH keys need). */
+function ComputersSection() {
+  const on = useFeature('workspace')
+  return (
+    <section>
+      <h3>Computers</h3>
+      <p className="hint">
+        A workspace project can be on another computer, like your MacBook. Its files, git, terminal tabs and Automations then run there over SSH, while it’s awake and on your
+        network (or WireGuard/Tailscale). You add one in three steps: its address, one line for its <code>~/.ssh/authorized_keys</code>, and its fingerprint.
+      </p>
+      {on ? (
+        <div className="row">
+          <button className="primary" onClick={openComputers}>
+            <Laptop size={15} /> Open Computers in the workspace
+          </button>
+        </div>
+      ) : (
+        <p className="hint">
+          <FolderCode size={14} /> The workspace is turned off (General › Features), and computers belong to its projects.
+        </p>
+      )}
+    </section>
   )
 }
 

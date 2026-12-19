@@ -1,0 +1,162 @@
+/* --- sliding panels ------------------------------------------------------- */
+:root {
+  --sidebar-w: 270px;
+  --list-w: 320px;
+}
+.panel {
+  display: flex;
+  flex-shrink: 0;
+  min-width: 0;
+  height: 100%;
+}
+/* iPad / computer: the notes / Jobs column widened over the note area (the
+   note stays open underneath, just hidden, and comes back as it was) */
+.app.list-expanded .panel-list {
+  /* the space left, never the width of its longest line */
+  flex: 1 1 0;
+  min-width: 0;
+}
+.app.list-expanded .panel-list .list-col {
+  width: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  border-right: 0;
+}
+.app.list-expanded .panel-editor {
+  display: none;
+}
+.panel-editor {
+  flex: 1;
+}
+/* computer: drag a column's right edge to make it wider (ColumnResizer) */
+.panel-sidebar,
+.panel-list {
+  position: relative;
+}
+.col-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 8px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+.col-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 120ms;
+}
+.col-resizer:hover::after,
+body.col-resizing .col-resizer::after {
+  background: var(--accent);
+}
+body.col-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+@media (pointer: coarse) and (hover: none) {
+  .col-resizer {
+    display: none;
+  }
+}
+.panel-sidebar {
+  --pw: var(--sidebar-w);
+}
+.panel-list {
+  --pw: var(--list-w);
+}
+/* iPad / computer: a column slides in from the left, the note makes room */
+.panel-side.panel-enter {
+  animation: side-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panel-side.panel-exit {
+  animation: side-out 260ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
+  pointer-events: none;
+}
+@keyframes side-in {
+  from {
+    margin-left: calc(-1 * var(--pw));
+  }
+}
+@keyframes side-out {
+  to {
+    margin-left: calc(-1 * var(--pw));
+  }
+}
+/* iPhone: screens push like iOS navigation. Each screen runs up behind the status bar (its
+   padding keeps the content below it), so the strip up there is the screen's own colour,
+   not the page's – no band that doesn't match. */
+.app.narrow {
+  padding-top: 0;
+}
+.app.narrow .panel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: auto; /* fill between top and bottom (100% would hang below the screen by the status bar) */
+}
+.app.narrow .panel > * {
+  flex: 1;
+  padding-top: env(safe-area-inset-top);
+}
+.panel-push.panel-enter.panel-fwd,
+.panel-push.panel-exit.panel-back {
+  z-index: 3;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+}
+.panel-push.panel-enter.panel-fwd {
+  animation: push-in-fwd 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panel-push.panel-exit.panel-fwd {
+  animation: push-out-fwd 260ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.panel-push.panel-enter.panel-back {
+  animation: push-in-back 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panel-push.panel-exit.panel-back {
+  animation: push-out-back 260ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.panel-push.panel-exit {
+  pointer-events: none;
+}
+@keyframes push-in-fwd {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes push-out-fwd {
+  to {
+    transform: translateX(-28%);
+    opacity: 0.7;
+  }
+}
+@keyframes push-in-back {
+  from {
+    transform: translateX(-28%);
+    opacity: 0.7;
+  }
+}
+@keyframes push-out-back {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-side.panel-enter,
+  .panel-side.panel-exit,
+  .panel-push.panel-enter,
+  .panel-push.panel-exit {
+    animation-duration: 1ms;
+  }
+}
+

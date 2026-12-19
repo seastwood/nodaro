@@ -1,25 +1,27 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, PanelBottomClose, PanelBottomOpen, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, PanelTopClose, PanelTopOpen, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
 import { safeLocalGet, safeLocalSet, useStore } from '../../lib/store'
 import { useWorkspace } from '../../lib/workspace'
-import { lock, rememberedWithFaceId, unlock, unlockState, unlockWithFaceId, wapi, type Project, type Session } from '../../lib/workspaceApi'
-import { biometricName } from '../../lib/biometric'
+import { lock, unlockState, wapi, type Project, type Session } from '../../lib/workspaceApi'
 import { TermSession, type TermHandle } from './TermSession'
 import { FileTree } from './FileTree'
 import { DiffTab, GitPanel } from './GitPanel'
 import { NotesPanel } from './NotesPanel'
 import { AutomationsPanel } from './AutomationsPanel'
 import { Machines } from './Machines'
-import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
-import { TmuxSetup } from './TmuxSetup'
-import { takeWatch, type WatchRequest } from '../../lib/terminal'
+import { type ClaudeHere } from './ClaudeSignIn'
+import { takeComputers, takeWatch, type WatchRequest } from '../../lib/terminal'
 import { useProjectWork, useRunningAutomations, workLabel } from '../../lib/jobs'
 import { useLive } from '../../lib/useLive'
 import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
+
+import { DockResizer, SideResizer, SideToggle } from './Resizers'
+import { NewProject, ProjectClaude, ProjectTmux, ProjectWhere, type MachineBrief } from './NewProject'
+import { Unlock } from './Unlock'
 
 const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab })))
 
@@ -47,12 +49,6 @@ type PhoneView = Side | 'tabs'
 const LAST = 'nodaro.workspaceProject'
 /** big screens: the side panel (Files, Git, Notes, Auto) shown or hidden */
 const SIDE_OPEN_KEY = 'nodaro.workspaceSideOpen'
-const SIDE_ICONS = {
-  left: [PanelLeftClose, PanelLeftOpen],
-  right: [PanelRightClose, PanelRightOpen],
-  top: [PanelTopClose, PanelTopOpen],
-  bottom: [PanelBottomClose, PanelBottomOpen],
-} as const
 const TABS = 'nodaro.workspaceTabs'
 /** the tabs open in each project, kept so they come back (a terminal tab reattaches to its tmux session) */
 type SavedTabs = { tabsBy: Record<string, Tab[]>; activeBy: Record<string, string | null>; splitBy?: Record<string, string[]> }
@@ -219,6 +215,16 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   useEffect(() => {
     if (current) localStorage.setItem(LAST, current)
   }, [current])
+
+  // Settings › Advanced › Computers: open on that page
+  useEffect(() => {
+    const on = () => {
+      if (takeComputers()) (setNewOpen(false), setMachinesOpen(true))
+    }
+    on()
+    window.addEventListener('nodaro:computers', on)
+    return () => window.removeEventListener('nodaro:computers', on)
+  }, [])
 
   // "Watch it work" on a to-do an AI is working on: its project (the one whose key claimed it), then the automation's terminal
   const [watch, setWatch] = useState<WatchRequest | null>(null)
@@ -871,386 +877,6 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
         </nav>
       )}
     </div>
-  )
-}
-
-/** The terminal's password, for the workspace (it works through the terminal on the server). */
-function Unlock({ className, docked, place, topEnd, extras }: { className: string; docked: boolean; place: WsPlace; topEnd: React.ReactNode; extras?: React.ReactNode }) {
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  // remembered by default only where Face ID guards it; in a browser, by choice
-  const [remember, setRemember] = useState(false)
-  const [bio, setBio] = useState<string | null>(null)
-  const faceId = rememberedWithFaceId()
-  useEffect(() => {
-    void biometricName().then((b) => (setBio(b), b && setRemember(true)))
-    // remembered behind Face ID: ask straight away
-    if (faceId) void unlockWithFaceId()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  return (
-    <div className={className} role="dialog" aria-label="Workspace">
-      {docked && <DockResizer place={place} />}
-      <div className="ws-top">
-        <span className="ws-title">Workspace</span>
-        <span className="ws-grow" />
-        {topEnd}
-      </div>
-      <form
-        className="terminal-login"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setBusy(true)
-          unlock(password, remember)
-            .catch((err: Error) => setError(err.message))
-            .finally(() => (setBusy(false), setPassword('')))
-        }}
-      >
-        <p>Your projects’ code, terminals and notes in one place. It works through the terminal on your server, so it opens with the terminal’s password, and stays open while you use it.</p>
-        <input type="password" autoFocus={!faceId} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" placeholder="The terminal’s password" />
-        <label className="ws-remember">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          <span>
-            Remember this device for 30 days{bio ? `, opening with ${bio}` : ''}
-            <small>
-              {' '}
-              – only this device’s key can use it; Lock, a new terminal password or Settings › Sync › Terminal › Forget ends it.{' '}
-              {!bio && 'Anyone who can use this device’s browser could open the workspace: leave it off on a shared computer.'}
-            </small>
-          </span>
-        </label>
-        {error && <p className="status">❌ {error}</p>}
-        <div className="row">
-          <button className="primary" type="submit" disabled={!password || busy}>
-            {busy ? 'Opening…' : 'Open'}
-          </button>
-          {faceId && bio && (
-            <button type="button" onClick={() => void unlockWithFaceId()}>
-              Use {bio}
-            </button>
-          )}
-        </div>
-        {extras}
-      </form>
-    </div>
-  )
-}
-
-interface MachineBrief {
-  id: string
-  name: string
-  host: string
-  user: string
-  ready: boolean
-  online: boolean | null
-  error: string | null
-  claude?: ClaudeHere | null
-}
-
-/** Claude can't run where this project is (not installed, or not signed in for Nodaro): say so, with the fix in place */
-function ProjectClaude({ project, info, onChanged }: { project: Project; info: { machines: MachineBrief[]; claude: ClaudeHere | null }; onChanged: () => void }) {
-  const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
-  if (project.machineId && (!m || !m.ready || m.online === false)) return null
-  return <ClaudeSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} claude={m ? (m.claude ?? null) : info.claude} onChanged={onChanged} />
-}
-
-/** No tmux where this project is (a Mac): runs can't be watched live there. Say so, with Install tmux in place */
-function ProjectTmux({ project, info, onTerminal }: { project: Project; info: { machines: MachineBrief[] }; onTerminal: (command: string) => void }) {
-  const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
-  if (project.machineId && (!m || !m.ready || m.online === false)) return null
-  return <TmuxSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} onTerminal={onTerminal} />
-}
-
-/** where the project's code is: its folder, and the computer's name (and "offline") when it's not on the server */
-function ProjectWhere({ project, info }: { project: Project; info: { home: string; machines: MachineBrief[] } | null }) {
-  const m = project.machineId ? info?.machines.find((x) => x.id === project.machineId) : null
-  const dir = m ? project.dir.replace(/^\/(Users|home)\/[^/]+/, '~') : project.dir.replace(info?.home ?? '\0', '~')
-  return (
-    <span className="ws-dir" title={m ? `${m.name}: ${project.dir}${m.online === false ? ` – offline${m.error ? `: ${m.error}` : ''}` : ''}` : project.dir}>
-      {m && (
-        <span className={`ws-dir-machine${m.online === false ? ' off' : ''}`}>
-          <Laptop size={12} /> {m.name}
-          {m.online === false ? ' (offline)' : ''}
-        </span>
-      )}
-      {dir}
-    </span>
-  )
-}
-
-function NewProject({
-  info,
-  editing = null,
-  folders,
-  onCancel,
-  onMade,
-  onComputers,
-}: {
-  info: { home: string; dirs: string[]; machines: MachineBrief[] }
-  /** a project to change instead of making one: its name, computer, folder and notes */
-  editing?: Project | null
-  folders: { id: string; name: string; parentId: string | null }[]
-  onCancel: () => void
-  onMade: (p: Project, messages: string[]) => void
-  onComputers: () => void
-}) {
-  const [machineId, setMachineId] = useState(editing?.machineId ?? '')
-  const [there, setThere] = useState<{ home: string; dirs: string[] } | null>(null)
-  const [thereError, setThereError] = useState<string | null>(null)
-  useEffect(() => {
-    setThere(null)
-    setThereError(null)
-    if (!machineId) return
-    let live = true
-    wapi<{ home: string; dirs: string[] }>('GET', `/api/machines/${machineId}/suggestions`).then(
-      (r) => live && setThere(r),
-      (e: Error) => live && setThereError(e.message),
-    )
-    return () => {
-      live = false
-    }
-  }, [machineId])
-  const where = machineId ? (there ?? { home: '', dirs: [] }) : info
-  const machine = info.machines.find((m) => m.id === machineId)
-  const [clone, setClone] = useState('')
-  const [name, setName] = useState(editing?.name ?? '')
-  const [dir, setDir] = useState('')
-  const [folderId, setFolderId] = useState(editing?.folderId ?? '')
-  const [alsoOn, setAlsoOn] = useState<string[]>(editing?.alsoOn ?? [])
-  // the computers it isn't on: the server, and each confirmed machine
-  const others = [{ id: 'server', name: 'This server', online: true as boolean | null }, ...info.machines.filter((m) => m.ready).map((m) => ({ id: m.id, name: m.name, online: m.online }))].filter((c) => c.id !== (machineId || 'server'))
-  const moved = Boolean(editing) && (machineId !== (editing?.machineId ?? '') || dir.trim() !== '')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const guess = name || clone.replace(/\.git$/, '').split(/[/:]/).pop() || dir.split('/').pop() || ''
-  const slug = guess.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-  return (
-    <form
-      className="ws-new"
-      onSubmit={(e) => {
-        e.preventDefault()
-        setBusy(true)
-        setError(null)
-        if (editing) {
-          // only what changed; an empty folder means "the same one" (under the other computer's home when moving)
-          const body: Record<string, unknown> = {}
-          if (name.trim() && name.trim() !== editing.name) body.name = name.trim()
-          if (machineId !== (editing.machineId ?? '')) body.machineId = machineId || null
-          if (dir.trim()) body.dir = dir.trim()
-          if (folderId !== (editing.folderId ?? '')) body.folderId = folderId || null
-          const keep = alsoOn.filter((x) => others.some((c) => c.id === x))
-          if (keep.slice().sort().join() !== (editing.alsoOn ?? []).slice().sort().join()) body.alsoOn = keep
-          void wapi<{ project: Project; messages: string[] }>('PATCH', `/api/projects/${editing.id}`, body)
-            .then((r) => onMade(r.project, r.messages.length ? r.messages : ['Saved.']), (err: Error) => setError(err.message))
-            .finally(() => setBusy(false))
-          return
-        }
-        wapi<{ project: Project; messages: string[] }>('POST', '/api/projects', { clone: clone.trim() || undefined, name: name.trim() || undefined, dir: dir.trim() || undefined, folderId: folderId || null, machineId: machineId || null })
-          .then((r) => onMade(r.project, r.messages), (err: Error) => setError(err.message))
-          .finally(() => setBusy(false))
-      }}
-    >
-      <h3>{editing ? `Edit “${editing.name}”` : 'New project'}</h3>
-      {editing ? (
-        <p className="hint">
-          Move it to another computer, point it at another folder, or rename it. Its notes, memory, to-dos and Automations stay with it. Files aren’t copied: if the folder isn’t on the new computer, it’s cloned from the
-          repository’s origin, and the old folder is left as it was.
-        </p>
-      ) : (
-        <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos.</p>
-      )}
-      <label>
-        On
-        <select
-          value={machineId}
-          onChange={(e) => {
-            if (e.target.value === '__add') return onComputers()
-            setMachineId(e.target.value)
-          }}
-        >
-          <option value="">This server</option>
-          {info.machines
-            .filter((m) => m.ready)
-            .map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-                {m.online === false ? ' (offline)' : ''}
-              </option>
-            ))}
-          <option value="__add">{info.machines.length ? 'Computers…' : 'Another computer (your MacBook)…'}</option>
-        </select>
-      </label>
-      {thereError && <p className="status">❌ {thereError}</p>}
-      {!editing && (
-        <label>
-          Clone from GitHub (optional)
-          <input value={clone} onChange={(e) => setClone(e.target.value)} placeholder="owner/repository, or a git address" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-        </label>
-      )}
-      <label>
-        Name
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={guess || 'My project'} />
-      </label>
-      <label>
-        {machine ? `Folder on ${machine.name}` : 'Folder on the server'}
-        <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={editing ? `Same folder: ${editing.dir.replace(/^\/(Users|home)\/[^/]+\/|^\/root\//, '~/')}` : `~/projects/${slug || 'name'}`} list="ws-dirs" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-        <datalist id="ws-dirs">
-          {where.dirs.map((d) => (
-            <option key={d} value={where.home ? d.replace(where.home, '~') : d} />
-          ))}
-        </datalist>
-      </label>
-      <label>
-        Its notes
-        <select value={folderId} onChange={(e) => setFolderId(e.target.value)}>
-          {(!editing || !editing.folderId) && <option value="">{editing ? 'None' : 'A new folder, named after it'}</option>}
-          {folders.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name || 'Untitled folder'}
-            </option>
-          ))}
-        </select>
-      </label>
-      {editing && (
-        <fieldset className="ws-also-on">
-          <legend>Claude can also use</legend>
-          {others.length ? (
-            others.map((c) => (
-              <label key={c.id} className="ws-check">
-                <input type="checkbox" checked={alsoOn.includes(c.id)} onChange={(e) => setAlsoOn((l) => (e.target.checked ? [...l, c.id] : l.filter((x) => x !== c.id)))} />
-                <span>
-                  {c.name}
-                  {c.online === false ? <small> (offline now)</small> : null}
-                </span>
-              </label>
-            ))
-          ) : (
-            <p className="hint">No other computers yet.</p>
-          )}
-          <p className="hint">
-            The project stays where it is. Claude working on it can also run commands on these computers (run_on_computer). It asks you first in a terminal tab, and Automations can use them only with “Anything (commands too)”.{' '}
-            <button type="button" className="text" onClick={onComputers}>
-              Add a computer…
-            </button>
-          </p>
-        </fieldset>
-      )}
-      {error && <p className="status">❌ {error}</p>}
-      <div className="row">
-        <button className="primary" type="submit" disabled={busy || !(clone.trim() || name.trim() || dir.trim())}>
-          {editing ? (busy ? (moved ? 'Moving it…' : 'Saving…') : moved ? 'Move the project' : 'Save') : busy ? (clone ? 'Cloning…' : 'Making it…') : 'Make the project'}
-        </button>
-        <button type="button" className="text" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  )
-}
-
-/**
- * Beside the notes: its width (at the left or right) or height (along the
- * bottom), dragged at its edge toward the notes (double-click: half the screen
- * again), kept on this device. The notes keep at least 420px wide / 200px high.
- */
-const DOCK_KEY = 'nodaro.workspaceDockWidth'
-const DOCK_H_KEY = 'nodaro.workspaceDockHeight'
-function setVar(name: string, v: number | null) {
-  if (v == null) document.documentElement.style.removeProperty(name)
-  else document.documentElement.style.setProperty(name, `${v}px`)
-}
-/** a bar that resizes by dragging: `size(ev)` gives the new size for the pointer, or null to leave it */
-function barDrag(name: string, key: string, size: (ev: PointerEvent) => number) {
-  return (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return
-    e.preventDefault()
-    e.stopPropagation()
-    const handle = e.currentTarget
-    handle.setPointerCapture(e.pointerId)
-    let v: number | null = null
-    const vertical = handle.getAttribute('aria-orientation') === 'vertical'
-    document.body.classList.add(vertical ? 'col-resizing' : 'row-resizing')
-    const move = (ev: PointerEvent) => {
-      v = Math.round(size(ev))
-      setVar(name, v)
-    }
-    const up = () => {
-      handle.removeEventListener('pointermove', move)
-      handle.removeEventListener('pointerup', up)
-      handle.removeEventListener('pointercancel', up)
-      document.body.classList.remove('col-resizing', 'row-resizing')
-      if (v != null) safeLocalSet(key, { v })
-      // terminals fit themselves to the new size
-      window.dispatchEvent(new Event('resize'))
-    }
-    handle.addEventListener('pointermove', move)
-    handle.addEventListener('pointerup', up)
-    handle.addEventListener('pointercancel', up)
-  }
-}
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
-function DockResizer({ place }: { place: WsPlace }) {
-  const bottom = place === 'bottom'
-  useEffect(() => {
-    const w = safeLocalGet<{ v: number | null }>(DOCK_KEY, { v: null }).v
-    setVar('--ws-dock-w', typeof w === 'number' ? Math.min(w, window.innerWidth - 420) : null)
-    const h = safeLocalGet<{ v: number | null }>(DOCK_H_KEY, { v: null }).v
-    setVar('--ws-dock-h', typeof h === 'number' ? Math.min(h, window.innerHeight - 200) : null)
-  }, [])
-  const start = barDrag(bottom ? '--ws-dock-h' : '--ws-dock-w', bottom ? DOCK_H_KEY : DOCK_KEY, (ev) =>
-    bottom
-      ? clamp(window.innerHeight - ev.clientY, 200, window.innerHeight - 200)
-      : clamp(place === 'left' ? ev.clientX : window.innerWidth - ev.clientX, 360, window.innerWidth - 420),
-  )
-  return (
-    <div
-      className="ws-dock-resizer"
-      role="separator"
-      aria-orientation={bottom ? 'horizontal' : 'vertical'}
-      aria-label="Drag to resize the workspace"
-      onPointerDown={start}
-      onDoubleClick={() => {
-        setVar(bottom ? '--ws-dock-h' : '--ws-dock-w', null)
-        safeLocalSet(bottom ? DOCK_H_KEY : DOCK_KEY, { v: null })
-        window.dispatchEvent(new Event('resize'))
-      }}
-    />
-  )
-}
-
-/** the top-bar button that hides or shows the side panel (Files, Git, Notes, Auto) */
-function SideToggle({ open, at, onToggle }: { open: boolean; at: WsSide; onToggle: () => void }) {
-  const Icon = SIDE_ICONS[at][open ? 0 : 1]
-  const label = open ? 'Hide the side panel' : 'Show the side panel (Files, Git, Notes, Auto)'
-  return (
-    <button className="icon ws-side-toggle" onClick={onToggle} aria-label={label} aria-pressed={open} title={label}>
-      <Icon size={15} />
-    </button>
-  )
-}
-
-/** the side panel above or below the tabs: its height, dragged at its edge toward them (double-click: the usual) */
-const SIDE_H_KEY = 'nodaro.workspaceSideHeight'
-function SideResizer({ at }: { at: 'top' | 'bottom' }) {
-  useEffect(() => {
-    const h = safeLocalGet<{ v: number | null }>(SIDE_H_KEY, { v: null }).v
-    setVar('--ws-side-h', typeof h === 'number' ? h : null)
-  }, [])
-  const start = barDrag('--ws-side-h', SIDE_H_KEY, (ev) => {
-    const body = document.querySelector('.ws-overlay .ws-body')?.getBoundingClientRect()
-    if (!body) return 240
-    return clamp(at === 'top' ? ev.clientY - body.top : body.bottom - ev.clientY, 120, body.height - 140)
-  })
-  return (
-    <div
-      className={`ws-side-resizer at-${at}`}
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="Drag to share the height between Files, Git… and the tabs"
-      onPointerDown={start}
-      onDoubleClick={() => (setVar('--ws-side-h', null), safeLocalSet(SIDE_H_KEY, { v: null }), window.dispatchEvent(new Event('resize')))}
-    />
   )
 }
 

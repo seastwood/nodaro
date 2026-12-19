@@ -1,62 +1,64 @@
 import { useEffect, useState } from 'react'
-import { Copy, RefreshCw } from 'lucide-react'
-import { api } from '../lib/api'
+import { Copy, RefreshCw, RotateCcw, Download } from 'lucide-react'
+import { installUpdate, loadUpdates, rollBackUpdate, setUpdateMode, short, useUpdates, type UpdateMode } from '../lib/serverUpdates'
 
-interface UpdateStatus {
-  commit: string | null
-  date: string | null
-  branch: string | null
-  latest: string | null
-  behind: number | null
-  checkedAt: number | null
-  error: string | null
-  command: string
+const MODES: { id: UpdateMode; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'The server only updates when you run the command below.' },
+  { id: 'ask', label: 'Ask me', hint: 'When a newer version has passed CI, the app shows “Update ready – Install”.' },
+  { id: 'auto', label: 'Automatically', hint: 'When a newer version on main has passed CI, the server installs it by itself. If it doesn’t start, it goes back to the version before.' },
+]
+
+function CopyCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="row">
+      <code className="server-update-command">{command}</code>
+      <button
+        onClick={async () => {
+          await navigator.clipboard.writeText(command).catch(() => {})
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1400)
+        }}
+        title="Copy the command"
+      >
+        <Copy size={14} /> {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+  )
 }
 
-/** Which version the server runs, whether it's behind, and the one command that updates it. */
+/** Settings › Sync › Updates: which version the server runs, how it updates (Off / Ask me / Automatically), Install and Roll back. */
 export function ServerVersionSection() {
-  const [s, setS] = useState<UpdateStatus | null>(null)
+  const { status: s, unsupported, error, following } = useUpdates()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
 
-  const load = async (refresh = false) => {
+  const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     setFailed(null)
     try {
-      setS(await api<UpdateStatus>('GET', `/api/server/update${refresh ? '?refresh=1' : ''}`))
+      await fn()
     } catch (e) {
       setFailed((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  useEffect(() => void load(), [])
+  useEffect(() => void loadUpdates(), [])
 
-  const copy = async () => {
-    if (!s) return
-    await navigator.clipboard.writeText(s.command).catch(() => {})
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1400)
-  }
-
-  const runs = s?.commit ? `${s.commit.slice(0, 7)}${s.date ? `, from ${new Date(s.date).toLocaleDateString()}` : ''}${s.branch && s.branch !== 'main' ? ` (branch ${s.branch})` : ''}` : null
+  const runs = s?.commit ? `${short(s.commit)}${s.date ? `, from ${new Date(s.date).toLocaleDateString()}` : ''}` : null
+  const ci = s?.behind ? { green: 'passed CI', pending: 'CI still running', failed: 'CI failed', none: 'no CI results', unknown: 'CI result unknown' }[s.ci] : null
+  const mode = MODES.find((m) => m.id === s?.mode)
 
   return (
     <section>
-      <h3>Server version</h3>
-      {failed && (
+      <h3>Updates</h3>
+      {unsupported && (
         <p className="status">
-          {/not found|404/i.test(failed) ? (
-            <>
-              This server is too old to say which version it runs. Update it once on the server with <code>cd /opt/nodaro && sudo git pull && sudo bash scripts/update.sh</code>; after that it’s{' '}
-              <code>sudo nodaro-update</code>.
-            </>
-          ) : (
-            `❌ ${failed}`
-          )}
+          This server is too old for updates from the app. Update it once on the server with <code>cd /opt/nodaro && sudo git pull && sudo bash scripts/update.sh</code>; after that it’s <code>sudo nodaro-update</code>.
         </p>
       )}
+      {(error || failed) && <p className="status">❌ {failed ?? error}</p>}
       {s && (
         <>
           <p className="hint">
@@ -64,27 +66,68 @@ export function ServerVersionSection() {
             {s.behind === 0 && 'That’s the newest version.'}
             {s.behind !== null && s.behind > 0 && (
               <strong>
-                {s.behind} update{s.behind === 1 ? '' : 's'} behind – the server doesn’t have the newest features yet.
+                {s.behind} update{s.behind === 1 ? '' : 's'} behind ({short(s.latest)}, {ci}).
               </strong>
             )}
             {s.behind === null && s.error}
           </p>
-          {(s.behind === null || s.behind > 0) && s.commit && (
+
+          <label>
+            Update the server
+            <select value={s.mode} disabled={busy} onChange={(e) => void run(() => setUpdateMode(e.target.value as UpdateMode))}>
+              {MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {mode && <p className="hint">{mode.hint}</p>}
+
+          {following ? (
+            <p className="status">{following.action === 'install' ? 'Installing the update' : 'Going back'} – the server restarts, which takes a minute or two…</p>
+          ) : (
+            s.last && (
+              <p className={s.last.state === 'done' ? 'hint' : 'status'}>
+                {s.last.state === 'done' ? '✅' : s.last.state === 'installing' ? '⏳' : '⚠'} {s.last.message} <span className="hint">({new Date(s.last.at).toLocaleString()})</span>
+              </p>
+            )
+          )}
+
+          {s.helper.installed ? (
+            <div className="row">
+              {s.behind !== null && s.behind > 0 && (
+                <button onClick={() => void run(installUpdate)} disabled={busy || !!following || !s.ready} title={s.ready ? `Install ${short(s.latest)}` : 'Only versions that passed CI are installed'}>
+                  <Download size={14} /> Install {short(s.latest)}
+                </button>
+              )}
+              {s.helper.previous && (
+                <button onClick={() => void run(rollBackUpdate)} disabled={busy || !!following} title={`Go back to the version before (${short(s.helper.previous)})`}>
+                  <RotateCcw size={14} /> Roll back to {short(s.helper.previous)}
+                </button>
+              )}
+            </div>
+          ) : (
+            s.mode !== 'off' &&
+            s.commit && (
+              <>
+                <p className="hint">For the server to update itself, install its updater once. On the server, run:</p>
+                <CopyCommand command={s.installCommand} />
+              </>
+            )
+          )}
+
+          {s.commit && (s.behind === null || s.behind > 0) && !s.helper.installed && s.mode === 'off' && (
             <>
               <p className="hint">On the server, run:</p>
-              <div className="row">
-                <code className="server-update-command">{s.command}</code>
-                <button onClick={copy} title="Copy the command">
-                  <Copy size={14} /> {copied ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <p className="hint">It gets the newest code, builds it, restarts the server and checks it came back. Your notes aren’t touched. If the server says it doesn’t know that command, run <code>sudo bash /opt/nodaro/scripts/update.sh</code> once.</p>
+              <CopyCommand command={s.manualCommand} />
+              <p className="hint">It gets the newest code, builds it, restarts the server and checks it came back. Your notes aren’t touched.</p>
             </>
           )}
         </>
       )}
       <div className="row">
-        <button onClick={() => load(true)} disabled={busy}>
+        <button onClick={() => void run(() => loadUpdates(true))} disabled={busy}>
           <RefreshCw size={14} /> {busy ? 'Checking…' : 'Check for updates'}
         </button>
       </div>

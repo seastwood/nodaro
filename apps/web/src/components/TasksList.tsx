@@ -7,6 +7,7 @@ import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
 import { useFolderAccess } from '../lib/folderLock'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { showToast } from '../lib/toast'
+import { AiQueue } from './AiQueue'
 
 interface Task {
   noteId: string
@@ -20,6 +21,10 @@ interface Task {
   repeat?: Repeat | null
 }
 
+type TasksState = 'open' | 'done' | 'ai'
+/** Fired (after showing Tasks) to switch it to the AI queue. */
+export const SHOW_AI_QUEUE = 'nodaro:ai-queue'
+
 // the last list while the app is open: shown at once when you come back
 let last: { key: string; tasks: Task[] } | null = null
 
@@ -29,14 +34,21 @@ let last: { key: string; tasks: Task[] } | null = null
  * Read by your server from the notes themselves.
  */
 export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
-  const [state, setStateRaw] = useState<'open' | 'done'>(() => safeLocalGet('nodaro.tasksState', 'open'))
-  const setState = (s: 'open' | 'done') => (setStateRaw(s), safeLocalSet('nodaro.tasksState', s))
+  const [state, setStateRaw] = useState<TasksState>(() => safeLocalGet('nodaro.tasksState', 'open'))
+  const setState = (s: TasksState) => (setStateRaw(s), safeLocalSet('nodaro.tasksState', s))
+  // the command list's "AI queue" opens Tasks on it
+  useEffect(() => {
+    const go = () => setState('ai')
+    window.addEventListener(SHOW_AI_QUEUE, go)
+    return () => window.removeEventListener(SHOW_AI_QUEUE, go)
+  }, [])
   const unlocked = useFolderAccess().unlockedIds.join(',')
   const key = `${state}|${unlocked}`
   const [tasks, setTasks] = useState<Task[] | null>(() => (last?.key === key ? last.tasks : null))
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
+    if (state === 'ai') return
     if (!isSyncConfigured()) return setError('Tasks are gathered by your Nodaro server – connect one in Settings.')
     try {
       const r = await fetch(apiUrl(`/api/tasks?state=${state}&unlocked=${encodeURIComponent(unlocked)}`), { headers: authHeaders() })
@@ -96,9 +108,19 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
         <button className={state === 'done' ? 'on' : ''} onClick={() => setState('done')} role="tab" aria-selected={state === 'done'}>
           Done
         </button>
+        <button className={state === 'ai' ? 'on' : ''} onClick={() => setState('ai')} role="tab" aria-selected={state === 'ai'} title="Every to-do handed to AI: waiting on you, running, queued">
+          AI
+        </button>
       </div>
     </li>
   )
+  if (state === 'ai')
+    return (
+      <>
+        {switcher}
+        <AiQueue activeNoteId={activeNoteId} onOpen={onOpen} />
+      </>
+    )
   if (error && !tasks)
     return (
       <>

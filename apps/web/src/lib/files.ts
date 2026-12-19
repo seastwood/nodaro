@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { createNote, getContent, noteDocName, updateNote } from '@nodaro/core'
 import { addAttachment, attachmentBlob } from './attachments'
 import { sync } from './sync'
-import { isMarkdownFile, noteFromMarkdown } from './markdownNotes'
+import { isMarkdownFile } from './markdownFile'
 
 /**
  * Files of any kind: kept as attachments (synced and backed up like
@@ -94,6 +94,7 @@ export async function addFilesToFolder(files: File[], folderId: string | null): 
   for (const f of files) {
     // a Markdown file opens as a note of its own
     if (isMarkdownFile(f.name, f.type)) {
+      const { noteFromMarkdown } = await import('./markdownNotes')
       ids.push(await noteFromMarkdown(await f.text(), f.name, folderId))
       continue
     }

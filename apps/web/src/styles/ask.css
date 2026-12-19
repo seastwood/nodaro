@@ -1,0 +1,205 @@
+/* ---------------------------------------------------- ask your notes */
+.ask-row .note-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-text);
+}
+.ask-panel {
+  list-style: none;
+  margin: 4px 8px 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  border: 1px solid var(--line);
+}
+.ask-q {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.ask-answer {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.ask-answer p,
+.ask-answer ul {
+  margin: 0 0 8px;
+}
+.ask-answer ul,
+.ask-answer ol {
+  padding-left: 20px;
+}
+.ask-answer ul {
+  list-style: disc;
+}
+.ask-answer li {
+  list-style: inherit;
+  margin: 3px 0;
+}
+.ask-answer li::marker {
+  color: var(--accent-text);
+}
+/* a checklist answer ("what do I need to do") */
+.ask-answer li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -20px;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.ask-answer li > input[type='checkbox'] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  transform: translateY(2px);
+}
+.cite {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  margin: 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 9px;
+  vertical-align: 1px;
+}
+.ask-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.ask-sources button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  text-align: left;
+  font-size: 14px;
+  min-width: 0;
+}
+.ask-sources button > svg,
+.ask-sources button > .cite {
+  flex: none;
+}
+.ask-sources button > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-transcript {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+  /* its own scroll area: a long meeting doesn't push the note away, Copy / Insert stay below it */
+  max-height: min(42vh, 380px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: rgba(127, 127, 127, 0.08);
+}
+
+/* a recording playing while its player is out of view: a slim player under the toolbar */
+.docked-player {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-sizing: border-box;
+}
+.docked-player .docked-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 30%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.docked-player .docked-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 12px;
+}
+.docked-player input[type='range'] {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--accent);
+}
+@media (max-width: 480px) {
+  .docked-player .docked-name {
+    display: none;
+  }
+}
+
+/* a meeting note's ▶ link: a button (listenButtons.ts) that plays the recording from where that was said;
+   the link's own text is hidden behind it */
+.ProseMirror .listen-text {
+  display: none;
+}
+.ProseMirror .listen-button {
+  display: inline-block;
+  padding: 0 8px;
+  margin: 0 2px;
+  min-height: 24px;
+  border: none;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-size: 0.82em;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  vertical-align: baseline;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.ProseMirror .listen-button:active {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.audio-transcript-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: 8px;
+}
+.audio-transcript-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--accent-text);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  touch-action: manipulation;
+}
+

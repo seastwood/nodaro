@@ -12,15 +12,18 @@
     "dev:server": "npm run dev -w @nodaro/server",
     "dev:web": "npm run dev -w @nodaro/web",
     "build": "npm run build -w @nodaro/web && npm run build -w @nodaro/server",
-    "test": "npm test -w @nodaro/core && npm test -w @nodaro/server",
+    "test": "npm test -w @nodaro/core && npm test -w @nodaro/server && npm test -w @nodaro/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "e2e": "node scripts/e2e-smoke.mjs",
-    "e2e:features": "node scripts/e2e-features.mjs"
+    "e2e:features": "node scripts/e2e-features.mjs",
+    "e2e:visual": "playwright test",
+    "e2e:startup": "playwright test -c playwright.startup.config.ts"
   },
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "playwright": "^1.55.0"
   }
 }

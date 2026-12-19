@@ -35,6 +35,7 @@ import {
   Pin,
   Bot,
   ListTodo,
+  CalendarCheck,
 } from 'lucide-react'
 import {
   buildTree,
@@ -47,6 +48,7 @@ import {
   type TreeNode,
   daysUntil,
   effectiveFolderId,
+  isoDate,
 } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
@@ -55,7 +57,9 @@ import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
 import { busyNotes, type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
 import { isSyncConfigured } from '../lib/settings'
-import { openWorkspace, watchAutomation, workspaceHidden } from '../lib/terminal'
+import { openWorkspace, watchAutomation } from '../lib/terminal'
+import { useFeature } from '../lib/features'
+import { openToday } from '../lib/daily'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { lockFolder, useFolderAccess } from '../lib/folderLock'
 import { setSearchFolders, toggleSearchFolder, useSearchScope } from '../lib/searchScope'
@@ -146,7 +150,10 @@ function scrollSmoothly(el: HTMLElement, to: number, ms = 260) {
 }
 
 export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands, onMoveFolder, search, onSearch, onOpenResult, activeNoteId }: Props) {
-  const workspaceOff = useStore(workspaceHidden, (w) => w.hidden)
+  // Settings › General › Features
+  const wsOn = useFeature('workspace')
+  const chatOn = useFeature('chat')
+  const dailyOn = useFeature('daily')
   // saved searches shown here (pin them in the search suggestions)
   const smart = useSavedSearches().filter((s) => s.pinned)
   const ws = useWorkspace()
@@ -463,9 +470,11 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 >
                   Search in this folder…
                 </button>
-                <button onClick={() => (setMenuFor(null), openAskChat({ folderId: f.id, title: f.name }))} title="A question answered from this folder’s notes (and its subfolders’) – even if it’s left out of search">
-                  Ask this folder…
-                </button>
+                {chatOn && (
+                  <button onClick={() => (setMenuFor(null), openAskChat({ folderId: f.id, title: f.name }))} title="A question answered from this folder’s notes (and its subfolders’) – even if it’s left out of search">
+                    Ask this folder…
+                  </button>
+                )}
                 {isSyncConfigured() && !owner && (
                   <button onClick={() => (setMenuFor(null), setSharing(f.id))} title="A read-only link to everything in this folder, for someone you choose">
                     <Users size={14} /> {sharedWith.has(f.id) ? 'Sharing…' : 'Share with…'}
@@ -649,6 +658,15 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
           <Inbox size={16} /> <span className="folder-name">All Notes</span>
           <span className="count">{liveCount}</span>
         </div>
+        {dailyOn && (
+          <div
+            className={`folder-row special${activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily === isoDate(new Date()) ? ' active' : ''}`}
+            onClick={() => void openToday().then((id) => onOpenResult(id, ''))}
+            title="Today’s daily note, with what’s due today at its top"
+          >
+            <CalendarCheck size={16} /> <span className="folder-name">Today</span>
+          </div>
+        )}
         {(unfiledCount > 0 || view.kind === 'unfiled') && (
           <div className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
             <FolderMinus size={16} /> <span className="folder-name">Not in a folder</span>
@@ -669,13 +687,13 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
           </div>
         )}
         {isSyncConfigured() && <JobsRow active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />}
-        {isSyncConfigured() && (
+        {isSyncConfigured() && chatOn && (
           <div className={`folder-row special${chatsOpen ? ' active' : ''}`} onClick={() => (chatsOpen ? closeAskChat() : browseChats())} title="Every chat with your AI – about all your notes, a folder or a note">
             <MessagesSquare size={16} /> <span className="folder-name">Chats</span>
             <UnreadChats />
           </div>
         )}
-        {isSyncConfigured() && !workspaceOff && (
+        {isSyncConfigured() && wsOn && (
           <WorkspaceRow />
         )}
         {pinnedNotes.length > 0 && (

@@ -38,7 +38,7 @@ function hasAiItem(list: PMNode): boolean {
 const key = new PluginKey('itemButtonsRoom')
 
 /**
- * Room for the item's buttons on its first line only (styles.css: li.item-here): the
+ * Room for the item's buttons on its first line only (styles/checklist-items.css: li.item-here): the
  * rest of the item – and every other item – runs to the right edge of the note.
  */
 export const ItemButtonsRoom = Extension.create({

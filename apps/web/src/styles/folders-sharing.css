@@ -1,0 +1,290 @@
+/* password-protected folders */
+.locked-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.locked-screen p {
+  margin: 0;
+  max-width: 320px;
+}
+.locked-screen button {
+  padding: 9px 22px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.password-dialog {
+  width: min(420px, 100%);
+}
+.password-dialog .password-icon {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+  color: var(--accent-text);
+}
+.password-dialog h2 {
+  text-align: center;
+  font-size: 18px;
+}
+.password-dialog .row {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.password-dialog .row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.folder-flag {
+  display: inline-flex;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.folder-flag.shared {
+  color: var(--accent-text);
+}
+
+/* sharing a folder: a link for each person */
+.share-folder-dialog header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.share-links {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  display: grid;
+  gap: 10px;
+}
+.share-links > li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px;
+}
+.share-links .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.share-link-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.share-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  color: var(--accent-text);
+  margin-left: 6px;
+}
+.share-link-head .share-tag {
+  margin-left: 0;
+}
+.share-seen {
+  font-size: 12px;
+  color: var(--muted);
+}
+.share-link-head .share-seen {
+  margin-left: auto;
+}
+.share-new {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.share-new h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.share-new label,
+.share-address label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.share-new button[type='submit'] {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hint-inline {
+  font-weight: normal;
+  color: var(--muted);
+  font-size: 13px;
+}
+.share-address {
+  margin-top: 10px;
+}
+.share-address code {
+  word-break: break-all;
+}
+.share-overview {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.share-overview li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.share-overview li > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.share-overview-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* pools: what's shared, with whom */
+.share-pools-pick {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 12px;
+  display: grid;
+  gap: 6px;
+}
+.share-folder-dialog .share-pools-pick label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.share-pools-pick input {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.share-pools-pick label > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.share-folder-dialog h3 {
+  margin: 14px 0 0;
+  font-size: 15px;
+}
+.share-people,
+.share-pools {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 10px;
+  display: grid;
+  gap: 10px;
+}
+.share-people > li,
+.share-pools > li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.share-people .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.share-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.share-chips .share-chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.share-chip.on {
+  background: var(--active);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.share-chip input {
+  margin: 0;
+  width: auto;
+}
+.share-chips-label {
+  font-size: 13px;
+  color: var(--muted);
+  align-self: center;
+}
+.share-pools .share-link-head .share-seen {
+  margin-left: 0;
+}
+.share-pools .spacer {
+  flex: 1;
+}
+.share-items {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.share-items li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.share-items li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.share-items li > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.share-new.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-top: 0;
+  padding-top: 0;
+  margin: 4px 0 12px;
+}
+.share-new.inline input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+

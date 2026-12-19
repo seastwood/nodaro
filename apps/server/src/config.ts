@@ -50,6 +50,8 @@ export interface Config {
   backupKeep: number
   /** compare this server's version with GitHub when asked (Settings, AI apps) */
   updateCheck: boolean
+  /** optional: lets the update check read CI of a private GitHub repo (autoUpdate.ts) */
+  githubToken: string | null
   /** a terminal on the server in the app (terminal.ts): off unless switched on here */
   terminal: boolean
   /** the user it logs in as, over SSH to this machine */
@@ -107,6 +109,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     backupIntervalHours: Number(env.NODARO_BACKUP_INTERVAL_HOURS ?? 24),
     backupKeep: Number(env.NODARO_BACKUP_KEEP ?? 14),
     updateCheck: bool(env.NODARO_UPDATE_CHECK, true),
+    githubToken: env.NODARO_GITHUB_TOKEN || null,
     terminal: bool(env.NODARO_TERMINAL, false),
     terminalUser: env.NODARO_TERMINAL_USER || null,
     terminalHost: env.NODARO_TERMINAL_HOST || '127.0.0.1',

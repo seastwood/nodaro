@@ -1,0 +1,474 @@
+/* ---------------------------------------------------------------- editor */
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+}
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  position: relative;
+  background: var(--paper);
+  z-index: 10;
+}
+.editor-toolbar::-webkit-scrollbar,
+.tb-scroll::-webkit-scrollbar {
+  display: none;
+}
+/* a read-only note: no editing buttons, just this */
+.read-only-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--fill);
+  white-space: nowrap;
+}
+.tb-scroll {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* a soft fade shows there's more to scroll to */
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+.editor-toolbar .menu-anchor {
+  position: static;
+}
+.editor-toolbar .menu {
+  top: 52px;
+  left: auto;
+}
+.tb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 38px;
+  min-width: 38px;
+  justify-content: center;
+  padding: 0 8px;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+.tb:hover:not(:disabled) {
+  background: var(--hover);
+}
+.tb.on {
+  background: var(--active);
+}
+.tb.undo {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.tb-label {
+  font-size: 14px;
+  color: var(--text);
+}
+.tb.recording {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+.sep {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+.spacer {
+  flex: 1;
+}
+.toolbar-error {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 60px);
+  right: 16px;
+  max-width: 420px;
+  background: var(--danger);
+  color: white;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  z-index: 60;
+  font-size: 14px;
+}
+.editor {
+  container-type: inline-size;
+}
+.editor-toolbar .show-sm {
+  display: none;
+}
+.format-panel {
+  display: grid;
+  grid-template-columns: repeat(4, 68px);
+  gap: var(--space-1);
+  padding: 4px;
+}
+.menu .format-panel button {
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 58px;
+  padding: 4px 2px;
+  font-size: 11px;
+  border-radius: var(--radius);
+  text-align: center;
+}
+.menu .format-panel button.on {
+  background: rgba(127, 127, 127, 0.18);
+  color: var(--accent-text);
+}
+.format-panel button:disabled {
+  opacity: 0.35;
+}
+@container (max-width: 760px) {
+  .hide-sm {
+    display: none;
+  }
+  .editor-toolbar .show-sm {
+    display: inline-flex;
+  }
+  .tb-label {
+    display: none;
+  }
+}
+/* note column squeezed next to both panels: compact buttons so ⋯ stays in view */
+@container (max-width: 560px) {
+  .editor-toolbar {
+    padding: 8px 4px;
+  }
+  .editor-toolbar .tb {
+    min-width: 34px;
+    padding: 0 4px;
+  }
+  .editor-toolbar .sep {
+    margin: 0 1px;
+  }
+}
+@container (max-width: 440px) {
+  .hide-xs {
+    display: none;
+  }
+}
+
+.editor-scroll {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* where the note is (its folders): a bar under the note's buttons, folding to a tab */
+.crumb-bar {
+  position: absolute;
+  /* tucked a little under the buttons: no seam for the note to show through (iPhone's fractional pixels) */
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: calc(var(--crumb-bar-h) + 6px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 6px 4px 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 13px;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+/* scrolled down the note: slid up under the buttons – over the note, so the note doesn't move */
+.crumb-bar.away {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.editor {
+  --crumb-bar-h: 38px;
+}
+/* room at the top of the note for the bar over it – a spacer, not padding: padding would hold
+   what sticks to the top (a drawing's buttons) below the bar even once it has slid away */
+.editor:has(.crumb-bar) .editor-scroll::before {
+  content: '';
+  display: block;
+  height: var(--crumb-bar-h);
+}
+.editor:has(.crumb-bar) .editor-scroll {
+  /* (what find scrolls to isn't left under it) */
+  scroll-padding-top: var(--crumb-bar-h);
+}
+/* what sticks to the top of the note: under the bar while it shows */
+.editor:has(.crumb-bar:not(.away)) {
+  --sticky-top: var(--crumb-bar-h);
+}
+/* the find bar stays over the path sliding up under it */
+.find-bar {
+  position: relative;
+  z-index: 6;
+}
+/* the crumbs: in one line, never squeezed into each other – scrolled sideways when they don't fit */
+.crumb-bar-crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  /* fades at the edges where there's more */
+  mask-image: linear-gradient(to right, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%);
+}
+.crumb-bar-crumbs::-webkit-scrollbar {
+  display: none;
+}
+.crumb-bar-crumbs > *,
+.crumb-bar-part > * {
+  flex: none;
+}
+.crumb-bar-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.crumb-bar button,
+.crumb-bar-here {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.crumb-bar-here {
+  color: var(--text);
+  padding: 2px 6px 2px 4px;
+}
+/* a long name: cut short (all of it on a long press / hover) */
+.crumb-bar-name {
+  display: inline-block;
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 699px) {
+  .crumb-bar-name {
+    max-width: 110px;
+  }
+}
+.crumb-bar-sep {
+  flex: none;
+  opacity: 0.6;
+}
+.crumb-bar button,
+.crumb-bar-tab {
+  background: none;
+  border: 0;
+  padding: 3px 5px;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  min-height: 28px;
+}
+.crumb-bar button:hover,
+.crumb-bar-tab:hover {
+  color: var(--text);
+  background: var(--line);
+}
+.crumb-bar .crumb-bar-fold {
+  flex: none;
+  margin-left: 2px;
+}
+/* folded: a small tab hanging under the buttons, over the note */
+.crumb-bar-hang {
+  position: relative;
+  height: 0;
+  z-index: 5;
+}
+.crumb-bar-tab {
+  position: absolute;
+  top: -1px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  padding: 4px 12px 5px;
+}
+.note-content {
+  outline: none;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 24px 28px calc(40vh + 120px + env(safe-area-inset-bottom));
+  line-height: 1.55;
+  font-size: 17px;
+  caret-color: var(--accent);
+}
+@media (max-width: 699px) {
+  .note-content {
+    padding: 16px 16px calc(40vh + 120px + env(safe-area-inset-bottom));
+  }
+}
+.note-content h1 {
+  font-size: 1.85em;
+  line-height: 1.2;
+  margin: 0.4em 0 0.3em;
+  letter-spacing: -0.015em;
+}
+.note-content h2 {
+  font-size: 1.4em;
+  margin: 0.8em 0 0.3em;
+}
+.note-content h3 {
+  font-size: 1.15em;
+  margin: 0.8em 0 0.2em;
+}
+.note-content p {
+  margin: 0.25em 0;
+}
+.note-content pre {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--fill-soft);
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+}
+.note-content code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--hover);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+/* inside a code block: one background for the block, not a strip behind every line */
+.note-content pre code {
+  font-size: inherit;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+.note-content pre {
+  position: relative;
+  padding-right: 44px;
+}
+/* the block's Copy button (codeCopy.ts) */
+.note-content pre .code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  color: var(--accent-text);
+  background: var(--paper);
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.note-content pre .code-copy.done {
+  color: var(--success);
+}
+.note-content blockquote {
+  border-left: 3px solid var(--accent);
+  margin: 0.5em 0;
+  padding-left: 12px;
+  color: var(--muted);
+}
+.note-content a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.note-content ul,
+.note-content ol {
+  padding-left: 1.5em;
+}
+/* Placeholder for an empty note: pure CSS on the wrapper, so nothing in the
+   editable text changes when writing starts (that disturbs iPadOS Scribble). */
+.is-empty .note-content > p:first-child:last-child::before {
+  content: 'Start typing, or draw with Apple Pencil…';
+  color: var(--muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* checklists, Apple-style round checkboxes */
+.note-content ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.2em;
+}
+.note-content ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.note-content ul[data-type='taskList'] li > label {
+  flex-shrink: 0;
+  margin-top: 0.22em;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.note-content ul[data-type='taskList'] li > div {
+  flex: 1;
+  min-width: 0;
+}
+.note-content ul[data-type='taskList'] input[type='checkbox'] {
+  appearance: none;
+  width: 1.15em;
+  height: 1.15em;
+  border: 1.5px solid var(--muted);
+  border-radius: 0.22em;
+  margin: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.note-content ul[data-type='taskList'] input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.note-content ul[data-type='taskList'] input[type='checkbox']:checked::after {
+  content: '';
+  width: 0.32em;
+  height: 0.6em;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.note-content li[data-checked='true'] > div > :is(p, h1, h2, h3) {
+  color: var(--muted);
+}
+/* the item's own line is crossed out; what's written under it (an AI's result, a note) stays readable */
+.note-content li[data-checked='true'] > div > :is(p, h1, h2, h3):first-child {
+  text-decoration: line-through;
+}
+

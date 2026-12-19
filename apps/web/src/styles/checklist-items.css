@@ -1,0 +1,332 @@
+/* Room for the Copy (and Ready for AI) buttons of the item the cursor is in
+   (ItemCopyButton.tsx, itemButtonsRoom.ts): only beside its first line, so the
+   rest of the item – and every other item – runs to the note's right edge. */
+.note-content li.item-here > div > :first-child::before {
+  content: '';
+  float: right;
+  width: 32px;
+  height: 1em;
+}
+.note-content li.item-here.two > div > :first-child::before {
+  width: 64px;
+}
+.note-content.read-only li.item-here > div > :first-child::before {
+  content: none;
+}
+
+/* On a phone, an item's text wraps under its checkbox: only the first line sits
+   beside the box, the next ones use the whole width. */
+@media (max-width: 699px) {
+  .note-content ul[data-type='taskList'] li {
+    display: flow-root;
+  }
+  .note-content ul[data-type='taskList'] li > label {
+    float: left;
+    /* 10px from the text (the tap area reaches 8px past the box) */
+    margin-right: 2px;
+  }
+  .note-content ul[data-type='taskList'] li > div {
+    display: block;
+  }
+  /* a list inside an item: still indented under the item's text */
+  .note-content ul[data-type='taskList'] li > div > :is(ul, ol) {
+    margin-left: calc(1.15em + 10px);
+  }
+  /* to-dos as bubbles: the checkbox inside the bubble, so the text can wrap under it */
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li {
+    background: color-mix(in srgb, var(--text) 5%, var(--paper));
+    border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+    border-radius: var(--radius-lg);
+    padding: 7px 12px;
+    cursor: text;
+    transition: border-color 0.15s, background-color 0.15s;
+  }
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > div,
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:focus-within > div,
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li[data-checked='true'] > div {
+    background: none;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+  }
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+    background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+  }
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li[data-checked='true'] {
+    background: transparent;
+  }
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > label {
+    margin-top: calc(0.22em - 6px);
+  }
+  .checklist-bubbles .note-content.read-only > ul[data-type='taskList']:not([data-kind='list']) > li {
+    cursor: default;
+  }
+}
+
+/* "+ Add item" under each checklist (itemAddRow.ts): lined up with the items' text */
+.note-content .item-add {
+  margin: -0.15em 0 0.5em 0.2em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.note-content .item-add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 4px 0;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--muted, color-mix(in srgb, var(--text) 50%, transparent));
+  font: inherit;
+  font-size: 0.92em;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.note-content .item-add-button svg {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+}
+.note-content .item-add-button:hover,
+.note-content .item-add-button:active {
+  opacity: 1;
+  color: var(--accent-text);
+}
+.note-content.read-only .item-add {
+  display: none;
+}
+
+/* "+ Row  + Column  − Delete row  − Delete column" under each table (tableTools.ts) */
+.note-content .table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: -8px 0 10px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.note-content .table-tools-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 0;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--muted, color-mix(in srgb, var(--text) 50%, transparent));
+  font: inherit;
+  font-size: 0.88em;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.note-content .table-tools-button svg {
+  width: 1.1em;
+  height: 1.1em;
+  flex-shrink: 0;
+}
+.note-content .table-tools-button:hover,
+.note-content .table-tools-button:active {
+  opacity: 1;
+  color: var(--accent-text);
+}
+.note-content .table-tools-button.del:hover,
+.note-content .table-tools-button.del:active {
+  color: var(--danger);
+}
+.note-content.read-only .table-tools {
+  display: none;
+}
+
+/* a submenu inside a menu (MenuGroup.tsx): its items open in place, indented under it */
+.menu button.menu-group {
+  flex-shrink: 0;
+}
+.menu-group-chevron {
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.menu-group.open .menu-group-chevron {
+  transform: rotate(90deg);
+}
+.menu-group-items {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 4px 17px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+/* pictures added to an answer, before it's sent */
+.ai-answer-pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.ai-answer-pics span {
+  position: relative;
+}
+.ai-answer-pics img {
+  display: block;
+  height: 72px;
+  max-width: 140px;
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+}
+.ai-answer-pics button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.ai-answer .row {
+  flex-wrap: wrap;
+}
+
+/* The box at the bottom of an AI's to-do (aiTask.tsx chatBox): answer its question, tell it more while it
+   works, or follow up on what it did. Like a chat app's composer: one rounded line that grows, a picture
+   button and a round send button that lights up once there's something to send. */
+.ai-chat {
+  margin: 6px 0 4px;
+  user-select: none;
+  -webkit-user-select: none;
+  --chat-tint: var(--accent);
+}
+.ai-chat.answer {
+  --chat-tint: var(--attention);
+}
+.ai-chat-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 560px;
+  padding: 3px 3px 3px 12px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--chat-tint) 35%, var(--line));
+  background: color-mix(in srgb, var(--chat-tint) 6%, var(--bg));
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.ai-chat-box:focus-within {
+  border-color: var(--chat-tint);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-tint) 18%, transparent);
+}
+.ai-chat textarea {
+  flex: 1;
+  min-width: 0;
+  /* never shorter than one line: a box measured while hidden used to shrink to nothing and cut its text off */
+  min-height: 30px;
+  height: 30px;
+  max-height: 160px;
+  margin: 0;
+  padding: 5px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  /* 16px: iOS doesn't zoom into it */
+  font-size: 16px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ai-chat textarea::placeholder {
+  color: var(--muted);
+  /* a long one ("Follow up with Claude – nodaro…") stays on its one line instead of wrapping below */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-chat-pic,
+.ai-chat-send {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s ease,
+    opacity 0.15s ease;
+}
+.ai-chat-pic {
+  background: none;
+  color: var(--muted);
+}
+.ai-chat-pic:hover {
+  color: var(--text);
+}
+.ai-chat-send {
+  background: var(--chat-tint);
+  color: var(--on-strong);
+}
+.ai-chat-send:disabled {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--muted);
+  cursor: default;
+}
+.ai-chat-send:not(:disabled):active,
+.ai-chat-pic:active {
+  transform: scale(0.9);
+}
+/* a decision filed for you: a small "Ask about this" button, opening into the box */
+.ai-chat-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px 3px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ai-chat-open svg {
+  width: 15px;
+  height: 15px;
+}
+.ai-chat-open:hover {
+  color: var(--accent-text);
+  border-color: var(--line);
+}
+.ai-chat.ask:not(.opened) .ai-chat-box,
+.ai-chat.ask.opened .ai-chat-open {
+  display: none;
+}
+.ai-chat.ask.opened .ai-chat-box {
+  animation: ai-chat-in 0.18s ease-out;
+}
+@keyframes ai-chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.ProseMirror[contenteditable='false'] .ai-chat {
+  display: none;
+}
+

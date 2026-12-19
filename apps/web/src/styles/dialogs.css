@@ -1,0 +1,250 @@
+/* --------------------------------------------------------------- dialogs */
+.dialog-backdrop {
+  position: fixed;
+  /* the visible area: with the keyboard open, above it (not centred behind it) */
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
+  background: rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+  z-index: 100;
+  padding: 16px;
+  padding-top: max(16px, env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.keyboard-open .dialog-backdrop {
+  /* centred between the top of the screen and the keyboard; from the top
+     when it doesn't fit (auto margins never push it off the top) */
+  display: flex;
+  padding-bottom: 8px;
+}
+.keyboard-open .dialog-backdrop > .dialog {
+  margin: auto;
+}
+.keyboard-open .dialog-backdrop .dialog {
+  max-height: calc(var(--app-height, 100vh) - 32px);
+}
+.dialog {
+  background: var(--paper);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow);
+  width: min(560px, 100%);
+  /* the visible area (Safari's 90vh is taller than what its toolbars leave), less the backdrop's padding */
+  max-height: min(90vh, calc(var(--app-height, 100dvh) - max(16px, env(safe-area-inset-top)) - 16px - env(safe-area-inset-bottom)));
+  overflow-y: auto;
+  /* only ever scrolls up and down (moving the cursor in a field mustn't slide it sideways) */
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 8px 20px 20px;
+}
+.dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dialog h2 {
+  font-size: 20px;
+}
+.dialog h3 {
+  font-size: 15px;
+  margin: 18px 0 6px;
+}
+.dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 14px;
+  color: var(--muted);
+  margin: 10px 0;
+}
+.dialog label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+}
+/* Settings › General › Features: a switch per feature, its icon, its name and what it is */
+.dialog label.check.feature-toggle {
+  align-items: flex-start;
+  margin: 8px 0;
+}
+.dialog label.check.feature-toggle > input,
+.dialog label.check.feature-toggle > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.dialog label.check.feature-toggle > svg {
+  color: var(--accent-text, var(--muted));
+}
+.dialog input:not([type='checkbox']),
+.dialog select {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+.dialog .row {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.dialog .row button {
+  padding: 8px 14px;
+  background: var(--fill);
+}
+.dialog .row button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.status {
+  font-size: 14px;
+}
+.move-list {
+  display: flex;
+  flex-direction: column;
+}
+.move-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+  padding: 10px 12px;
+}
+.move-row:hover:not(:disabled) {
+  background: var(--hover);
+}
+.move-row svg {
+  color: var(--accent-text);
+}
+/* saving an Ask answer as a note: the folder chosen, and the one suggested */
+.move-row.chosen {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: var(--radius-sm);
+}
+.move-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.move-row-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--accent-text);
+}
+.move-row .move-row-check {
+  color: var(--accent-text);
+}
+.save-note-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.save-note-dialog .move-row {
+  width: 100%;
+}
+.save-note-dialog .move-list {
+  position: relative;
+  max-height: 45vh;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 4px;
+}
+.save-note-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 13px;
+  color: var(--muted);
+}
+.save-note-field input {
+  font-size: 16px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+.save-note-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+}
+.save-note-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.save-note-actions button.primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+/* the chat: answers from your notes, or anything */
+.ask-mode {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0 12px 6px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  align-self: flex-start;
+}
+.ask-mode button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ask-mode button.on {
+  background: var(--paper);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-sm);
+}
+.ask-general-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+  color: var(--accent-text);
+  margin-bottom: 4px;
+}
+.ask-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.ask-save + .ask-save {
+  margin-left: 14px;
+}
+

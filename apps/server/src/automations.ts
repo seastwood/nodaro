@@ -3,7 +3,7 @@ import { findAiTasks, noteDocName, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
 import type { Notifier } from './notify'
-import type { Projects } from './projects'
+import type { Project, Projects } from './projects'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { viewFor } from './mcp'
@@ -11,6 +11,7 @@ import { PULL, runLog } from './projects'
 import { sh, type UserSsh } from './userSsh'
 import { log } from './log'
 import { writeOutcome } from './aiTaskWrite'
+import type { AutoCommit, Snapshot } from './autoCommit'
 
 /**
  * Automations: Claude Code, run on the server for a project, by itself
@@ -533,6 +534,8 @@ export class Automations {
       onChange?: () => void
       /** a run found Claude not signed in there ("server" or a machine's id): the Workspace says so at once */
       signedOut?: (where: string) => void
+      /** commits what a run changed once its to-do is done (autoCommit.ts); none: never */
+      commits?: AutoCommit
       /** your model with room for Claude Code's instructions (tests replace it) */
       engineContext?: (e: Engine) => Promise<{ engine: Engine; note: string | null }>
     },
@@ -812,6 +815,27 @@ export class Automations {
     run.output += `\n\n⚠ ${model} didn’t claim or finish ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
   }
 
+  /** The run's to-dos it finished: what it changed becomes one commit, pushed, linked in each one's ✅ line. */
+  private async commitRun(p: Project, run: AutomationRun, before: Snapshot) {
+    const done = (run.tasks ?? []).filter((t) => t.status === 'done').map((t) => t.ref)
+    if (!done.length || !this.ctx.commits) return
+    try {
+      const c = await this.ctx.commits.afterRun({ ssh: this.sshOf(p), dir: p.dir, mode: p.commitMode, before, done })
+      if (!c) return
+      if ('error' in c) {
+        run.output += `\n\n⚠ ${c.error}`
+        return
+      }
+      const short = c.hash.slice(0, 7)
+      const what = c.files.length ? `Committed ${short} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `Claude committed itself (${short})`
+      run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
+      if (c.skipped.length) run.output += `\n⚠ Left out (they look like secrets): ${c.skipped.join(', ')}.`
+      for (const ref of done) await this.ctx.commits.link(ref, c)
+    } catch (e) {
+      run.output += `\n\n⚠ Couldn’t commit what it changed: ${(e as Error).message}`
+    }
+  }
+
   /** What became of a to-do: its status and who has it (null: it's gone). */
   private taskState(ref: string): { status: string | null; by: string | null } {
     const [noteId, aiId] = ref.split(':')
@@ -992,6 +1016,9 @@ export class Automations {
     const session = this.ctx.projects.sessionName?.(p.id, sessionLabel(a.name)) ?? sessionLabel(a.name)
     let engine = chosen
     let engineNote: string | null = null
+    // what's dirty before it starts, so only what the run changes is committed once its to-do is done
+    let before: Snapshot | null = null
+    if (this.ctx.commits && !opts.adoptOnly && tasks.length && a.permission !== 'notes' && p.commitMode !== 'off') before = await this.ctx.commits.snapshot(this.sshOf(p), p.dir)
     try {
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
@@ -1064,6 +1091,7 @@ export class Automations {
       const left = (run.tasks ?? []).filter((t) => t.status === 'ready')
       if (left.length) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
     }
+    if (before && this.ctx.commits) await this.commitRun(p, run, before)
     if (!engine && signInProblem(run.output)) {
       run.ok = false
       run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`

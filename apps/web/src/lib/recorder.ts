@@ -5,6 +5,7 @@ import { addAttachment } from './attachments'
 import { Store, useStore } from './store'
 import { sync } from './sync'
 import { showToast } from './toast'
+import { writeMeetingNotes } from './meeting'
 
 /**
  * Recording audio
@@ -141,7 +142,7 @@ export async function stopRecording(cutOff = false): Promise<void> {
     if (insert) insert(attrs)
     else await appendToNote(active.noteId, attrs)
     const mins = Math.max(1, Math.round((endedAt - startedAt) / 60_000))
-    if (active.meeting) void import('./meeting').then((m) => m.writeMeetingNotes(active.noteId, attachmentId, blob))
+    if (active.meeting) void writeMeetingNotes(active.noteId, attachmentId, blob)
     else if (cutOff) showToast(`Recording stopped when the microphone was cut off – the first ${mins} min ${mins === 1 ? 'is' : 'are'} saved`)
     else if (!insert) showToast('Recording saved in its note')
   } catch (e) {

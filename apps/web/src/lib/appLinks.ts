@@ -9,13 +9,14 @@ import { applyConnectData } from './connectLink'
  *   nodaro://new[?text=…]  a new note (with that text)
  *   nodaro://record        a new note, recording straight away
  *   nodaro://scan          a new note, scanning straight away
+ *   nodaro://today         today's daily note
  *   nodaro://open?note=ID[&find=…]  open a note (at that text)
  *   nodaro://search?q=…    search
  *   nodaro://chat?thread=ID[&note=ID|&folder=ID]  a chat at a conversation (an answer)
  *   nodaro://connect?data= connect to a server (setup link)
  *
  * They come from the Home Screen / Lock Screen widget and Siri / Shortcuts
- * in the iOS app, and as #new, #record, #scan from the web app's own
+ * in the iOS app, and as #new, #record, #scan, #today from the web app's own
  * home-screen shortcuts (and #note=ID from calendar events).
  */
 
@@ -23,6 +24,7 @@ export type LinkAction =
   | { kind: 'new'; text?: string; then?: 'record' | 'scan' }
   | { kind: 'open'; noteId: string; find?: string }
   | { kind: 'search'; query: string }
+  | { kind: 'today' }
   | { kind: 'chat'; thread: string; note?: string; folder?: string }
 
 interface AppLinksPlugin {
@@ -67,6 +69,8 @@ export function parseLink(raw: string): LinkAction | 'connected' | null {
       return { kind: 'new', then: 'record' }
     case 'scan':
       return { kind: 'new', then: 'scan' }
+    case 'today':
+      return { kind: 'today' }
     case 'open':
       return p.get('note') ? { kind: 'open', noteId: p.get('note')!, find: p.get('find') ?? undefined } : null
     case 'search':
@@ -96,9 +100,9 @@ export function startAppLinks(handle: (a: LinkAction) => void) {
     const a = parseLink(raw)
     if (a && a !== 'connected') handle(a)
   }
-  // web app: home-screen shortcuts open /#new, /#record, /#scan; calendar events link to /#note=ID
+  // web app: home-screen shortcuts open /#new, /#record, /#scan, /#today; calendar events link to /#note=ID
   const fromHash = () => {
-    const m = /^#(new|record|scan)$/.exec(location.hash)
+    const m = /^#(new|record|scan|today)$/.exec(location.hash)
     // (#note=ID&find=… – a calendar event: land on its item)
     const note = /^#note=([a-z0-9]{8,64})(?:&find=([^&]*))?$/.exec(location.hash)
     if (!m && !note) return

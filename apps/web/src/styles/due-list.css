@@ -1,0 +1,167 @@
+/* Due: list / calendar */
+.due-mode {
+  list-style: none;
+  padding: 4px 4px 10px;
+}
+.segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--fill);
+}
+.segmented button {
+  flex: 1;
+  border: 0;
+  background: none;
+  padding: 6px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+}
+.segmented button.on {
+  background: var(--paper);
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
+}
+.due-repeat {
+  margin-left: 4px;
+  vertical-align: -1px;
+  color: var(--muted);
+}
+.due-calendar {
+  list-style: none;
+  flex-shrink: 0;
+}
+.due-calendar > ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 6px;
+}
+.cal-title {
+  font-weight: 600;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+.cal-wd {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 0 4px;
+}
+.cal-day {
+  aspect-ratio: 1;
+  max-height: 60px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  min-height: 34px;
+}
+.cal-day.today span {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.cal-day.picked {
+  background: var(--active);
+}
+.cal-dots {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 6px;
+  letter-spacing: 1px;
+  color: var(--accent-text);
+}
+.cal-day.overdue .cal-dots {
+  color: var(--danger);
+}
+.cal-day-label {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 12px 4px 4px;
+}
+
+.share-url {
+  width: 100%;
+  margin: 6px 0 10px;
+  font-size: 14px;
+}
+a.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  background: var(--fill);
+}
+.share-dialog .danger-text {
+  margin-top: 12px;
+}
+
+/* replaying a recording with the writing done meanwhile */
+.drawing-canvas.replay,
+.drawing-canvas.replay .ink-input {
+  cursor: pointer;
+}
+.drawing-canvas.overlay.replay {
+  pointer-events: auto;
+}
+.replay-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: 6px;
+}
+.replay-bar.on .audio-transcribe {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.replay-bar .hint {
+  font-size: 13px;
+}
+
+/* put the on-screen keyboard away (sits just above it) */
+.hide-keyboard {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 250;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.app:has(.ink-toolbar) .hide-keyboard {
+  bottom: 72px;
+}
+

@@ -31,7 +31,7 @@ The first updates Nodaro so it has the terminal. The second does the setup. It a
 5. **Installs what the [[Workspace]] uses**: tmux, git and GitHub's `gh`, plus Claude Code for your user.
 6. **Restarts Nodaro** so the terminal is switched on, then prints the address to connect to.
 
-Then open the app over HTTPS. Choose **Workspace** in the sidebar, or *Settings › Sync › Terminal*. If anything is still missing, the workspace shows a checklist with the command for each item.
+Then open the app over HTTPS. Choose **Workspace** in the sidebar, or *Settings › Advanced › Workspace*. If anything is still missing, the workspace shows a checklist with the command for each item.
 
 The first time you run `claude` in a terminal, it asks you to sign in.
 
@@ -49,7 +49,7 @@ For scripts: `NODARO_SETUP_YES=1` answers yes to every question, and `NODARO_TER
 
 ## Use it
 
-*Settings › Sync › Terminal › Open the terminal*, or **Terminal on the server** in the command list (⌘K). Enter the password. On a phone or iPad, a row under the terminal gives you the keys a touch keyboard lacks: Esc, Tab, Ctrl (then a letter), ^C and the arrows. Closing the terminal ends the session. Start long jobs in `tmux` or `screen` if you want them to keep running, or use the [[Workspace]]: its terminal tabs keep running on their own.
+*Settings › Advanced › Workspace › Open the terminal*, or **Terminal on the server** in the command list (⌘K). Enter the password. On a phone or iPad, a row under the terminal gives you the keys a touch keyboard lacks: Esc, Tab, Ctrl (then a letter), ^C and the arrows. Closing the terminal ends the session. Start long jobs in `tmux` or `screen` if you want them to keep running, or use the [[Workspace]]: its terminal tabs keep running on their own.
 
 ## Change it or switch it off
 

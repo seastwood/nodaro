@@ -235,7 +235,7 @@ export async function setupTerminal(opts: { dataDir: string; user: string; passw
     opts.https === false
       ? 'Give the server HTTPS – the terminal opens only over it: sudo nodaro-server https-setup (the guide “HTTPS with a private certificate”)'
       : `In Nodaro, connect over HTTPS (Settings › Sync), e.g. ${address}`,
-    'Open Workspace in the sidebar (or Settings › Sync › Terminal) and enter the terminal’s password.',
+    'Open Workspace in the sidebar (or Settings › Advanced › Workspace) and enter the terminal’s password.',
     !claude && `Install Claude Code as ${user}, in a terminal tab: curl -fsSL https://claude.ai/install.sh | bash`,
     `Sign in to Claude once, in a terminal tab: claude${has('gh') ? `  – and to GitHub, for private repositories: gh auth login` : ''}`,
   ].filter(Boolean)

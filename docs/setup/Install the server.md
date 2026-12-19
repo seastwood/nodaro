@@ -45,7 +45,7 @@ Docker is the quickest way to try Nodaro. But a server in a container can't log 
 sudo nodaro-update
 ```
 
-It gets the newest code of `main`, shows what's new, builds it, restarts the service and checks that it came back (with the log if it didn't). A server still on an old branch is moved to `main`. *Settings › Sync › Server version* shows which version the server runs and whether it's behind.
+It gets the newest code of `main`, shows what's new, builds it, restarts the service and checks that it came back (with the log if it didn't). A server still on an old branch is moved to `main`. *Settings › Sync › Updates* shows which version the server runs and whether it's behind.
 
 The first time, the command doesn't exist yet. Run the script once and it sets the command up:
 
@@ -53,7 +53,17 @@ The first time, the command doesn't exist yet. Run the script once and it sets t
 cd /opt/nodaro && sudo git pull && sudo bash scripts/update.sh
 ```
 
-The version check asks GitHub only when you open that setting (or an AI app connects), at most once an hour. `NODARO_UPDATE_CHECK=false` switches it off.
+The version check asks GitHub when you open that setting (or an AI app connects), and with *Ask me* or *Automatically* (below) every 10 minutes. `NODARO_UPDATE_CHECK=false` switches it off.
+
+### Updating by itself
+
+*Settings › Sync › Updates* has three choices: **Off** (only `sudo nodaro-update`), **Ask me** (the default: when a newer `main` has passed CI, the app shows *Update ready – Install*) and **Automatically** (it installs that by itself). The server runs as its own user and can't change its code, so a small root helper does it. Install it once:
+
+```bash
+sudo bash /opt/nodaro/scripts/install-autoupdate.sh      # --remove takes it away again
+```
+
+It adds `nodaro-autoupdate.service` (runs `scripts/auto-update.sh`), a `.path` unit that starts it as soon as the app asks, and a `.timer` that runs it every 5 minutes so the app knows it's there. An update only ever installs a commit that is on `origin/main` and whose CI checks all passed. The running build (its commit, `dist` folders and, if the lockfile changes, `node_modules`) is kept in `/opt/nodaro/.previous-build`. If the new build fails or doesn't answer `/api/health` within 60 seconds, the previous build goes back by itself, and *Automatically* doesn't try that commit again. *Roll back* in the app (or `sudo nodaro-autoupdate --rollback`) goes back to it by hand. Its log: `journalctl -u nodaro-autoupdate`. For a private GitHub repo, set `NODARO_GITHUB_TOKEN` (a token that can read checks) in `/etc/nodaro.env` so the server can see CI.
 
 Your notes live in `/var/lib/nodaro` (Docker: the `nodaro-data` volume) and are untouched by updates.
 
@@ -66,7 +76,9 @@ sudo reconnotes-update                                  # gets the code with the
 sudo bash /opt/reconnotes/scripts/migrate-to-nodaro.sh
 ```
 
-It moves `/opt/reconnotes` → `/opt/nodaro`, `/var/lib/reconnotes` → `/var/lib/nodaro`, `/etc/reconnotes.env` → `/etc/nodaro.env` (with `RECON_*` → `NODARO_*`), and the `reconnotes` service and user to `nodaro`. From then on: `sudo nodaro-update`.
+It moves `/opt/reconnotes` → `/opt/nodaro`, `/var/lib/reconnotes` → `/var/lib/nodaro`, `/etc/reconnotes.env` → `/etc/nodaro.env` (with `RECON_*` → `NODARO_*`), and the `reconnotes` service and user to `nodaro`. Your own changes to the service unit (and its drop-ins) are kept, with the new names. If the self-update helper is installed, it's pointed at the new folders.
+
+The old names stay as aliases, so nothing that still uses them breaks: `/opt/reconnotes` and `/var/lib/reconnotes` become links to the new folders, `systemctl restart reconnotes` restarts `nodaro`, and `sudo reconnotes-update` still runs `nodaro-update`. The old env file and unit are kept as `*.reconnotes-old`. Running the script again does nothing. From then on: `sudo nodaro-update`.
 
 If you'll transcribe recordings with a Home Assistant Whisper server, also install ffmpeg: `sudo apt install ffmpeg`.
 

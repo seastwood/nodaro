@@ -1,0 +1,430 @@
+/* Flash card decks (editor/flashcards.tsx) */
+.fc-block {
+  margin: 10px 0;
+}
+.fc-deck {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+}
+.fc-title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text, inherit);
+  padding: 2px 0;
+  outline: none;
+}
+.fc-count {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.fc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fc-deck button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.fc-deck button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fc-deck button.fc-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.fc-deck button.on:not(.fc-primary) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+}
+.fc-deck button.fc-icon {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.fc-muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.fc-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+.fc-deck textarea,
+.fc-deck input:not(.fc-title),
+.fc-deck select {
+  font: inherit;
+  font-size: 16px; /* no zoom on iPhone */
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text, inherit);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.fc-deck textarea {
+  resize: vertical;
+  field-sizing: content;
+  min-height: 38px;
+}
+/* studying */
+.fc-study {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fc-progress {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+}
+.fc-deck button.fc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 190px;
+  padding: 28px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  text-align: center;
+  /* not selectable: inside the note, a tap on selectable text puts the caret there and opens the keyboard */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.fc-deck button.fc-card.flipped {
+  background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+}
+.fc-side {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.fc-text {
+  font-size: 21px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fc-hint {
+  position: absolute;
+  bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fc-answer {
+  display: flex;
+  gap: var(--space-2);
+}
+.fc-deck .fc-answer button {
+  flex: 1;
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.fc-deck .fc-answer .fc-wrong {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.fc-deck .fc-answer .fc-right {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--on-strong);
+}
+.fc-finished p {
+  margin: 0;
+}
+/* the cards, to write and change */
+.fc-list,
+.fc-import,
+.fc-ai {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* "Another note": find it by its title, then it shows as picked */
+.fc-pick ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.fc-pick li + li {
+  border-top: 1px solid var(--line);
+}
+.fc-deck .fc-pick li button {
+  display: block;
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fc-pick li.fc-muted {
+  padding: 8px 10px;
+}
+.fc-pick input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.fc-picked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--active);
+  font-weight: 600;
+}
+.fc-picked span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fc-picked button {
+  border: none;
+  background: none;
+  padding: 4px;
+  min-width: 0;
+}
+.fc-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fc-row {
+  display: grid;
+  grid-template-columns: 22px 1fr 1fr auto;
+  gap: 6px;
+  align-items: start;
+}
+.fc-n {
+  padding-top: 9px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+.fc-new {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  align-items: start;
+}
+.fc-seg {
+  display: flex;
+  gap: 0;
+}
+.fc-deck .fc-seg button {
+  flex: 1;
+  border-radius: 0;
+  white-space: nowrap;
+  min-width: 0;
+}
+@media (max-width: 420px) {
+  .fc-deck .fc-seg button {
+    font-size: 13px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+.fc-deck .fc-seg button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.fc-deck .fc-seg button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.fc-deck .fc-seg button + button {
+  border-left: none;
+}
+.fc-import code {
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  /* phones: front over back */
+  .fc-row {
+    grid-template-columns: 1fr auto;
+  }
+  .fc-row .fc-n {
+    display: none;
+  }
+  .fc-row textarea:nth-of-type(2) {
+    grid-column: 1;
+  }
+  .fc-row .fc-icon {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .fc-row {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .fc-new {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* while studying: shuffle, restart, answer first */
+.fc-study-tools {
+  gap: 2px;
+  margin-top: -4px;
+}
+.fc-deck .fc-study-tools button.fc-icon {
+  font-size: 13px;
+}
+.fc-deck button.fc-icon.on {
+  color: var(--accent);
+}
+.fc-deck button.fc-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+}
+/* selecting cards to move or delete */
+.fc-selbar {
+  position: sticky;
+  top: 0;
+}
+.fc-check {
+  width: 18px;
+  height: 18px;
+  margin: 10px 0 0 2px;
+  accent-color: var(--accent);
+}
+.fc-row.picked textarea {
+  border-color: var(--accent);
+}
+.fc-n svg {
+  color: var(--accent);
+}
+/* browsing folders and notes to pick one */
+.fc-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.fc-crumbs span {
+  display: inline-flex;
+  align-items: center;
+}
+.fc-deck .fc-crumbs button.fc-icon {
+  min-height: 28px;
+  padding: 2px 6px;
+}
+.fc-deck .fc-crumbs .fc-use {
+  margin-left: auto;
+  min-height: 30px;
+  padding: 3px 10px;
+}
+.fc-deck .fc-browse li button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fc-deck .fc-browse li button > span:not(.fc-muted) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc-browse li.fc-folder {
+  display: flex;
+  align-items: center;
+}
+.fc-deck .fc-browse li.fc-folder button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.fc-deck .fc-browse li.fc-folder button.fc-use {
+  width: auto;
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+.fc-deck .fc-pick li button .fc-muted {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc-pick li.fc-muted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .fc-row.selecting {
+    grid-template-columns: 26px 1fr;
+  }
+  .fc-row.selecting .fc-n {
+    display: block;
+    grid-row: 1 / span 2;
+  }
+  .fc-row.selecting textarea {
+    grid-column: 2;
+  }
+}
+

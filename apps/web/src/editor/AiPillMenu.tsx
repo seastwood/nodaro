@@ -1,0 +1,380 @@
+// AI to-dos (aiTask.tsx): the menu of a tapped pill, and the dialog for answering an AI's question.
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { Editor } from '@tiptap/react'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { Archive, ArrowLeft, Bot, CheckSquare, Cpu, CornerDownRight, Eye, ImagePlus, ListOrdered, Play, RotateCcw, Send, Square, X } from 'lucide-react'
+import { FINISHED_FOLDER, YOUR_AI, type AiStatus } from '@nodaro/core'
+import { Popover } from '../components/Popover'
+import { refreshAiApps, useYourAi } from '../lib/aiApps'
+import { showActionToast, showToast } from '../lib/toast'
+import { watchAiWork } from '../lib/terminal'
+import { isSyncConfigured } from '../lib/settings'
+import { putAwayFinished } from '../lib/putAway'
+import { addAttachment } from '../lib/attachments'
+import { by, knownItems, afterOf, waitsOf, label, clip, imagesIn } from './aiShared'
+import { type ChatMode, type ChatSend } from './aiPills'
+import { patchItem, cleared, readyAgain, questionOf, replyOf, itemTextOf, answerItem, messageItem, askItem, followUp, startNow, orderChoices, toggleAfter } from './aiActions'
+
+/** The menu of a tapped pill. */
+export function AiPillMenu({ editor, noteId }: { editor: Editor; noteId: string }) {
+  const [open, setOpen] = useState<{ aiId: string; rect: DOMRect } | null>(null)
+  // answering a question: a dialog of its own (a menu closes when the keyboard scrolls the page)
+  const [answering, setAnswering] = useState<{ aiId: string; question: string; by: string; mode: ChatMode; text?: string; files?: File[] } | null>(null)
+  // the menu's second page: priority and what it comes after
+  const [ordering, setOrdering] = useState(false)
+  const [, redraw] = useState(0)
+  const yourAi = useYourAi()
+  const anchor = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const dom = editor.view.dom
+    const on = (e: Event) => {
+      const t = e.target as HTMLElement
+      setOpen({ aiId: (e as CustomEvent).detail.aiId, rect: t.getBoundingClientRect() })
+      setOrdering(false)
+      // your AI may have been set up (or the app opened offline) since it last asked
+      void refreshAiApps()
+    }
+    // the box under the item: sent straight from there, or on to the dialog (pictures)
+    const onChat = (e: Event) => {
+      if (!editor.isEditable) return
+      const c = (e as CustomEvent<ChatSend>).detail
+      let a: Record<string, unknown> | null = null
+      editor.state.doc.descendants((n) => {
+        if (a) return false
+        if (n.type.name === 'taskItem' && n.attrs.aiId === c.aiId) a = n.attrs
+        return true
+      })
+      if (!a) return
+      if (c.dialog) {
+        const question = c.mode === 'answer' ? questionOf(editor, c.aiId) : c.mode === 'reply' ? replyOf(editor, c.aiId) : c.mode === 'ask' ? itemTextOf(editor, c.aiId) : ''
+        setAnswering({ aiId: c.aiId, question, by: by(a), mode: c.mode, text: c.text, files: c.files })
+      } else void sendChat(editor, c.aiId, c.mode, by(a), c.text)
+    }
+    dom.addEventListener('ai-pill', on)
+    dom.addEventListener('ai-chat', onChat)
+    return () => {
+      dom.removeEventListener('ai-pill', on)
+      dom.removeEventListener('ai-chat', onChat)
+    }
+  }, [editor])
+  const dialog = answering && (
+    <AnswerDialog
+      {...answering}
+      onClose={() => setAnswering(null)}
+      onSend={async (text, files) => {
+        await sendChat(editor, answering.aiId, answering.mode, answering.by, text, await picturesFor(editor, files))
+        setAnswering(null)
+      }}
+    />
+  )
+  if (!open) return dialog || null
+  let attrs: Record<string, unknown> | null = null
+  editor.state.doc.descendants((n) => {
+    if (attrs) return false
+    if (n.type.name === 'taskItem' && n.attrs.aiId === open.aiId) attrs = n.attrs
+    return true
+  })
+  if (!attrs) return dialog || null
+  const a = attrs as Record<string, unknown>
+  const waits = waitsOf(a, knownItems(editor.state.doc))
+  const l = label(a, Date.now(), waits)
+  const pri = a.aiPri === 'force' || a.aiPri === 'high' || a.aiPri === 'low' ? (a.aiPri as 'force' | 'high' | 'low') : null
+  const status = a.aiStatus as AiStatus
+  const close = () => setOpen(null)
+  const editable = editor.isEditable
+  let finished = 0
+  editor.state.doc.descendants((n) => {
+    if (n.type.name !== 'taskItem' || !n.attrs.aiId) return true
+    if (n.attrs.aiStatus !== 'done' && n.attrs.aiStatus !== 'dropped') return true
+    finished++
+    return false // what's inside it goes with it
+  })
+  const act = (patch: Record<string, unknown>) => {
+    patchItem(editor, open.aiId, patch)
+    close()
+  }
+  return (
+    <>
+      <span ref={anchor} style={{ position: 'fixed', left: open.rect.left, top: open.rect.top, width: open.rect.width, height: open.rect.height, pointerEvents: 'none' }} />
+      <Popover anchorRef={anchor} align="left" onClose={close} keepFocus>
+        {ordering ? (
+          <>
+            <button data-keep-open onClick={() => setOrdering(false)}>
+              <ArrowLeft size={16} /> Back
+            </button>
+            <div className="menu-label">Priority (agents take Force first, then High; Low last)</div>
+            <div className="ai-order-pri" role="radiogroup" aria-label="Priority">
+              {([['force', 'Force'], ['high', 'High'], [null, 'Normal'], ['low', 'Low']] as const).map(([v, name]) => (
+                <button
+                  key={name}
+                  data-keep-open
+                  role="radio"
+                  aria-checked={pri === v}
+                  className={pri === v ? 'on' : ''}
+                  title={v === 'force' ? 'Ahead of everything, and started right away' : undefined}
+                  onClick={() => {
+                    patchItem(editor, open.aiId, { aiPri: v })
+                    redraw((x) => x + 1)
+                    // forced: start an automation for it now (your AI's server puts it first in its queue itself)
+                    if (v === 'force' && pri !== 'force' && a.aiFor !== YOUR_AI && l.cls === 'ready') void startNow()
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            {pri === 'force' && waits.open.length > 0 && <div className="menu-label">It still waits for the to-dos it comes after below.</div>}
+            <div className="menu-label">Comes after (no agent starts it before these are ticked or done)</div>
+            {(() => {
+              const choices = orderChoices(editor, open.aiId)
+              if (!choices.length) return <div className="menu-label">No other open to-dos in this note.</div>
+              return choices.map((c) => (
+                <button
+                  key={c.pos}
+                  data-keep-open
+                  role="menuitemcheckbox"
+                  aria-checked={c.chosen}
+                  disabled={c.loops && !c.chosen}
+                  title={c.loops && !c.chosen ? 'That one already comes after this one' : undefined}
+                  onClick={() => (toggleAfter(editor, open.aiId, c.pos), redraw((x) => x + 1))}
+                >
+                  {c.chosen ? <CheckSquare size={16} /> : <Square size={16} />} <span className="ai-order-text">{clip(c.text, 70)}</span>
+                </button>
+              ))
+            })()}
+            {waits.elsewhere > 0 && <div className="menu-label">And {waits.elsewhere === 1 ? 'a to-do' : `${waits.elsewhere} to-dos`} in another note (set by an agent).</div>}
+          </>
+        ) : (
+          <>
+        <div className="menu-label">{l.title}</div>
+        {editable && status === 'question' && (
+          <>
+            <button onClick={() => (setAnswering({ aiId: open.aiId, question: questionOf(editor, open.aiId), by: by(a), mode: 'answer' }), close())}>
+              <Send size={16} /> Answer the question…
+            </button>
+            <button onClick={() => act(readyAgain(a))}>
+              <RotateCcw size={16} /> Answered in the note – ready for AI again
+            </button>
+          </>
+        )}
+        {status === 'working' && l.cls === 'working' && a.aiFor !== YOUR_AI && isSyncConfigured() && (
+          <button onClick={() => (close(), watchAiWork({ key: (a.aiKey as string | null) ?? null, by: by(a), task: open.aiId }))}>
+            <Eye size={16} /> Watch it work
+          </button>
+        )}
+        {editable && (status === 'done' || status === 'dropped') && (
+          <button onClick={() => (setAnswering({ aiId: open.aiId, question: replyOf(editor, open.aiId), by: by(a), mode: 'reply' }), close())}>
+            <CornerDownRight size={16} /> Reply with a follow-up…
+          </button>
+        )}
+        {l.cls === 'ready' && a.aiFor !== YOUR_AI && (
+          <button onClick={() => (close(), void startNow())}>
+            <Play size={16} /> Start now
+          </button>
+        )}
+        {editable && (status === 'done' || status === 'dropped' || l.cls === 'ready') && status !== 'ready' && (
+          <button onClick={() => act(readyAgain(a))}>
+            <RotateCcw size={16} /> Ready for AI again
+          </button>
+        )}
+        {editable && status === 'working' && l.cls === 'working' && (
+          <button onClick={() => act(readyAgain(a))}>
+            <RotateCcw size={16} /> Take it back, ready for another agent
+          </button>
+        )}
+        {editable && (yourAi || a.aiFor === YOUR_AI) && (status === 'ready' || l.cls === 'ready' || status === 'question' || status === 'dropped') && (
+          <button onClick={() => act({ ...readyAgain(a), aiFor: a.aiFor === YOUR_AI ? null : YOUR_AI })}>
+            {a.aiFor === YOUR_AI ? <Bot size={16} /> : <Cpu size={16} />} {a.aiFor === YOUR_AI ? 'Give it to an agent instead (Automations, AI apps)' : 'Give it to your AI (a reply in the note, no tools)'}
+          </button>
+        )}
+        {editable && !yourAi && a.aiFor !== YOUR_AI && isSyncConfigured() && l.cls === 'ready' && (
+          <div className="menu-label">
+            <Cpu size={14} /> To give it to your own AI, set one up for Ask or Compile in Settings › AI agents
+          </div>
+        )}
+        {editable && (status === 'done' || status === 'dropped') && (
+          <button onClick={() => (close(), void putAwayFinished(noteId, [open.aiId]))} title={`Moves it, with everything under it, to “${FINISHED_FOLDER}”; a link stays here`}>
+            <Archive size={16} /> Put it away
+          </button>
+        )}
+        {editable && (status === 'done' || status === 'dropped') && finished > 1 && (
+          <button onClick={() => (close(), void putAwayFinished(noteId))} title={`Moves every done or dropped AI to-do in this note to “${FINISHED_FOLDER}”`}>
+            <Archive size={16} /> Put away all {finished} finished
+          </button>
+        )}
+        {editable && (
+          <button onClick={() => act(cleared())}>
+            <X size={16} /> {status === 'ready' ? 'Not for AI' : status === 'working' ? 'Take it back from AI' : 'Clear the AI status'}
+          </button>
+        )}
+        {editable && status !== 'done' && status !== 'dropped' && (
+          <button data-keep-open onClick={() => setOrdering(true)}>
+            <ListOrdered size={16} /> Priority and order…{pri || afterOf(a).length ? <span className="menu-hint">{[pri && `${pri}`, afterOf(a).length && `after ${afterOf(a).length}`].filter(Boolean).join(' · ')}</span> : null}
+          </button>
+        )}
+        {!editable && (
+          <div className="menu-label">
+            <Bot size={14} /> This note is read only.
+          </div>
+        )}
+          </>
+        )}
+      </Popover>
+      {dialog}
+    </>
+  )
+}
+
+/** What's written in an AI to-do's box (or its dialog), put in the note. */
+async function sendChat(editor: Editor, aiId: string, mode: ChatMode, who: string, text: string, pictures: PMNode[] = []) {
+  if (mode === 'answer') {
+    answerItem(editor, aiId, text, pictures)
+    showToast(`Answer sent – the to-do is Ready for AI again, for ${who} to pick up`)
+  } else if (mode === 'ask') {
+    askItem(editor, aiId, text, pictures)
+    showActionToast('Question sent – an AI answers under it, and it stays yours to decide', 'Start now', () => void startNow())
+  } else if (mode === 'message') {
+    messageItem(editor, aiId, text, pictures)
+    showToast(`Sent – ${who} reads it before it finishes`)
+  } else {
+    followUp(editor, aiId, text, pictures)
+    showActionToast('Follow-up added to the to-do – Ready for AI again', 'Start now', () => void startNow())
+  }
+}
+
+/** Pictures for an answer: stored like any picture in a note (synced up later), as image nodes. */
+async function picturesFor(editor: Editor, files: File[]): Promise<PMNode[]> {
+  const out: PMNode[] = []
+  const image = editor.state.schema.nodes.image
+  if (!image) return out
+  for (const f of files) {
+    const attachmentId = await addAttachment(f, f.name)
+    out.push(image.create({ attachmentId, alt: f.name.replace(/\.[^.]+$/, '') || 'picture' }))
+  }
+  return out
+}
+
+
+/** The AI's question, and a box for your answer – with pictures, pasted or picked – over the whole app, so the keyboard can't close it. */
+function AnswerDialog({
+  question,
+  by,
+  mode,
+  text: startText = '',
+  files: startFiles = [],
+  onClose,
+  onSend,
+}: {
+  question: string
+  by: string
+  mode: ChatMode
+  text?: string
+  files?: File[]
+  onClose: () => void
+  onSend: (text: string, files: File[]) => Promise<void> | void
+}) {
+  const reply = mode === 'reply'
+  const message = mode === 'message'
+  const ask = mode === 'ask'
+  const [text, setText] = useState(startText)
+  const [pics, setPics] = useState<{ file: File; url: string }[]>(() => startFiles.map((file) => ({ file, url: URL.createObjectURL(file) })))
+  const [sending, setSending] = useState(false)
+  const pick = useRef<HTMLInputElement>(null)
+  const latest = useRef(pics)
+  latest.current = pics
+  useEffect(() => () => latest.current.forEach((p) => URL.revokeObjectURL(p.url)), [])
+  const add = (files: File[]) => files.length && setPics((ps) => [...ps, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))])
+  const ready = (text.trim() || pics.length) && !sending
+  return createPortal(
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form
+        className="dialog ai-answer"
+        role="dialog"
+        aria-label={ask ? 'Ask about this to-do' : reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by}’s question`}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          const files = imagesIn(e.dataTransfer?.files)
+          if (files.length) e.preventDefault(), add(files)
+        }}
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (!ready) return
+          setSending(true)
+          try {
+            await onSend(text.trim(), pics.map((p) => p.file))
+          } catch {
+            setSending(false)
+            showToast('Couldn’t add the pictures – try again')
+          }
+        }}
+      >
+        <h2>{ask ? 'Ask about this' : reply ? `Reply to ${by}` : message ? `Message ${by}` : `${by} asks`}</h2>
+        {question && <p className="ai-answer-q">{question}</p>}
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const files = imagesIn(e.clipboardData?.items)
+            if (!files.length) return
+            e.preventDefault()
+            add(files)
+            const t = e.clipboardData.getData('text/plain')
+            if (t && !/^https?:\/\/\S+$/.test(t.trim())) setText((v) => v + t)
+          }}
+          rows={6}
+          wrap="soft"
+          placeholder={ask ? 'Your question… (you can paste a picture too)' : reply ? 'What should happen next…' : message ? 'Something to add or clarify… (you can paste a picture too)' : 'Your answer… (you can paste a picture too)'}
+          aria-label={ask ? 'Your question' : reply ? 'Your follow-up' : message ? 'Your message' : 'Your answer'}
+          autoFocus
+        />
+        {pics.length > 0 && (
+          <div className="ai-answer-pics">
+            {pics.map((p, i) => (
+              <span key={p.url}>
+                <img src={p.url} alt={p.file.name} />
+                <button type="button" aria-label="Remove this picture" onClick={() => (URL.revokeObjectURL(p.url), setPics((ps) => ps.filter((_, j) => j !== i)))}>
+                  <X size={14} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="row">
+          <button type="submit" className="primary" disabled={!ready}>
+            <Send size={15} /> Send
+          </button>
+          <button type="button" onClick={() => pick.current?.click()} title="Add a picture or screenshot">
+            <ImagePlus size={15} /> Picture
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <input
+            ref={pick}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              add(imagesIn(e.target.files))
+              e.target.value = ''
+            }}
+          />
+        </div>
+        <p className="hint">
+          {ask
+            ? 'Your question goes under the to-do, and an AI answers it there. The to-do stays yours: ask more, hand it to AI, or tick it when you’ve decided.'
+            : reply
+            ? `Your follow-up becomes a new to-do right under this one, Ready for AI, with a line saying what it follows up – so ${by} picks it up knowing what it replied.`
+            : message
+              ? `Your message goes under the to-do. ${by} is shown it at its next step, and before it can finish.`
+              : `Your answer goes under the question, and the to-do is ready for AI again: ${by} picks it up with your answer.`}
+        </p>
+      </form>
+    </div>,
+    document.body,
+  )
+}

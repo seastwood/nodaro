@@ -88,6 +88,8 @@ export interface NoteData {
   source: string | null
   /** read only (true), editable even in a read-only folder (false), or as its folder is (null) – see noteReadOnly */
   readOnly: boolean | null
+  /** a daily note: its day (YYYY-MM-DD) – see daily.ts */
+  daily: string | null
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -139,6 +141,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     file: (m.get('file') as NoteData['file'] | undefined) ?? null,
     source: (m.get('source') as string | undefined) ?? null,
     readOnly: typeof m.get('readOnly') === 'boolean' ? (m.get('readOnly') as boolean) : null,
+    daily: (m.get('daily') as string | undefined) ?? null,
   }
 }
 

@@ -567,3 +567,46 @@ describe('a PDF’s table of contents', () => {
     ])
   })
 })
+
+describe('clipped in the browser (the clipper extension)', () => {
+  it('a page: uses the HTML it sent instead of fetching the address – a page behind a sign-in comes across', async () => {
+    const before = hits.length
+    const html = `<!doctype html><html><head><title>Members only | Club</title></head><body>
+      <nav><a href="/">Home</a></nav><article><h1>Members only</h1><p>Only signed-in members see this paragraph.</p></article>
+      <footer>© Club</footer></body></html>`
+    const r = await importWebPages(app.config, app.store, app.ai, app.sync, { url: `${base}/private/page`, html })
+    const text = md(r.noteIds[0])
+    expect(text).toMatch(/^# Members only\n/)
+    expect(text).toContain('Only signed-in members see this paragraph.')
+    expect(text).not.toContain('© Club')
+    expect(hits.slice(before)).not.toContain('/private/page')
+    // checked for updates like any import
+    expect(importsFor(app.store, app.sync, { noteId: r.noteIds[0] }).length).toBe(1)
+  })
+
+  it('a selection: kept whole (even a menu you picked), titled by the page, and not checked for updates', async () => {
+    const html = `<!doctype html><html><head><title>Big article</title></head><body>
+      <p>The one paragraph I wanted, with <a href="${base}/more">a link</a>.</p><div class="share-bar">Share this</div></body></html>`
+    const r = await importWebPages(app.config, app.store, app.ai, app.sync, { url: `${base}/article`, html, selection: true })
+    const text = md(r.noteIds[0])
+    expect(text).toMatch(/^# Big article\n/)
+    expect(text).toContain('Clipped from')
+    expect(text).toContain('The one paragraph I wanted')
+    expect(text).toContain('Share this')
+    expect(importsFor(app.store, app.sync, { noteId: r.noteIds[0] }).length).toBe(0)
+  })
+})
+
+describe('GET /api/folders (the clipper’s folder picker)', () => {
+  it('needs the key, and lists the folders', async () => {
+    await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', () => r()))
+    const at = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}/api/folders`
+    {
+      expect((await fetch(at)).status).toBe(401)
+      const r = await fetch(at, { headers: { Authorization: 'Bearer test-token-0123456789abcdef' } })
+      expect(r.status).toBe(200)
+      const b = (await r.json()) as { folders: { id: string; name: string }[] }
+      expect(Array.isArray(b.folders)).toBe(true)
+    }
+  })
+})

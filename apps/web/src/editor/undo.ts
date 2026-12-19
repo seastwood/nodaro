@@ -1,28 +1,16 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import * as Y from 'yjs'
-import { ySyncPluginKey } from '@tiptap/y-tiptap'
-import { getContent } from '@nodaro/core'
 
 /**
  * One undo history per note covering both typed text and ink, so the undo
- * button always reverts the last thing you did, whatever it was.
+ * button always reverts the last thing you did, whatever it was (made by
+ * undoManager.ts, which needs the editor; this file stays light, since the
+ * image viewer and the Pencil palette use it outside the editor).
  *
  * Only local changes are tracked: undo never reverts edits that arrived from
  * another device.
  */
 export const DRAW_ORIGIN = { source: 'ink' }
-
-export function createUndoManager(doc: Y.Doc): Y.UndoManager {
-  const um = new Y.UndoManager([getContent(doc)], {
-    trackedOrigins: new Set<unknown>([ySyncPluginKey, DRAW_ORIGIN]),
-    captureTransaction: (tr) => tr.meta.get('addToHistory') !== false,
-    captureTimeout: 400,
-  })
-  doc.share.forEach((_type, key) => {
-    if (key.startsWith('ink:')) um.addToScope(doc.getArray(key))
-  })
-  return um
-}
 
 export const UndoContext = createContext<Y.UndoManager | null>(null)
 export const useUndoManager = () => useContext(UndoContext)

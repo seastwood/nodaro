@@ -1,0 +1,160 @@
+// AI to-dos (aiTask.tsx): the AI's lines under a to-do, two lines until opened, and the "📦 Put away" line's ×.
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
+
+/**
+ * The lines under an AI's to-do (its ✅ result, ❓ question, 🚫 reason, your 💬 answers) can run long: each shows two
+ * lines, and opens in full when you tap it or put the cursor in it (a read-only note: a tap opens and closes it).
+ */
+const REPLY = /^(✅|❓|💬|🚫|↩|❔|💡)/
+/** A chat thread: yours (💬 answers and messages, ❔ questions) on the right, the AI's (✅ ❓ 🚫 💡) on the left; ↩ is context. */
+const MINE = /^(💬|❔)/
+export const side = (t: string) => (MINE.test(t) ? 'mine' : t.startsWith('↩') ? 'context' : 'theirs')
+const repliesKey = new PluginKey<{ opened: Set<string>; decos: DecorationSet }>('aiReplies')
+
+export function replies(doc: PMNode, sel: { from: number; to: number }, opened: Set<string>): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'taskItem') return true
+    const aiId = node.attrs.aiId as string | null
+    if (!aiId) return true
+    node.forEach((child, offset, i) => {
+      const text = child.textContent.trim()
+      if (i === 0 || child.type.name !== 'paragraph' || !REPLY.test(text)) return
+      const from = pos + 1 + offset
+      const to = from + child.nodeSize
+      const inside = sel.from < to && sel.to > from
+      const open = inside || opened.has(`${aiId}:${i}`)
+      decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
+    })
+    return true
+  })
+  return DecorationSet.create(doc, decos)
+}
+
+export let tapStart: { x: number; y: number } | null = null
+
+/** A tap on a closed reply while the note isn't being typed in: open it, and don't focus the note. */
+function openWithoutKeyboard(view: EditorView, e: Event): boolean {
+  if (!view.editable || view.hasFocus()) return false
+  const el = e.target as HTMLElement
+  if (el.closest('a, button')) return false
+  const reply = el.closest<HTMLElement>('[data-ai-reply]')
+  if (!reply || reply.classList.contains('open') || !reply.dataset.aiReply) return false
+  e.preventDefault()
+  view.dispatch(view.state.tr.setMeta(repliesKey, reply.dataset.aiReply))
+  return true
+}
+
+export function repliesPlugin() {
+  return new Plugin<{ opened: Set<string>; decos: DecorationSet }>({
+    key: repliesKey,
+    state: {
+      init: (_, state) => ({ opened: new Set(), decos: replies(state.doc, state.selection, new Set()) }),
+      apply: (tr, old, _, state) => {
+        const toggle = tr.getMeta(repliesKey) as string | undefined
+        if (!toggle && !tr.docChanged && !tr.selectionSet) return old
+        let opened = old.opened
+        if (toggle) {
+          opened = new Set(opened)
+          if (opened.has(toggle)) opened.delete(toggle)
+          else opened.add(toggle)
+        }
+        return { opened, decos: replies(state.doc, state.selection, opened) }
+      },
+    },
+    props: {
+      decorations: (state) => repliesKey.getState(state)?.decos,
+      handleDOMEvents: {
+        // a tap on a closed reply, with the keyboard down, only opens it: no cursor, so the phone's keyboard
+        // stays down (a second tap, in the open reply, puts the cursor there to type)
+        touchstart: (_view, e) => {
+          const t = e.touches[0]
+          tapStart = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
+          return false
+        },
+        touchend: (view, e) => {
+          const start = tapStart
+          tapStart = null
+          const t = e.changedTouches[0]
+          if (!start || !t || Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) return false
+          return openWithoutKeyboard(view, e)
+        },
+        mousedown: (view, e) => openWithoutKeyboard(view, e),
+      },
+      // a read-only note has no cursor to open it: a tap does (links in it still work)
+      handleClick: (view, _pos, e) => {
+        if (view.editable || (e.target as HTMLElement).closest('a')) return false
+        const key = (e.target as HTMLElement).closest<HTMLElement>('[data-ai-reply]')?.dataset.aiReply
+        if (!key) return false
+        view.dispatch(view.state.tr.setMeta(repliesKey, key))
+        return true
+      },
+    },
+  })
+}
+
+/**
+ * The "📦 Put away: …" line left where finished AI to-dos were put away (lib/putAway.ts): an × at its end removes
+ * the line (the put-away notes stay in their folder).
+ */
+const putAwayKey = new PluginKey<DecorationSet>('aiPutAway')
+
+function putAwayLines(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'paragraph') return true
+    if (!node.textContent.startsWith(PUT_AWAY_MARK)) return false
+    let links = false
+    node.forEach((c) => (links ||= c.type.name === 'noteLink'))
+    if (!links) return false
+    decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'ai-put-away' }))
+    decos.push(
+      Decoration.widget(
+        pos + node.nodeSize - 1,
+        (view) => {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'ai-put-away-remove'
+          b.contentEditable = 'false'
+          b.textContent = '×'
+          b.title = `Remove this line (the to-dos stay in “${FINISHED_FOLDER}”)`
+          b.setAttribute('aria-label', 'Remove this line')
+          b.addEventListener('mousedown', (e) => e.preventDefault())
+          b.addEventListener('click', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!view.editable) return
+            // where the line is now (the note may have changed since it was drawn)
+            const at = view.posAtDOM(b, 0)
+            const $at = view.state.doc.resolve(at)
+            for (let d = $at.depth; d > 0; d--) {
+              const n = $at.node(d)
+              if (n.type.name === 'paragraph' && n.textContent.startsWith(PUT_AWAY_MARK)) {
+                view.dispatch(view.state.tr.delete($at.before(d), $at.after(d)))
+                return
+              }
+            }
+          })
+          return b
+        },
+        { side: 1, ignoreSelection: true, key: `putaway:${pos}` },
+      ),
+    )
+    return false
+  })
+  return DecorationSet.create(doc, decos)
+}
+
+export function putAwayLinePlugin() {
+  return new Plugin<DecorationSet>({
+    key: putAwayKey,
+    state: {
+      init: (_, state) => putAwayLines(state.doc),
+      apply: (tr, old) => (tr.docChanged ? putAwayLines(tr.doc) : old),
+    },
+    props: { decorations: (state) => putAwayKey.getState(state) },
+  })
+}

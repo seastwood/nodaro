@@ -33,6 +33,10 @@ import { identityOf } from './githubLogin'
  * Everything on disk is done as the terminal's user over SSH (userSsh.ts).
  */
 
+/** What happens when an Automation finishes one of the project's to-dos (autoCommit.ts). */
+export type CommitMode = 'main' | 'branch' | 'off'
+export const COMMIT_MODES: readonly CommitMode[] = ['main', 'branch', 'off']
+
 export interface Project {
   id: string
   name: string
@@ -51,6 +55,9 @@ export interface Project {
   createdAt: number
   /** its notes folder was made with it (so it's filed in the Workspace folder); undefined: from before that */
   madeFolder?: boolean
+  /** when an Automation finishes one of its to-dos: commit to the branch it's on and push, a branch per to-do, or nothing
+   * (autoCommit.ts); undefined: the branch it's on when the project has CI, else nothing */
+  commitMode?: CommitMode
 }
 
 export interface GitStatus {
@@ -397,10 +404,14 @@ export class Projects {
    * there already, or it's cloned from the old copy's origin. Claude is connected
    * again where it now is (a new key; the old one is switched off).
    */
-  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string; alsoOn?: unknown }): Promise<{ project: Project; messages: string[] }> {
+  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string; alsoOn?: unknown; commitMode?: unknown }): Promise<{ project: Project; messages: string[] }> {
     const p = this.get(id)
     const messages: string[] = []
     if (o.alsoOn !== undefined) this.setAlsoOn(id, o.alsoOn)
+    if (o.commitMode !== undefined) {
+      if (o.commitMode !== null && !COMMIT_MODES.includes(o.commitMode as CommitMode)) throw new ProjectError(400, 'Choose: commit and push, a branch per to-do, or off.')
+      this.save(this.list().map((x) => (x.id === id ? (({ commitMode: _, ...rest }) => (o.commitMode ? { ...rest, commitMode: o.commitMode as CommitMode } : rest))(x) : x)))
+    }
     const name = String(o.name ?? p.name).trim().slice(0, 80) || p.name
     let folderId = o.folderId === undefined ? p.folderId : o.folderId || null
     if (folderId && folderId !== p.folderId) {

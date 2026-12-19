@@ -1,0 +1,116 @@
+/* Settings › Sync & devices: where your notes are kept (TierSection.tsx) – the three tiers, and the server guide */
+.tier-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-2);
+  margin: 8px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.tier-card {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+.tier-card.here {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+}
+.tier-card.soon:not(.here) {
+  opacity: 0.75;
+}
+.tier-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tier-card ul {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 0.9em;
+}
+.tier-card .hint {
+  font-size: 0.82em;
+}
+.tier-tag {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75em;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--fill);
+}
+.tier-tag.here {
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.server-guide {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.server-guide > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.guide-where {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin: 4px 0 8px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--hover);
+}
+.guide-where button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.guide-where button.on {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.guide-steps {
+  padding-left: 20px;
+}
+.guide-steps > li {
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+.guide-steps ul {
+  padding-left: 18px;
+}
+.guide-cmd {
+  position: relative;
+  margin: 6px 0;
+}
+.guide-cmd pre {
+  margin: 0;
+  padding: 8px 40px 8px 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 7%, var(--bg));
+  font-size: 0.82em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.guide-cmd button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+

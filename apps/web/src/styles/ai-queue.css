@@ -1,0 +1,77 @@
+/* Tasks › AI: the Ready-for-AI queue across all notes */
+.ai-queue-bar {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  padding: 0 6px 10px;
+}
+.ai-queue-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ai-queue-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-strong);
+  background: var(--accent);
+  cursor: pointer;
+}
+.ai-queue-start:disabled {
+  color: var(--muted);
+  background: var(--fill);
+  cursor: default;
+}
+.ai-queue-row {
+  align-items: flex-start;
+}
+.ai-queue-row > .ai-pill {
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-queue-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.ai-queue-row .note-snippet {
+  display: flex;
+  flex-direction: column;
+}
+.ai-queue-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-queue-watch {
+  flex-shrink: 0;
+  display: inline-flex;
+  padding: 5px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: none;
+  cursor: pointer;
+}
+.ai-queue-watch:hover {
+  color: var(--text);
+  background: var(--fill);
+}
+.ai-queue-row .note-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}

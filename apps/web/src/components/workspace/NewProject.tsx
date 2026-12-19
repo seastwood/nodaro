@@ -1,0 +1,232 @@
+// Workspace (Workspace.tsx): a new or edited project, and the banners about where a project runs.
+import { useEffect, useState } from 'react'
+import { Laptop } from 'lucide-react'
+import { wapi, type Project } from '../../lib/workspaceApi'
+import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
+import { TmuxSetup } from './TmuxSetup'
+
+export interface MachineBrief {
+  id: string
+  name: string
+  host: string
+  user: string
+  ready: boolean
+  online: boolean | null
+  error: string | null
+  claude?: ClaudeHere | null
+}
+
+/** Claude can't run where this project is (not installed, or not signed in for Nodaro): say so, with the fix in place */
+export function ProjectClaude({ project, info, onChanged }: { project: Project; info: { machines: MachineBrief[]; claude: ClaudeHere | null }; onChanged: () => void }) {
+  const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
+  if (project.machineId && (!m || !m.ready || m.online === false)) return null
+  return <ClaudeSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} claude={m ? (m.claude ?? null) : info.claude} onChanged={onChanged} />
+}
+
+/** No tmux where this project is (a Mac): runs can't be watched live there. Say so, with Install tmux in place */
+export function ProjectTmux({ project, info, onTerminal }: { project: Project; info: { machines: MachineBrief[] }; onTerminal: (command: string) => void }) {
+  const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
+  if (project.machineId && (!m || !m.ready || m.online === false)) return null
+  return <TmuxSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} onTerminal={onTerminal} />
+}
+
+/** where the project's code is: its folder, and the computer's name (and "offline") when it's not on the server */
+export function ProjectWhere({ project, info }: { project: Project; info: { home: string; machines: MachineBrief[] } | null }) {
+  const m = project.machineId ? info?.machines.find((x) => x.id === project.machineId) : null
+  const dir = m ? project.dir.replace(/^\/(Users|home)\/[^/]+/, '~') : project.dir.replace(info?.home ?? '\0', '~')
+  return (
+    <span className="ws-dir" title={m ? `${m.name}: ${project.dir}${m.online === false ? ` – offline${m.error ? `: ${m.error}` : ''}` : ''}` : project.dir}>
+      {m && (
+        <span className={`ws-dir-machine${m.online === false ? ' off' : ''}`}>
+          <Laptop size={12} /> {m.name}
+          {m.online === false ? ' (offline)' : ''}
+        </span>
+      )}
+      {dir}
+    </span>
+  )
+}
+
+export function NewProject({
+  info,
+  editing = null,
+  folders,
+  onCancel,
+  onMade,
+  onComputers,
+}: {
+  info: { home: string; dirs: string[]; machines: MachineBrief[] }
+  /** a project to change instead of making one: its name, computer, folder and notes */
+  editing?: Project | null
+  folders: { id: string; name: string; parentId: string | null }[]
+  onCancel: () => void
+  onMade: (p: Project, messages: string[]) => void
+  onComputers: () => void
+}) {
+  const [machineId, setMachineId] = useState(editing?.machineId ?? '')
+  const [there, setThere] = useState<{ home: string; dirs: string[] } | null>(null)
+  const [thereError, setThereError] = useState<string | null>(null)
+  useEffect(() => {
+    setThere(null)
+    setThereError(null)
+    if (!machineId) return
+    let live = true
+    wapi<{ home: string; dirs: string[] }>('GET', `/api/machines/${machineId}/suggestions`).then(
+      (r) => live && setThere(r),
+      (e: Error) => live && setThereError(e.message),
+    )
+    return () => {
+      live = false
+    }
+  }, [machineId])
+  const where = machineId ? (there ?? { home: '', dirs: [] }) : info
+  const machine = info.machines.find((m) => m.id === machineId)
+  const [clone, setClone] = useState('')
+  const [name, setName] = useState(editing?.name ?? '')
+  const [dir, setDir] = useState('')
+  const [folderId, setFolderId] = useState(editing?.folderId ?? '')
+  const [alsoOn, setAlsoOn] = useState<string[]>(editing?.alsoOn ?? [])
+  const [commitMode, setCommitMode] = useState<string>(editing?.commitMode ?? '')
+  // the computers it isn't on: the server, and each confirmed machine
+  const others = [{ id: 'server', name: 'This server', online: true as boolean | null }, ...info.machines.filter((m) => m.ready).map((m) => ({ id: m.id, name: m.name, online: m.online }))].filter((c) => c.id !== (machineId || 'server'))
+  const moved = Boolean(editing) && (machineId !== (editing?.machineId ?? '') || dir.trim() !== '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const guess = name || clone.replace(/\.git$/, '').split(/[/:]/).pop() || dir.split('/').pop() || ''
+  const slug = guess.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  return (
+    <form
+      className="ws-new"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setBusy(true)
+        setError(null)
+        if (editing) {
+          // only what changed; an empty folder means "the same one" (under the other computer's home when moving)
+          const body: Record<string, unknown> = {}
+          if (name.trim() && name.trim() !== editing.name) body.name = name.trim()
+          if (machineId !== (editing.machineId ?? '')) body.machineId = machineId || null
+          if (dir.trim()) body.dir = dir.trim()
+          if (folderId !== (editing.folderId ?? '')) body.folderId = folderId || null
+          const keep = alsoOn.filter((x) => others.some((c) => c.id === x))
+          if (keep.slice().sort().join() !== (editing.alsoOn ?? []).slice().sort().join()) body.alsoOn = keep
+          if (commitMode !== (editing.commitMode ?? '')) body.commitMode = commitMode || null
+          void wapi<{ project: Project; messages: string[] }>('PATCH', `/api/projects/${editing.id}`, body)
+            .then((r) => onMade(r.project, r.messages.length ? r.messages : ['Saved.']), (err: Error) => setError(err.message))
+            .finally(() => setBusy(false))
+          return
+        }
+        wapi<{ project: Project; messages: string[] }>('POST', '/api/projects', { clone: clone.trim() || undefined, name: name.trim() || undefined, dir: dir.trim() || undefined, folderId: folderId || null, machineId: machineId || null })
+          .then((r) => onMade(r.project, r.messages), (err: Error) => setError(err.message))
+          .finally(() => setBusy(false))
+      }}
+    >
+      <h3>{editing ? `Edit “${editing.name}”` : 'New project'}</h3>
+      {editing ? (
+        <p className="hint">
+          Move it to another computer, point it at another folder, or rename it. Its notes, memory, to-dos and Automations stay with it. Files aren’t copied: if the folder isn’t on the new computer, it’s cloned from the
+          repository’s origin, and the old folder is left as it was.
+        </p>
+      ) : (
+        <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos.</p>
+      )}
+      <label>
+        On
+        <select
+          value={machineId}
+          onChange={(e) => {
+            if (e.target.value === '__add') return onComputers()
+            setMachineId(e.target.value)
+          }}
+        >
+          <option value="">This server</option>
+          {info.machines
+            .filter((m) => m.ready)
+            .map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.online === false ? ' (offline)' : ''}
+              </option>
+            ))}
+          <option value="__add">{info.machines.length ? 'Computers…' : 'Another computer (your MacBook)…'}</option>
+        </select>
+      </label>
+      {thereError && <p className="status">❌ {thereError}</p>}
+      {!editing && (
+        <label>
+          Clone from GitHub (optional)
+          <input value={clone} onChange={(e) => setClone(e.target.value)} placeholder="owner/repository, or a git address" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        </label>
+      )}
+      <label>
+        Name
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={guess || 'My project'} />
+      </label>
+      <label>
+        {machine ? `Folder on ${machine.name}` : 'Folder on the server'}
+        <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={editing ? `Same folder: ${editing.dir.replace(/^\/(Users|home)\/[^/]+\/|^\/root\//, '~/')}` : `~/projects/${slug || 'name'}`} list="ws-dirs" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        <datalist id="ws-dirs">
+          {where.dirs.map((d) => (
+            <option key={d} value={where.home ? d.replace(where.home, '~') : d} />
+          ))}
+        </datalist>
+      </label>
+      <label>
+        Its notes
+        <select value={folderId} onChange={(e) => setFolderId(e.target.value)}>
+          {(!editing || !editing.folderId) && <option value="">{editing ? 'None' : 'A new folder, named after it'}</option>}
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name || 'Untitled folder'}
+            </option>
+          ))}
+        </select>
+      </label>
+      {editing && (
+        <label>
+          When an AI to-do is done
+          <select value={commitMode} onChange={(e) => setCommitMode(e.target.value)}>
+            <option value="">Automatic: commit and push if it has CI, else nothing</option>
+            <option value="main">Commit its changes and push (to the branch it’s on)</option>
+            <option value="branch">Commit to a branch of its own, push, open a pull request</option>
+            <option value="off">Don’t commit</option>
+          </select>
+          <small className="hint">For Automations: only the files Claude changed for that to-do go in one commit, named after the to-do and what Claude did, and linked from its ✅ line. Secrets (.env, keys, settings.local.json) never do.</small>
+        </label>
+      )}
+      {editing && (
+        <fieldset className="ws-also-on">
+          <legend>Claude can also use</legend>
+          {others.length ? (
+            others.map((c) => (
+              <label key={c.id} className="ws-check">
+                <input type="checkbox" checked={alsoOn.includes(c.id)} onChange={(e) => setAlsoOn((l) => (e.target.checked ? [...l, c.id] : l.filter((x) => x !== c.id)))} />
+                <span>
+                  {c.name}
+                  {c.online === false ? <small> (offline now)</small> : null}
+                </span>
+              </label>
+            ))
+          ) : (
+            <p className="hint">No other computers yet.</p>
+          )}
+          <p className="hint">
+            The project stays where it is. Claude working on it can also run commands on these computers (run_on_computer). It asks you first in a terminal tab, and Automations can use them only with “Anything (commands too)”.{' '}
+            <button type="button" className="text" onClick={onComputers}>
+              Add a computer…
+            </button>
+          </p>
+        </fieldset>
+      )}
+      {error && <p className="status">❌ {error}</p>}
+      <div className="row">
+        <button className="primary" type="submit" disabled={busy || !(clone.trim() || name.trim() || dir.trim())}>
+          {editing ? (busy ? (moved ? 'Moving it…' : 'Saving…') : moved ? 'Move the project' : 'Save') : busy ? (clone ? 'Cloning…' : 'Making it…') : 'Make the project'}
+        </button>
+        <button type="button" className="text" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  )
+}

@@ -1,84 +1,23 @@
 import { errorText, runJob } from '../lib/jobs'
 import { addToShoppingList, ingredientsOf, isRecipeNote, scaleRecipe, servingsOf, stepsOf } from '../lib/recipe'
-import { CookMode } from '../components/CookMode'
+import { useFeature } from '../lib/features'
 import { showActionToast, showToast } from '../lib/toast'
 import { copyNoteLink } from '../lib/copyNoteLink'
 import { apiUrl, authHeaders } from '../lib/settings'
-import { canIndentAt, indentAt } from './indent'
-import { useEffect, useRef, useState } from 'react'
+import { canIndentAt } from './indent'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { insertModel3d } from './model3d'
 import { insertFlashcards } from './flashcards'
 import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { TextSelection } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import {
-  ChefHat,
-  Eraser,
-  Scale,
-  ShoppingCart,
-  BookOpen,
-  Bold,
-  Camera,
-  ChevronDown,
-  Copy,
-  RefreshCw,
-  ChevronLeft,
-  IndentDecrease,
-  IndentIncrease,
-  List,
-  ListOrdered,
-  Users,
-  Italic,
-  ListChecks,
-  Loader2,
-  Mic,
-  MoreHorizontal,
-  PanelLeft,
-  PanelLeftOpen,
-  Paperclip,
-  PenLine,
-  Pin,
-  PinOff,
-  Redo2,
-  ScanText,
-  Sparkles,
-  MessageCircleQuestion,
-  Square,
-  Strikethrough,
-  Trash2,
-  Type,
-  Underline,
-  Highlighter,
-  Palette,
-  Undo2,
-  ImagePlus,
-  Download,
-  ClipboardCopy,
-  Bot,
-  Cpu,
-  Search,
-  LayoutTemplate,
-  ListTodo,
-  WandSparkles,
-  ScrollText,
-  Link2,
-  History,
-  Printer,
-  Table2,
-  Globe,
-  ScanLine,
-  Lock,
-  LockOpen,
-  CircleCheck,
-  RotateCcw,
-  Tag, Box, Archive, Layers, TrendingUp } from 'lucide-react'
+import { ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Archive, Layers, TrendingUp } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
-import { checklistInfo, setChecklistKind, uncheckAll } from './checklistKind'
+import { checklistInfo, uncheckAll } from './checklistKind'
 import { HIGHLIGHTS, TEXT_COLORS, highlight, highlightColor, lastHighlight, setTextColor, textColor } from './colors'
 import { insertFiles } from './nodes'
 import { copyNoteMarkdown, exportNoteMarkdown } from '../lib/noteBundle'
@@ -86,20 +25,18 @@ import { handAllToAi, startNow } from './aiTask'
 import { putAwayFinished } from '../lib/putAway'
 import { useYourAi } from '../lib/aiApps'
 import { checkForUpdates } from '../lib/webImport'
-import { RecordingError, setRecordingTarget, startRecording, stopRecording, useRecorderSaving, useRecording } from '../lib/recorder'
 import { cleanUpSelection, compileNote, convertAllHandwriting, noteAction } from '../lib/ai'
-import { sync } from '../lib/sync'
 import { workspaceDoc } from '../lib/workspace'
 import { duplicateNote, newNoteFromTemplate, saveAsTemplate } from '../lib/templates'
 import { trashNotes } from '../lib/noteActions'
 import { scanIntoNote, scannerAvailable } from '../lib/scanner'
-import { meetingStart } from '../lib/meeting'
 import { useStore } from '../lib/store'
-import { takeQuickAction } from '../lib/appLinks'
 import { askChat, closeAskChat, openAskChat } from '../lib/askChat'
 import { suggestTitle } from './SuggestTitle'
 import { openRefs, useRefs } from '../lib/refs'
 import { Capacitor } from '@capacitor/core'
+import { AudioRecorder } from './AudioRecorder'
+import { STYLES, applyStyle, indent } from './editorStyles'
 
 const isNativeApp = Capacitor.isNativePlatform()
 
@@ -127,8 +64,6 @@ interface Props {
   readOnly?: ReadOnlyState
 }
 
-type StyleKey = 'title' | 'heading' | 'subheading' | 'body' | 'mono' | 'bullet' | 'numbered' | 'check' | 'list' | 'ai' | 'quote'
-
 type Chain = ReturnType<Editor['chain']>
 const TABLE_ACTIONS: ('-' | { label: string; run: (c: Chain) => Chain; danger?: boolean; close?: boolean })[] = [
   { label: 'Add row above', run: (c) => c.addRowBefore() },
@@ -144,18 +79,6 @@ const TABLE_ACTIONS: ('-' | { label: string; run: (c: Chain) => Chain; danger?: 
   { label: 'Delete table', run: (c) => c.deleteTable(), danger: true, close: true },
 ]
 
-export const STYLES: { key: StyleKey; label: string; className: string }[] = [
-  { key: 'title', label: 'Title', className: 'st-title' },
-  { key: 'heading', label: 'Heading', className: 'st-heading' },
-  { key: 'subheading', label: 'Subheading', className: 'st-subheading' },
-  { key: 'body', label: 'Body', className: 'st-body' },
-  { key: 'mono', label: 'Monospaced', className: 'st-mono' },
-  { key: 'bullet', label: '•  Bulleted list', className: 'st-body' },
-  { key: 'numbered', label: '1. Numbered list', className: 'st-body' },
-  { key: 'check', label: '◯  Checklist', className: 'st-body' },
-  { key: 'quote', label: '▍ Block quote', className: 'st-body' },
-]
-
 const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list' | 'ai'; label: string; hint?: string; icon: typeof List }[] = [
   { key: 'bullet', label: 'Bulleted list', icon: List },
   { key: 'numbered', label: 'Numbered list', icon: ListOrdered },
@@ -164,72 +87,8 @@ const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list' | 'ai'; label: stri
   { key: 'ai', label: 'For AI list', hint: 'To-dos to hand to AI, shown as cards', icon: Bot },
 ]
 
-/** Indent (1) or outdent (-1) what's at the cursor: a list item nests; other text moves a step. */
-export function indent(editor: Editor, dir: 1 | -1) {
-  return indentAt(editor, dir)
-}
-
-const LIST_TYPES = { bullet: 'bulletList', numbered: 'orderedList', check: 'taskList' } as const
-
-/**
- * In a list of another kind (bullets → checklist…): the whole list changes,
- * not just the item the cursor is in.
- */
-function convertWholeList(editor: Editor, key: keyof typeof LIST_TYPES): boolean {
-  const { state } = editor
-  const { $from } = state.selection
-  for (let d = $from.depth; d > 0; d--) {
-    const list = $from.node(d)
-    const name = list.type.name
-    if (!Object.values(LIST_TYPES).includes(name as never)) continue
-    if (name === LIST_TYPES[key]) return false
-    // the same items, as the other kind (each keeps its text and anything inside it)
-    const itemType = key === 'check' ? state.schema.nodes.taskItem : state.schema.nodes.listItem
-    const items: PMNode[] = []
-    list.forEach((item) => items.push(itemType.create(key === 'check' ? { checked: false } : null, item.content)))
-    const pos = $from.before(d)
-    const tr = state.tr.replaceWith(pos, pos + list.nodeSize, state.schema.nodes[LIST_TYPES[key]].create(null, items))
-    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(state.selection.head, tr.doc.content.size))))
-    editor.view.dispatch(tr)
-    editor.commands.focus()
-    return true
-  }
-  return false
-}
-
-export function applyStyle(editor: Editor, key: StyleKey) {
-  // a checklist's kind: to-do (tasks) or a plain list – switched in place
-  if (key === 'check' || key === 'list' || key === 'ai') {
-    const info = checklistInfo(editor)
-    const want = key === 'check' ? 'todo' : key
-    if (info && info.kind !== want) return setChecklistKind(editor, want)
-    if (!info) {
-      if (!convertWholeList(editor, 'check')) editor.chain().focus().toggleTaskList().run()
-      return want !== 'todo' ? setChecklistKind(editor, want) : true
-    }
-    return editor.chain().focus().toggleTaskList().run()
-  }
-  if ((key === 'bullet' || key === 'numbered') && convertWholeList(editor, key)) return true
-  const c = editor.chain().focus()
-  switch (key) {
-    case 'title':
-      return c.setHeading({ level: 1 }).run()
-    case 'heading':
-      return c.setHeading({ level: 2 }).run()
-    case 'subheading':
-      return c.setHeading({ level: 3 }).run()
-    case 'body':
-      return c.setParagraph().run()
-    case 'mono':
-      return c.toggleCodeBlock().run()
-    case 'bullet':
-      return c.toggleBulletList().run()
-    case 'numbered':
-      return c.toggleOrderedList().run()
-    case 'quote':
-      return c.toggleBlockquote().run()
-  }
-}
+// cook mode: loaded when a recipe is cooked (Recipes can be turned off, and most notes aren't recipes)
+const CookMode = lazy(() => import('../components/CookMode').then((m) => ({ default: m.CookMode })))
 
 /** Has the note done or dropped AI to-dos to put away? */
 function hasFinishedAi(doc: PMNode): boolean {
@@ -317,7 +176,13 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
 
   // a recipe note (an "Ingredients" heading): its tools in the ⋯ menu
   const [cooking, setCooking] = useState<{ steps: string[]; ingredients: string[] } | null>(null)
-  const recipe = menu === 'more' && isRecipeNote(editor)
+  // Settings › General › Features: what's turned off leaves the toolbar and menus (notes that use it still show it)
+  const recipesOn = useFeature('recipes')
+  const model3dOn = useFeature('model3d')
+  const flashcardsOn = useFeature('flashcards')
+  const trackersOn = useFeature('trackers')
+  const chatOn = useFeature('chat')
+  const recipe = recipesOn && menu === 'more' && isRecipeNote(editor)
   const title = (meta?.get('title') as string) ?? ''
   const scale = () => {
     const now = servingsOf(editor)
@@ -391,7 +256,11 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
 
   return (
     <div className="editor-toolbar" onPointerDown={(e) => (e.target as HTMLElement).closest('button') && e.preventDefault()}>
-      {cooking && <CookMode title={title} steps={cooking.steps} ingredients={cooking.ingredients} onClose={() => setCooking(null)} />}
+      {cooking && (
+        <Suspense fallback={null}>
+          <CookMode title={title} steps={cooking.steps} ingredients={cooking.ingredients} onClose={() => setCooking(null)} />
+        </Suspense>
+      )}
       {onTogglePanels && (
         <button
           className="tb"
@@ -542,10 +411,10 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: state.table ? 'Table…' : 'Table', icon: Table2, on: state.table, run: () => (state.table ? setTimeout(() => setMenu('table')) : editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()) },
               { label: 'Redo', icon: Redo2, disabled: !canRedo, run: () => um?.redo() },
               { label: 'Camera', icon: Camera, run: () => cameraRef.current?.click() },
-              { label: '3D model', icon: Box, run: () => insertModel3d(editor) },
-              { label: 'Flash cards', icon: Layers, run: () => insertFlashcards(editor) },
-              { label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) },
-            ].map((b) => (
+              ...(model3dOn ? [{ label: '3D model', icon: Box, run: () => insertModel3d(editor) }] : []),
+              ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => insertFlashcards(editor) }] : []),
+              ...(trackersOn ? [{ label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) }] : []),
+            ].map((b: { label: string; icon: typeof Box; on?: boolean; disabled?: boolean; run: () => void }) => (
               <button
                 key={b.label}
                 className={b.on ? 'on' : ''}
@@ -659,9 +528,11 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       <button className="tb hide-sm" onClick={() => cameraRef.current?.click()} aria-label="Take photo" title="Take photo">
         <Camera size={20} />
       </button>
-      <button className="tb hide-sm" onClick={() => insertModel3d(editor)} aria-label="3D model" title="3D model (describe it and your AI designs it)">
-        <Box size={20} />
-      </button>
+      {model3dOn && (
+        <button className="tb hide-sm" onClick={() => insertModel3d(editor)} aria-label="3D model" title="3D model (describe it and your AI designs it)">
+          <Box size={20} />
+        </button>
+      )}
       <AudioRecorder editor={editor} noteId={noteId} onError={setError} />
       <button className="tb" onClick={() => fileRef.current?.click()} aria-label="Attach file" title="Attach file">
         <Paperclip size={20} />
@@ -673,15 +544,17 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       )}
 
       {busy && <Loader2 size={18} className="spin" aria-label={busy} />}
-      <button
-        className={`tb${chatOpen ? ' on' : ''}`}
-        title={chatOpen ? 'Hide the chat' : 'Chat with AI about this note'}
-        aria-label={chatOpen ? 'Hide the chat' : 'Chat about this note'}
-        aria-pressed={chatOpen}
-        onClick={() => (chatOpen ? closeAskChat() : openAskChat({ noteId, title: (meta?.get('title') as string) ?? '' }))}
-      >
-        <MessageCircleQuestion size={20} />
-      </button>
+      {(chatOn || chatOpen) && (
+        <button
+          className={`tb${chatOpen ? ' on' : ''}`}
+          title={chatOpen ? 'Hide the chat' : 'Chat with AI about this note'}
+          aria-label={chatOpen ? 'Hide the chat' : 'Chat about this note'}
+          aria-pressed={chatOpen}
+          onClick={() => (chatOpen ? closeAskChat() : openAskChat({ noteId, title: (meta?.get('title') as string) ?? '' }))}
+        >
+          <MessageCircleQuestion size={20} />
+        </button>
+      )}
       <button ref={moreBtn} className={`tb${menu === 'more' ? ' on' : ''}`} onClick={() => setMenu(menu === 'more' ? null : 'more')} aria-label="More">
         <MoreHorizontal size={20} />
       </button>
@@ -911,116 +784,3 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
   )
 }
 
-function AudioRecorder({ editor, noteId, onError }: { editor: Editor; noteId: string; onError: (msg: string) => void }) {
-  const pickRef = useRef<HTMLInputElement>(null)
-  const active = useRecording()
-  const saving = useRecorderSaving()
-  const mine = active?.noteId === noteId
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!active) return
-    const t = setInterval(() => tick((n) => n + 1), 1000)
-    return () => clearInterval(t)
-  }, [active])
-  // a recording started in this note goes in at the cursor while the note is open
-  useEffect(() => {
-    setRecordingTarget(noteId, (attrs) => editor.chain().focus().insertContent([{ type: 'audio', attrs }, { type: 'paragraph' }]).run())
-    return () => setRecordingTarget(noteId, null)
-  }, [editor, noteId])
-
-  const micBtn = useRef<HTMLButtonElement>(null)
-  const [choosing, setChoosing] = useState(false)
-  const start = async (opts: { meeting?: boolean } = {}) => {
-    if (active) return onError('Another recording is running – stop it first.')
-    try {
-      await startRecording(noteId, opts)
-    } catch (e) {
-      const err = e as RecordingError
-      if (err.code === 'insecure')
-        onError(
-          `Recording needs a secure (https) connection, and this page is ${location.protocol}//${location.host}. ` +
-            'Set up HTTPS for your server (see “Reaching the server from your phone” in the README) or use the iOS app. ' +
-            'For now you can attach a recording, e.g. from Voice Memos.',
-        )
-      else if (err.code === 'unsupported') onError('This browser can’t record audio. Pick an existing recording instead.')
-      else if (err.code === 'denied') onError('Microphone access was denied. Allow it in your browser or iOS settings to record audio.')
-      else onError(err.message)
-      if (err.code === 'insecure' || err.code === 'unsupported') pickRef.current?.click()
-    }
-  }
-
-  // opened by "Record" in the widget / Siri: start straight away
-  const startRef = useRef(start)
-  startRef.current = start
-  // (once this has stayed on screen a moment: a new note's editor can be
-  // set up twice while it loads, and the first one mustn't take the mic)
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (takeQuickAction(noteId, 'record')) void startRef.current()
-      else if (takeQuickAction(noteId, 'meeting')) void startRef.current({ meeting: true })
-    }, 400)
-    return () => clearTimeout(t)
-  }, [noteId])
-  // a new meeting's setup said Start
-  const meetingNow = useStore(meetingStart, (m) => m.noteId === noteId)
-  useEffect(() => {
-    if (!meetingNow) return
-    meetingStart.set({ noteId: null })
-    void startRef.current({ meeting: true })
-  }, [meetingNow])
-
-  const picker = (
-    <input
-      ref={pickRef}
-      type="file"
-      accept="audio/*"
-      hidden
-      onChange={(e) => {
-        const files = Array.from(e.target.files ?? [])
-        e.target.value = ''
-        if (files.length) void insertFiles(editor, files)
-      }}
-    />
-  )
-
-  if (mine) {
-    const secs = Math.max(0, Math.floor((Date.now() - active.startedAt) / 1000))
-    return (
-      <button className="tb recording" onClick={() => void stopRecording()} aria-label={active.meeting ? 'Stop the meeting recording' : 'Stop recording'}>
-        <Square size={16} /> {active.meeting && <Users size={14} />} {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
-      </button>
-    )
-  }
-  if (saving)
-    return (
-      <button className="tb" disabled aria-label="Saving the recording">
-        <Loader2 size={18} className="spin" />
-      </button>
-    )
-  return (
-    <>
-      <button ref={micBtn} className={`tb${choosing ? ' on' : ''}`} onClick={() => setChoosing(!choosing)} aria-label="Record" title="Record audio or a meeting">
-        <Mic size={20} />
-      </button>
-      {choosing && (
-        <Popover anchorRef={micBtn} onClose={() => setChoosing(false)}>
-          <button onClick={() => (setChoosing(false), void start())}>
-            <Mic size={16} /> Record audio
-          </button>
-          <button onClick={() => (setChoosing(false), void start({ meeting: true }))}>
-            <Users size={16} />
-            <span>
-              Record a meeting
-              <span className="menu-sub">When you stop: the transcript, a summary, decisions and action items</span>
-            </span>
-          </button>
-          <div className="menu-sep" />
-          <button onClick={() => (setChoosing(false), pickRef.current?.click())}>
-            <Paperclip size={16} /> Add a recording from a file…
-          </button>
-        </Popover>
-      )}
-      {picker}
-    </>
-  )
-}

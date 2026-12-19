@@ -1,0 +1,176 @@
+/* first-run tips */
+.tour {
+  position: relative;
+  width: min(440px, calc(100% - 32px));
+  padding: 28px 26px 20px;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  text-align: center;
+  outline: none;
+}
+.tour h2 {
+  margin: 10px 0 12px;
+  font-size: 22px;
+}
+.tour p {
+  margin: 0 0 10px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.tour-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-text);
+}
+.tour-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.tour-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin: 16px 0 14px;
+}
+.tour-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line);
+  cursor: pointer;
+}
+.tour-dots span.on {
+  background: var(--accent);
+}
+.tour-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tour-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* "Here's what your server can do" (ServerGuide): quiet cards, the rest folded away */
+.help-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: 8px;
+}
+.guide-slot {
+  list-style: none;
+  padding: 4px 10px 16px;
+}
+.guide-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.guide-head h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.guide-head .hint {
+  margin: 0;
+}
+.guide-hide {
+  flex: none;
+  font-size: 13px;
+}
+.guide-connect {
+  margin-top: 12px;
+}
+.guide-cards {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.guide-dialog .guide-cards {
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}
+.guide-card {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.guide-card h4 {
+  margin: 1px 0 2px;
+  font-size: 14px;
+}
+.guide-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.guide-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-text);
+}
+.guide-act,
+.guide-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 4px;
+  padding: 2px 0;
+  font-size: 13px;
+}
+.guide-more {
+  margin-top: 10px;
+}
+.guide-more svg {
+  transition: transform 0.15s;
+}
+.guide-more svg.open {
+  transform: rotate(90deg);
+}
+.guide-needs {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.guide-off {
+  margin: 12px 0 0;
+}
+.guide-off button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+}
+.guide-dialog {
+  width: min(760px, calc(100% - 24px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: 20px 20px 18px;
+  border-radius: 18px;
+  background: var(--bg, var(--paper));
+  color: var(--text);
+  box-shadow: var(--shadow);
+  outline: none;
+}
+

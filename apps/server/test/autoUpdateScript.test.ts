@@ -1,0 +1,137 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+
+/**
+ * scripts/auto-update.sh in a sandbox: a real git origin and checkout, with
+ * stand-ins for the root-only commands (id, systemctl, curl, npm…) on PATH.
+ * The stand-in npm "builds" by writing the commit into apps/server/dist; the
+ * stand-in curl answers the health check unless the built commit says BROKEN.
+ */
+
+const SCRIPT = path.resolve(__dirname, '../../../scripts/auto-update.sh')
+const roots: string[] = []
+afterEach(() => roots.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true })))
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim()
+
+function sandbox() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-aus-'))
+  roots.push(root)
+  const origin = path.join(root, 'origin.git')
+  const seed = path.join(root, 'seed')
+  const code = path.join(root, 'code')
+  const data = path.join(root, 'data')
+  const bin = path.join(root, 'bin')
+  fs.mkdirSync(bin)
+  fs.mkdirSync(data)
+  git(root, 'init', '-q', '--bare', '-b', 'main', origin)
+  git(root, 'clone', '-q', origin, seed)
+  fs.mkdirSync(path.join(seed, 'scripts'))
+  fs.copyFileSync(SCRIPT, path.join(seed, 'scripts/auto-update.sh'))
+  fs.writeFileSync(path.join(seed, '.gitignore'), 'dist/\nnode_modules/\n')
+  fs.writeFileSync(path.join(seed, 'package-lock.json'), '{}\n')
+  fs.writeFileSync(path.join(seed, 'app.txt'), 'v1\n')
+  git(seed, 'add', '-A')
+  git(seed, 'commit', '-qm', 'v1')
+  git(seed, 'push', '-q', 'origin', 'main')
+  git(root, 'clone', '-q', origin, code)
+  const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+  stub('id', '[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"')
+  stub('sleep', 'exit 0')
+  stub('chown', 'exit 0')
+  stub('journalctl', 'exit 0')
+  stub('systemctl', `case "$1" in cat) [ "$2" = nodaro ];; show) [ "$2" = "-p" ] && [ "$3" = Environment ] && echo "NODARO_DATA_DIR=${data}" || echo "";; restart) echo restart >> "${root}/restarts";; esac`)
+  stub('npm', `if [ "$1" = run ]; then mkdir -p apps/server/dist && cat app.txt > apps/server/dist/built; grep -q FAILBUILD app.txt && exit 1; exit 0; fi; mkdir -p node_modules; exit 0`)
+  stub('curl', `grep -q BROKEN "${code}/apps/server/dist/built" 2>/dev/null && exit 7; exit 0`)
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` }
+  const push = (text: string) => {
+    git(seed, 'pull', '-q', '--ff-only')
+    fs.writeFileSync(path.join(seed, 'app.txt'), text)
+    git(seed, 'commit', '-qam', text.trim())
+    git(seed, 'push', '-q', 'origin', 'main')
+    return git(seed, 'rev-parse', 'HEAD')
+  }
+  const run = (...args: string[]) => spawnSync('bash', [path.join(code, 'scripts/auto-update.sh'), ...args], { cwd: root, env, encoding: 'utf8' })
+  const upd = path.join(data, 'updates')
+  const read = (f: string) => JSON.parse(fs.readFileSync(path.join(upd, f), 'utf8'))
+  const built = () => fs.readFileSync(path.join(code, 'apps/server/dist/built'), 'utf8').trim()
+  // the running build: v1
+  execFileSync('npm', ['run', 'build'], { cwd: code, env })
+  return { code, upd, push, run, read, built, head: () => git(code, 'rev-parse', 'HEAD'), request: (v: unknown) => (fs.mkdirSync(upd, { recursive: true }), fs.writeFileSync(path.join(upd, 'request.json'), JSON.stringify(v))) }
+}
+
+describe('scripts/auto-update.sh', () => {
+  it('without a request: only says it’s alive', () => {
+    const s = sandbox()
+    expect(s.run().status).toBe(0)
+    expect(s.read('agent.json')).toMatchObject({ version: 1, previous: '', commit: s.head() })
+    expect(fs.existsSync(path.join(s.upd, 'result.json'))).toBe(false)
+  })
+
+  it('installs the asked commit of main, keeps the one before, and can roll back to it', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    const v2 = s.push('v2\n')
+    s.request({ action: 'install', sha: v2 })
+    const r = s.run()
+    expect(r.status, r.stdout + r.stderr).toBe(0)
+    expect(s.head()).toBe(v2)
+    expect(s.built()).toBe('v2')
+    expect(s.read('result.json')).toMatchObject({ state: 'done', action: 'install', from: v1, to: v2 })
+    expect(s.read('agent.json').previous).toBe(v1)
+    expect(fs.existsSync(path.join(s.upd, 'request.json'))).toBe(false)
+
+    s.request({ action: 'rollback' })
+    expect(s.run().status).toBe(0)
+    expect(s.head()).toBe(v1)
+    expect(s.built()).toBe('v1')
+    expect(s.read('result.json')).toMatchObject({ state: 'done', action: 'rollback', to: v1 })
+    expect(s.read('agent.json').previous).toBe('')
+  })
+
+  it('goes back by itself when the new build doesn’t answer, or doesn’t build', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    const bad = s.push('BROKEN\n')
+    s.request({ action: 'install', sha: bad })
+    expect(s.run().status).toBe(1)
+    expect(s.head()).toBe(v1)
+    expect(s.built()).toBe('v1')
+    expect(s.read('result.json')).toMatchObject({ state: 'rolled-back', to: bad })
+    expect(s.read('result.json').message).toContain('health check')
+
+    const fails = s.push('FAILBUILD\n')
+    s.request({ action: 'install', sha: fails })
+    expect(s.run().status).toBe(1)
+    expect(s.head()).toBe(v1)
+    expect(s.built()).toBe('v1')
+    expect(s.read('result.json').message).toContain('build failed')
+  })
+
+  it('refuses commits that aren’t on main, and local changes', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    s.request({ action: 'install', sha: 'deadbeef' })
+    expect(s.run().status).toBe(1)
+    expect(s.read('result.json')).toMatchObject({ state: 'failed' })
+    expect(s.head()).toBe(v1)
+
+    const v2 = s.push('v2\n')
+    fs.writeFileSync(path.join(s.code, 'app.txt'), 'edited here\n')
+    s.request({ action: 'install', sha: v2 })
+    expect(s.run().status).toBe(1)
+    expect(s.read('result.json').message).toContain('local changes')
+    expect(s.head()).toBe(v1)
+  })
+
+  it('ignores anything but the two fields it knows', () => {
+    const s = sandbox()
+    s.request({ action: 'install; rm -rf /', sha: '$(touch /tmp/x)' })
+    expect(s.run().status).toBe(0)
+    expect(fs.existsSync(path.join(s.upd, 'request.json'))).toBe(false)
+    expect(fs.existsSync(path.join(s.upd, 'result.json'))).toBe(false)
+  })
+})

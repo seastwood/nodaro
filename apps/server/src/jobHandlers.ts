@@ -960,7 +960,7 @@ The request again: ${request}`
 
   // a web page (and, if asked, the guide's other pages) into notes (see webImport.ts)
   jobs.register('web-import', async (job) => {
-    const i = job.input as { url?: string; follow?: boolean; maxPages?: number; folderId?: string | null; pdfAttachmentId?: string; splitPdf?: boolean; askRefFor?: string; tidy?: boolean; recipeArticle?: boolean }
+    const i = job.input as { url?: string; follow?: boolean; maxPages?: number; folderId?: string | null; pdfAttachmentId?: string; splitPdf?: boolean; askRefFor?: string; tidy?: boolean; recipeArticle?: boolean; clip?: 'page' | 'selection' }
     const r = await importWebPages(config, store, ai, sync, {
       url: String(i.url ?? ''),
       follow: Boolean(i.follow),
@@ -969,6 +969,9 @@ The request again: ${request}`
       pdfAttachmentId: typeof i.pdfAttachmentId === 'string' ? i.pdfAttachmentId : undefined,
       splitPdf: Boolean(i.splitPdf),
       recipeArticle: i.recipeArticle !== false,
+      // clipped in the browser (the clipper extension): the page's HTML came as the job's file
+      html: i.clip && fs.existsSync(jobs.filePath(job.id)) ? fs.readFileSync(jobs.filePath(job.id), 'utf8') : undefined,
+      selection: i.clip === 'selection',
     })
     // "Tidy with AI" asked for: each page's note, its website leftovers taken out (tidy.ts)
     if (i.tidy && !i.pdfAttachmentId) {

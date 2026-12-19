@@ -10,3 +10,5 @@ apps/web/ios/DerivedData/
 .DS_Store
 coverage/
 test-results/
+__pycache__/
+*.pyc

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { featuresOff, type Feature } from './features'
 
 /**
  * Commands for the ⌘K window. Parts of the app register what they can do
@@ -12,6 +13,8 @@ export interface Command {
   /** extra words to match ("delete" also finds "trash") */
   keywords?: string
   shortcut?: string
+  /** part of a feature that can be turned off (lib/features): left out while it's off */
+  feature?: Feature
   run: () => void
 }
 
@@ -20,9 +23,11 @@ const listeners = new Set<() => void>()
 let all: Command[] = []
 
 function changed() {
-  all = [...groups.values()].flat()
+  const off = featuresOff.get().off
+  all = [...groups.values()].flat().filter((c) => !c.feature || !off.includes(c.feature))
   listeners.forEach((l) => l())
 }
+featuresOff.subscribe(changed)
 
 /** Offer these commands until the returned function is called. */
 export function registerCommands(owner: string, commands: Command[]): () => void {
@@ -72,4 +77,12 @@ export function matchScore(text: string, query: string): number {
     }
   }
   return i === q.length ? Math.min(25, 5 + score) : 0
+}
+
+/** Run a ⌘K command by its id. False when it isn't offered now (its feature is off, or it's not registered). */
+export function runCommand(id: string): boolean {
+  const c = all.find((x) => x.id === id)
+  if (!c) return false
+  c.run()
+  return true
 }

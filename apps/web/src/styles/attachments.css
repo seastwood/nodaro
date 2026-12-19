@@ -1,0 +1,170 @@
+/* --------------------------------------------------------- attachments */
+.image-block {
+  margin: 0.6em 0;
+  position: relative;
+  display: block;
+  line-height: 0;
+}
+.image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+/* a picture made smaller sits beside the next one, when both fit in the line */
+.ProseMirror > .node-image[data-sized] {
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding-right: 8px;
+}
+.image-frame img {
+  width: 100%;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  display: block;
+}
+.image-frame:not([style]) img {
+  width: auto;
+}
+.image-block.selected img {
+  outline: 3px solid var(--accent);
+}
+/* Ink on a picture: covers it exactly; takes input only while open. */
+.drawing-canvas.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.drawing-canvas.overlay.open {
+  pointer-events: auto;
+}
+.image-block.marking-up img {
+  outline: 3px solid var(--accent);
+  outline-offset: 0;
+}
+.image-block.marking-up {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  line-height: 1;
+}
+/* a picture's buttons, shown when it's selected: over its top edge */
+.image-frame > .image-actions {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 3;
+  margin: 0;
+  pointer-events: none;
+}
+.image-frame > .image-actions button {
+  pointer-events: auto;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+.image-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 13px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--accent-text);
+  touch-action: manipulation;
+}
+.image-block .drawing-error {
+  line-height: 1.4;
+}
+.image-resize {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  width: 26px;
+  height: 26px;
+  z-index: 2;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid var(--paper);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.attachment-placeholder {
+  line-height: 1.4;
+  padding: 24px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  text-align: center;
+  font-size: 14px;
+}
+.audio-block,
+.file-block {
+  margin: 0.6em 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.audio-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.audio-head > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.audio-transcribe {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--accent-text);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  touch-action: manipulation;
+}
+.audio-block audio {
+  width: 100%;
+}
+.audio-transcript {
+  font-size: 14px;
+  white-space: pre-wrap;
+  margin-top: 6px;
+}
+button.link {
+  color: var(--blue);
+  font-size: 13px;
+  padding: 4px 0;
+}
+.file-block {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.file-indexed {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+

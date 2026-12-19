@@ -49,6 +49,13 @@ export interface WebImportOptions {
   splitPdf?: boolean
   /** a recipe page: the rest of the article under its recipe card (default), or the card only */
   recipeArticle?: boolean
+  /**
+   * The page as the browser has it (the clipper extension): used instead of
+   * fetching the address, so pages behind a sign-in come across as you see them.
+   */
+  html?: string
+  /** that HTML is only the part you'd selected: kept whole, and not checked for updates */
+  selection?: boolean
 }
 
 export interface WebImportResult {
@@ -795,7 +802,9 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
     throw new Error('That isn’t a web address – it should start with https://')
   }
   if (!/^https?:$/.test(start.protocol)) throw new Error('Only http:// and https:// addresses can be imported.')
-  const maxPages = opts.follow ? Math.min(PAGE_LIMIT, Math.max(1, opts.maxPages ?? 50)) : 1
+  const clipped = typeof opts.html === 'string' && !opts.pdfAttachmentId
+  if (clipped && Buffer.byteLength(opts.html!) > MAX_HTML) throw new Error('That page is too big to save.')
+  const maxPages = opts.follow && !clipped ? Math.min(PAGE_LIMIT, Math.max(1, opts.maxPages ?? 50)) : 1
   const notes: string[] = []
   // a page on your own network may use addresses on it; one from the internet may not (netGuard.ts)
   const local = !opts.pdfAttachmentId && (await isPrivateHost(start.hostname))
@@ -815,6 +824,12 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
     const split = await pdfPages(data, new URL(`https://pdf.nodaro/${encodeURIComponent(att.name || 'Document.pdf')}`), Boolean(opts.splitPdf))
     pdf = { name: att.name || 'Document.pdf', data, attachmentId: att.id }
     pages.push(...split)
+    queue.length = 0
+  }
+  // a page clipped in the browser: its HTML came along, nothing to fetch
+  if (clipped) {
+    const { document } = parseHTML(opts.html!)
+    pages.push({ url: start, title: '', html: opts.html!, doc: document as unknown as Document })
     queue.length = 0
   }
   while (queue.length && pages.length < maxPages) {
@@ -866,6 +881,13 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
   )
   const mains = pages.map((p, i) => {
     markIndents(p.doc)
+    // a selection: what you picked, all of it (only scripts and the like taken out)
+    if (opts.selection && clipped) {
+      const body = (p.doc.body ?? p.doc.documentElement) as El
+      for (const el of [...body.querySelectorAll('script,style,noscript,template,link,meta,object,embed')]) el.remove()
+      p.title = titleOf(p.doc, body, p.url)
+      return body
+    }
     const gdoc = googleDoc(p.doc)
     const main = gdoc?.main ?? findMain(p.doc)
     // the site's own recipe card: the one made from the data replaces it
@@ -1111,7 +1133,7 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
     const where = p.pdfPages
       ? `${pdfSource(p.url, pdf?.name ?? 'the PDF')}, page${p.pdfPages[0] === p.pdfPages[1] ? ` ${p.pdfPages[0]}` : `s ${p.pdfPages[0]}–${p.pdfPages[1]}`}`
       : `[${esc(p.url.host + p.url.pathname.replace(/\/$/, ''))}](<${p.url.href}>)`
-    const source = `*From ${where} · imported ${imported}${change ? ` · updated ${when}: ${change}` : ''}*`
+    const source = opts.selection && clipped ? `*Clipped from ${where} · ${when}*` : `*From ${where} · imported ${imported}${change ? ` · updated ${when}: ${change}` : ''}*`
     // a PDF that's one part: the file itself at the end of its note
     if (pdf && !multi) md += '\n\nThe original PDF:\n\n[original](rnpdf)'
     return md.replace(/^(#[^\n]*\n)/, `$1\n${source}\n`)
@@ -1233,7 +1255,8 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
       ),
     },
   }
-  saveImport(store, record)
+  // a selection is only part of the page: checking it for updates would bring the whole page
+  if (!(opts.selection && clipped)) saveImport(store, record)
   if (prev) {
     const gone = Object.entries(prev.pages).filter(([k]) => !byKey.has(k)).map(([, v]) => v.title)
     if (updated.length) notes.unshift(`Updated: ${updated.join(', ')}.`)
