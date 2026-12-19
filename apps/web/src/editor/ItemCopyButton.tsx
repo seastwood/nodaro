@@ -34,6 +34,7 @@ import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { newId } from "@nodaro/core";
 import { useYourAi } from "../lib/aiApps";
 import { showActionToast } from "../lib/toast";
+import { setTodoDrag } from "../lib/todoDrag";
 
 /**
  * A small ⋯ button next to the checklist item the cursor is in, with the item's
@@ -153,18 +154,22 @@ export function ItemCopyButton({
       window.visualViewport?.removeEventListener("resize", r);
     };
   }, [shown]);
-  const startMove = (item: number) => {
+  // a plain to-do gets an id first, so it can be found in the note's data (and linked to, like any blocker)
+  const idOf = (item: number) => {
     const node = editor.state.doc.nodeAt(item - 1);
-    if (!node || node.type.name !== "taskItem") return;
+    if (!node || node.type.name !== "taskItem") return null;
     let id = node.attrs.aiId as string | null;
-    // a plain to-do gets an id first, so it can be found in the note's data (and linked to, like any blocker)
     if (!id) {
       id = newId();
       editor.view.dispatch(
         editor.state.tr.setNodeAttribute(item - 1, "aiId", id),
       );
     }
-    setMoving(id);
+    return id;
+  };
+  const startMove = (item: number) => {
+    const id = idOf(item);
+    if (id) setMoving(id);
   };
   const menuEl = (menu || moving) && (
     <>
@@ -246,10 +251,22 @@ export function ItemCopyButton({
         // keep the cursor (and the keyboard) where they are
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => toggleMenu(shown.item)}
+        // drag it onto a note in the list to move the to-do there (NoteList)
+        draggable={editor.isEditable}
+        onDragStart={(e) => {
+          const id = idOf(shown.item);
+          if (!id) return e.preventDefault();
+          closeMenu();
+          setTodoDrag(e, { fromId: noteId, id });
+        }}
         aria-label={copied ? "Copied" : "Item menu: copy, move, delete…"}
         aria-haspopup="menu"
         aria-expanded={Boolean(menu)}
-        title={copied ? "Copied" : "Copy, move, delete…"}
+        title={
+          copied
+            ? "Copied"
+            : "Copy, move, delete… – or drag onto a note to move it there"
+        }
       >
         {copied ? (
           <Check size={15} strokeWidth={3} />

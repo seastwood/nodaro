@@ -31,7 +31,8 @@
   transform: translateY(-50%);
   color: var(--muted);
 }
-.subfolder-row.drop-into {
+.subfolder-row.drop-into,
+.note-row.drop-into {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 

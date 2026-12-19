@@ -48,6 +48,16 @@ export function MoveToNoteDialog({
   }, [ws.notes, q, fromId, from?.folderId]);
   const newTitle = q.trim() || "Backlog";
   const newHere = from?.folderId ?? null;
+  // "New note …" only when there isn't one already: not the note the to-do is in
+  // (a to-do in "Backlog" isn't offered a new "Backlog"), and – with nothing typed –
+  // not when a "Backlog" note exists in any folder (it's listed first instead)
+  const live = ws.notes.filter((n) => !n.trashedAt && !n.template);
+  const same = (n: { title: string }) =>
+    n.title.trim().toLowerCase() === newTitle.toLowerCase();
+  const offerNew = !live.some(
+    (n) => same(n) && (n.id === fromId || n.folderId === newHere || !q.trim()),
+  );
+  const inBacklog = from && /backlog|later|someday|parked|on hold/i.test(from.title);
   const chosenId = dest && "noteId" in dest ? dest.noteId : null;
   const go = async () => {
     if (!dest || busy) return;
@@ -74,6 +84,11 @@ export function MoveToNoteDialog({
           it waits for another to-do (or another waits for it), that link keeps
           working.
         </p>
+        {inBacklog && (
+          <p className="hint">
+            It’s already in “{from.title}”. Pick another note to move it to.
+          </p>
+        )}
         <input
           autoFocus
           type="search"
@@ -83,11 +98,7 @@ export function MoveToNoteDialog({
           onChange={(e) => (setQ(e.target.value), setDest(null))}
         />
         <div className="move-list">
-          {!choices.some(
-            (n) =>
-              n.title.trim().toLowerCase() === newTitle.toLowerCase() &&
-              n.folderId === newHere,
-          ) && (
+          {offerNew && (
             <button
               className={`move-row${dest && "newTitle" in dest ? " chosen" : ""}`}
               onClick={() => setDest({ newTitle, folderId: newHere })}

@@ -307,7 +307,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     const p = getDrag(e)
     if (!p) return
     if (p.kind === 'note') return moveNotes(p.ids ?? [p.id], node.folder.id)
-    if (p.id === node.folder.id) return
+    if (p.kind !== 'folder' || p.id === node.folder.id) return
     if (where === 'inside') return void moveFolder(workspaceDoc, p.id, node.folder.id)
     // reorder among siblings: switch the parent to manual sort
     const parentId = node.folder.parentId

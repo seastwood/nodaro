@@ -30,6 +30,8 @@ import { TasksList } from './TasksList'
 import { useProgressive } from '../lib/progressive'
 import { addFilesToFolder, fileKind, formatSize } from '../lib/files'
 import { getDrag, setDrag, type View } from './Sidebar'
+import { getTodoDrag, isTodoDrag } from '../lib/todoDrag'
+import { moveToNote } from '../lib/moveToNote'
 import { SORT_LABELS, SortChoices, sortDirection } from './SortChoices'
 import { NoteRow } from './NoteRow'
 import { type NoteWork, noteWork, useProjectWork, useRunningAutomations } from '../lib/jobs'
@@ -96,6 +98,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const [sortMenu, setSortMenu] = useState(false)
   const sortBtn = useRef<HTMLButtonElement>(null)
   const [dropAt, setDropAt] = useState<string | null>(null)
+  // the note a dragged to-do is over (it moves there on drop)
+  const [todoOn, setTodoOn] = useState<string | null>(null)
+  const canTakeTodo = (n: NoteData) =>
+    view.kind !== 'trash' && n.id !== noteId && !n.template && !n.file && !n.sealedMeta && !noteReadOnly(n, folderRuleMap).readOnly
   /** select mode: several notes at once */
   const [selecting, setSelecting] = useState(false)
   // the ••• menu of a note in the list
@@ -499,7 +505,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           <NoteRow
             key={n.id}
             id={n.id}
-            className={`note-row${n.id === noteId && !selecting ? ' active' : ''}${dropAt === n.id ? ' drop-before' : ''}`}
+            className={`note-row${n.id === noteId && !selecting ? ' active' : ''}${dropAt === n.id ? ' drop-before' : ''}${todoOn === n.id ? ' drop-into' : ''}`}
             selecting={selecting}
             selected={selected.has(n.id)}
             draggable={view.kind !== 'trash'}
@@ -507,13 +513,27 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             liProps={{
               onDragStart: (e) => setDrag(e, { kind: 'note', id: n.id, ids: selected.has(n.id) && selected.size > 1 ? ids : undefined }),
               onDragOver: (e) => {
+                if (isTodoDrag(e)) {
+                  // a to-do dragged by its ⋯ button: drop it on a note to move it there
+                  if (!canTakeTodo(n)) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  setTodoOn(n.id)
+                  return
+                }
                 if (view.kind === 'folder') {
                   e.preventDefault()
                   setDropAt(n.id)
                 }
               },
-              onDragLeave: () => setDropAt(null),
-              onDrop: (e) => onDropNote(e, n, i),
+              onDragLeave: () => (setDropAt(null), setTodoOn(null)),
+              onDrop: (e) => {
+                if (!isTodoDrag(e)) return onDropNote(e, n, i)
+                e.preventDefault()
+                setTodoOn(null)
+                const t = getTodoDrag(e)
+                if (t && t.fromId !== n.id) void moveToNote(t.fromId, [t.id], { noteId: n.id })
+              },
             }}
           >
             <div className="note-title">
