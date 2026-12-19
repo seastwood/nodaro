@@ -228,10 +228,12 @@ export async function writeOutcome(
     const attach = inlineImageAttacher(ctx.store)
     await ctx.sync.change(noteDocName(id), (doc) => {
       const head = markdownToNodes(`# ${title}`, { attach: () => null, noteFor: () => null })
-      const body = markdownToNodes(`${clipText(details, 200_000)}\n\n*Written by ${o.by} for* [[${note.title || 'Untitled'}]]`, {
+      // a result always leads back to the to-do it came from (opens its note at that to-do), and to that note
+      const from = note.title || 'Untitled'
+      const body = markdownToNodes(`${clipText(details, 200_000)}\n\n*Written by ${o.by} for the to-do* [[${note.id}:${aiId}]] *in* [[${from}]]`, {
         attach,
-        noteFor: (t) => (t === (note.title || 'Untitled') ? note.id : (o.noteFor?.(t) ?? null)),
-        ...(o.itemFor ? { itemFor: o.itemFor } : {}),
+        noteFor: (t) => (t === from ? note.id : (o.noteFor?.(t) ?? null)),
+        itemFor: (n, a) => (n === note.id && a === aiId ? { noteId: note.id, title: from, text: item } : (o.itemFor?.(n, a) ?? null)),
       })
       getContent(doc).insert(0, [...head, ...body])
     })

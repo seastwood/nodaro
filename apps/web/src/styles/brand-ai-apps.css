@@ -1,16 +1,16 @@
-/* the app's name, top left: Rajdhani (SIL Open Font License, bundled – works offline) */
+/* the app's name, top left: Plus Jakarta Sans (SIL Open Font License, bundled – works offline) */
 @font-face {
-  font-family: 'Rajdhani';
+  font-family: 'Plus Jakarta Sans';
   font-weight: 700;
   font-style: normal;
   font-display: swap;
-  src: url('../assets/fonts/rajdhani-latin-700-normal.woff2') format('woff2');
+  src: url('../assets/fonts/plus-jakarta-sans-latin-700-normal.woff2') format('woff2');
 }
 .sidebar-head h1.app-name {
-  font-family: 'Rajdhani', var(--font);
+  font-family: 'Plus Jakarta Sans', var(--font);
   font-weight: 700;
-  font-size: 24px;
-  letter-spacing: 0.02em;
+  font-size: 22px;
+  letter-spacing: -0.01em;
   line-height: 1;
 }
 
