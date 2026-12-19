@@ -5,6 +5,8 @@ import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useSettings } from '../lib/settings'
 
 const LATER = 'nodaro.updateLater'
+/** the update whose "waits for … to end" line was closed: it stays hidden until a newer update waits */
+const WAIT_HIDDEN = 'nodaro.updateWaitHidden'
 
 /**
  * "Update ready – Install" (Settings › Updates: Ask me), "Updating the server…"
@@ -15,6 +17,7 @@ export function UpdateBanner() {
   const connected = useSettings((s) => Boolean(s.serverUrl && s.token))
   const { status: s, following, reloadFor } = useUpdates()
   const [later, setLater] = useState<string>(() => safeLocalGet(LATER, ''))
+  const [waitHidden, setWaitHidden] = useState<string>(() => safeLocalGet(WAIT_HIDDEN, ''))
   const [failed, setFailed] = useState<string | null>(null)
   const [seenResult, setSeenResult] = useState<number>(() => safeLocalGet('nodaro.updateResultSeen', 0))
   useEffect(() => {
@@ -25,15 +28,18 @@ export function UpdateBanner() {
   const dismiss = (sha: string) => (setLater(sha), safeLocalSet(LATER, sha))
   const seen = (at: number) => (setSeenResult(at), safeLocalSet('nodaro.updateResultSeen', at))
 
+  // closing the waiting line hides it for this update only (Settings › Updates still shows it)
+  const waitKey = installable(s)?.sha ?? 'waiting'
   let text: string
   let buttons: ReactNode
   let close: (() => void) | null = null
   if (following) {
     text = following.action === 'install' ? 'Updating the server… it restarts, back in a minute or two.' : 'Going back to the version before…'
     buttons = <RefreshCw size={15} className="spin" />
-  } else if (s.waitingFor?.length) {
+  } else if (s.waitingFor?.length && waitHidden !== waitKey) {
     text = `Update ${short(installable(s)?.sha)} waits for ${runsText(s.waitingFor)} to end, then installs.`
     buttons = <RefreshCw size={15} className="spin" />
+    close = () => (setWaitHidden(waitKey), safeLocalSet(WAIT_HIDDEN, waitKey))
   } else if (failed) {
     text = `Couldn’t update: ${failed}`
     close = () => setFailed(null)
@@ -48,7 +54,7 @@ export function UpdateBanner() {
       </button>
     )
     close = () => updates.set({ reloadFor: null })
-  } else if (s.mode === 'ask' && s.ready && installable(s) && later !== installable(s)!.sha) {
+  } else if (!s.waitingFor?.length && s.mode === 'ask' && s.ready && installable(s) && later !== installable(s)!.sha) {
     const t = installable(s)!
     text = `Update ready – ${t.behind} new change${t.behind === 1 ? '' : 's'} (${short(t.sha)}), passed CI.`
     const latest = t.sha
