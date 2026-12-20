@@ -3,8 +3,6 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
     <img src="docs/brand/logo-light.svg" alt="Nodaro" width="320">
   </picture>
-  <img width="2266" height="1488" alt="image" src="https://github.com/user-attachments/assets/72f801d0-c557-46e3-a6e3-efb18c7fab85" />
-
 </p>
 
 <p align="center">
