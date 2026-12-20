@@ -3,6 +3,8 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
     <img src="docs/brand/logo-light.svg" alt="Nodaro" width="320">
   </picture>
+  <img width="2266" height="1488" alt="image" src="https://github.com/user-attachments/assets/72f801d0-c557-46e3-a6e3-efb18c7fab85" />
+
 </p>
 
 <p align="center">
@@ -12,6 +14,10 @@
 
 <p align="center">
   <img width="800" alt="A note in Nodaro" src="https://github.com/user-attachments/assets/00c53302-e3fe-493b-867d-eff7bf68b89d" />
+</p>
+
+<p align="center">
+  <img width="800" alt="Studying Flash Cards on iPad" src="https://github.com/user-attachments/assets/b744345b-b776-4d14-b6e9-049c20c95cd8" />
 </p>
 
 ## What you get
