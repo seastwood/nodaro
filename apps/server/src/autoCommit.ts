@@ -32,6 +32,12 @@ import { sh, type UserSsh } from './userSsh'
  * committed yet, branch mode, a snapshot from before this), the whole file goes
  * in and the commit message names it.
  *
+ * A file that isn't committed at all yet, was already there before the run and
+ * wasn't touched by it, still goes in when the run's changes name its path (a
+ * README showing docs/logo.svg, a script run from package.json): an earlier
+ * run that didn't finish can leave such files behind, and a commit pointing at
+ * a file it doesn't carry is broken for everyone else (see namedScript).
+ *
  * Per project (Workspace › Edit project › When an AI to-do is done):
  *  - main:   commit on the branch it's on and push (after a rebase onto the
  *            remote when it's behind);
@@ -68,6 +74,8 @@ export interface CommitResult {
   skipped: string[]
   /** files that went in whole though they had changes from before the run (named in the message) */
   carried: string[]
+  /** files not committed yet, left from before the run, that went in because the run's changes name them */
+  named: string[]
   /** what went wrong pushing, said plainly */
   problem: string | null
 }
@@ -120,6 +128,32 @@ export function loadSnapshot(o: SavedSnapshot | null | undefined): Snapshot | nu
 /** The paths that are new or different after the run. */
 export function changedPaths(before: Snapshot, after: Snapshot): string[] {
   return [...after.files].filter(([path, hash]) => before.files.get(path) !== hash).map(([path]) => path)
+}
+
+/**
+ * Files from before the run that the run didn't touch (same content before and after), that aren't deleted and
+ * don't look like secrets: the ones namedScript checks. (Whether they're committed yet is for the script to see.)
+ */
+export function leftoverPaths(before: Snapshot, after: Snapshot): string[] {
+  return [...after.files]
+    .filter(([path, hash]) => /^[0-9a-f]{7,64}$/.test(hash) && before.files.get(path) === hash && !isSecret(path))
+    .map(([path]) => path)
+    .slice(0, 500)
+}
+
+/**
+ * The shell lines that print "@@named <path>" for each leftover path (stdin: "C\t<path>" records) that isn't in HEAD
+ * and is named, as written, in the text of a file the run changed ("H\t<content hash>" records, stored by the snapshot).
+ */
+export function namedScript(dir: string): string {
+  return [
+    `cd ${sh(dir)} || exit 3`,
+    't=$(mktemp -d) || exit 1; trap \'rm -rf "$t"\' EXIT; : >"$t/text"',
+    `while IFS= read -r -d '' rec; do case "$rec" in H$'\\t'*) git cat-file blob "\${rec:2}" 2>/dev/null | grep -I . >>"$t/text";; C$'\\t'*) printf '%s\\0' "\${rec:2}" >>"$t/cand";; esac; done`,
+    '[ -s "$t/text" ] && [ -s "$t/cand" ] || exit 0',
+    `while IFS= read -r -d '' f; do git cat-file -e "HEAD:$f" 2>/dev/null && continue; grep -qF -- "$f" "$t/text" && printf '@@named %s\\n' "$f"; done <"$t/cand"`,
+    'true',
+  ].join('\n')
 }
 
 /**
@@ -369,6 +403,7 @@ export class AutoCommit {
     // Claude committed itself: its commits are pushed along (main only), even with nothing left to commit
     const moved = after.head !== o.before.head
     if (!files.length && !(moved && mode === 'main')) return skipped.length ? { error: `Not committed: the only files it changed look like secrets (${skipped.join(', ')}).` } : null
+    const named = files.length ? await this.named(o.ssh, o.dir, o.before, after, files) : []
     const [first] = o.done
     const todo = this.todo(first)
     const message =
@@ -383,9 +418,10 @@ export class AutoCommit {
       const r = await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`, { timeoutMs: 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
       const pushed = hasOrigin && r.code === 0
       const head = after.head
-      return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
+      return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
     }
-    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input: commitInput(files, o.before, mode === 'main'), timeoutMs: 240_000 })
+    const input = commitInput(files, o.before, mode === 'main') + named.map((f) => `W\t${f}\0`).join('')
+    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input, timeoutMs: 240_000 })
     if (r.code === 3) return { error: `${o.dir} isn’t there any more.` }
     if (r.code === 4) return { error: 'Not committed: git doesn’t know who you are yet (Workspace › Git: fill in your name and email).' }
     if (r.code === 5) return null
@@ -401,7 +437,22 @@ export class AutoCommit {
         ? null
         : pushProblem(said, hasOrigin) + kept
     const carried = [...r.stdout.matchAll(/^@@whole (.+)$/gm)].map((m) => m[1])
-    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files, skipped, carried, problem }
+    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files: [...files, ...named], skipped, carried, named, problem }
+  }
+
+  /** Files left from before the run, not committed yet, that the run's changes name (see namedScript). */
+  private async named(ssh: UserSsh, dir: string, before: Snapshot, after: Snapshot, changed: string[]): Promise<string[]> {
+    const cands = leftoverPaths(before, after)
+    if (!cands.length) return []
+    const hashes = changed.map((f) => after.files.get(f) ?? '').filter((h) => /^[0-9a-f]{7,64}$/.test(h))
+    if (!hashes.length) return []
+    const input = hashes.map((h) => `H\t${h}\0`).join('') + cands.map((f) => `C\t${f}\0`).join('')
+    try {
+      const r = await ssh.exec(namedScript(dir), { input, timeoutMs: 60_000 })
+      return [...r.stdout.matchAll(/^@@named (.+)$/gm)].map((m) => m[1])
+    } catch {
+      return []
+    }
   }
 
   /**

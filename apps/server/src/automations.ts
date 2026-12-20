@@ -907,6 +907,7 @@ export class Automations {
       const what = c.files.length ? `Committed ${short} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `Claude committed itself (${short})`
       run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
       if (c.skipped.length) run.output += `\n⚠ Left out (they look like secrets): ${c.skipped.join(', ')}.`
+      if (c.named.length) run.output += `\nAlso committed, as the changes refer to them (left uncommitted from before the run): ${c.named.join(', ')}.`
       for (const ref of done) await this.ctx.commits.link(ref, c)
     } catch (e) {
       run.output += `\n\n⚠ Couldn’t commit what it changed: ${(e as Error).message}`

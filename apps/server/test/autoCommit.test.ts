@@ -115,6 +115,25 @@ describe('committing what an AI to-do changed', () => {
     expect(git(dir, 'status', '--porcelain')).toBe('?? mine.txt')
   })
 
+  it('also takes files left uncommitted from before the run when the run’s changes name them', async () => {
+    const { dir, remote } = repo('leftover')
+    // an earlier run that didn't finish left these behind
+    fs.mkdirSync(path.join(dir, 'docs', 'brand'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'docs', 'brand', 'logo.svg'), '<svg/>\n')
+    fs.writeFileSync(path.join(dir, '.env.local'), 'TOKEN=1\n')
+    const before = (await commits.snapshot(local, dir))!
+    // this run: a README showing the logo (and naming the secret file)
+    fs.writeFileSync(path.join(dir, 'README.md'), '<img src="docs/brand/logo.svg"> see .env.local\n')
+    const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c.named).toEqual(['docs/brand/logo.svg'])
+    expect(git(dir, 'show', '--name-status', '--format=', 'HEAD').split('\n').sort()).toEqual(['A\tREADME.md', 'A\tdocs/brand/logo.svg'])
+    expect(git(remote, 'rev-parse', 'main')).toBe(c.hash)
+    expect(git(dir, 'log', '-1', '--format=%B')).not.toContain('Also carries')
+    // mine.txt isn't named, so it stays yours
+    expect(git(dir, 'status', '--porcelain').split('\n').sort()).toEqual(['?? .env.local', '?? mine.txt'])
+  })
+
   it('puts the commit on top when the remote moved on meanwhile', async () => {
     const { dir, remote } = repo('behind')
     const other = path.join(tmp, 'behind-other')
