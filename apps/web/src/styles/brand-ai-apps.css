@@ -1,17 +1,21 @@
-/* the app's name, top left: Plus Jakarta Sans (SIL Open Font License, bundled – works offline) */
-@font-face {
-  font-family: 'Plus Jakarta Sans';
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  src: url('../assets/fonts/plus-jakarta-sans-latin-700-normal.woff2') format('woff2');
-}
+/* the app's name, top left: the Wordmark (Outfit letters as paths, with the node ring as the last "o") */
 .sidebar-head h1.app-name {
-  font-family: 'Plus Jakarta Sans', var(--font);
-  font-weight: 700;
   font-size: 22px;
-  letter-spacing: -0.01em;
   line-height: 1;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+.wordmark {
+  display: block;
+  overflow: visible;
+  color: var(--text);
+}
+.wordmark-node {
+  stroke: var(--panel);
+}
+.wordmark-done {
+  cursor: pointer;
 }
 
 /* Settings › AI agents › AI apps (MCP) */

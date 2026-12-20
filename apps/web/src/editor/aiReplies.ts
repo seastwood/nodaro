@@ -22,6 +22,11 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
     if (node.type.name !== 'taskItem') return true
     const aiId = node.attrs.aiId as string | null
     if (!aiId) return true
+    // only the newest 👉 line gets the Reply button
+    let lastNeeds = -1
+    node.forEach((child, _o, i) => {
+      if (i > 0 && child.type.name === 'paragraph' && NEEDS.test(child.textContent.trim())) lastNeeds = i
+    })
     node.forEach((child, offset, i) => {
       const text = child.textContent.trim()
       if (i === 0 || child.type.name !== 'paragraph' || !REPLY.test(text)) return
@@ -31,10 +36,37 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const needs = NEEDS.test(text)
       const open = needs || inside || opened.has(`${aiId}:${i}`)
       decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && !node.attrs.aiNeeds ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
+      // still over to you, on a finished to-do: answer right here, in the box at the bottom of this to-do
+      if (i === lastNeeds && node.attrs.aiNeeds && node.attrs.aiStatus === 'done')
+        decos.push(Decoration.widget(to - 1, replyButton, { side: 1, ignoreSelection: true, key: `ai-needs-reply:${aiId}` }))
     })
     return true
   })
   return DecorationSet.create(doc, decos)
+}
+
+/** "Reply" at the end of a 👉 For you line: goes to the box at the bottom of the same to-do and puts the cursor in it. */
+function replyButton(): HTMLElement {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'ai-needs-reply'
+  b.contentEditable = 'false'
+  b.textContent = 'Reply ↓'
+  b.title = 'Reply in the box at the bottom of this to-do: it goes back to the AI with your reply'
+  b.addEventListener('mousedown', (e) => e.preventDefault())
+  b.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const li = b.closest('li')
+    // this to-do's own box, not one of a to-do nested in it
+    const box = li && [...li.querySelectorAll<HTMLElement>('.ai-chat')].find((c) => c.closest('li') === li)
+    const input = box?.querySelector<HTMLTextAreaElement>('textarea')
+    if (!box || !input) return
+    box.classList.add('opened')
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    input.focus({ preventScroll: true })
+  })
+  return b
 }
 
 export let tapStart: { x: number; y: number } | null = null

@@ -388,7 +388,7 @@ const TASK_TOOLS = [
         needs_you: {
           type: 'string',
           description:
-            'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. Never make them search for anything: whatever you ask them to look at or answer is a link they can tap – [[Note title#Heading]] for a place in a note (a picture, a section), [[noteId:itemId]] for a to-do, a full URL for a commit or pull request. Not a bare file path: say what to check, and put the files and changes in details (the result note) and link that. It shows as its own “👉 For you” line and the to-do is flagged “For you” until they mark it handled. Leave it out when nothing is needed from them.',
+            'Only when the user has to do something now to finish it or try it: run a command (write it out), test something, restart, fill in a key, decide. One or two lines, the exact steps. Never make them search for anything: whatever you ask them to look at or answer is a link they can tap – [[Note title#Heading]] for a place in a note (a picture, a section), [[noteId:itemId]] for a to-do, a full URL for a commit or pull request. Not a bare file path: say what to check, and put the files and changes in details (the result note) and link that. It shows as its own “👉 For you” line, with a Reply button to the box at the bottom of the same to-do, and the to-do is flagged “For you” until they mark it handled. When they should answer or choose, ask them to reply in the box below (their reply hands the to-do back to AI by itself): don’t send them to this to-do’s note or ask them to mark it Ready for AI again. Leave it out when nothing is needed from them.',
         },
         details: { type: 'string', description: 'Optional, Markdown: the full result, as a note of its own. Pictures: ![alt](data:image/png;base64,…) (PNG, JPEG, GIF or WebP, up to 8 MB each) are saved into the note, so the user sees them.' },
         commit_message: {
@@ -726,6 +726,15 @@ function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragment, ma
 }
 
 /** A task given by its id ("noteId:aiId"), in a note this app may see. */
+/** [[Its own note]] (by title or id, no #heading) in what an AI writes under a to-do → [[noteId:itemId]], the to-do itself. */
+export function toOwnTask(text: string, note: { id: string; title?: string }, aiId: string): string {
+  const title = (note.title ?? '').trim()
+  return text.replace(/\[\[([^\]#|]+)\]\]/g, (m, t: string) => {
+    const want = t.trim()
+    return want === note.id || (title && want === title) ? `[[${note.id}:${aiId}]]` : m
+  })
+}
+
 function taskRef(v: View, ref: unknown): { note: NoteData; aiId: string } {
   const m = /^([a-z0-9]{8,64}):([a-z0-9]{6,64})$/.exec(String(ref ?? '').trim())
   if (!m) throw new ToolError('Give the task id as list_tasks shows it, like "notexyz:abc123".')
@@ -867,11 +876,13 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             text: `Not ${status === 'done' ? 'completed' : status === 'dropped' ? 'dropped' : 'asked'} yet: the user wrote to you under this to-do while you worked.${newMessages(unread)}\n\nTake ${unread.length === 1 ? 'it' : 'them'} into account (do what ${unread.length === 1 ? 'it asks' : 'they ask'}, or say in your summary why not), then call ${name} again.`,
           },
         ]
+      // a link to the to-do's own note would open it at the top: point it at the to-do itself, where the reply box is
+      const ownNote = (s: string) => toOwnTask(s, note, aiId)
       const { link, asked, needs, left } = await writeOutcome(ctx, note, aiId, {
         status,
-        words,
+        words: ownNote(words),
         details,
-        needs: needsYou || undefined,
+        needs: needsYou ? ownNote(needsYou) : undefined,
         by: ctx.agentName?.(key.id, `${note.id}:${aiId}`) ?? key.name,
         key: key.id,
         itemFor: itemFinder(ctx.sync, v),

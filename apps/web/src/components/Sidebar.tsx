@@ -73,6 +73,7 @@ import { aiAccessTo, refreshAiApps, useAiApps, type FolderAccess } from '../lib/
 import type { SettingsTab } from './settingsTabs'
 import { ShareWithDialog } from './ShareWithDialog'
 import { setFolderReadOnly } from '../lib/readOnly'
+import { Wordmark } from './Wordmark'
 import { canEncrypt, folderRules } from '@nodaro/core'
 
 export type View =
@@ -575,7 +576,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     <aside className={`sidebar${overlay ? ' overlay' : ''}`}>
       <header className="sidebar-head">
         <h1 className="app-name">
-          Nodaro
+          <Wordmark />
         </h1>
         <SyncBadge />
         <button className="icon" onClick={() => onSettings()} aria-label="Settings">

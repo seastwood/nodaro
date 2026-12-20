@@ -46,6 +46,23 @@
   box-shadow: inset 3px 0 0 var(--attention);
   font-weight: 500;
 }
+/* its Reply button: to the box at the bottom of the same to-do */
+.ai-needs-reply {
+  margin-left: var(--space-1);
+  padding: 1px 8px;
+  border: 1px solid var(--attention);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ProseMirror[contenteditable='false'] .ai-needs-reply {
+  display: none;
+}
 /* a bubble cut to two lines: its bottom padding is a border in its own color, so the third line can't show in it
    (overflow is cut at the padding's edge, not the text's) */
 .ai-reply.mine:not(.open),

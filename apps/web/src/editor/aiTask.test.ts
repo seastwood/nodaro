@@ -169,9 +169,12 @@ describe('a finished to-do that leaves you something to do', () => {
     })
     const classes = (needs: string | null) => {
       editor.commands.setContent({ type: 'doc', content: [item(needs)] })
-      return replies(editor.state.doc, { from: 0, to: 0 }, new Set()).find().map((d) => (d as unknown as { type: { attrs: { class: string } } }).type.attrs.class)
+      // the line decorations' classes, and "reply" for the Reply button on the 👉 line
+      return replies(editor.state.doc, { from: 0, to: 0 }, new Set())
+        .find()
+        .map((d) => (d as unknown as { type: { attrs?: { class: string } } }).type.attrs?.class ?? 'reply')
     }
-    expect(classes('Run the update')).toEqual(['ai-reply theirs', 'ai-reply theirs needs open'])
+    expect(classes('Run the update')).toEqual(['ai-reply theirs', 'ai-reply theirs needs open', 'reply'])
     expect(classes(null)).toEqual(['ai-reply theirs', 'ai-reply theirs needs handled open'])
     editor.destroy()
   })
