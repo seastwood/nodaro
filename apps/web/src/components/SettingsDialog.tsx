@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { hideGuide, openGuide, openTips, useGuideHidden } from '../lib/guide'
 import { FolderCode, Laptop, Search, X } from 'lucide-react'
-import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PenPressure, type PencilInTextMode, type Theme } from '../lib/settings'
+import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PenPressure, type PencilInTextMode, type Theme, type NoteWidth } from '../lib/settings'
 
 const ACCENT_PRESETS = [
   { label: 'Ring gold', color: '#deba70' },
@@ -234,6 +234,15 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 </div>
               </div>
               <p className="hint">Icons, links, buttons and highlights. "Theme's" follows the theme: gold, and in Nodaro Dark the icon's gold ring.</p>
+              <label>
+                Note width
+                <select value={s.noteWidth ?? 'readable'} onChange={(e) => settings.set({ noteWidth: e.target.value as NoteWidth })}>
+                  <option value="readable">Readable (recommended)</option>
+                  <option value="wide">Wide</option>
+                  <option value="full">Full width</option>
+                </select>
+              </label>
+              <p className="hint">How far a note's text runs across the screen. Readable keeps lines short enough to read easily; Wide and Full width use more of a big screen, handy for tables and long checklists.</p>
             </section>
 
             <section>

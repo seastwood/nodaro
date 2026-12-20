@@ -8,6 +8,13 @@ export function useTheme() {
   const darkTheme = useSettings((s) => s.darkTheme)
   const accentColor = useSettings((s) => s.accentColor)
   const checklistStyle = useSettings((s) => s.checklistStyle)
+  const noteWidth = useSettings((s) => s.noteWidth)
+  useEffect(() => {
+    // read by .note-content and .note-footer (editor.css, note-links.css)
+    const w = noteWidth === 'wide' ? '1200px' : noteWidth === 'full' ? 'none' : ''
+    if (w) document.documentElement.style.setProperty('--note-max-w', w)
+    else document.documentElement.style.removeProperty('--note-max-w')
+  }, [noteWidth])
   useEffect(() => {
     document.documentElement.classList.toggle('checklist-bubbles', checklistStyle !== 'plain')
   }, [checklistStyle])

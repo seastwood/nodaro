@@ -26,6 +26,8 @@ export function accentVars(color: string, dark: boolean): Record<string, string>
 export type { PenPressure }
 export type DrawingPaper = 'dots' | 'lines' | 'grid' | 'none'
 
+export type NoteWidth = 'readable' | 'wide' | 'full'
+
 export interface Settings {
   /** base URL of the self-hosted server, e.g. https://notes.example.com */
   serverUrl: string
@@ -61,6 +63,8 @@ export interface Settings {
   sortChecked?: boolean
   /** to-do items shown as rounded boxes to write in (the default), or as plain lines */
   checklistStyle?: 'bubbles' | 'plain'
+  /** how wide a note's text may run: readable (the default, ~820px), wide (~1200px) or the whole pane */
+  noteWidth?: NoteWidth
   /** a notification when a job started on this device finishes while the app isn't on screen */
   jobNotifications?: boolean
   /** iOS app: notifications from the server through Apple (push) */
