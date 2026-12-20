@@ -1,0 +1,170 @@
+# What Nodaro does
+
+Everything Nodaro can do, in more detail than the [README](../README.md).
+
+Offline-first notes for **iPhone, iPad and the web**, with **Apple Pencil** drawing, a
+**self-hosted Linux server** for sync and backups, and AI that can run entirely on your own
+hardware (Ollama, Whisper, Tesseract) – or Claude, if you'd like. It reads handwriting, photos of
+pages and recordings, imports web pages, recipes and manuals, and answers questions from your notes.
+
+It's built for one person's daily notes, and anyone can run it.
+
+- **Always works offline.** Every note lives on the device first. When the device reaches your
+  server, it syncs automatically.
+- **No lost edits.** If you edit the same note on your iPhone and iPad while offline, both
+  sets of changes are kept when they sync. Notes are CRDTs ([Yjs](https://yjs.dev)), so merging
+  never throws work away. That includes ink: strokes drawn on two devices are merged stroke by
+  stroke.
+- **Folders inside folders.** Drag and drop to nest and reorder them. Each folder can sort by
+  manual order, title, date created or date edited.
+- **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Eraser that removes
+  whole strokes or pixels. Lasso to select, move, recolour or delete ink. Palm rejection (once a
+  Pencil is used, fingers scroll). Pencil **double-tap** follows your iPad setting (switch to
+  eraser, previous tool, or palette). **Squeeze** on Apple Pencil Pro opens a palette with
+  undo/redo, tools, colours and sizes. The Pencil can start a drawing anywhere in a note, or you
+  can use iPadOS Scribble instead.
+- **Typing.** Title, Heading, Subheading, Body and Monospaced styles; bold, italic, underline,
+  strikethrough, text colours and a highlighter; bulleted and numbered lists, and block quotes.
+- **To-dos and checklists.** A *to-do list* (square boxes; type `[ ] ` to start one) holds tasks –
+  they show in *Tasks*, *Due* and reminders. A *checklist* (round checks) is a list you tick
+  through – shopping, packing, a recipe's ingredients – and never counts as tasks; *Uncheck all*
+  makes it ready to use again.
+- **Pictures, screenshots, audio and files.** Paste, drag in, pick from Photos or Files, take a
+  photo, or record audio. Attachments are stored offline and uploaded later.
+- **Undo** is always one tap away, in the toolbar and in the drawing tools. Text and ink share one
+  undo history.
+- **Search everything.** One search covers typed text, handwriting (recognised automatically),
+  text in images, screenshots and charts, PDFs, and audio transcripts. Search works offline too,
+  forgives typos, and – with an embedding model – also finds notes **by meaning** ("safety
+  equipment" finds "safety glasses"). *Find* in a note (⌘F) highlights matches inside handwriting,
+  pictures and transcripts, and can replace text.
+- **Organise and connect.** `#tags` (with a Tags section in the sidebar), `[[links]]` between notes
+  with *Linked from* at the bottom of each, templates (*Save as template*, then *New from template*),
+  version history to look back at or restore any earlier state, and pinned notes.
+- **Read-only notes and folders.** Lock a note or a whole folder so you can't change it by
+  accident: the editing toolbar goes away until you switch it off again in the ⋯ menu.
+- **Import from the web.** Paste a link: an article, guide or manual becomes a note with its
+  headings, lists, tables, code and pictures – or a whole multi-page guide becomes a folder of notes.
+  A PDF manual can be split at its chapters, with a *Contents* note linking them. *Check for
+  updates* fetches the page again later and brings the note up to date. Rule numbers in a manual
+  ("G301") are searchable and linkable.
+- **Import documents.** *Import › Documents*: Word, Excel, PowerPoint, OpenDocument, PDF, RTF, HTML,
+  CSV and text files become notes you can edit – headings, lists, tables, links and pictures kept; a
+  spreadsheet as tables, a presentation a section per slide. With LibreOffice on the server, older
+  Office files (.doc, .xls, .ppt) and Apple's Pages, Numbers and Keynote too. Anything else is kept as
+  a file you can open.
+- **Import photos of pages.** Take or pick photos and say what they are – or let *Auto* work it out:
+  a **recipe** (a meal-kit card, a cookbook page, the back of a box), **handwriting**, a **printed
+  page** (book, magazine, newspaper), **directions** (a trail guide, instructions), or just a
+  **general note**. Photos taken sideways or upside down are turned the right way up. On the iPhone
+  and iPad, Apple's text recognition reads them on the device; from a browser, the server reads the
+  print with Tesseract and checks small print like fractions with your vision model.
+- **Recipes and cook mode.** Recipes (from photos or web pages) are set out with servings, times,
+  ingredients to tick off and numbered steps; amounts for a different number of people, equipment
+  and pantry items go into notes. **Cook mode** shows every step as a tile with its ingredients, or
+  one step at a time, big, with the screen kept on.
+- **Share folders with others.** Give someone a read-only link to a folder (*⋯ › Share folder…*):
+  they see everything in it – notes, pictures, recordings, files – always up to date, with cook mode
+  on recipes. Each person gets their own link, with an optional passcode, and shared links are
+  served on a separate port that exposes nothing else of your server. See
+  [`docs/setup/Sharing folders.md`](setup/Sharing%20folders.md).
+- **AI.** *Convert to text* turns a drawing (or just the writing you lasso) into clean typed text.
+  *Compile* turns a whole note, handwriting and typing, into a tidy new document. *Summarise*,
+  *Extract to-dos* and *Clean up wording* work on any note. *Ask your notes* (or *Ask about this
+  note*, or *Ask this folder*) answers from your own notes as it's written, with sources that open
+  at the passage it used, and follow-up questions. On a computer or iPad the chat sits beside the note
+  (drag its edge to resize) and stays open as you move between notes; on iPhone, swipe in from the
+  right edge. *Chats* in the sidebar lists every chat – about all your notes, a folder or a note –
+  to carry on any of them. Switch a note's chat to *Edit* and tell it what to change – "make the
+  groceries a checklist", "put these steps in order" – and it changes the note; *Revert* puts back
+  exactly what it changed. Under each note, *Related notes* are found by meaning.
+- **AI that gets better at your words.** Names and terms you list (*Settings › Handwriting &
+  speech › Your words*) are spelled right in handwriting and transcripts, and a word you correct
+  after a job is remembered for next time. Uncertain words are marked for you to check.
+- **AI that keeps working.** Each AI task has its own list of agents: if one fails, the next takes
+  over. A health check shows which agents and models are reachable and what's loaded on the GPU
+  (one card or several), a test bench compares models on your own samples, and a monthly spending
+  cap guards a Claude API key.
+- **Meetings.** *New meeting* (the people icon above the note list) makes a meeting note and starts
+  recording; when you stop, you get a summary, decisions and action items with due dates (and the next
+  meeting, when one was agreed), each point linked to where it was said in the recording. With the speaker service, the transcript is
+  told apart by voice, and voices you've named are recognised in later meetings.
+- **Every day and week.** *Tasks* lists every to-do in every note. Your dated to-dos can appear in Apple or
+  Google Calendar (*Settings › Calendar & weekly digest*), and a weekly digest note sums up the
+  week.
+- **Jobs.** Every AI request and processing step is a job in one queue on the server (one at a
+  time, so a local GPU isn't overloaded). *Jobs* in the sidebar shows what's running and for how
+  long, which model is working on it, what's waiting and what finished – with links to the
+  results and full error messages. Cancel, pause, run next, retry, remove a result, or redo a
+  job with extra instructions ("it's a shopping list", "keep my bullet points") to replace its
+  result. Jobs finish even if you close the app: the server writes the results into the note.
+- **Notifications.** *Settings › Notifications*: a notification when a job you started finishes
+  or fails, even with the app closed. With a paid Apple developer account your server sends them
+  straight through Apple, like any other app's (see *Notifications from your server* in [the iPhone and iPad app](IOS.md));
+  otherwise through the free [ntfy](https://ntfy.sh) app, the Home Assistant companion app, or a
+  webhook. Tapping one opens the note (or the answer, for *Ask your notes*).
+- **Backups you can restore.** Scheduled snapshots, plus a plain Markdown copy of every note.
+  *Settings › Backups* shows what changed since each backup and restores one note or everything;
+  each note's current state goes into its version history first. Once a month the server reads
+  its newest backup back as a restore would (*Check it restores* does it now) and says if anything
+  is wrong. An *offsite copy* of each backup
+  can go to another disk or S3-compatible storage (Backblaze B2, Wasabi, R2…), encrypted if you
+  like.
+- **Never locked in.** *Settings › Export & import*: every note as Markdown in its folders, with
+  pictures, files and drawings, in one zip. It imports Markdown or zips back, including from
+  Obsidian, Bear and Notion, with folders, checklists, tables and `[[links]]` – and documents, as above.
+- **Hand a note to an AI.** *⋯ › Copy as Markdown* puts the whole note on the clipboard, with the
+  text read from its handwriting, pictures and recordings written in, ready to paste into Claude or
+  any chat. *⋯ › Export Markdown* brings the pictures, drawings and files along: on iPhone and iPad
+  the share sheet sends the note and each picture straight to the Claude app (or Files, AirDrop…);
+  on a computer you get a zip of the note and its files, to drag into a chat.
+- **AI apps read your notes (MCP).** Connect Claude Code, Claude Desktop or any MCP app in *Settings ›
+  AI agents*: it can list, search and read your notes – pictures and drawings as images – while it
+  works, with nothing to paste. Each app has its own key that sees only the folders you choose
+  (never password-protected ones). Mark a to-do **Ready for AI** (the robot beside it) and the app can
+  claim it, work on it and report back in the note – done, dropped or a question for you – with a
+  version saved first and a notification when it's done. Or give a to-do to **your own AI** on the server, which
+  does it in the background the same way. Connected apps can ask your AI about your notes and hand it routine
+  work, so it costs them none of their tokens. See
+  [`docs/setup/AI apps (MCP).md`](setup/AI%20apps%20(MCP).md).
+- **A workspace for your code, with Claude connected to your notes.** *Workspace* in the sidebar puts a
+  project's files (browse, find, edit), terminal tabs that keep running (tmux), git's changes and
+  pull request, and the project's notes on one screen, on a computer, iPad or phone. Claude in a
+  project gets your notes about it as each session starts, keeps a memory note of what it learned,
+  and can work on the project's to-dos. "To Claude" hands it a file, the lines you selected or a
+  note. It works through a terminal on the server, which is off until you switch it on, has its own password and opens only
+  over HTTPS. See [`docs/setup/Workspace.md`](setup/Workspace.md).
+- **3D models.** Describe something ("a phone stand, 80 mm wide") and your AI on the server designs
+  it with [Sculta](https://github.com/wrong-nebula/sculta): a model in the note to turn round, change
+  by describing the change, go back to any version of, and download as STL/3MF (printing) or STEP
+  (CAD). Sculta installs and updates itself safely: *Settings › Add-ons*. See
+  [`docs/setup/3D models.md`](setup/3D%20models.md).
+- **A key per device.** *Settings › Devices*: give each device its own key and switch a lost one
+  off on its own. Setup links connect a new device in one tap.
+- **Quick and versatile.** ⌘K runs any command or opens any note. You can select several notes, or
+  swipe a note for Move, Pin or Delete, and Undo is offered after each. Notes can have tables,
+  due dates with a time for the reminder (`!friday 3pm`), repeating ones (`!every monday`) and a
+  calendar. Folders can be *kept offline*, and a single
+  note can be shared as a **read-only link**. Saved searches can be pinned to the sidebar as
+  smart folders, and folders can have a password (opened with Face ID in the app). A locked folder
+  can also be **encrypted**: its notes and titles are encrypted on your devices, so the server only
+  keeps what it can't read (no server search, AI or version history for that folder; its photos and
+  files aren't encrypted yet).
+- **iPhone and iPad extras.** Scan documents with the camera, and add notes from the Home Screen or
+  Lock Screen widget or from Siri and Shortcuts. Tap your handwriting to hear what was being said
+  while you wrote it.
+
+```
+┌──────────────┐  ┌──────────────┐  ┌──────────────┐
+│  iPhone app  │  │   iPad app   │  │ Web browser  │   each keeps a full local copy
+│ (IndexedDB)  │  │ (IndexedDB)  │  │ (IndexedDB)  │   in IndexedDB and works offline
+└──────┬───────┘  └──────┬───────┘  └──────┬───────┘
+       │  Yjs updates over one WebSocket, when online
+       └─────────────────┼─────────────────┘
+                ┌────────▼─────────┐        ┌──────────────────────┐
+                │  Nodaro server   │───────▶│ Claude API (optional)│
+                │  (your Linux box)│        └──────────────────────┘
+                │  SQLite + files  │        ┌──────────────────────┐
+                │  search, backups │───────▶│ Ollama (optional)    │
+                └──────────────────┘        └──────────────────────┘
+```
