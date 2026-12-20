@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img width="800" alt="A note in Nodaro" src="https://github.com/user-attachments/assets/dcae39ac-577d-4eef-bb56-35322fac0937" />
+  <img width="800" alt="A note in Nodaro" src="https://github.com/user-attachments/assets/00c53302-e3fe-493b-867d-eff7bf68b89d" />
 </p>
 
 ## What you get
