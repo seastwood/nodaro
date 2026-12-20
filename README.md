@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img width="800" alt="A note in Nodaro" src="https://github.com/user-attachments/assets/74e9da7a-a544-4fa3-847f-84e23d2d96ab" />
+  <img width="800" alt="A note in Nodaro" src="https://github.com/user-attachments/assets/dcae39ac-577d-4eef-bb56-35322fac0937" />
 </p>
 
 ## What you get
@@ -28,7 +28,7 @@
 All the details: [docs/FEATURES.md](docs/FEATURES.md).
 
 <p align="center">
-  <img width="800" alt="Working on a project with Claude in the Workspace" src="https://github.com/user-attachments/assets/42031062-280c-482f-8de9-fb657f649051" />
+  <img width="800" alt="Working on a project with Claude in the Workspace" src="https://github.com/user-attachments/assets/87152062-d555-48b8-9c52-e6f1a007ba1e" />
 </p>
 
 ## Get started
