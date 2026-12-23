@@ -68,6 +68,8 @@ export interface QueueRun {
 
 export interface Queue {
   items: QueueItem[]
+  /** open to-dos in a For AI list that aren't handed over yet (older servers don't send it) */
+  notHanded?: { noteId: string; title: string; folder: string[]; i: number; text: string }[]
   automations: { onReady: string[]; running: string[] }
   /** per workspace project: the notes its AI work can come from, the order its runs take their to-dos ("noteId:aiId"), and its runs (newest first) */
   projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; limitUntil?: number | null; runs: QueueRun[]; commitMode: string | null }[]

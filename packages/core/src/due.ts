@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { getContent } from './schema'
+import { readAiTask } from './aiTasks'
 
 /**
  * Due dates
@@ -349,6 +350,8 @@ export interface TaskItem {
   repeat?: Repeat | null
   /** the due date's time of day ("15:00"), if it has one */
   time?: string | null
+  /** for AI, not you: 'handed' – it (or the to-do it's nested in) has an AI status; 'list' – in a For AI list, not handed over yet */
+  ai?: 'handed' | 'list'
 }
 
 /**
@@ -379,16 +382,19 @@ export function extractTasks(doc: Y.Doc): TaskItem[] {
     return { text: text.replace(/\s+/g, ' ').trim(), due, repeat, time }
   }
   let n = -1
-  const walk = (el: Y.XmlElement | Y.XmlFragment, plain: boolean) => {
+  const walk = (el: Y.XmlElement | Y.XmlFragment, plain: boolean, ai?: TaskItem['ai']) => {
     for (const c of el.toArray()) {
       if (!(c instanceof Y.XmlElement)) continue
+      let inner = ai
+      if (c.nodeName === 'taskList' && c.getAttribute('kind') === 'ai') inner ??= 'list'
       if (c.nodeName === 'taskItem') {
         n++
+        if (readAiTask(c)) inner = 'handed'
         const checked = c.getAttribute('checked') as unknown
         const o = own(c)
-        if (!plain) out.push({ i: n, text: o.text, done: checked === true || checked === 'true', ...(o.due ? { due: o.due } : {}), ...(o.repeat ? { repeat: o.repeat } : {}), ...(o.time ? { time: o.time } : {}) })
+        if (!plain) out.push({ i: n, text: o.text, done: checked === true || checked === 'true', ...(o.due ? { due: o.due } : {}), ...(o.repeat ? { repeat: o.repeat } : {}), ...(o.time ? { time: o.time } : {}), ...(inner ? { ai: inner } : {}) })
       }
-      walk(c, plain || isPlainList(c))
+      walk(c, plain || isPlainList(c), inner)
     }
   }
   walk(getContent(doc), false)

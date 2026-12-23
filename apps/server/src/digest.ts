@@ -189,7 +189,7 @@ Notes:${context}`,
   const coming = tasks.filter((t) => t.due && dayOf(t.due) >= today && dayOf(t.due) < today + 7 * DAY).sort((a, b) => a.due!.localeCompare(b.due!))
   if (overdue.length) md.push(`## Overdue (${overdue.length})`, ...overdue.slice(0, 10).map(line), ...(overdue.length > 10 ? [`- …and ${overdue.length - 10} more – see Due`] : []), '')
   if (coming.length) md.push('## Due in the next 7 days', ...coming.slice(0, 10).map(line), '')
-  const undated = tasks.filter((t) => !t.due).length
+  const undated = tasks.filter((t) => !t.due && !t.ai).length
   if (undated) md.push(`${undated} open to-do${undated === 1 ? '' : 's'} without a date – see Tasks.`, '')
 
   // the notes, by folder, on one line each

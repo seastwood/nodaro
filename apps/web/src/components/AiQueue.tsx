@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Play, Eye, Check } from 'lucide-react'
 import { openItem } from '../lib/itemJump'
+import { findTextFor } from '../lib/findText'
 import { apiUrl, authHeaders } from '../lib/settings'
 import { useFolderAccess } from '../lib/folderLock'
 import { startNow } from '../lib/aiStart'
@@ -76,6 +77,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   if (!q) return null
   const queued = q.items.filter((t) => t.state === 'queued' && !t.yourAi).length
   const { onReady, running } = q.automations
+  const notHanded = q.notHanded ?? []
   return (
     <>
       <li className="ai-queue-bar">
@@ -90,7 +92,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           <Play size={13} /> Start now{queued ? ` (${queued})` : ''}
         </button>
       </li>
-      {!groups.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
+      {!groups.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
       {groups.map((g) => (
         <li key={g.label} className="due-group">
           <div className="due-group-label" title={g.hint}>
@@ -144,6 +146,28 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           </ul>
         </li>
       ))}
+      {notHanded.length > 0 && (
+        <li className="due-group">
+          <div className="due-group-label" title="In a For AI list, but not marked Ready for AI: nothing picks them up until you do">
+            Not handed over yet <span className="muted">· {notHanded.length}</span>
+          </div>
+          <ul>
+            {notHanded.map((t) => (
+              <li key={`${t.noteId}:${t.i}`} className={`note-row due-row ai-queue-row${t.noteId === activeNoteId ? ' current' : ''}`} onClick={() => onOpen(t.noteId, findTextFor(t.text))}>
+                <div>
+                  <div className="note-title">{t.text}</div>
+                  <div className="note-snippet">
+                    <span className="muted">
+                      {t.title || 'Untitled'}
+                      {t.folder.length > 0 && ` · ${t.folder.join(' › ')}`}
+                    </span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </li>
+      )}
     </>
   )
 }

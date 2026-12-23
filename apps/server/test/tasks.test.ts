@@ -211,6 +211,25 @@ describe('AI queue', () => {
     expect(r.body.projects).toEqual([])
   })
 
+  it('keeps to-dos for AI out of To do and Done, and lists the ones not handed over yet', async () => {
+    const id = 'noteaiqueue000003'
+    await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: 'Ideas' }))
+    await app.sync.change(noteDocName(id), (doc) => {
+      const forAi = new Y.XmlElement('taskList')
+      forAi.setAttribute('kind', 'ai')
+      forAi.insert(0, [item('Try a new gripper', false), ai('Sort the wires', { aiStatus: 'ready', aiId: 'aiidea1' })])
+      const mine = new Y.XmlElement('taskList')
+      mine.insert(0, [item('Call the sponsor', false)])
+      getContent(doc).insert(0, [forAi, mine])
+    })
+    const texts = async (state: string) => ((await api('GET', `/api/tasks?state=${state}`)).body.tasks as { text: string }[]).map((t) => t.text)
+    const open = await texts('open')
+    expect(open).toContain('Call the sponsor')
+    for (const t of ['Try a new gripper', 'Sort the wires', 'Wire the arm', 'Pick a name']) expect(open).not.toContain(t)
+    expect(await texts('done')).not.toContain('Fresh one')
+    expect((await api('GET', '/api/ai-queue')).body.notHanded).toEqual([{ noteId: id, title: 'Ideas', folder: [], i: 0, text: 'Try a new gripper' }])
+  })
+
   it('says what a finished one did, and where its commit is', async () => {
     const id = 'noteaiqueue000002'
     await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: 'Commits' }))

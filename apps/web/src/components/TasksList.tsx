@@ -30,8 +30,9 @@ export const SHOW_AI_QUEUE = 'nodaro:ai-queue'
 let last: { key: string; tasks: Task[] } | null = null
 
 /**
- * Tasks: every checklist item in every note (also the ones your AI wrote –
+ * Tasks: every to-do of yours in every note (also the ones your AI wrote –
  * meeting action items, extracted to-dos), grouped by note. Tick them here.
+ * To-dos for AI are under AI only.
  * Read by your server from the notes themselves.
  */
 export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
@@ -135,7 +136,7 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
     return (
       <>
         {switcher}
-        <li className="empty-hint">{state === 'open' ? 'Nothing to do. Checklist items from all your notes show up here.' : 'Nothing ticked off yet.'}</li>
+        <li className="empty-hint">{state === 'open' ? 'Nothing to do. To-dos from all your notes show up here; the ones for AI are under AI.' : 'Nothing ticked off yet.'}</li>
       </>
     )
   return (

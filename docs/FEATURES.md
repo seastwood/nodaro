@@ -91,7 +91,8 @@ It's built for one person's daily notes, and anyone can run it.
   recording; when you stop, you get a summary, decisions and action items with due dates (and the next
   meeting, when one was agreed), each point linked to where it was said in the recording. With the speaker service, the transcript is
   told apart by voice, and voices you've named are recognised in later meetings.
-- **Every day and week.** *Tasks* lists every to-do in every note. Your dated to-dos can appear in Apple or
+- **Every day and week.** *Tasks* lists every to-do in every note; the ones for AI are
+  under its *AI* tab only. Your dated to-dos can appear in Apple or
   Google Calendar (*Settings › Calendar & weekly digest*), and a weekly digest note sums up the
   week.
 - **Jobs.** Every AI request and processing step is a job in one queue on the server (one at a

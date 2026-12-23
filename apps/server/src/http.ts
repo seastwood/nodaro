@@ -1713,11 +1713,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
 
   // --- Version history ------------------------------------------------------
-  // every checklist item in every note: ?state=open|done|all, scoped like search
+  // every to-do of yours in every note: ?state=open|done|all, scoped like search (the ones for AI are in /api/ai-queue)
   route('GET', '/api/tasks', (_req, res, _p, url) => {
     const state = url.searchParams.get('state') ?? 'open'
     const list = tasks.list(noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }), state === 'all' ? {} : { done: state === 'done' })
-    json(res, 200, { tasks: list })
+    json(res, 200, { tasks: list.filter((t) => !t.ai) })
   })
   // every to-do handed to AI, across the notes: a question for you, being worked on, queued, waiting, finished lately
   route('GET', '/api/ai-queue', (_req, res, _p, url) => {
@@ -1729,7 +1729,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       const j = automations.jobsOf(p.id)
       return { id: p.id, name: p.name, ...j, notes: j.notes.filter(allowed), next: j.next.filter((r) => allowed(r.split(':')[0])) }
     })
-    json(res, 200, { items, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
+    // in a For AI list but not handed over yet: not in Tasks › To do, so the AI tab lists them
+    const notHanded = tasks.list(allowed, { done: false }).filter((t) => t.ai === 'list').map(({ noteId, title, folder, i, text }) => ({ noteId, title, folder, i, text }))
+    json(res, 200, { items, notHanded, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
   })
   // where a to-do is now (a link to it names the note it was in; it may have been moved or put away since)
   route('GET', '/api/items/where', (_req, res, _p, url) => {

@@ -50,6 +50,22 @@ describe('a For AI list', () => {
     expect(extractTasks(doc).map((t) => t.text)).toEqual(['write the tests'])
     expect(noteToMarkdown(doc)).toMatch(/<!-- for ai -->\n- \[ \] write the tests/)
   })
+
+  it('flags to-dos for AI, and keeps their place for ticking', () => {
+    const doc = new Y.Doc()
+    const handed = item('fix the bug')
+    handed.setAttribute('aiStatus', 'ready')
+    handed.setAttribute('aiId', 'aitask1')
+    handed.insert(1, [list([item('and its test')])])
+    getContent(doc).insert(0, [list([handed, item('pay rent')]), list([item('an idea')], 'ai')])
+    expect(extractTasks(doc).map((t) => [t.i, t.text, t.ai])).toEqual([
+      [0, 'fix the bug', 'handed'],
+      [1, 'and its test', 'handed'],
+      [2, 'pay rent', undefined],
+      [3, 'an idea', 'list'],
+    ])
+    expect(setTaskDone(doc, 2, 'pay rent', true)).toBe(true)
+  })
 })
 
 describe('moving and adding due items', async () => {
