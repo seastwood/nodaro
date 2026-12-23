@@ -62,8 +62,8 @@ export function figurePdf(): Buffer {
   ])
 }
 
-/** A page of text placed exactly: [x, y, size, text, font] – font "b" bold, "i" italic, else regular. */
-export function placedPdf(pages: [number, number, number, string, ('b' | 'i')?][][]): Buffer {
+/** A page of text placed exactly: [x, y, size, text, font] – font "b" bold, "i" italic, else regular – over `drawn` (PDF drawing operators, on every page). */
+export function placedPdf(pages: [number, number, number, string, ('b' | 'i')?][][], drawn = ''): Buffer {
   const objs: string[] = []
   const add = (o: string) => (objs.push(o), objs.length)
   const catalog = add('')
@@ -71,7 +71,7 @@ export function placedPdf(pages: [number, number, number, string, ('b' | 'i')?][
   const fonts = ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'].map((f) => add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} >>`))
   const kids: number[] = []
   for (const items of pages) {
-    const ops = items
+    const ops = `${drawn}\n` + items
       .map(([x, y, size, text, f]) => {
         const t = text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
         return `BT /${f === 'b' ? 'F2' : f === 'i' ? 'F3' : 'F1'} ${size} Tf ${x} ${y} Td (${t}) Tj ET`

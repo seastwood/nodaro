@@ -113,3 +113,97 @@ describe('layout', () => {
     expect(html).toContain('<p>Welcome to the game.</p>')
   })
 })
+
+describe('tables', () => {
+  /** Table 6-4 of the FRC manual, smaller: a two-line header, cells merged across and down. */
+  const points: Parameters<typeof placedPdf>[0][0] = [
+    [72, 740, 16, '1 Scoring', 'b'],
+    [72, 715, 11, 'The points are in this table, for every match that the teams play.'],
+    [255, 685, 11, 'MATCH points', 'b'],
+    [405, 685, 11, 'Ranking', 'b'],
+    [405, 671, 11, 'Points', 'b'],
+    [255, 665, 11, 'AUTO', 'b'],
+    [330, 665, 11, 'TELEOP', 'b'],
+    [77, 645, 11, 'TOWER', 'b'],
+    [135, 645, 11, 'LEVEL 1 (2 max'],
+    [135, 632, 11, 'in AUTO)'],
+    [255, 645, 11, '15'],
+    [330, 645, 11, '10'],
+    [135, 605, 11, 'LEVEL 2'],
+    [255, 605, 11, '-'],
+    [330, 605, 11, '20'],
+    [77, 585, 11, 'WIN:', 'b'],
+    [110, 585, 11, 'more points than the other side'],
+    [405, 585, 11, '3'],
+    [72, 540, 11, 'Text after the table goes on as a paragraph of its own, below it.'],
+  ]
+  // [x0, y0, x1, y1]
+  const borders = [
+    [72, 700, 460, 700],
+    [250, 680, 400, 680],
+    [72, 660, 460, 660],
+    [130, 620, 400, 620],
+    [72, 600, 460, 600],
+    [72, 580, 460, 580],
+    [72, 580, 72, 700],
+    [130, 600, 130, 700],
+    [250, 600, 250, 700],
+    [325, 600, 325, 680],
+    [400, 580, 400, 700],
+    [460, 580, 460, 700],
+  ]
+  const want =
+    '<table><tr><th></th><th></th><th>MATCH points – AUTO</th><th>MATCH points – TELEOP</th><th>Ranking Points</th></tr>' +
+    '<tr><td><strong>TOWER</strong></td><td>LEVEL 1 (2 max in AUTO)</td><td>15</td><td>10</td><td></td></tr>' +
+    '<tr><td><strong>TOWER</strong></td><td>LEVEL 2</td><td>-</td><td>20</td><td></td></tr>' +
+    '<tr><td><strong>WIN:</strong> more points than the other side</td><td></td><td></td><td></td><td>3</td></tr></table>'
+
+  it.each([
+    ['lines', borders.map(([a, b, c, d]) => `${a} ${b} m ${c} ${d} l S`).join('\n')],
+    ['thin filled boxes', borders.map(([a, b, c, d]) => `${a} ${b} ${Math.max(0.5, c - a)} ${Math.max(0.5, d - b)} re f`).join('\n')],
+  ])('with borders drawn as %s: merged cells and a two-line header', async (_, drawn) => {
+    // the last row's text stands inside it, the rows above in theirs
+    const html = (await pdfSections(placedPdf([points.map((q) => (q[1] === 605 ? [q[0], 607, q[2], q[3], q[4]] : q) as (typeof points)[0])], drawn))).sections[0].html
+    expect(html).toContain(want)
+    expect(html).toContain('<p>Text after the table goes on as a paragraph of its own, below it.</p>')
+    expect(html).not.toMatch(/<h[2-6]>/)
+  })
+
+  it('without borders: a header over two lines is one header row', async () => {
+    const pdf = placedPdf([
+      [
+        [72, 740, 16, '1 Points', 'b'],
+        [72, 700, 11, 'Type', 'b'],
+        [220, 700, 11, 'Regional and', 'b'],
+        [380, 700, 11, 'Championship', 'b'],
+        [220, 686, 11, 'District Events', 'b'],
+        [380, 686, 11, 'Events', 'b'],
+        [72, 666, 11, 'Energized'],
+        [220, 666, 11, '100'],
+        [380, 666, 11, '360'],
+        [72, 646, 11, 'Traversal'],
+        [220, 646, 11, '50'],
+        [380, 646, 11, '70'],
+      ],
+    ])
+    const html = (await pdfSections(pdf)).sections[0].html
+    expect(html).toContain('<table><tr><th>Type</th><th>Regional and District Events</th><th>Championship Events</th></tr><tr><td>Energized</td><td>100</td><td>360</td></tr><tr><td>Traversal</td><td>50</td><td>70</td></tr></table>')
+  })
+
+  it('a bold row of columns by itself isn’t a heading – a bold line is', async () => {
+    const pdf = placedPdf([
+      [
+        [72, 740, 16, '1 Sorting', 'b'],
+        [72, 710, 11, 'Teams are sorted in the order that the table below gives them.'],
+        [72, 670, 11, 'Order', 'b'],
+        [220, 670, 11, 'Sort Criteria', 'b'],
+        [72, 630, 11, 'This is text that runs under both of the columns, all the way across.'],
+        [72, 590, 11, 'Ties', 'b'],
+        [72, 570, 11, 'When two teams are the same, the order they have is random.'],
+      ],
+    ])
+    const html = (await pdfSections(pdf)).sections[0].html
+    expect(html).toContain('<p><strong>Order Sort Criteria</strong></p>')
+    expect(html).toMatch(/<h\d>Ties<\/h\d>/)
+  })
+})

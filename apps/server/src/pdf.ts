@@ -8,8 +8,10 @@
  * footers repeated on every page and the page numbers are left out; lines are
  * joined back into paragraphs (and words hyphenated across lines into
  * words), bullets into lists (nested by how far in they are), bold and italic
- * words kept. Columns side by side (rows split by the same wide gaps) become
- * tables, one cell per column, its wrapped lines joined. The result: the manual's sections, each as a
+ * words kept. Tables are read by the borders the PDF draws around their cells
+ * (merged cells and header rows of several lines too); without borders, columns
+ * side by side (rows split by the same wide gaps) become tables, one cell per
+ * column, its wrapped lines joined. The result: the manual's sections, each as a
  * small HTML page, which the web import turns into notes like any guide.
  */
 
@@ -38,6 +40,10 @@ interface Line {
   figure?: { png: Buffer; alt: string }
   /** a table (columns side by side on the page) in place of text: its rows of cells, the first a header row if `head` */
   table?: { head: boolean; rows: Run[][][]; bottom: number }
+  /** how many pieces wide gaps split it into: two or more are columns (a table's row), not a heading */
+  cols?: number
+  /** a table's title row, inside its borders: text, not a heading */
+  inTable?: boolean
 }
 
 export interface PdfSection {
@@ -83,6 +89,9 @@ interface Part {
   s: string
   b: boolean
   i: boolean
+  /** the middle of the text (turned text runs up the page, not across) */
+  cx: number
+  cy: number
 }
 
 /** The parts on one line across the page. */
@@ -124,6 +133,8 @@ function joinRuns(a: Run[], b: Run[]): Run[] {
   const text = a.map((r) => r.s).join('')
   if (!text) return tidy(b.map((r) => ({ ...r })))
   if (/\p{L}-$/u.test(text)) {
+    // "All-" / "Star": a hyphen of its own
+    if (/^\s*\p{Lu}/u.test(runsText(b))) return tidy([...a, ...b])
     const copy = a.map((r) => ({ ...r }))
     copy[copy.length - 1].s = copy[copy.length - 1].s.slice(0, -1)
     return tidy([...copy, ...b])
@@ -197,9 +208,11 @@ function segments(row: Row): Seg[] {
     const runs = tidy(g.parts.map((q) => ({ s: q.s, b: q.b, i: q.i })))
     return { x0: g.x0, x1: g.x1, runs, text: runsText(runs), bold: g.parts.every((q) => !q.s.trim() || q.b) }
   })
-  // a bullet or a number by itself is the start of the text after it, not a column
+  // a bullet or a number by itself is the start of the text after it, not a column – but a number (or a dash)
+  // further along, or before another number, is a table's value
+  const starts = (k: number) => MARKER.test(out[k].text) && (/^[•◦▪●○■□·]$|[.)]$/.test(out[k].text) || (k === 0 && /\p{L}/u.test(out[k + 1].text)))
   for (let k = 0; k < out.length - 1; k++) {
-    if (MARKER.test(out[k].text)) {
+    if (starts(k)) {
       const a = out[k]
       const b = out[k + 1]
       out.splice(k, 2, { x0: a.x0, x1: b.x1, runs: tidy([...a.runs, { s: ' ', b: false, i: false }, ...b.runs]), text: '', bold: a.bold && b.bold })
@@ -227,17 +240,256 @@ function gutters(rows: Seg[][]): { x0: number; x1: number }[] {
 const lineOf = (segs: Seg[], row: Row, page: number): Line => {
   let runs: Run[] = []
   for (const g of segs) runs = runs.length ? tidy([...runs, { s: ' ', b: false, i: false }, ...g.runs]) : g.runs
-  return { text: runsText(runs), runs, size: row.size, bold: segs.every((g) => g.bold), y: row.y, x: segs[0]?.x0 ?? 0, page, gap: 0 }
+  return { text: runsText(runs), runs, size: row.size, bold: segs.every((g) => g.bold), y: row.y, x: segs[0]?.x0 ?? 0, page, gap: 0, cols: segs.length }
+}
+
+/** A straight line drawn on the page, across or down: at `at`, from `a` to `b`. */
+interface Rule {
+  at: number
+  a: number
+  b: number
+}
+
+/** The table borders on a page: lines drawn, sides of boxes drawn, and boxes filled so thin that they're lines (Word's borders). */
+function drawnRules(ops: { fnArray: number[]; argsArray: unknown[] }, O: Record<string, number>): { across: Rule[]; down: Rule[] } {
+  const across: Rule[] = []
+  const down: Rule[] = []
+  const THIN = 3
+  const strokes = new Set([O.stroke, O.closeStroke, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke])
+  const fills = new Set([O.fill, O.eoFill])
+  let ctm = [1, 0, 0, 1, 0, 0]
+  const stack: number[][] = []
+  const at = (x: number, y: number) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]
+  const line = (p: number[], q: number[]) => {
+    const w = Math.abs(p[0] - q[0])
+    const h = Math.abs(p[1] - q[1])
+    if (h <= 0.5 && w > THIN) across.push({ at: (p[1] + q[1]) / 2, a: Math.min(p[0], q[0]), b: Math.max(p[0], q[0]) })
+    else if (w <= 0.5 && h > THIN) down.push({ at: (p[0] + q[0]) / 2, a: Math.min(p[1], q[1]), b: Math.max(p[1], q[1]) })
+  }
+  ops.fnArray.forEach((fn, i) => {
+    const args = ops.argsArray[i] as unknown[]
+    if (fn === O.save) stack.push(ctm)
+    else if (fn === O.restore) ctm = stack.pop() ?? ctm
+    else if (fn === O.transform) ctm = mul(ctm, args as number[])
+    else if (fn === O.paintFormXObjectBegin) {
+      stack.push(ctm)
+      if (Array.isArray(args[0]) && args[0].length === 6) ctm = mul(ctm, args[0] as number[])
+    } else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() ?? ctm
+    else if (fn === O.constructPath) {
+      const paint = ops.fnArray[i + 1]
+      const stroked = strokes.has(paint)
+      if (!stroked && !fills.has(paint)) return
+      // its outlines, as points
+      const paths: number[][][] = []
+      const v = args[1] as number[]
+      let k = 0
+      let curved = false
+      for (const op of args[0] as number[]) {
+        const cur = paths[paths.length - 1]
+        if (op === O.rectangle) {
+          const [x, y, w, h] = [v[k], v[k + 1], v[k + 2], v[k + 3]]
+          k += 4
+          paths.push([at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h), at(x, y)])
+        } else if (op === O.moveTo) paths.push([at(v[k++], v[k++])])
+        else if (op === O.lineTo) cur?.push(at(v[k++], v[k++]))
+        else if (op === O.curveTo || op === O.curveTo2 || op === O.curveTo3) {
+          k += op === O.curveTo ? 6 : 4
+          curved = true
+        } else if (op === O.closePath && cur?.length) cur.push(cur[0])
+      }
+      if (curved) return
+      for (const pts of paths) {
+        const xs = pts.map((q) => q[0])
+        const ys = pts.map((q) => q[1])
+        const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+        if (x1 - x0 <= THIN && y1 - y0 > THIN) down.push({ at: (x0 + x1) / 2, a: y0, b: y1 })
+        else if (y1 - y0 <= THIN && x1 - x0 > THIN) across.push({ at: (y0 + y1) / 2, a: x0, b: x1 })
+        else if (stroked) for (let n = 1; n < pts.length; n++) line(pts[n - 1], pts[n])
+      }
+    }
+  })
+  return { across: joinRules(across), down: joinRules(down) }
+}
+
+/** Pieces of the same line (a border is drawn cell by cell) as one. */
+function joinRules(rules: Rule[]): Rule[] {
+  const out: Rule[] = []
+  for (const r of [...rules].sort((p, q) => p.a - q.a)) {
+    const on = out.find((o) => Math.abs(o.at - r.at) < 1 && r.a <= o.b + 2)
+    if (on) on.b = Math.max(on.b, r.b)
+    else out.push({ ...r })
+  }
+  return out
+}
+
+/** A table's borders: the edges of its columns (left to right) and rows (top to bottom), and the lines between them. */
+interface Grid extends Box {
+  xs: number[]
+  ys: number[]
+  across: Rule[]
+  down: Rule[]
+}
+
+/** The tables drawn on a page: lines that meet, with two columns or more between them. */
+function drawnGrids({ across, down }: { across: Rule[]; down: Rule[] }): Grid[] {
+  // a drawing made of thousands of lines is no table
+  if (across.length * down.length > 250_000) return []
+  const NEAR = 2
+  const group = across.map((_, i) => i)
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i])))
+  const meets = down.map((d) => across.flatMap((h, i) => (d.at >= h.a - NEAR && d.at <= h.b + NEAR && h.at >= d.a - NEAR && h.at <= d.b + NEAR ? [i] : [])))
+  for (const m of meets) for (const i of m) group[root(i)] = root(m[0])
+  const edges = (at: number[]) => {
+    const out: number[] = []
+    for (const v of at.sort((a, b) => a - b)) if (!out.length || v - out[out.length - 1] > 3) out.push(v)
+    return out
+  }
+  const grids: Grid[] = []
+  for (const g of new Set(across.map((_, i) => root(i)))) {
+    const h = across.filter((_, i) => root(i) === g)
+    const v = down.filter((_, k) => meets[k].length && root(meets[k][0]) === g)
+    if (!v.length) continue
+    // a table open at its sides ends where its lines do
+    const xs = edges([...v.map((r) => r.at), ...h.flatMap((r) => [r.a, r.b])])
+    const ys = edges([...h.map((r) => r.at), ...v.flatMap((r) => [r.a, r.b])]).reverse()
+    if (xs.length < 3 || ys.length < 2 || xs.length * ys.length > 3000) continue
+    grids.push({ xs, ys, across: h, down: v, x0: xs[0], x1: xs[xs.length - 1], y0: ys[ys.length - 1], y1: ys[0] })
+  }
+  return grids.sort((a, b) => b.y1 - a.y1)
+}
+
+/** A cell of a drawn table: the columns and rows it covers (merged cells cover several), and its text. */
+interface Cell {
+  r0: number
+  r1: number
+  c0: number
+  c1: number
+  runs: Run[]
 }
 
 /**
- * A page's rows as lines, in reading order. Where the page has columns side
+ * A drawn table as lines: the table (after its title row, if it has one). Its
+ * cells are what the borders enclose; Markdown has no merged cells, so one
+ * across columns fills the first, and a short one down rows is repeated in
+ * each. Header rows on top of each other ("MATCH points" over "AUTO" and
+ * "TELEOP") become one: "MATCH points – AUTO". Null if it isn't a table (a
+ * drawing's lines).
+ */
+function gridTable(g: Grid, rows: Row[], page: number): Line[] | null {
+  const nr = g.ys.length - 1
+  const nc = g.xs.length - 1
+  const between = (v: number, edges: number[]) => edges.findIndex((e, k) => k < edges.length - 1 && (v - e) * (v - edges[k + 1]) <= 0)
+  // neighbours with no line between them are one cell
+  const covered = (rules: Rule[], at: number, a: number, b: number) => rules.filter((r) => Math.abs(r.at - at) <= 3.5).reduce((n, r) => n + Math.max(0, Math.min(r.b, b) - Math.max(r.a, a)), 0) >= (b - a) * 0.5
+  const joined = Array.from({ length: nr * nc }, (_, i) => i)
+  const root = (i: number): number => (joined[i] === i ? i : (joined[i] = root(joined[i])))
+  for (let r = 0; r < nr; r++)
+    for (let c = 0; c < nc; c++) {
+      if (c + 1 < nc && !covered(g.down, g.xs[c + 1], g.ys[r + 1], g.ys[r])) joined[root(r * nc + c + 1)] = root(r * nc + c)
+      if (r + 1 < nr && !covered(g.across, g.ys[r + 1], g.xs[c], g.xs[c + 1])) joined[root((r + 1) * nc + c)] = root(r * nc + c)
+    }
+  const cells = new Map<number, Cell>()
+  const cellAt = (r: number, c: number) => cells.get(root(r * nc + c))!
+  for (let r = 0; r < nr; r++)
+    for (let c = 0; c < nc; c++) {
+      const had = cells.get(root(r * nc + c))
+      if (!had) cells.set(root(r * nc + c), { r0: r, r1: r, c0: c, c1: c, runs: [] })
+      else (had.r1 = Math.max(had.r1, r)), (had.c0 = Math.min(had.c0, c)), (had.c1 = Math.max(had.c1, c))
+    }
+  // the text, line by line, into the cell it's drawn in
+  const sizes = new Map<number, number>()
+  for (const row of rows) {
+    const parts = new Map<Cell, Part[]>()
+    for (const q of row.parts) {
+      const cell = cellAt(Math.max(0, between(q.cy, g.ys)), Math.max(0, between(q.cx, g.xs)))
+      parts.set(cell, [...(parts.get(cell) ?? []), q])
+    }
+    for (const [cell, ps] of parts) for (const s of segments({ ...row, parts: ps })) cell.runs = joinRuns(cell.runs, s.runs)
+    sizes.set(row.size, (sizes.get(row.size) ?? 0) + row.parts.reduce((n, q) => n + q.s.trim().length, 0))
+  }
+  const all = [...cells.values()]
+  const full = all.filter((c) => c.runs.length)
+  if (full.length < 2 || full.length < all.length * 0.15) return null
+  // rows and columns that are only a part of merged cells (edges a little apart), or a sliver with no text, go
+  const keepR = Array.from({ length: nr }, (_, r) => r).filter((r) => all.some((c) => c.r0 === r) && (g.ys[r] - g.ys[r + 1] > 6 || full.some((c) => c.r0 === r)))
+  const keepC = Array.from({ length: nc }, (_, k) => k).filter((k) => all.some((c) => c.c0 === k) && (g.xs[k + 1] - g.xs[k] > 8 || full.some((c) => c.c0 === k)))
+  if (keepC.length < 2) return null
+
+  const size = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10
+  const inRow = (r: number) => [...new Set(keepC.map((c) => cellAt(r, c)))].filter((c) => c.runs.length)
+  const wide = (c: Cell) => c.c0 <= keepC[0] && c.c1 >= keepC[keepC.length - 1]
+  const bold = (r: number) => {
+    const cs = inRow(r)
+    return cs.length >= 2 && cs.every((c) => c.runs[0].b)
+  }
+  const out: Line[] = []
+  let first = 0
+  // a title across the whole table, over its header row: a line of its own above it
+  const top = inRow(keepR[0])
+  if (keepR.length > 2 && top.length === 1 && wide(top[0]) && top[0].r1 === keepR[0] && bold(keepR[1])) {
+    const runs = top[0].runs
+    out.push({ text: runsText(runs), runs, size, bold: runs.every((r) => r.b), y: g.y1 - size, x: g.x0, page, gap: 0, inTable: true })
+    first = 1
+  }
+  // the header: its first row bold, and those below it that divide its cells
+  let head = keepR.length - first > 1 && bold(keepR[first]) ? 1 : 0
+  while (head && head < 4 && first + head < keepR.length - 1) {
+    const above = inRow(keepR[first + head - 1])
+    const next = keepR[first + head]
+    if (!bold(next) || !above.some((c) => c.c1 > c.c0 || c.r1 >= next)) break
+    head++
+  }
+  const table: Run[][][] = []
+  if (head)
+    table.push(
+      keepC.map((c) => {
+        let runs: Run[] = []
+        for (const cell of new Set(keepR.slice(first, first + head).map((r) => cellAt(r, c)))) {
+          if (!cell.runs.length) continue
+          const sep = !runs.length ? '' : /[:–—-]$/.test(runsText(runs)) ? ' ' : ' – '
+          runs = tidy([...runs, { s: sep, b: true, i: false }, ...cell.runs])
+        }
+        return runs
+      }),
+    )
+  for (const r of keepR.slice(first + head))
+    table.push(
+      keepC.map((c, k) => {
+        const cell = cellAt(r, c)
+        if (k > 0 && cellAt(r, keepC[k - 1]) === cell) return []
+        const starts = keepR.find((q) => q >= cell.r0) === r
+        return starts || runsText(cell.runs).length <= 40 ? cell.runs : []
+      }),
+    )
+  const text = table.map((r) => r.map(runsText).join(' | ')).join(' / ')
+  out.push({ text, runs: [{ s: text, b: false, i: false }], size, bold: false, y: g.y1 - size, x: g.x0, page, gap: 0, table: { head: head > 0, rows: table, bottom: g.y0 } })
+  return out
+}
+
+/** A page's lines, in reading order: the tables it draws read by their borders, the rest by its columns. */
+function layoutPage(rows: Row[], page: number, grids: Grid[]): Line[] {
+  const out: Line[] = []
+  let rest = rows
+  for (const g of grids) {
+    const inside = (q: Part) => q.cx > g.x0 && q.cx < g.x1 && q.cy > g.y0 && q.cy < g.y1
+    const own = rest.map((r) => ({ ...r, parts: r.parts.filter(inside) })).filter((r) => r.parts.some((q) => q.s.trim()))
+    const table = gridTable(g, own, page)
+    if (!table) continue
+    rest = rest.map((r) => (r.parts.some(inside) ? { ...r, parts: r.parts.filter((q) => !inside(q)) } : r)).filter((r) => r.parts.length)
+    out.push(...layoutRows(rest.filter((r) => r.y >= g.y1), page), ...table)
+    rest = rest.filter((r) => r.y < g.y1)
+  }
+  return [...out, ...layoutRows(rest, page)]
+}
+
+/**
+ * Rows as lines, in reading order. Where the page has columns side
  * by side (rows split by the same wide gaps, like "Purpose | Vision |
  * Mission" and the text under each), they become a table, each cell's lines
  * joined – or, for two long columns of running text, each column read top to
  * bottom – instead of lines that run across all of them.
  */
-function layoutPage(rows: Row[], page: number): Line[] {
+function layoutRows(rows: Row[], page: number): Line[] {
   const segs = rows.map(segments)
   const out: Line[] = []
   let i = 0
@@ -278,7 +530,10 @@ function layoutPage(rows: Row[], page: number): Line[] {
       const inCol = block.flat().filter((g) => colOf(g) === c)
       return inCol.length ? Math.max(...inCol.map((g) => g.x1)) - Math.min(...inCol.map((g) => g.x0)) : 0
     })
-    const head = block[0].length >= 2 && block[0].every((g) => g.bold) && block.length > 1 && !block[1].every((g) => g.bold)
+    // the header: the bold lines at the top (a header can wrap)
+    const plain = block.findIndex((s) => !s.every((g) => g.bold))
+    const headLines = block[0].length >= 2 && plain > 0 && plain <= 3 ? plain : 0
+    const head = headLines > 0
     // two wide columns of running text: read each top to bottom
     if (ncols === 2 && !head && block.length >= 8 && colW.every((w) => w >= (x1 - x0) * 0.35)) {
       for (let c = 0; c < ncols; c++)
@@ -290,7 +545,7 @@ function layoutPage(rows: Row[], page: number): Line[] {
       continue
     }
     // a table: its rows start at a bigger gap – or, evenly spaced, where a line doesn't carry on a cell's wrapped text
-    const gapsAfterHead = blockRows.slice(head ? 2 : 1).map((r, k) => blockRows[k + (head ? 1 : 0)].y - r.y)
+    const gapsAfterHead = blockRows.slice(headLines + 1).map((r, k) => blockRows[k + headLines].y - r.y)
     const step = gapsAfterHead.length ? Math.min(...gapsAfterHead) : 0
     const padded = gapsAfterHead.some((g) => g > step * 1.15)
     const table: Run[][][] = []
@@ -304,8 +559,8 @@ function layoutPage(rows: Row[], page: number): Line[] {
           cells[c] = { ...g, x0: cells[c]!.x0, runs, text: runsText(runs) }
         } else cells[c] = g
       }
-      let fresh = k === 0 || (head && k === 1)
-      if (!fresh) {
+      let fresh = k === 0 || k === headLines
+      if (!fresh && k > headLines) {
         if (padded) fresh = blockRows[k - 1].y - blockRows[k].y > step * 1.15
         else
           fresh = !cells.every((g, c) => {
@@ -402,7 +657,11 @@ async function readLines(data: Buffer): Promise<{ lines: Line[]; title: string; 
       const x = it.transform[4]
       const y = it.transform[5]
       const name = fontName(it.fontName)
-      const part: Part = { x, w: Math.max(0, it.width || 0), s: it.str, b: BOLD.test(name), i: ITALIC.test(name) }
+      const w = Math.max(0, it.width || 0)
+      // its middle: half its width along the way it runs, a little up from the line it stands on
+      const along = Math.hypot(it.transform[0], it.transform[1]) || 1
+      const [dx, dy] = [it.transform[0] / along, it.transform[1] / along]
+      const part: Part = { x, w, s: it.str, b: BOLD.test(name), i: ITALIC.test(name), cx: x + (dx * w) / 2 - dy * size * 0.3, cy: y + (dy * w) / 2 + dx * size * 0.3 }
       let row = rows.find((r) => Math.abs(r.y - y) < Math.max(2, Math.max(r.size || size, size) * 0.5))
       if (!row) rows.push((row = { y, size: 0, parts: [] }))
       if (it.str.trim() && size > row.size) (row.size = size), (row.y = y)
@@ -411,7 +670,8 @@ async function readLines(data: Buffer): Promise<{ lines: Line[]; title: string; 
     rows.sort((a, b) => b.y - a.y)
     let prevY: number | null = null
     let prevSize = 0
-    for (const l of layoutPage(rows, p)) {
+    const grids = ops ? drawnGrids(drawnRules(ops, pdfjs.OPS as unknown as Record<string, number>)) : []
+    for (const l of layoutPage(rows, p, grids)) {
       l.gap = prevY === null ? 9 : (prevY - l.y) / Math.max(prevSize, l.size, 1)
       lines.push(l)
       prevY = l.table ? l.table.bottom : l.y
@@ -602,7 +862,9 @@ export async function pdfSections(data: Buffer): Promise<{ title: string; sectio
   for (const l of lines) chars.set(l.size, (chars.get(l.size) ?? 0) + l.text.length)
   const body = [...chars].sort((a, b) => b[1] - a[1])[0][0]
   // headings: bigger than the body (or bold on a line of its own), short, not a sentence
-  const isHeading = (l: Line) => !l.table && l.text.length <= 140 && !/[.,;:]$/.test(l.text) && /\p{L}/u.test(l.text) && (l.size >= body * 1.12 || (l.bold && l.gap > 1.4 && l.size >= body && l.text.length <= 90))
+  // – and not split into columns, which is a table's header row (but "Appendix A    Parts" is one)
+  const isColumns = (l: Line) => (l.cols ?? 1) >= 2 && l.size < body * 1.3 && !/^(?:section|chapter|part|appendix|annex|article|unit|lesson|step)\s/i.test(l.text)
+  const isHeading = (l: Line) => !l.table && !l.inTable && !isColumns(l) && l.text.length <= 140 && !/[.,;:]$/.test(l.text) && /\p{L}/u.test(l.text) && (l.size >= body * 1.12 || (l.bold && l.gap > 1.4 && l.size >= body && l.text.length <= 90))
   const headSizes = [...new Set(lines.filter(isHeading).map((l) => l.size))].sort((a, b) => b - a)
   const level = (l: Line) => Math.min(3, headSizes.indexOf(l.size) + 1) || 3
 
