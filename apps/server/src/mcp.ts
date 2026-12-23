@@ -35,6 +35,8 @@ import {
   type FolderData,
   type FolderRule,
   type NoteData,
+  readAiModel,
+  type AiModel,
 } from '@nodaro/core'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
@@ -343,6 +345,11 @@ const TOOLS = [
 ]
 
 const TASK_REF = { type: 'string', description: 'The task id, like "notexyz:abc123" (from list_tasks or read_note).' }
+const MODEL_ARG = {
+  type: 'string',
+  enum: ['fable', 'opus', 'sonnet', 'haiku', 'auto'],
+  description: 'The Claude model you suggest for it (used when its automation lets Claude choose; one the user chose is kept). sonnet or haiku for small, clear work, opus for most, fable for the hardest; auto clears it.',
+}
 const LIST_TASKS = {
   name: 'list_tasks',
   title: 'List tasks for AI',
@@ -432,6 +439,7 @@ const TASK_TOOLS = [
         note: { type: 'string', description: 'Or: the note (id or title) to add it to, at the end.' },
         after: { type: 'array', items: TASK_REF, description: 'Tasks that must be finished before this one can start.' },
         priority: { type: 'string', enum: ['force', 'high', 'normal', 'low'] },
+        model: MODEL_ARG,
         ready: { type: 'boolean', default: true, description: 'Ready for AI (true) or a plain to-do for the user (false).' },
       },
       required: ['text'],
@@ -443,13 +451,14 @@ const TASK_TOOLS = [
     name: 'link_tasks',
     title: 'Order tasks',
     description:
-      'Say which to-dos a task comes after (it isn’t offered to agents until they’re ticked or done), and set its priority. `after` replaces what it waited for before ([] clears it). Any to-do can be one it comes after: give a task id, or a to-do’s exact text in the same note.',
+      'Say which to-dos a task comes after (it isn’t offered to agents until they’re ticked or done), set its priority, and suggest the Claude model its run uses. `after` replaces what it waited for before ([] clears it). Any to-do can be one it comes after: give a task id, or a to-do’s exact text in the same note.',
     inputSchema: {
       type: 'object',
       properties: {
         task: TASK_REF,
         after: { type: 'array', items: { type: 'string' }, description: 'Task ids (or exact to-do text in the same note) it comes after.' },
         priority: { type: 'string', enum: ['force', 'high', 'normal', 'low'] },
+        model: MODEL_ARG,
       },
       required: ['task'],
       additionalProperties: false,
@@ -801,6 +810,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           t.ask ? 'a question about it: answer only, don’t do it' : '',
           t.followUp && !t.ask ? `follow-up: “${t.followUp.length > 120 ? `${t.followUp.slice(0, 119)}…` : t.followUp}”` : '',
           t.priority ? `${t.priority} priority` : '',
+          t.model ? `model: ${t.model} (the user’s choice)` : '',
           t.pause ? 'paused before it: the user wants to do something first, so its automation won’t start it yet' : '',
           blockers.length ? `waits for ${blockers.map((b) => itemName(v, b)).join('; ')}` : '',
           t.after.length && !blockers.length ? 'what it came after is done' : '',
@@ -920,6 +930,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const details = String(args.details ?? '').trim().slice(0, 4000)
       const ready = args.ready !== false
       const priority = priorityArg(args.priority)
+      const model = modelArg(args.model)
       const from = args.found_while ? taskRef(ctx.sync, v, args.found_while) : null
       const under = args.under ? taskRef(ctx.sync, v, args.under) : null
       // found along the way (no under, no note): into the folder's "AI follow-ups" note, so the user's own note stays what they asked for
@@ -939,6 +950,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         if (ready) Object.assign(attrs, { [AI_ATTRS.status]: 'ready', [AI_ATTRS.at]: Date.now() })
         if (after.length) attrs[AI_ATTRS.after] = after.map((r) => storedRef(r, note.id)).join(' ')
         if (priority) attrs[AI_ATTRS.priority] = priority
+        if (model) attrs[AI_ATTRS.pick] = model
         if (from) attrs[AI_ATTRS.from] = `${from.note.id}:${from.aiId}`
         for (const [k, val] of Object.entries(attrs)) item.setAttribute(k, val as unknown as string)
         // Markdown, so [[Note title]] becomes a note link; only paragraphs go under a to-do
@@ -1019,17 +1031,21 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       }
       const hasPriority = args.priority !== undefined
       const priority = priorityArg(args.priority)
-      if (!after && !hasPriority) throw new ToolError('Give `after`, `priority`, or both.')
-      await changeTask(ctx, note.id, aiId, (t) => {
+      const hasModel = args.model !== undefined
+      const model = modelArg(args.model)
+      if (!after && !hasPriority && !hasModel) throw new ToolError('Give `after`, `priority` or `model`.')
+      const chosen = await changeTask(ctx, note.id, aiId, (t) => {
         if (after) setAiAttrs(t.el, { after: after.length ? after.map((r) => storedRef(r, note.id)).join(' ') : null })
         if (hasPriority) setAiAttrs(t.el, { priority })
+        if (hasModel) setAiAttrs(t.el, { pick: model })
+        return t.model
       })
       const g = TaskGraph.build(ctx.sync)
       const blockers = g.blockers(ref)
       return [
         {
           type: 'text',
-          text: `Done. ${blockers.length ? `It waits for: ${blockers.map((b) => itemName(v, b)).join('; ')}.` : after?.length ? 'What it comes after is already finished, so it can start.' : 'It waits for nothing.'}${hasPriority ? ` Priority: ${priority ?? 'normal'}.` : ''}`,
+          text: `Done. ${blockers.length ? `It waits for: ${blockers.map((b) => itemName(v, b)).join('; ')}.` : after?.length ? 'What it comes after is already finished, so it can start.' : 'It waits for nothing.'}${hasPriority ? ` Priority: ${priority ?? 'normal'}.` : ''}${hasModel ? (chosen ? ` The user chose ${chosen} for it, so that is used.` : ` Suggested model: ${model ?? 'none'}.`) : ''}`,
         },
       ]
     }
@@ -1068,6 +1084,13 @@ async function followUpsNote(ctx: Ctx, v: View, source: NoteData): Promise<NoteD
   const made = ctx.sync.noteMeta().get(id)
   if (made) v.meta.set(id, made)
   return made ?? null
+}
+
+const modelArg = (x: unknown): AiModel | null => {
+  if (x === undefined || x === null || x === '' || x === 'auto') return null
+  const m = readAiModel(x)
+  if (!m) throw new ToolError('Model is fable, opus, sonnet, haiku or auto.')
+  return m
 }
 
 const priorityArg = (x: unknown): Priority | null => {

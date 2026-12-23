@@ -35,6 +35,8 @@ export interface QueueItem {
   order: number | null
   /** a pause point before it: automations stop here until you continue */
   pause: boolean
+  /** the Claude model the user chose for it (null: Auto) */
+  model: string | null
   /** only for your AI on the server (not an agent or automation) */
   yourAi: boolean
   /** only a question about it */
@@ -133,6 +135,7 @@ export function aiQueue(sync: SyncEngine, allowed: (noteId: string) => boolean, 
         priority: t.priority,
         order: t.order,
         pause: t.pause,
+        model: t.model,
         yourAi: Boolean(t.for),
         ask: t.ask,
         // a blocker you can't see is named only as "a to-do"

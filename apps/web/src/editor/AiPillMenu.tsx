@@ -27,6 +27,7 @@ import {
   FINISHED_FOLDER,
   YOUR_AI,
   isGoAhead,
+  readAiModel,
   type AiStatus,
 } from "@nodaro/core";
 import { Popover } from "../components/Popover";
@@ -68,6 +69,14 @@ import {
   type LinePart,
 } from "./aiActions";
 
+const MODEL_CHOICES = [
+  { value: null, name: "Auto", hint: "as the automation says" },
+  { value: "fable", name: "Fable", hint: "hardest work" },
+  { value: "opus", name: "Opus", hint: "most work" },
+  { value: "sonnet", name: "Sonnet", hint: "small, clear jobs" },
+  { value: "haiku", name: "Haiku", hint: "quick edits" },
+] as const;
+
 /** The menu of a tapped pill. */
 export function AiPillMenu({
   editor,
@@ -90,6 +99,8 @@ export function AiPillMenu({
   } | null>(null);
   // the menu's second page: priority and what it comes after
   const [ordering, setOrdering] = useState(false);
+  // or its page for the Claude model
+  const [choosing, setChoosing] = useState(false);
   // "Move to another note…": the to-do's id
   const [moving, setMoving] = useState<string | null>(null);
   const [, redraw] = useState(0);
@@ -105,6 +116,7 @@ export function AiPillMenu({
       });
       // the priority symbol goes straight to its page
       setOrdering(Boolean((e as CustomEvent).detail.order));
+      setChoosing(false);
       // your AI may have been set up (or the app opened offline) since it last asked
       void refreshAiApps();
     };
@@ -219,6 +231,7 @@ export function AiPillMenu({
       ? (a.aiPri as "force" | "high" | "low")
       : null;
   const status = a.aiStatus as AiStatus;
+  const model = readAiModel(a.aiModel);
   const close = () => setOpen(null);
   const editable = editor.isEditable;
   let finished = 0;
@@ -249,7 +262,33 @@ export function AiPillMenu({
         }}
       />
       <Popover anchorRef={anchor} align="left" onClose={close} keepFocus>
-        {ordering ? (
+        {choosing ? (
+          <>
+            <button data-keep-open onClick={() => setChoosing(false)}>
+              <ArrowLeft size={16} /> Back
+            </button>
+            <div className="menu-label">
+              Claude model for this to-do (used when an automation runs it on
+              Claude)
+            </div>
+            {MODEL_CHOICES.map((m) => (
+              <button
+                key={m.name}
+                role="menuitemradio"
+                aria-checked={model === m.value}
+                onClick={() => act({ aiModel: m.value })}
+              >
+                {model === m.value ? (
+                  <Check size={16} />
+                ) : (
+                  <span style={{ width: 16, flex: "none" }} />
+                )}{" "}
+                {m.name}
+                <span className="menu-hint">{m.hint}</span>
+              </button>
+            ))}
+          </>
+        ) : ordering ? (
           <>
             <button data-keep-open onClick={() => setOrdering(false)}>
               <ArrowLeft size={16} /> Back
@@ -550,6 +589,15 @@ export function AiPillMenu({
                 ) : null}
               </button>
             )}
+            {editable &&
+              status !== "done" &&
+              status !== "dropped" &&
+              a.aiFor !== YOUR_AI && (
+                <button data-keep-open onClick={() => setChoosing(true)}>
+                  <Cpu size={16} /> Claude model…
+                  <span className="menu-hint">{model ?? "auto"}</span>
+                </button>
+              )}
             {!editable && (
               <div className="menu-label">
                 <Bot size={14} /> This note is read only.

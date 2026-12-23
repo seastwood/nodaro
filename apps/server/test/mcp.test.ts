@@ -995,4 +995,14 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(text(loop)).toContain('loop')
     expect((await tool(worker, 'link_tasks', { task: `${NOTE}:graphtidy0001`, after: [`${NOTE}:graphtidy0001`] })).isError).toBe(true)
   })
+
+  it('suggests a Claude model for a task, never touching the one the user chose', async () => {
+    const task = `${NOTE}:graphtidy0001`
+    expect(text(await tool(worker, 'link_tasks', { task, model: 'sonnet' }))).toContain('Suggested model: sonnet')
+    expect(attrsOf('graphtidy0001')!.aiPick).toBe('sonnet')
+    expect(attrsOf('graphtidy0001')!.aiModel).toBeUndefined()
+    expect(text(await tool(worker, 'link_tasks', { task, model: 'auto' }))).toContain('Suggested model: none')
+    expect(attrsOf('graphtidy0001')!.aiPick).toBeUndefined()
+    expect((await tool(worker, 'link_tasks', { task, model: 'gpt' })).isError).toBe(true)
+  })
 })

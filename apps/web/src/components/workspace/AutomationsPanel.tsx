@@ -45,6 +45,8 @@ export interface Automation {
   review?: boolean
   /** low-priority to-dos wait for the last hour before the 5-hour limit resets */
   lowOnSpare?: boolean
+  /** with planFirst: the planning session chooses each to-do's Claude model */
+  autoModel?: boolean
   /** it starts on Ready for AI, but another of the project's automations takes the to-dos (its name): this one stands in while that one is off */
   todosGoTo?: string | null
   /** the Claude plan's limit holds it back until then (ms) */
@@ -452,6 +454,18 @@ function Editor({
               <small>
                 {' '}
                 – one session reads the new to-dos together before any is started: the best order, overlaps and clashes, shared groundwork. It writes a Plan note in “AI Plans” (a binder per day), and each to-do’s session reads it first. New to-dos start about 3 minutes after you mark the last one, so they’re planned in one go. Later ones get a short plan of their own that builds on the earlier one. Start now skips the wait.
+              </small>
+            </span>
+          </label>
+        )}
+        {(a.onReady ?? true) && a.planFirst && onClaude && (
+          <label className="ws-check">
+            <input type="checkbox" checked={a.autoModel ?? false} onChange={(e) => set({ autoModel: e.target.checked })} />
+            <span>
+              Let Claude choose the model for each to-do
+              <small>
+                {' '}
+                – while planning, it picks Sonnet or Haiku for small, clear to-dos and Opus or Fable for hard ones, which saves your limits for the work that needs them. If a smaller model doesn’t finish, the to-do is tried once more on a stronger one. A to-do that isn’t planned (one on its own) uses the model below. You can always choose a model yourself in a to-do’s menu.
               </small>
             </span>
           </label>

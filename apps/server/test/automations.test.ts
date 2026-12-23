@@ -13,6 +13,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { ADOPTED, REVIEW_NOTE, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import * as Y from 'yjs'
+import { findAiTasks, getContent, setAiAttrs } from '@nodaro/core'
 import { limitsFrom } from '../src/claudeLimits'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { attachRun, recentMemory } from '../src/projects'
@@ -45,6 +47,7 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
   void ready
   return { a, commands, alerts, setReady, engines, exit, settings, plan }
 }
+const limitsAt = (now: number, name: string) => ({ at: now, status: 'rejected', windows: [{ name, status: 'rejected', utilization: 1, resetsAt: Math.round(now / 1000) + 3600 }] })
 const settle = () => new Promise((r) => setTimeout(r, 10))
 
 describe('automations', () => {
@@ -602,6 +605,92 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     const { a } = make()
     expect(() => a.create({ projectId: 'p1', model: 'gpt' as never })).toThrow(/Opus, Sonnet or Haiku/)
     expect(a.create({ projectId: 'p1', model: 'haiku' }).model).toBe('haiku')
+  })
+
+  it('runs each to-do on its own model: yours first, the planned one only when Claude may choose', async () => {
+    const { a, commands } = make()
+    const auto = a.create({ projectId: 'p1', onReady: true, model: 'opus' })
+    let ready: { ref: string; text: string; model?: 'haiku'; pick?: 'sonnet' }[] = [{ ref: 'n1:t1', text: 'x', pick: 'sonnet' }]
+    a.readyItems = () => ready
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(commands[0]).toMatch(/--model '\\''opus/)
+    a.update(auto.id, { planFirst: true, autoModel: true })
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(commands[1]).toMatch(/--model '\\''sonnet/)
+    expect(a.runs()[0].agent).toBe('Claude Sonnet')
+    ready = [{ ref: 'n1:t2', text: 'x', model: 'haiku', pick: 'sonnet' }]
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(commands[2]).toMatch(/--model '\\''haiku/)
+    // the planning session is asked to choose, on the automation's own model
+    ready = [{ ref: 'n1:t3', text: 'x' }, { ref: 'n1:t4', text: 'y' }]
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(commands[3]).toContain('Choose the Claude model for each to-do')
+    expect(commands[3]).toMatch(/--model '\\''opus/)
+  })
+
+  it('a timed run is for the first to-do when that one has a model of its own', async () => {
+    const { a, commands } = make()
+    a.create({ projectId: 'p1', onReady: false, everyMinutes: 5, model: 'opus' })
+    a.readyItems = () => [{ ref: 'n1:t1', text: 'x', model: 'haiku' }, { ref: 'n1:t2', text: 'y' }]
+    await a.tick()
+    await settle()
+    expect(commands[0]).toMatch(/--model '\\''haiku/)
+    expect(commands[0]).toContain('This run is for to-do "n1:t1"')
+  })
+
+  it('a model’s own limit holds back only the to-dos that run on it', async () => {
+    const { a, commands, settings } = make()
+    a.create({ projectId: 'p1', onReady: true, model: 'opus' })
+    const now = Date.now()
+    settings.set('claudeLimits', limitsAt(now, 'seven_day_opus'))
+    a.readyItems = () => [{ ref: 'n1:t1', text: 'x' }, { ref: 'n1:t2', text: 'y', model: 'sonnet' }]
+    await a.tick(now)
+    await settle()
+    expect(commands).toHaveLength(1)
+    expect(commands[0]).toMatch(/--model '\\''sonnet/)
+    expect(commands[0]).toContain('This run is for to-do "n1:t2"')
+    // and the other way round
+    settings.set('claudeLimits', limitsAt(now, 'seven_day_sonnet'))
+    await a.tick(now)
+    await settle()
+    expect(commands[1]).toContain('This run is for to-do "n1:t1"')
+    // the limit for all of them holds everything
+    settings.set('claudeLimits', limitsAt(now, 'five_hour'))
+    a.readyItems = () => [{ ref: 'n1:t5', text: 'x', model: 'sonnet' }]
+    expect(await a.tick(now)).toEqual([])
+  })
+
+  it('tries a to-do once more on a stronger model when the smaller one didn’t finish it', async () => {
+    const usage = '@@usage {"usage":{"model":"claude-haiku","turns":3}}'
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    setAiAttrs(item, { id: 'aitask1', status: 'ready', pick: 'haiku' })
+    const { a, commands } = make([], [], undefined, undefined, { exec: () => ({ code: 1, stdout: `✗ gave up\n${usage}` }) })
+    const sync = (a as unknown as { ctx: { sync: Record<string, unknown> } }).ctx.sync
+    sync.getDoc = () => doc
+    sync.change = async (_n: string, fn: (d: Y.Doc) => void) => fn(doc)
+    a.create({ projectId: 'p1', onReady: true, planFirst: true, autoModel: true, model: 'opus' })
+    const items = () => findAiTasks(doc).filter((t) => t.status === 'ready').map((t) => ({ ref: 'note0001:aitask1', text: 'x', model: t.model, pick: t.pick }))
+    a.readyItems = items
+    await a.tick()
+    await settle()
+    expect(commands[0]).toMatch(/--model '\\''haiku/)
+    expect(items()[0].pick).toBe('sonnet')
+    expect(a.runs()[0].output).toContain('tried once more on Claude Sonnet')
+    await a.tick()
+    await settle()
+    expect(commands[1]).toMatch(/--model '\\''sonnet/)
+    expect(commands[1]).toContain('An earlier session on a smaller model')
+    // once: it isn't tried on Opus after that
+    expect(await a.tick()).toEqual([])
+    expect(items()[0].pick).toBe('sonnet')
   })
 
   it('leaves output without a usage line as it was', () => {

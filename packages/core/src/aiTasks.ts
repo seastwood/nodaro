@@ -52,7 +52,26 @@ export const AI_ATTRS = {
   order: 'aiOrd',
   /** a pause point: automations stop before this one until you continue (see QUEUE ORDER) */
   pause: 'aiPause',
+  /** the Claude model you chose for it ('fable', 'opus', 'sonnet', 'haiku'; none: Auto – see modelOf) */
+  model: 'aiModel',
+  /** the model an AI suggested for it (the planning session): used on Auto, when its automation lets Claude choose */
+  pick: 'aiPick',
 } as const
+
+/**
+ * The right model for each to-do
+ * ------------------------------
+ *
+ * A small, clear to-do doesn't need the model a hard one does. `aiModel` is your own choice and always counts.
+ * Without one it's on Auto: the automation's model, or – when the automation lets Claude choose – `aiPick`, set by
+ * the planning session that reads the queued to-dos anyway (link_tasks). The two are kept apart so an AI can never
+ * change what you chose.
+ */
+export const AI_MODELS = ['fable', 'opus', 'sonnet', 'haiku'] as const
+export type AiModel = (typeof AI_MODELS)[number]
+export const readAiModel = (v: unknown): AiModel | null => ((AI_MODELS as readonly unknown[]).includes(v) ? (v as AiModel) : null)
+/** The model to try once when a smaller one didn't finish a to-do (Opus is as far as it goes by itself). */
+export const strongerModel = (m: unknown): AiModel | null => (m === 'haiku' ? 'sonnet' : m === 'sonnet' ? 'opus' : null)
 
 /**
  * Done, and over to you
@@ -363,6 +382,10 @@ export interface AiTask {
   order: number | null
   /** a pause point before it: automations don't start it (or what comes after it) until you continue */
   pause: boolean
+  /** the Claude model you chose for it (null: Auto) */
+  model: AiModel | null
+  /** the model an AI suggested for it (see AI_ATTRS.pick) */
+  pick: AiModel | null
 }
 
 const isStatus = (s: unknown): s is AiStatus => typeof s === 'string' && (AI_STATUSES as readonly string[]).includes(s)
@@ -439,6 +462,8 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     needs: (el.getAttribute(AI_ATTRS.needs) as string | undefined) || null,
     order: finite(el.getAttribute(AI_ATTRS.order)),
     pause: Boolean(el.getAttribute(AI_ATTRS.pause)),
+    model: readAiModel(el.getAttribute(AI_ATTRS.model)),
+    pick: readAiModel(el.getAttribute(AI_ATTRS.pick)),
   }
 }
 

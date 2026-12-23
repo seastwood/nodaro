@@ -22,7 +22,7 @@ export function patchItem(editor: Editor, aiId: string, patch: Record<string, un
 }
 
 /** No longer for AI: its state goes, but not its id, order or priority (other to-dos may wait for it). */
-const KEPT: string[] = [AI_ATTRS.id, AI_ATTRS.after, AI_ATTRS.priority, AI_ATTRS.order, AI_ATTRS.from]
+const KEPT: string[] = [AI_ATTRS.id, AI_ATTRS.after, AI_ATTRS.priority, AI_ATTRS.order, AI_ATTRS.from, AI_ATTRS.model]
 export const cleared = () => Object.fromEntries(ATTR_NAMES.filter((a) => !KEPT.includes(a)).map((a) => [a, null]))
 export const readyAgain = (attrs: Record<string, unknown>) => ({
   aiStatus: 'ready',

@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, plainOf, updateFolder, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, plainOf, updateFolder, updateNote, type AiModel } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { binOnce, dayBinder, refreshMeta } from './aiTaskWrite'
@@ -66,6 +66,9 @@ export interface QueuedTask extends PlanTask {
   at?: number | null
   /** to be started right away: it waits for no plan */
   force?: boolean
+  /** the Claude model you chose for it, and the one an AI suggested (automations.ts, modelFor) */
+  model?: AiModel | null
+  pick?: AiModel | null
   /** low priority: it may wait for spare limit (automations.ts, startable) */
   low?: boolean
 }
@@ -112,7 +115,7 @@ export function earlierPlans(queued: PlanTask[], plans: PlanRecord[]): EarlierPl
 const short = (s: string, max: number) => s.replace(/\s+/g, ' ').slice(0, max)
 
 /** The prompt for the planning session. */
-export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: string }, earlier: EarlierPlans = { plans: [], queued: [] }): string {
+export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: string }, earlier: EarlierPlans = { plans: [], queued: [] }, pickModels = false): string {
   const list = tasks.map((t, i) => `${i + 1}. to-do "${t.ref}": ${short(t.text, 400)}`).join('\n')
   const before = earlier.plans.length
     ? [
@@ -138,6 +141,11 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
     `2. Work out: which to-dos overlap or touch the same code or screens; which would conflict, and how to avoid it; shared groundwork that serves several (build it once, in the first to-do that needs it); the best order; risks; and decisions only the user can make.`,
     `3. Write the plan into the note "${plan.title}" (id: ${plan.noteId}) with append_to_note, under these headings: "## Order" (each to-do as [[noteId:itemId]], with a line or two on the approach and the main files), "## Overlaps and conflicts", "## Shared groundwork", "## Watch out for", "## Questions for you" (leave out a heading with nothing under it). Be short and concrete: each later session reads all of it before its to-do. Aim for about 80 words per to-do in all, and don't say a thing twice. To-dos that have nothing to do with the others need only their line under "## Order".`,
     `4. Where one to-do must wait for another, order them with link_tasks (after). Set a priority only when the order clearly needs it.`,
+    ...(pickModels
+      ? [
+          `5. Choose the Claude model for each to-do above, with link_tasks (model). The aim is the best result first, and fewer tokens where that costs no quality. sonnet: small and clear, in a few files, with an approach your plan settles. haiku: only trivial edits (a text, a label, a colour). opus: anything else that needs judgement, touches many files, or where a mistake is costly (data, sync, security, migrations). fable: only the few that are exceptionally hard. When in doubt, take the stronger one: a failed try costs more than it saves. A model the user chose themselves is used instead of yours. Don't list the models in the plan.`,
+        ]
+      : []),
     '',
     `Don't claim_task, complete_task, ask_user or drop_task on any of them, and don't change any files or commit: this session only plans. Stop once the plan is written.`,
   ].join('\n')

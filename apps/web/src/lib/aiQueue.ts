@@ -41,6 +41,8 @@ export interface QueueItem {
   order?: number | null
   /** a pause point before it: automations stop here until you continue */
   pause?: boolean
+  /** the Claude model you chose for it (none: Auto) */
+  model?: string | null
   yourAi: boolean
   ask: boolean
   after: { noteId: string; text: string }[]
