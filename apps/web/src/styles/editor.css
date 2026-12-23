@@ -43,9 +43,20 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  /* a soft fade shows there's more to scroll to */
-  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+/* a soft fade shows there's more to scroll to. A painted edge that sticks to the right, not a
+   mask-image: Safari leaves a masked scroll box blank or flickering, and the note's scrollbar under it */
+.tb-scroll::after {
+  content: '';
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  flex: none;
+  align-self: stretch;
+  width: 16px;
+  margin-left: auto;
+  background: linear-gradient(to right, transparent, var(--paper));
+  pointer-events: none;
 }
 .editor-toolbar .menu-anchor {
   position: static;
@@ -180,7 +191,8 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 6px 4px 0 10px;
+  /* (the crumbs' 8px left fade and its 2px gap make up the rest of the 10px) */
+  padding: 6px 4px 0 0;
   border-bottom: 1px solid var(--line);
   background: var(--paper);
   color: var(--muted);
@@ -230,8 +242,26 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  /* fades at the edges where there's more */
-  mask-image: linear-gradient(to right, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%);
+}
+/* fades at the edges where there's more: painted edges that stick, not a mask-image (see .tb-scroll) */
+.crumb-bar-crumbs::before,
+.crumb-bar-crumbs::after {
+  content: '';
+  position: sticky;
+  z-index: 1;
+  flex: none;
+  align-self: stretch;
+  width: 8px;
+  pointer-events: none;
+}
+.crumb-bar-crumbs::before {
+  left: 0;
+  background: linear-gradient(to left, transparent, var(--paper));
+}
+.crumb-bar-crumbs::after {
+  right: 0;
+  margin-left: auto;
+  background: linear-gradient(to right, transparent, var(--paper));
 }
 .crumb-bar-crumbs::-webkit-scrollbar {
   display: none;
