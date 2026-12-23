@@ -80,6 +80,8 @@ export interface GitStatus {
   defaultBranch: string | null
   /** for a GitHub remote: is gh signed in on this machine ('missing': gh isn't installed) */
   github: 'ok' | 'signed-out' | 'missing' | null
+  /** the other computer the project is on, by name; null: the server */
+  computer: string | null
   /** git knows who commits (user.email is set) */
   identity: boolean
 }
@@ -87,7 +89,9 @@ export interface GitStatus {
 /** git push that can't hang on a password prompt; a new branch is pushed and linked to origin. */
 const PUSH = `GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="\${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}" timeout 90 git push -u origin HEAD 2>&1`
 
-/** What git said when it couldn't sign in to the remote. */
+/** The same without sending anything (or running the project's pre-push hook): would the remote take it? */
+const PUSH_CHECK = `GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="\${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}" timeout 45 git push --dry-run --no-verify origin HEAD 2>&1`
+
 /** What git said when the remote turned the push down because it's behind (the remote has commits this copy doesn't). */
 export const behindRemote = (said: string) => /\[rejected\]|non-fast-forward|fetch first/i.test(said)
 
@@ -101,6 +105,7 @@ export const privateEmail = (said: string) => /GH007|email privacy restrictions/
  */
 export const REAUTHOR = `git rev-parse -q --verify '@{u}' >/dev/null || exit 6; GIT_EDITOR=true git rebase -q --autostash --rebase-merges --exec 'git commit -q --amend --no-edit --reset-author --no-verify' '@{u}' 2>&1 || { git rebase --abort >/dev/null 2>&1; exit 7; }`
 
+/** What git said when it couldn't sign in to the remote. */
 export const authFailed = (said: string) => /Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|Invalid username or token|403/i.test(said)
 
 /** `git log --format=%h%x1f%s%x1f%an%x1f%ct` lines → commits (those in `unpushed` marked). */
@@ -726,7 +731,7 @@ export class Projects {
       ? `printf '@@gh\\n'; printf '@@pr\\n'; `
       : `printf '@@gh\\n'; if command -v gh >/dev/null; then timeout 6 gh auth status -h github.com >/dev/null 2>&1 && echo ok || echo signed-out; else echo missing; fi; ` +
         `printf '@@pr\\n'; command -v gh >/dev/null && timeout 8 gh pr view --json url,number,title,state 2>/dev/null; `
-    const none: GitStatus = { git: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], remote: null, web: null, pr: null, log: [], branches: [], defaultBranch: null, github: null, identity: false }
+    const none: GitStatus = { git: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], remote: null, web: null, pr: null, log: [], branches: [], defaultBranch: null, github: null, computer: this.machineName(p), identity: false }
     const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} || exit 3; git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo NOGIT; exit 0; }; ` +
         fetch +
@@ -766,6 +771,7 @@ export class Projects {
       branches: lines('branches'),
       defaultBranch: section('default').trim().replace(/^origin\//, '') || null,
       github: o.quick || !web || !/github\.com/.test(web) ? null : ghSaid === 'ok' || ghSaid === 'missing' ? ghSaid : 'signed-out',
+      computer: this.machineName(p),
       identity: !!section('who').trim(),
     }
   }
@@ -816,12 +822,36 @@ export class Projects {
           422,
           'GitHub refused the push: the commits carry your private email address, and your GitHub settings block publishing it. Use your GitHub no-reply address for them (below), or allow it at github.com/settings/emails.',
         )
-      if (authFailed(said)) throw new ProjectError(401, 'The remote wants you to sign in. For GitHub: Connect GitHub (in this panel), then push again.')
+      if (authFailed(said)) throw await this.signInError(p, said)
       if (behindRemote(said)) throw new ProjectError(409, 'The remote has commits this copy doesn’t: get the latest first (↓), then push.')
       const why = said.match(/\[remote rejected\][^\n]*/)?.[0]
       throw new ProjectError(409, `Couldn’t push: ${why ?? (said.split('\n').slice(-3).join(' ').slice(0, 400) || 'git failed')}`)
     }
     return (note ? note + ' ' : '') + (/Everything up-to-date/.test(said) ? 'Nothing to push: the remote has it all.' : 'Pushed.')
+  }
+
+  /** The remote turned git down: what to do about it (401: Connect GitHub helps; 409: it signs in with an SSH key, so it doesn't). */
+  private async signInError(p: Project, said: string): Promise<ProjectError> {
+    const on = this.machineName(p) ?? 'the server'
+    if (/Permission denied \(publickey\)/i.test(said)) {
+      const web = webOf((await this.sshOf(p).exec(`cd ${sh(p.dir)} && git remote get-url origin`, { timeoutMs: 15_000 })).stdout)
+      const fix = web && /^https:\/\/github\.com\//.test(web) ? ` To use your GitHub sign-in instead, run this in a terminal tab: git remote set-url origin ${web}.git` : ''
+      return new ProjectError(409, `This project signs in to its remote with an SSH key, and the remote doesn’t accept one from ${on}.${fix}`)
+    }
+    return new ProjectError(401, `The remote doesn’t accept a sign-in from ${on}. For GitHub: Connect GitHub (in this panel), then try again.`)
+  }
+
+  /** Why a push from the project's computer wouldn't get through, or null. Tries one without sending anything. */
+  async pushBlocked(id: string): Promise<string | null> {
+    const p = this.get(id)
+    const r = await this.sshOf(p).exec(`cd ${sh(p.dir)} || exit 3; ${PUSH_CHECK}`, { timeoutMs: 60_000 })
+    const said = (r.stdout + r.stderr).trim()
+    // behind the remote, or nothing committed yet: the sign-in itself is fine
+    if (r.code === 0 || behindRemote(said) || /src refspec HEAD/i.test(said)) return null
+    const on = this.machineName(p) ?? 'the server'
+    if (/Permission denied \(publickey\)/i.test(said)) return (await this.signInError(p, said)).message
+    if (authFailed(said) || /repository .*not found/i.test(said)) return `${on === 'the server' ? 'The server' : on} is signed in to GitHub, but GitHub doesn’t let that account push to this project. Was it the right account?`
+    return `Signed in to GitHub on ${on}, but trying a push failed: ${said.split('\n').slice(-2).join(' ').slice(0, 300) || 'git failed'}`
   }
 
   /** git's identity → the GitHub no-reply address (for every project), and the commits not pushed yet re-signed with it. */
@@ -918,6 +948,7 @@ export class Projects {
     const r = await this.sshOf(p).exec(`cd ${sh(p.dir)} || exit 3; ${PULL}`, { timeoutMs: 90_000 })
     if (r.code === 3) throw new ProjectError(404, `${p.dir} doesn’t exist any more.`)
     const said = (r.stdout + r.stderr).trim()
+    if (r.code !== 0 && authFailed(said)) throw await this.signInError(p, said)
     if (r.code !== 0) throw new ProjectError(409, said.includes('no tracking') || said.includes('no upstream') ? 'This branch isn’t linked to a remote branch, so there’s nothing to get.' : `Couldn’t get the latest: ${said.split('\n').slice(-3).join(' ').slice(0, 400) || 'git failed'}`)
     return said.split('\n').pop() || 'Up to date.'
   }

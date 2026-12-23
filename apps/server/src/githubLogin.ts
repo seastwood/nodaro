@@ -13,6 +13,10 @@ import { sh } from './userSsh'
  * git push and pull (and Claude's) work with it. When git doesn't know who the
  * user is yet, their GitHub name and no-reply address are set too.
  *
+ * It signs in the computer the project is on (the server, or a Mac or PC of
+ * yours), one sign-in at a time for each, and only says "done" once gh there
+ * can read the sign-in back and the project's remote would take a push.
+ *
  * It asks as the GitHub CLI's own OAuth app (gh's public client id), so the
  * token is the same kind `gh auth login` makes, with the scopes gh needs.
  */
@@ -55,12 +59,50 @@ export function identityOf(u: { id?: number; login?: string; name?: string | nul
   return { name: (u.name ?? '').trim() || u.login, email: `${u.id}+${u.login}@users.noreply.github.com` }
 }
 
+/** Where a flow signs in: the server, or another computer by its name. */
+export interface GithubWhere {
+  ssh: Pick<UserSsh, 'exec'>
+  /** null: the server */
+  computer: string | null
+}
+
+export const INSTALL_GH = 'sudo apt install gh on Linux, brew install gh on a Mac, winget install GitHub.cli on Windows'
+
+/**
+ * Give gh the token on stdin, and let git use it. On another computer gh would keep it in the Keychain
+ * (or Windows' credential store), which a login over SSH usually can't open, so there it goes in gh's own
+ * file that only the user can read (an older gh, without the option, does that anyway).
+ */
+export function loginCommand(otherComputer: boolean): string {
+  const store = otherComputer ? `store=; gh auth login --help </dev/null 2>&1 | grep -q -e --insecure-storage && store=--insecure-storage; ` : ''
+  return `${store}gh auth login -h github.com --git-protocol https ${otherComputer ? '$store ' : ''}--with-token 2>&1 && gh auth setup-git -h github.com 2>&1`
+}
+
+/** One sign-in flow for each computer. */
+export class GithubLogins {
+  private flows = new Map<string, GithubLoginFlow>()
+
+  /** `whereFor`: a machine's id, or null for the server. */
+  constructor(
+    private whereFor: (machineId: string | null) => GithubWhere,
+    private http: typeof fetch = fetch,
+  ) {}
+
+  for(machineId: string | null | undefined): GithubLoginFlow {
+    const id = machineId ?? null
+    const key = id ?? 'server'
+    let f = this.flows.get(key)
+    if (!f) this.flows.set(key, (f = new GithubLoginFlow(() => this.whereFor(id), this.http)))
+    return f
+  }
+}
+
 export class GithubLoginFlow {
   private s: GithubLogin = { state: 'idle' }
   private run = 0
 
   constructor(
-    private ssh: UserSsh,
+    private where: () => GithubWhere,
     private http: typeof fetch = fetch,
   ) {}
 
@@ -74,10 +116,14 @@ export class GithubLoginFlow {
     this.s = { state: 'idle' }
   }
 
-  /** Ask GitHub for a code to show; the server then waits in the background for it to be entered. */
-  async start(): Promise<GithubLogin> {
-    const gh = await this.ssh.exec('command -v gh >/dev/null && echo yes', { timeoutMs: 15_000 })
-    if (!gh.stdout.includes('yes')) throw new Error('The GitHub CLI isn’t installed on the server. Install it (sudo apt install gh), then Connect GitHub again.')
+  /**
+   * Ask GitHub for a code to show; the server then waits in the background for it to be entered.
+   * `check`: why the project still couldn't push once signed in, or null when it could.
+   */
+  async start(check?: () => Promise<string | null>): Promise<GithubLogin> {
+    const { ssh, computer } = this.where()
+    const gh = await ssh.exec('command -v gh >/dev/null && echo yes', { timeoutMs: 15_000 })
+    if (!gh.stdout.includes('yes')) throw new Error(`The GitHub CLI isn’t installed on ${computer ?? 'the server'}. Install it there (${INSTALL_GH}), then Connect GitHub again.`)
     const res = await this.http('https://github.com/login/device/code', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -88,13 +134,13 @@ export class GithubLoginFlow {
     if (!res.ok || !j.device_code || !j.user_code) throw new Error(`GitHub didn’t give a code: ${j.error_description ?? res.status}`)
     const run = ++this.run
     this.s = { state: 'waiting', code: j.user_code, url: j.verification_uri ?? 'https://github.com/login/device', expiresAt: Date.now() + (j.expires_in ?? 900) * 1000 }
-    void this.wait(run, j.device_code, j.interval ?? 5).catch((e: Error) => {
+    void this.wait(run, j.device_code, j.interval ?? 5, check).catch((e: Error) => {
       if (run === this.run) this.s = { state: 'failed', error: e.message }
     })
     return this.s
   }
 
-  private async wait(run: number, deviceCode: string, interval: number) {
+  private async wait(run: number, deviceCode: string, interval: number, check?: () => Promise<string | null>) {
     for (;;) {
       await new Promise((r) => setTimeout(r, interval * 1000))
       if (run !== this.run || this.status().state !== 'waiting') return
@@ -117,16 +163,18 @@ export class GithubLoginFlow {
         return
       }
       this.s = { state: 'finishing' }
-      const done = await this.finish(step.token)
+      const done = await this.finish(step.token, check)
       if (run === this.run) this.s = done
       return
     }
   }
 
-  /** Give gh the token, let git use it, and (when git doesn't know who you are) set your GitHub name and address. */
-  private async finish(token: string): Promise<GithubLogin> {
-    const r = await this.ssh.exec('gh auth login -h github.com --git-protocol https --with-token 2>&1 && gh auth setup-git -h github.com 2>&1', { input: token + '\n', timeoutMs: 60_000 })
-    if (r.code !== 0) return { state: 'failed', error: `gh couldn’t save the sign-in: ${(r.stdout + r.stderr).trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'it failed'}` }
+  /** Give gh the token, let git use it, and (when git doesn't know who you are) set your GitHub name and address. Then make sure it works there. */
+  private async finish(token: string, check?: () => Promise<string | null>): Promise<GithubLogin> {
+    const { ssh, computer } = this.where()
+    const on = computer ?? 'the server'
+    const r = await ssh.exec(loginCommand(computer !== null), { input: token + '\n', timeoutMs: 60_000 })
+    if (r.code !== 0) return { state: 'failed', error: `gh couldn’t save the sign-in on ${on}: ${(r.stdout + r.stderr).trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'it failed'}` }
     let login: string | null = null
     let identity: string | null = null
     const user = await this.http('https://api.github.com/user', { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'nodaro' }, signal: AbortSignal.timeout(15_000) })
@@ -135,9 +183,14 @@ export class GithubLoginFlow {
     login = user?.login ?? null
     const id = user && identityOf(user)
     if (id) {
-      const set = await this.ssh.exec(`git config --global user.email >/dev/null && exit 7; git config --global user.name ${sh(id.name)} && git config --global user.email ${sh(id.email)}`, { timeoutMs: 15_000 })
+      const set = await ssh.exec(`git config --global user.email >/dev/null && exit 7; git config --global user.name ${sh(id.name)} && git config --global user.email ${sh(id.email)}`, { timeoutMs: 15_000 })
       if (set.code === 0) identity = `${id.name} <${id.email}>`
     }
+    // a login of its own, as the next push will be: can gh read the sign-in back, and would the remote take a push?
+    const back = await ssh.exec('gh auth status -h github.com 2>&1', { timeoutMs: 30_000 })
+    if (back.code !== 0) return { state: 'failed', error: `GitHub approved it, but gh on ${on} can’t use the sign-in: ${(back.stdout + back.stderr).trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'it says it’s signed out'}` }
+    const problem = await check?.()
+    if (problem) return { state: 'failed', error: problem }
     return { state: 'done', login, identity }
   }
 }

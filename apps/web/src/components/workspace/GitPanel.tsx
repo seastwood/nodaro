@@ -3,8 +3,9 @@ import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, ExternalLink, GitBranch,
 import { q, wapi, type GitStatus, type GithubLogin } from '../../lib/workspaceApi'
 import { useLive } from '../../lib/useLive'
 
-/** Signs gh in to GitHub through the browser (a one-time code at github.com/login/device), then lets git push and pull with it. */
-export const GITHUB_LOGIN = `gh auth login -h github.com -p https -w && gh auth setup-git && echo && echo '✅ GitHub is connected: git push and pull work now. You can close this tab.'`
+/** Signs gh in to GitHub through the browser (a one-time code at github.com/login/device), then lets git push and pull with it. On another computer it's kept in gh's own file: SSH can't open a Mac's Keychain. */
+const githubLogin = (otherComputer: boolean) =>
+  `gh auth login -h github.com -p https -w${otherComputer ? ' --insecure-storage' : ''} && gh auth setup-git && echo && echo '✅ GitHub is connected: git push and pull work now. You can close this tab.'`
 
 const ago = (at: number) => {
   const m = Math.round((Date.now() - at) / 60_000)
@@ -33,6 +34,10 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
   const [newBranch, setNewBranch] = useState('')
   /** the last push was refused for a private email: offer the no-reply fix */
   const [privateEmail, setPrivateEmail] = useState(false)
+  /** the remote turned down git's sign-in, whatever gh says: offer Connect GitHub */
+  const [turnedDown, setTurnedDown] = useState(false)
+  /** GitHub was just connected: offer to push what's waiting */
+  const [connected, setConnected] = useState(false)
   /** counts looks: a quiet look whose answer comes after another look started (or another project) is dropped */
   const seq = useRef(0)
   const load = async () => {
@@ -106,12 +111,15 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
     setBusy(true)
     setSaid(null)
     setPrivateEmail(false)
+    setConnected(false)
     try {
       setSaid((await wapi<{ said: string }>('POST', `/api/projects/${project}/${path}`, body)).said)
+      if (path === 'push' || path === 'pull') setTurnedDown(false)
       after?.()
     } catch (e) {
       setSaid(`❌ ${(e as Error).message}`)
       if (path === 'push' && (e as { status?: number }).status === 422) setPrivateEmail(true)
+      if ((path === 'push' || path === 'pull') && (e as { status?: number }).status === 401) setTurnedDown(true)
     }
     setBusy(false)
     void load()
@@ -119,6 +127,8 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
   useEffect(() => {
     setS(null)
     setSaid(null)
+    setTurnedDown(false)
+    setConnected(false)
     ticks.current = 0
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -166,6 +176,11 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
       <div className="ws-side-body">
         {error && <p className="ws-tree-note">❌ {error}</p>}
         {said && <p className="ws-tree-note">{said}</p>}
+        {connected && unpushed > 0 && s?.remote && (
+          <button className="ws-git-fix" onClick={() => void act('push')} disabled={busy}>
+            <ArrowUpFromLine size={13} /> Push {unpushed} commit{unpushed === 1 ? '' : 's'}
+          </button>
+        )}
         {privateEmail && (
           <button className="ws-git-fix" onClick={() => void act('push', { noreply: true })} disabled={busy} title="Sets git's email to your GitHub no-reply address (for every project) and re-signs the commits not pushed yet with it, then pushes">
             <ArrowUpFromLine size={13} /> Use my GitHub no-reply address and push
@@ -196,8 +211,21 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
         )}
         {s?.git && (
           <>
-            {github && s.github === 'signed-out' && <ConnectGithub onDone={(m) => (setSaid(m), void load())} onTerminal={() => onRunInTerminal('github', GITHUB_LOGIN)} />}
-            {github && s.github === 'missing' && <p className="ws-tree-note">To push to GitHub without a password, install the GitHub CLI on the server (sudo apt install gh), then Connect GitHub here.</p>}
+            {github && (s.github === 'signed-out' || (turnedDown && s.github !== 'missing')) && (
+              <ConnectGithub
+                key={project}
+                project={project}
+                computer={s.computer}
+                onDone={(m) => {
+                  setSaid(m)
+                  setTurnedDown(false)
+                  setConnected(true)
+                  void load()
+                }}
+                onTerminal={() => onRunInTerminal('github', githubLogin(!!s.computer))}
+              />
+            )}
+            {github && s.github === 'missing' && <p className="ws-tree-note">To push to GitHub without a password, install the GitHub CLI on {s.computer ?? 'the server'} ({s.computer ? 'brew install gh on a Mac, sudo apt install gh on Linux, winget install GitHub.cli on Windows' : 'sudo apt install gh'}), then Connect GitHub here.</p>}
             {(s.web || s.pr) && (
               <div className="ws-git-links">
                 {s.pr && (
@@ -313,9 +341,10 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
 /**
  * Connect GitHub without a terminal: the server asks GitHub for a one-time
  * code, shown here to copy and enter at github.com/login/device; once it's
- * approved the server signs gh in and lets git use it.
+ * approved the server signs gh in on the computer the project is on, lets git
+ * use it, and checks there that a push would get through.
  */
-function ConnectGithub({ onDone, onTerminal }: { onDone: (said: string) => void; onTerminal: () => void }) {
+function ConnectGithub({ project, computer, onDone, onTerminal }: { project: string; computer: string | null; onDone: (said: string) => void; onTerminal: () => void }) {
   const [l, setL] = useState<GithubLogin>({ state: 'idle' })
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
@@ -323,10 +352,11 @@ function ConnectGithub({ onDone, onTerminal }: { onDone: (said: string) => void;
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(async () => {
       try {
-        const n = await wapi<GithubLogin>('GET', '/api/github/login')
-        setL(n)
+        const n = await wapi<GithubLogin>('GET', `/api/projects/${project}/github-login`)
+        // done: the panel says so, and this box is ready for another go should it be needed
+        setL(n.state === 'done' ? { state: 'idle' } : n)
         if (n.state === 'waiting' || n.state === 'finishing') poll()
-        else if (n.state === 'done') onDone(`✅ GitHub is connected${n.login ? ` as ${n.login}` : ''}: push and pull work now.${n.identity ? ` Commits are by ${n.identity}.` : ''}`)
+        else if (n.state === 'done') onDone(`✅ GitHub is connected on ${computer ?? 'the server'}${n.login ? ` as ${n.login}` : ''}: push and pull work now.${n.identity ? ` Commits are by ${n.identity}.` : ''}`)
       } catch {
         poll()
       }
@@ -334,7 +364,7 @@ function ConnectGithub({ onDone, onTerminal }: { onDone: (said: string) => void;
   }
   // already waiting (the panel was closed and opened again): carry on with that code
   useEffect(() => {
-    wapi<GithubLogin>('GET', '/api/github/login').then((n) => {
+    wapi<GithubLogin>('GET', `/api/projects/${project}/github-login`).then((n) => {
       if (n.state === 'waiting' || n.state === 'finishing') {
         setL(n)
         poll()
@@ -346,7 +376,7 @@ function ConnectGithub({ onDone, onTerminal }: { onDone: (said: string) => void;
   const start = async () => {
     setL({ state: 'finishing' })
     try {
-      const n = await wapi<GithubLogin>('POST', '/api/github/login')
+      const n = await wapi<GithubLogin>('POST', `/api/projects/${project}/github-login`)
       setL(n)
       poll()
     } catch (e) {
@@ -363,7 +393,7 @@ function ConnectGithub({ onDone, onTerminal }: { onDone: (said: string) => void;
     <div className="ws-git-connect">
       {l.state === 'waiting' ? (
         <>
-          <p>Open GitHub, sign in and enter this code. This panel carries on by itself once you approve it.</p>
+          <p>Open GitHub, sign in and enter this code to connect {computer ?? 'the server'}. This panel carries on by itself once you approve it.</p>
           <div className="ws-git-code">
             <code>{l.code}</code>
             <button className="icon" onClick={() => copy(l.code)} title="Copy the code" aria-label="Copy the code">
@@ -374,16 +404,14 @@ function ConnectGithub({ onDone, onTerminal }: { onDone: (said: string) => void;
             <a className="ws-git-connect-go" href={l.url} target="_blank" rel="noreferrer" onClick={() => copy(l.code)}>
               <ExternalLink size={14} /> Open {l.url.replace(/^https:\/\//, '')}
             </a>
-            <button onClick={() => void wapi('DELETE', '/api/github/login').then(() => setL({ state: 'idle' }), () => setL({ state: 'idle' }))}>Cancel</button>
+            <button onClick={() => void wapi('DELETE', `/api/projects/${project}/github-login`).then(() => setL({ state: 'idle' }), () => setL({ state: 'idle' }))}>Cancel</button>
           </div>
         </>
       ) : l.state === 'finishing' ? (
-        <p>Connecting…</p>
-      ) : l.state === 'done' ? (
-        <p>✅ GitHub is connected{l.login ? ` as ${l.login}` : ''}: push and pull work now.{l.identity ? ` Commits are by ${l.identity}.` : ''}</p>
+        <p>Connecting {computer ?? 'the server'}, and checking that a push would work…</p>
       ) : (
         <>
-          <p>{l.state === 'failed' ? `❌ ${l.error}` : 'This computer isn’t signed in to GitHub, so pushing (and Claude pushing) needs a password GitHub no longer takes.'}</p>
+          <p>{l.state === 'failed' ? `❌ ${l.error}` : `${computer ?? 'The server'} isn’t signed in to GitHub, and this project is there: connect it to push and pull (Claude too).`}</p>
           <div className="ws-git-connect-row">
             <button onClick={() => void start()} title="Shows a one-time code to enter on GitHub">
               <KeyRound size={14} /> {l.state === 'failed' ? 'Try again' : 'Connect GitHub'}

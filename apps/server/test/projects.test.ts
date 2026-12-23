@@ -252,6 +252,18 @@ describe('git in the workspace: history, commit, push and branches (real git, ru
     expect(s.log[0].pushed).toBe(true)
     expect(await projects.push('p1')).toMatch(/Nothing to push/)
   })
+  it('tries a push without sending it, and says when the remote wouldn’t take one', async () => {
+    fs.writeFileSync(path.join(dir, 'try.txt'), 'x\n')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'Not sent')
+    const before = execFileSync('git', ['-C', bare, 'rev-parse', 'main'], { encoding: 'utf8' })
+    expect(await projects.pushBlocked('p1')).toBeNull()
+    expect(execFileSync('git', ['-C', bare, 'rev-parse', 'main'], { encoding: 'utf8' })).toBe(before)
+    git('reset', '-q', '--hard', 'HEAD~1')
+    git('remote', 'set-url', 'origin', path.join(root, 'nowhere.git'))
+    expect(await projects.pushBlocked('p1')).toMatch(/trying a push failed/)
+    git('remote', 'set-url', 'origin', bare)
+  })
   it('makes and switches branches, refusing names git can’t take', async () => {
     await expect(projects.switchBranch('p1', 'bad name', true)).rejects.toThrow(/can’t be a branch name/)
     await expect(projects.switchBranch('p1', '--force', true)).rejects.toThrow(/isn’t a branch name/)

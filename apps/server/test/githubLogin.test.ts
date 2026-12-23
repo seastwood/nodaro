@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GithubLoginFlow, identityOf, pollStep } from '../src/githubLogin'
+import { GithubLoginFlow, GithubLogins, identityOf, loginCommand, pollStep } from '../src/githubLogin'
 import type { UserSsh } from '../src/userSsh'
 
 describe('Connect GitHub in the app', () => {
@@ -33,12 +33,52 @@ describe('Connect GitHub in the app', () => {
       if (url.endsWith('/access_token')) return body(++polls < 2 ? { error: 'authorization_pending' } : { access_token: 'gho_secret' })
       return body({ id: 7, login: 'sam', name: 'Sam' })
     }) as unknown as typeof fetch
-    const flow = new GithubLoginFlow(ssh, http)
+    const flow = new GithubLoginFlow(() => ({ ssh, computer: null }), http)
     expect(await flow.start()).toMatchObject({ state: 'waiting', code: 'ABCD-1234' })
     for (let i = 0; i < 50 && flow.status().state !== 'done'; i++) await new Promise((r) => setTimeout(r, 10))
     expect(flow.status()).toEqual({ state: 'done', login: 'sam', identity: 'Sam <7+sam@users.noreply.github.com>' })
     const login = ran.find((r) => r.command.includes('--with-token'))!
     expect(login.input).toBe('gho_secret\n')
     expect(ran.some((r) => r.command.includes('gho_secret'))).toBe(false)
+  })
+
+  /** GitHub approves at once; `ran` collects what each computer was asked to run. */
+  const approve = (async (url: string) => {
+    const body = (j: unknown) => ({ ok: true, status: 200, json: async () => j }) as Response
+    if (url.endsWith('/device/code')) return body({ device_code: 'dc', user_code: 'ABCD-1234', expires_in: 900, interval: 0 })
+    if (url.endsWith('/access_token')) return body({ access_token: 'gho_secret' })
+    return body({ id: 7, login: 'sam', name: 'Sam' })
+  }) as unknown as typeof fetch
+  const computer = (ran: string[], statusCode = 0) =>
+    ({
+      exec: async (command: string) => {
+        ran.push(command)
+        return { code: command.startsWith('gh auth status') ? statusCode : 0, stdout: command.startsWith('command -v gh') ? 'yes\n' : '', stderr: '' }
+      },
+    }) as unknown as UserSsh
+  const settled = async (flow: GithubLoginFlow) => {
+    for (let i = 0; i < 100 && !['done', 'failed'].includes(flow.status().state); i++) await new Promise((r) => setTimeout(r, 10))
+    return flow.status()
+  }
+
+  it('signs in the computer the project is on, not the server', async () => {
+    const server: string[] = []
+    const mac: string[] = []
+    const logins = new GithubLogins((id) => (id ? { ssh: computer(mac), computer: 'MacBook' } : { ssh: computer(server), computer: null }), approve)
+    await logins.for('m1').start(async () => null)
+    expect(await settled(logins.for('m1'))).toMatchObject({ state: 'done', login: 'sam' })
+    expect(server).toEqual([])
+    expect(mac.find((c) => c.includes('--with-token'))).toContain('--insecure-storage')
+    expect(logins.for(null).status()).toEqual({ state: 'idle' })
+    expect(loginCommand(false)).not.toContain('insecure')
+  })
+
+  it('doesn’t say it’s connected when gh can’t read the sign-in back, or a push still wouldn’t work', async () => {
+    const locked = new GithubLoginFlow(() => ({ ssh: computer([], 1), computer: 'MacBook' }), approve)
+    await locked.start(async () => null)
+    expect(await settled(locked)).toMatchObject({ state: 'failed', error: expect.stringContaining('MacBook') })
+    const refused = new GithubLoginFlow(() => ({ ssh: computer([]), computer: 'MacBook' }), approve)
+    await refused.start(async () => 'No push for you.')
+    expect(await settled(refused)).toEqual({ state: 'failed', error: 'No push for you.' })
   })
 })

@@ -46,7 +46,7 @@ import { Terminal, TerminalError } from './terminal'
 import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
 import { MachineError, Machines } from './machines'
-import { GithubLoginFlow } from './githubLogin'
+import { GithubLogins } from './githubLogin'
 import { ClaudeSignIn } from './claudeSignIn'
 import { TmuxSetup } from './tmuxSetup'
 import { checkWorkspace } from './workspaceCheck'
@@ -154,10 +154,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // the terminal's user, for the workspace's files, git and Claude (userSsh.ts, projects.ts)
   const userSsh = new UserSsh(config)
   const localHost = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host
-  const githubLogin = new GithubLoginFlow(userSsh)
   // other computers projects can be on (machines.ts): logged in to over SSH, with a notes tunnel back here
   const machines: Machines = new Machines({ store, dataDir: config.dataDir, localPort: config.port, localHost, inUse: () => projects.machinesInUse() })
   const projects: Projects = new Projects({ store, sync, keys: agentKeys, ssh: userSsh, machines, mcpUrl: `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${config.port}/mcp` })
+  // Connect GitHub: each computer has its own sign-in (githubLogin.ts)
+  const githubLogins = new GithubLogins((machineId) => ({ ssh: projects.sshOf({ machineId }), computer: projects.machineName({ machineId }) }))
   void projects.markParent().catch((e: Error) => console.warn(`Couldn’t mark the Workspace folder: ${e.message}`))
   machines.start()
   // Claude signed in on the server and each computer, and signing it in from the app (claudeSignIn.ts)
@@ -479,23 +480,25 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const b = await readJson<{ name?: string; email?: string }>(req)
     json(res, 200, { said: await projects.setIdentity(String(b.name ?? '').slice(0, 200), String(b.email ?? '').slice(0, 200), projects.get(id)) })
   })
-  // Connect GitHub in the app: a one-time code to enter at github.com/login/device, then gh is signed in as the terminal's user (githubLogin.ts)
-  route('GET', '/api/github/login', async (req, res) => {
+  // Connect GitHub in the app: a one-time code to enter at github.com/login/device, then gh is signed in on the computer the project is on (githubLogin.ts)
+  route('GET', `/api/projects/${ID}/github-login`, async (req, res, [id]) => {
     unlocked(req)
-    json(res, 200, githubLogin.status())
+    json(res, 200, githubLogins.for(projects.get(id).machineId).status())
   })
-  route('POST', '/api/github/login', async (req, res) => {
+  route('POST', `/api/projects/${ID}/github-login`, async (req, res, [id]) => {
     unlocked(req)
+    const flow = githubLogins.for(projects.get(id).machineId)
     try {
-      json(res, 200, await githubLogin.start())
+      json(res, 200, await flow.start(() => projects.pushBlocked(id)))
     } catch (e) {
       throw new HttpError(502, (e as Error).message)
     }
   })
-  route('DELETE', '/api/github/login', async (req, res) => {
+  route('DELETE', `/api/projects/${ID}/github-login`, async (req, res, [id]) => {
     unlocked(req)
-    githubLogin.cancel()
-    json(res, 200, githubLogin.status())
+    const flow = githubLogins.for(projects.get(id).machineId)
+    flow.cancel()
+    json(res, 200, flow.status())
   })
   route('POST', `/api/projects/${ID}/push`, async (req, res, [id]) => {
     unlocked(req)

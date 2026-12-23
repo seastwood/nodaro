@@ -36,6 +36,7 @@ Closing the workspace only hides it. Your tabs stay as they were, even after the
 - Sign in to Claude once: run `claude` in a terminal tab. Or tap *Sign in* on the warning
   at the top of the Workspace (also under ⋯ › *Claude’s sign-in…*): open claude.ai, approve, paste the code.
 - To clone private GitHub repositories, sign in to GitHub: `gh auth login`.
+- To push and pull, use **Connect GitHub** in a project's Git tab. It signs in the computer that project is on, so a project on your Mac needs it once there too. On another computer the sign-in is kept in the GitHub CLI's own file, readable only by your user, because SSH usually can't open a Mac's Keychain.
 
 ## Make a project
 

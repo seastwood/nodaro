@@ -363,7 +363,7 @@ export function checkErrors(stdout: string): string {
 export function pushProblem(said: string, hasOrigin: boolean): string {
   if (!hasOrigin) return 'the project has no remote (origin) to push to'
   if (/GH007|email privacy/i.test(said)) return 'GitHub refused it: the commit carries your private email (Git tab › push to fix it)'
-  if (/Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|403/i.test(said)) return 'the remote wants you to sign in (Git tab › Connect GitHub)'
+  if (/Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|403/i.test(said)) return 'the project’s computer isn’t signed in to the remote (Git tab › Connect GitHub)'
   if (behindRemote(said) || /CONFLICT|could not apply/i.test(said)) return 'the remote has changes that clash with it: pull and push in the Git tab'
   return said.trim().split('\n').slice(-2).join(' ').slice(0, 200) || 'git failed'
 }

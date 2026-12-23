@@ -52,6 +52,8 @@ export interface GitStatus {
   branches: string[]
   defaultBranch: string | null
   github: 'ok' | 'signed-out' | 'missing' | null
+  /** the other computer the project is on; null: the server */
+  computer: string | null
   /** git knows who commits */
   identity: boolean
 }
