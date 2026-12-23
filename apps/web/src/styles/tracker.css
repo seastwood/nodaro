@@ -475,3 +475,26 @@
   font-size: 12px;
 }
 
+/* an open tracker is dragged by this grip only (useDragFromHandle), so its text boxes can be selected */
+.block-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 30px;
+  margin-left: -4px;
+  color: var(--muted);
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.block-grip:active {
+  cursor: grabbing;
+}
+.tk-card textarea,
+.tk-card input {
+  -webkit-user-select: text;
+  user-select: text;
+}

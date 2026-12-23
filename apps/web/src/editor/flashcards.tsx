@@ -11,6 +11,7 @@ import { addAttachment, attachmentUrl } from '../lib/attachments'
 import { unlockedFolders, useWorkspace } from '../lib/workspace'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
+import { useDragFromHandle } from './nodeCommon'
 import { useMakers } from '../lib/makers'
 import { copyBlock } from './blockClipboard'
 
@@ -72,6 +73,8 @@ type Panel = 'study' | 'cards' | 'import' | 'ai' | null
 
 function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeViewProps) {
   const ctx = useContext(NoteContext)
+  // dragged from anywhere but its text boxes, so card text can be selected
+  const wrapRef = useDragFromHandle<HTMLDivElement>()
   const a = node.attrs as { deckId: string; title: string; cards: string }
   const editable = editor.isEditable
   const cards = useMemo(() => readCards(a.cards), [a.cards])
@@ -89,7 +92,7 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
   }
 
   return (
-    <NodeViewWrapper className="fc-block" data-drag-handle="">
+    <NodeViewWrapper ref={wrapRef} className="fc-block" data-drag-handle="">
       <div className="fc-deck">
         <div className="fc-head">
           <Layers size={16} />

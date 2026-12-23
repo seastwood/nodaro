@@ -7,6 +7,7 @@ import { workspaceDoc, useWorkspace } from '../lib/workspace'
 import { showToast } from '../lib/toast'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
+import { DragGrip, useDragFromHandle } from './nodeCommon'
 import { copyBlock } from './blockClipboard'
 import { Choose } from './trackerChoose'
 import { Menu, Fields, About } from './trackerEdit'
@@ -132,6 +133,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
   const { loaded } = useWorkspace()
   const live = useMemo(() => (a.trackerId ? readLive(a.trackerId) : null), [a.trackerId, ver])
   const today = useToday()
+  const wrapRef = useDragFromHandle<HTMLDivElement>()
 
   // the name in the note follows the tracker's (for search and Markdown)
   useEffect(() => {
@@ -140,7 +142,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
 
   if (!a.trackerId)
     return (
-      <NodeViewWrapper className="tk-block" data-drag-handle="">
+      <NodeViewWrapper ref={wrapRef} className="tk-block" data-drag-handle="">
         <div className="tk-card">
           {editable ? (
             <Choose
@@ -160,7 +162,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
 
   if (!live)
     return (
-      <NodeViewWrapper className="tk-block" data-drag-handle="">
+      <NodeViewWrapper ref={wrapRef} className="tk-block" data-drag-handle="">
         <div className="tk-card tk-gone">
           <TrendingUp size={16} />
           <span className="tk-muted">
@@ -177,7 +179,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
 
   if (live.t.trashedAt)
     return (
-      <NodeViewWrapper className="tk-block" data-drag-handle="">
+      <NodeViewWrapper ref={wrapRef} className="tk-block" data-drag-handle="">
         <div className="tk-card tk-gone">
           <TrendingUp size={16} />
           <span className="tk-muted">Tracker “{live.t.name || 'Untitled'}” was deleted.</span>
@@ -214,7 +216,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
   }
 
   return (
-    <NodeViewWrapper className="tk-block" data-drag-handle="">
+    <NodeViewWrapper ref={wrapRef} className="tk-block" data-drag-handle="">
       <Tracker
         live={live}
         today={today}
@@ -297,8 +299,10 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
   }
 
   return (
-    <div className="tk-card tk-open" ref={cardRef}>
+    // open, it's dragged by its grip only, so its goal and other text can be selected
+    <div className="tk-card tk-open no-drag" ref={cardRef}>
       <div className="tk-head">
+        {noteTools && <DragGrip what="tracker" />}
         <button className="tk-icon" aria-label="Fold" title="Fold" {...calm(() => setOpen(false))}>
           <ChevronDown size={16} />
         </button>

@@ -1,7 +1,7 @@
 // What the attachment nodes share (see nodes.tsx): loading an attachment, tap(), and the Copy buttons.
 import { type Editor } from '@tiptap/core'
 import { useContext, useEffect, useRef, useState } from 'react'
-import { Check, Copy, Scissors } from 'lucide-react'
+import { Check, Copy, GripVertical, Scissors } from 'lucide-react'
 import { copyBlock } from './blockClipboard'
 import { getTranscripts } from '@nodaro/core'
 import * as Y from 'yjs'
@@ -127,4 +127,43 @@ export function tap(action: () => void) {
       action()
     },
   }
+}
+
+// --- Dragging a block ---------------------------------------------------------
+
+/**
+ * Where a draggable block (tracker, flash cards) can be dragged from. ProseMirror makes the
+ * whole block `draggable`, and then a press-and-drag inside one of its text boxes moves the
+ * block instead of selecting the text (on iPhone and iPad a long press lifts the block).
+ * Put the returned ref on the NodeViewWrapper: the block is draggable only when the press
+ * starts on a `[data-drag-handle]` (a grip, or the wrapper itself), and never from a text box
+ * or from inside a `.no-drag` part that has no grip of its own.
+ */
+export function useDragFromHandle<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    // the node's own element, the one ProseMirror set draggable on
+    const outer = ref.current?.parentElement
+    if (!outer) return
+    outer.draggable = false
+    const down = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null
+      outer.draggable = Boolean(t?.closest('[data-drag-handle], .no-drag, input, textarea, select, [contenteditable="true"]')?.hasAttribute('data-drag-handle'))
+    }
+    outer.addEventListener('pointerdown', down, true)
+    return () => {
+      outer.removeEventListener('pointerdown', down, true)
+      outer.draggable = true
+    }
+  }, [])
+  return ref
+}
+
+/** The grip to drag a block by (see useDragFromHandle). */
+export function DragGrip({ what }: { what: string }) {
+  return (
+    <span className="block-grip" data-drag-handle="" title={`Drag to move this ${what}`} aria-hidden>
+      <GripVertical size={16} />
+    </span>
+  )
 }
