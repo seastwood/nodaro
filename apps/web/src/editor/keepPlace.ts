@@ -85,23 +85,30 @@ interface DomObserver {
  * which Chrome sends a frame later. A key pressed in that frame (Enter, typing) went to where the
  * cursor was before, e.g. the very start of the note. Before a key is handled, this reads the
  * cursor from the page if it moved without the editor knowing.
+ *
+ * It listens to the real key press, not `handleKeyDown`: on iPhone and iPad, Safari adds the new
+ * line to the page first, and the editor then calls `handleKeyDown` with an Enter of its own. The
+ * page's cursor is in a line the editor doesn't know yet by then, and reading it would land in the
+ * next text, e.g. below a drawing.
  */
 export const CatchUpSelection = Extension.create({
   name: 'catchUpSelection',
-  // before the other key handlers (Enter's, the lists'…), which act on the editor's cursor
-  priority: 1000,
   addProseMirrorPlugins() {
     return [
       new Plugin({
         key: new PluginKey('catchUpSelection'),
         props: {
-          handleKeyDown(view, event) {
-            if (view.composing || event.keyCode === 229 || !view.hasFocus()) return false
-            const observer = (view as unknown as { domObserver?: DomObserver }).domObserver
-            const sel = view.dom.ownerDocument.getSelection()
-            if (!observer || !sel?.anchorNode || !view.dom.contains(sel.anchorNode)) return false
-            if (!observer.currentSelection.eq(sel)) observer.flush()
-            return false
+          handleDOMEvents: {
+            keydown(view, event) {
+              if (view.composing || event.keyCode === 229 || !view.hasFocus()) return false
+              const { domObserver: observer, input } = view as unknown as { domObserver?: DomObserver; input?: { compositionEndedAt: number } }
+              // Safari sends the key that ended a composition just after it: the editor skips that one too
+              if (input && /Apple Computer/.test(navigator.vendor) && Math.abs(Date.now() - input.compositionEndedAt) < 500) return false
+              const sel = view.dom.ownerDocument.getSelection()
+              if (!observer || !sel?.anchorNode || !view.dom.contains(sel.anchorNode)) return false
+              if (!observer.currentSelection.eq(sel)) observer.flush()
+              return false
+            },
           },
         },
       }),

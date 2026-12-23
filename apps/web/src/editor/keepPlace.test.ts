@@ -1,4 +1,4 @@
-import { Editor } from '@tiptap/core'
+import { Editor, Node } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
 import { Slice } from '@tiptap/pm/model'
@@ -6,7 +6,7 @@ import { Selection } from '@tiptap/pm/state'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import * as Y from 'yjs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KeepPlace, placeAcross } from './keepPlace'
+import { CatchUpSelection, KeepPlace, placeAcross } from './keepPlace'
 
 let editor: Editor | null = null
 afterEach(() => {
@@ -112,5 +112,67 @@ describe('with the real sync', () => {
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(other, Y.encodeStateVector(doc)))
     expect(editor.state.doc.resolve(editor.state.selection.from).parent.textContent).toBe('line 15')
     expect(editor.state.selection.from).toBe(at + 'edited '.length)
+  })
+})
+
+describe('keys and the cursor on the page', () => {
+  const Block = Node.create({ name: 'sketch', group: 'block', atom: true, renderHTML: () => ['div', { 'data-block': '' }] })
+  function onPage() {
+    const element = document.body.appendChild(document.createElement('div'))
+    editor = new Editor({ element, extensions: [StarterKit, Block, CatchUpSelection], content: { type: 'doc', content: [p('above'), { type: 'sketch' }, p('below')] } })
+    editor.view.focus()
+    editor.commands.setTextSelection(posIn('above') + 'above'.length)
+    return editor
+  }
+  const shape = () => editor!.state.doc.content.content.map((n) => (n.type.name === 'sketch' ? '[block]' : n.textContent))
+  /** let the editor hear of changes made straight to the page */
+  const settle = () => new Promise((r) => setTimeout(r, 50))
+
+  it('Enter above a block stays above it when the browser adds the line first (Safari on iPhone and iPad)', async () => {
+    const e = onPage()
+    const line = document.createElement('p')
+    line.appendChild(document.createElement('br'))
+    e.view.dom.querySelector('p')!.after(line)
+    document.getSelection()!.collapse(line, 0)
+    await settle()
+    e.view.dispatch(e.state.tr.insertText('new'))
+    expect(shape().slice(0, 4)).toEqual(['above', 'new', '[block]', 'below'])
+  })
+
+  it('Enter in the middle of a line splits it there when the browser does so first', async () => {
+    const e = onPage()
+    e.commands.setTextSelection(posIn('above') + 2)
+    const first = e.view.dom.querySelector('p')!
+    const line = document.createElement('p')
+    line.append((first.firstChild as Text).splitText(2))
+    first.after(line)
+    document.getSelection()!.collapse(line.firstChild, 0)
+    await settle()
+    e.view.dispatch(e.state.tr.insertText('new '))
+    expect(shape().slice(0, 4)).toEqual(['ab', 'new ove', '[block]', 'below'])
+  })
+
+  it('Enter at the end of a list above a block adds an item when the browser does so first', async () => {
+    const e = onPage()
+    e.commands.toggleBulletList()
+    const item = document.createElement('li')
+    const line = item.appendChild(document.createElement('p'))
+    line.appendChild(document.createElement('br'))
+    e.view.dom.querySelector('li')!.after(item)
+    document.getSelection()!.collapse(line, 0)
+    await settle()
+    e.view.dispatch(e.state.tr.insertText('new'))
+    expect(e.state.doc.firstChild!.childCount).toBe(2)
+    expect(e.state.doc.firstChild!.lastChild!.textContent).toBe('new')
+    expect(shape().slice(1, 3)).toEqual(['[block]', 'below'])
+  })
+
+  it('a key right after a click acts where you clicked', () => {
+    const e = onPage()
+    const below = [...e.view.dom.querySelectorAll('p')].find((el) => el.textContent === 'below')!
+    document.getSelection()!.collapse(below.firstChild, 'below'.length)
+    e.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))
+    e.view.dispatch(e.state.tr.insertText('new'))
+    expect(shape().slice(0, 4)).toEqual(['above', '[block]', 'below', 'new'])
   })
 })
