@@ -61,3 +61,35 @@ export function figurePdf(): Buffer {
     ],
   ])
 }
+
+/** A page of text placed exactly: [x, y, size, text, font] – font "b" bold, "i" italic, else regular. */
+export function placedPdf(pages: [number, number, number, string, ('b' | 'i')?][][]): Buffer {
+  const objs: string[] = []
+  const add = (o: string) => (objs.push(o), objs.length)
+  const catalog = add('')
+  const pagesObj = add('')
+  const fonts = ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'].map((f) => add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} >>`))
+  const kids: number[] = []
+  for (const items of pages) {
+    const ops = items
+      .map(([x, y, size, text, f]) => {
+        const t = text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+        return `BT /${f === 'b' ? 'F2' : f === 'i' ? 'F3' : 'F1'} ${size} Tf ${x} ${y} Td (${t}) Tj ET`
+      })
+      .join('\n')
+    const content = add(`<< /Length ${Buffer.byteLength(ops)} >>\nstream\n${ops}\nendstream`)
+    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >> >> /Contents ${content} 0 R >>`))
+  }
+  objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`
+  objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`
+  let out = '%PDF-1.4\n'
+  const offsets: number[] = []
+  objs.forEach((o, i) => {
+    offsets.push(Buffer.byteLength(out))
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`
+  })
+  const xref = Buffer.byteLength(out)
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`
+  out += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(out, 'latin1')
+}
