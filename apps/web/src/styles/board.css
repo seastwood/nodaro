@@ -1,0 +1,236 @@
+/* the board (components/Board.tsx): to-dos as cards in four columns, over the whole app */
+.board {
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.board-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px var(--space-3) 10px var(--space-4);
+}
+.board-head svg {
+  flex: none;
+}
+.board-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-up {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-hint {
+  margin: 0;
+  padding: 4px var(--space-4) 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.board-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(230px, 1fr));
+  gap: var(--space-3);
+  padding: 0 var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+.board-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 0 8px 8px;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.board-column.over {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.board-column h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -8px;
+  padding: 11px 12px 8px;
+  font-size: 14px;
+  background: var(--panel);
+}
+/* (else it covers the outline) */
+.board-column.over h3 {
+  background: none;
+}
+.board-count {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.board-column ul {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bcard {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 4px 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  cursor: pointer;
+}
+.bcard.ai {
+  padding-right: 11px;
+}
+.bcard.lifted {
+  opacity: 0.4;
+}
+.bcard.ghost {
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+  cursor: grabbing;
+}
+.bcard-main {
+  flex: 1;
+  min-width: 0;
+}
+.bcard-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: inherit;
+}
+[data-column='done'] .bcard-text {
+  color: var(--muted);
+}
+.bcard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 9px;
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.bcard-meta .overdue {
+  color: var(--danger);
+}
+.bcard-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+[data-column='waiting'] .bcard-ai {
+  color: var(--attention);
+}
+.bcard-where {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bcard-menu .icon {
+  margin: -4px 0;
+  padding: 3px;
+  color: var(--muted);
+}
+.bcard-grip {
+  flex: none;
+  display: none;
+  padding: 4px 5px;
+  color: var(--muted);
+  /* a finger here drags the card instead of scrolling */
+  touch-action: none;
+}
+@media (any-pointer: coarse) {
+  .bcard-grip {
+    display: block;
+  }
+  .bcard-menu .icon {
+    padding: 5px;
+  }
+}
+.board-more {
+  margin: 8px 2px 0;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--fill-soft);
+  color: var(--text);
+  font-size: 13px;
+}
+.board-columns.dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  scroll-snap-type: none;
+}
+/* a phone: one column and the edge of the next */
+@media (max-width: 700px) {
+  .board-columns {
+    grid-template-columns: repeat(4, 84vw);
+    scroll-snap-type: x mandatory;
+    scroll-padding-left: var(--space-4);
+  }
+  .board-columns.dragging {
+    scroll-snap-type: none;
+  }
+  .board-column {
+    scroll-snap-align: start;
+  }
+}
+/* its button beside To do / Done / AI in Tasks */
+.tasks-mode {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tasks-mode .segmented {
+  flex: 1;
+  min-width: 0;
+}

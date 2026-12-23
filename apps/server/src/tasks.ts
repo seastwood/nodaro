@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, completeDue, extractTasks, getContent, listFolders, folderPaths, effectiveFolderId, noteDocName, setTaskDone, type Repeat, type TaskItem } from '@nodaro/core'
+import { WORKSPACE_DOC, boardCards, completeDue, extractTasks, getContent, listFolders, folderPaths, effectiveFolderId, noteDocName, setBoardColumn, setTaskDone, type BoardCard, type BoardColumn, type Repeat, type TaskItem } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 
@@ -21,6 +21,15 @@ export interface NoteTask extends TaskItem {
   folder: string[]
   noteUpdatedAt: number
 }
+
+export interface NoteCard extends BoardCard {
+  noteId: string
+  title: string
+  folder: string[]
+}
+
+/** The most finished cards sent for a board, the last edited notes' first: a long-lived folder has thousands. */
+const DONE_CARDS = 200
 
 export class Tasks {
   private cache = new Map<string, { at: number; tasks: TaskItem[] }>()
@@ -76,6 +85,43 @@ export class Tasks {
     })
     this.cache.delete(noteId)
     return ok
+  }
+
+  /** A board's cards (core/board.ts), the last edited note first; `done` counts the finished ones, also those not sent. */
+  board(allowed: (noteId: string) => boolean): { cards: NoteCard[]; done: number } {
+    const ws = this.sync.getDoc(WORKSPACE_DOC)
+    const paths = folderPaths(ws ? listFolders(ws) : [])
+    const live = new Set(paths.keys())
+    const cards: NoteCard[] = []
+    let done = 0
+    const notes = [...this.sync.noteMeta().values()].filter((m) => !m.trashedAt && !m.template && allowed(m.id)).sort((a, b) => b.updatedAt - a.updatedAt)
+    // (the notes with to-dos, from the list kept per note: only those are read again)
+    const withTasks = new Set(this.list(allowed).map((t) => t.noteId))
+    for (const m of notes) {
+      if (!withTasks.has(m.id)) continue
+      const doc = this.sync.getDoc(noteDocName(m.id))
+      if (!doc) continue
+      const f = effectiveFolderId(m, live)
+      const folder = f ? (paths.get(f) ?? []) : []
+      for (const c of boardCards(doc)) {
+        if (c.column === 'done' && ++done > DONE_CARDS) continue
+        cards.push({ ...c, noteId: m.id, title: m.title, folder })
+      }
+    }
+    return { cards, done }
+  }
+
+  /** Move a card of yours. A repeating one that's done moves to its next date, back in To do. */
+  async moveCard(noteId: string, i: number, text: string, column: BoardColumn): Promise<'ok' | 'changed' | 'ai'> {
+    let r: 'ok' | 'changed' | 'ai' = 'changed'
+    await this.sync.change(noteDocName(noteId), (doc) => {
+      const t = extractTasks(doc).find((x) => x.i === i)
+      const repeats = column === 'done' && t && !t.done && t.repeat && t.due ? dueIdAt(doc, i) : null
+      r = setBoardColumn(doc, i, text, repeats ? 'todo' : column)
+      if (r === 'ok' && repeats) completeDue(doc, repeats)
+    })
+    this.cache.delete(noteId)
+    return r
   }
 
   // ---------------------------------------------------------------------------

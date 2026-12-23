@@ -69,6 +69,7 @@ import { lockFolder, useFolderAccess } from '../lib/folderLock'
 import { setSearchFolders, toggleSearchFolder, useSearchScope } from '../lib/searchScope'
 import { useSavedSearches } from '../lib/searchHistory'
 import { INSECURE, PasswordDialog, type PasswordMode } from './PasswordDialog'
+import { openBoard } from '../lib/board'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
 import { checkForUpdates } from '../lib/webImport'
@@ -513,6 +514,11 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 {chatOn && (
                   <button onClick={() => (setMenuFor(null), openAskChat({ folderId: f.id, title: f.name }))} title="A question answered from this folder’s notes (and its subfolders’) – even if it’s left out of search">
                     Ask this folder…
+                  </button>
+                )}
+                {isSyncConfigured() && (
+                  <button onClick={() => (setMenuFor(null), openBoard({ folderId: f.id }))} title="The to-dos in this folder’s notes (and its subfolders’) as cards: To do, Doing, Waiting, Done">
+                    Board…
                   </button>
                 )}
                 {isSyncConfigured() && !owner && (

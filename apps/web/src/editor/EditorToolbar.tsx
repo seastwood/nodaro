@@ -3,7 +3,8 @@ import { addToShoppingList, ingredientsOf, isRecipeNote, scaleRecipe, servingsOf
 import { useFeature } from '../lib/features'
 import { showActionToast, showToast } from '../lib/toast'
 import { copyNoteLink } from '../lib/copyNoteLink'
-import { apiUrl, authHeaders } from '../lib/settings'
+import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
+import { openBoard } from '../lib/board'
 import { canIndentAt } from './indent'
 import { jumpFrom, jumpTo } from './noteJump'
 import { Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
@@ -14,7 +15,7 @@ import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Archive, Layers, TrendingUp } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Archive, Layers, TrendingUp, SquareKanban } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -610,6 +611,11 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                 }}
               >
                 <Search size={16} /> Find in note <span className="menu-shortcut">⌘F</span>
+              </button>
+            )}
+            {isSyncConfigured() && (
+              <button onClick={() => (setMenu(null), openBoard({ noteId }))} title="This note’s to-dos as cards: To do, Doing, Waiting, Done">
+                <SquareKanban size={16} /> Board…
               </button>
             )}
             <button onClick={() => updateNote(workspaceDoc, noteId, { pinned: !pinned })}>

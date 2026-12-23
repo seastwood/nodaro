@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
+import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, isBoardColumn, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -1854,6 +1854,22 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const ok = await tasks.setDone(b.noteId, b.i, b.text, b.done !== false)
     if (!ok) throw new HttpError(409, 'That to-do has changed – refresh and try again.')
     json(res, 200, { ok })
+  })
+
+  // a board: the to-dos of one note (?note=), of folders (?folders=) or of every note, as cards in columns
+  route('GET', '/api/board', (_req, res, _p, url) => {
+    const note = url.searchParams.get('note')
+    if (note !== null && !/^[a-z0-9]{8,64}$/.test(note)) throw new HttpError(400, 'No such note.')
+    json(res, 200, tasks.board(noteFilter(sync, { ...scopeFromQuery(url.searchParams), ...(note ? { notes: [note] } : {}) })))
+  })
+  route('POST', '/api/board/move', async (req, res) => {
+    const b = await readJson<{ noteId?: string; i?: number; text?: string; column?: string }>(req)
+    if (!b.noteId || !/^[a-z0-9]{8,64}$/.test(b.noteId) || typeof b.i !== 'number' || typeof b.text !== 'string' || !isBoardColumn(b.column)) throw new HttpError(400, 'noteId, i, text and column are needed')
+    if (!sync.noteMeta().has(b.noteId)) throw new HttpError(404, 'No such note.')
+    const r = await tasks.moveCard(b.noteId, b.i, b.text, b.column)
+    if (r === 'ai') throw new HttpError(409, 'That to-do is with AI: its column follows how the AI is getting on.')
+    if (r === 'changed') throw new HttpError(409, 'That to-do has changed – refresh and try again.')
+    json(res, 200, { ok: true })
   })
 
   // weekly digest: when (day, hour, time zone), on or off, or one now

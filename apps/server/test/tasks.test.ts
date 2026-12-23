@@ -81,6 +81,34 @@ describe('tasks', () => {
   })
 })
 
+describe('board', () => {
+  const board = async (q = '') => (await api('GET', `/api/board${q}`)).body as { cards: { noteId: string; i: number; text: string; column: string; due?: string }[]; done: number }
+  const card = async (text: string) => (await board()).cards.find((c) => c.text === text)!
+
+  it('shows a note’s to-dos in columns and moves them', async () => {
+    const gate = await card('Fix the gate')
+    expect(gate.column).toBe('todo')
+    const move = (c: { noteId: string; i: number; text: string }, column: string) => api('POST', '/api/board/move', { noteId: c.noteId, i: c.i, text: c.text, column })
+    expect((await move(gate, 'doing')).status).toBe(200)
+    expect((await card('Fix the gate')).column).toBe('doing')
+    expect((await move(gate, 'nowhere')).status).toBe(400)
+    expect((await move({ ...gate, text: 'Fix the fence' }, 'done')).status).toBe(409)
+    expect((await board(`?note=${gate.noteId}`)).cards.length).toBeGreaterThan(0)
+    expect((await board('?note=othernote0000001')).cards).toEqual([])
+    expect((await board('?folders=nofolder00000001')).cards).toEqual([])
+    // back as it was
+    expect((await move(gate, 'todo')).status).toBe(200)
+  })
+
+  it('sends a repeating one that is done to its next date, back in To do', async () => {
+    const before = await card('Water plants')
+    await api('POST', '/api/board/move', { noteId: before.noteId, i: before.i, text: before.text, column: 'done' })
+    const after = await card('Water plants')
+    expect(after.column).toBe('todo')
+    expect(after.due! > before.due!).toBe(true)
+  })
+})
+
 describe('calendar feed', () => {
   it('is a secret address with the dated to-dos as all-day events', async () => {
     const { url } = (await api('GET', '/api/calendar')).body as { url: string }

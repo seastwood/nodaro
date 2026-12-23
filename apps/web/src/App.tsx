@@ -55,6 +55,7 @@ import { newNoteFromTemplate } from './lib/templates'
 import { openToday } from './lib/daily'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
+import { board, openBoard } from './lib/board'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
@@ -98,6 +99,7 @@ const SettingsDialog = lazy(() => import('./components/SettingsDialog').then((m)
 const Workspace = lazy(() => import('./components/workspace/Workspace').then((m) => ({ default: m.Workspace })))
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
+const Board = lazy(() => import('./components/Board').then((m) => ({ default: m.Board })))
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
 const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.Tour })))
@@ -559,6 +561,7 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  const boardOf = useStore(board, (s) => s.target)
   // the chat beside the note: if that leaves the note too narrow, the folders (then the notes list)
   // step aside – and come back when the chat closes
   const chatOpen = useStore(askChat, (s) => Boolean(s.target || s.browsing))
@@ -752,6 +755,16 @@ export function App() {
       { id: 'unfiled', label: 'Not in a folder', section: G, run: () => a().showView({ kind: 'unfiled' }) },
       { id: 'jobs', label: 'Jobs (AI and processing)', section: G, keywords: 'queue ai running tasks progress', run: () => a().showView({ kind: 'jobs' }) },
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
+      {
+        id: 'board',
+        label: 'Board: to-dos in columns',
+        section: G,
+        keywords: 'kanban project management cards doing waiting plan',
+        run: () => {
+          const n = a().nav
+          openBoard(n.view.kind === 'folder' ? { folderId: n.view.folderId } : { all: true })
+        },
+      },
       {
         id: 'ai-queue',
         label: 'AI queue',
@@ -1046,6 +1059,7 @@ export function App() {
           </Suspense>
         )}
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} onClose={() => setSettingsOpen(false)} />}
+        {boardOf && synced && <Board target={boardOf} onOpenNote={openNote} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>
       {/* the way back from a link: centred on the whole screen, where "Back to chat" sits (above it when both show) */}

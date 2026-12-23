@@ -1,4 +1,5 @@
 import { TaskItem } from '@tiptap/extension-task-item'
+import { BOARD_ATTR } from '@nodaro/core'
 import { itemFoldPlugin } from './itemFold'
 import { ATTR_NAMES } from './aiShared'
 import { pillPlugin } from './aiPills'
@@ -22,6 +23,8 @@ export const AiTaskItem = TaskItem.extend({
     for (const a of ATTR_NAMES) extra[a] = { default: null, rendered: false, keepOnSplit: false }
     // a long item folded to its first lines (itemFold.ts)
     extra.folded = { default: null, rendered: false, keepOnSplit: false }
+    // its column on the board, when that's Doing or Waiting (core/board.ts)
+    extra[BOARD_ATTR] = { default: null, rendered: false, keepOnSplit: false }
     return { ...this.parent?.(), ...extra }
   },
   addProseMirrorPlugins() {
