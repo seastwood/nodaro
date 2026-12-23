@@ -263,7 +263,7 @@ interface Ctx {
   /** where Claude on this machine reaches the server's MCP */
   mcpUrl: string
   /** other computers projects can be on (machines.ts) */
-  machines?: { sshFor(id: string): UserSsh; mcpUrl(id: string): string; get(id: string): { name: string } }
+  machines?: { sshFor(id: string): UserSsh; mcpUrl(id: string): string; get(id: string): { name: string; os?: 'windows' } }
 }
 
 /** Where an automation's screen goes on a computer without tmux, for its terminal tab to follow (a shell word: $HOME is expanded there). */
@@ -277,7 +277,7 @@ export function followRun(session: string): string {
   const log = runLog(session)
   return [
     `if [ -f ${log} ]; then`,
-    `  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo '(This shows the run’s output as it comes.)'; echo;; *)`,
+    `  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo '(This shows the run’s output as it comes. For a full live terminal, tap Install tmux in the Workspace.)'; echo;; *)`,
     `  echo '(tmux isn’t installed here, so this shows the run’s output. For a full live terminal, tap Install tmux in the Workspace (or run brew install tmux on a Mac, sudo apt install tmux on Linux).)'; echo;; esac`,
     `  if [ -f ${log}.done ]; then cat ${log}; echo; echo '— Finished (it ran by itself).'`,
     `  else tail -n +1 -f ${log} & t=$!; trap 'kill $t 2>/dev/null' INT; while [ ! -f ${log}.done ] && kill -0 $t 2>/dev/null; do sleep 1; done; sleep 1; kill $t 2>/dev/null; trap - INT; echo; echo '— Finished (it ran by itself).'; fi`,
@@ -286,15 +286,21 @@ export function followRun(session: string): string {
 }
 
 /**
+ * Set as a tab opens. psmux (tmux on Windows, tmuxSetup.ts) takes text that comes all at once for a paste, and then
+ * its Enter doesn't run it (`claude⏎`, as the app types it): off. A real paste still arrives marked as one.
+ */
+const tabOptions = (windows: boolean) => `\\; set-option -q mouse on${windows ? ' \\; set-option -q paste-detection off' : ''}`
+
+/**
  * An automation's tab where there's tmux: attached to its run's session, never to a new empty one (which looked like
  * the run, dead). Not made yet (wait: the run is just starting): waits for it a little. Gone: what the run showed,
  * and the tab ends.
  */
-export function attachRun(session: string, wait: boolean): string {
+export function attachRun(session: string, wait: boolean, windows = false): string {
   const exact = sh(`=${session}`)
   return [
     `n=0; while ! tmux has-session -t ${exact} 2>/dev/null; do [ "$n" -lt ${wait ? 60 : 0} ] || break; [ "$n" = 0 ] && echo 'Waiting for the run’s terminal…'; n=$((n+1)); sleep 1; done`,
-    `tmux has-session -t ${exact} 2>/dev/null && exec tmux attach-session -t ${exact} \\; set-option -q mouse on`,
+    `tmux has-session -t ${exact} 2>/dev/null && exec tmux attach-session -t ${exact} ${tabOptions(windows)}`,
     `old=$(cat ${runLog(session)}.run 2>/dev/null)`,
     `if [ -n "$old" ] && [ -f "$old/out" ]; then cat "$old/out"; echo; fi`,
     `echo '— This run has ended and its terminal is closed. Past runs are under Auto.'`,
@@ -1125,7 +1131,9 @@ export class Projects {
     const p = this.get(id)
     const l = slug(String(label ?? '')) || '1'
     const name = this.prefix(p) + l
-    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then ${l.startsWith('auto-') ? attachRun(name, running) : `exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)} \\; set-option -q mouse on`}; else ${followRun(name)}exec "\${SHELL:-bash}" -l; fi`)}`
+    const windows = Boolean(p.machineId && this.ctx.machines?.get(p.machineId).os === 'windows')
+    // (on Windows it's told to open Git Bash: psmux's own choice may be PowerShell)
+    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then ${l.startsWith('auto-') ? attachRun(name, running, windows) : `exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)}${windows ? " 'bash -l'" : ''} ${tabOptions(windows)}`}; else ${followRun(name)}exec "\${SHELL:-bash}" -l; fi`)}`
     return { command, name, machineId: p.machineId ?? null }
   }
 

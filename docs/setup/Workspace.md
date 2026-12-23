@@ -125,5 +125,5 @@ One pane at a time: Files, Git, Notes and Tabs along the bottom. Terminal tabs h
 
 - **"The terminal isn't set up on the server"**: follow [[Terminal in the app]].
 - **"Locked"**: the unlock ran out or was locked. Enter the password again.
-- **Terminals don't keep running**: install tmux (above).
+- **Terminals don't keep running**: install tmux (above). On a Windows PC, tap *Install tmux* in ⋯ › *Computers* › *Check*: it installs [psmux](https://github.com/psmux/psmux), a tmux for Windows, for that user only.
 - **Claude doesn't see the notes**: open the project's menu (**⋯**) and choose **Connect Claude to its notes again**. Then start a new Claude session; `/mcp` in Claude should list nodaro.

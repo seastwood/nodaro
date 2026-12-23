@@ -1,5 +1,9 @@
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { readTmux, TmuxSetup } from '../src/tmuxSetup'
+import { PSMUX_INSTALL, readTmux, TmuxSetup } from '../src/tmuxSetup'
 
 const r = (stdout: string, code = 0) => ({ stdout, stderr: '', code })
 
@@ -20,6 +24,30 @@ describe('readTmux', () => {
     expect(readTmux(r('Linux\nhas-apt-get\n'))).toMatchObject({ os: 'linux', canInstall: false, command: 'sudo apt-get install -y tmux' })
     expect(readTmux(r('Linux\nhas-apt-get\nNOPASS\n'))).toMatchObject({ canInstall: true })
     expect(readTmux(r('Linux\n')).error).toBeTruthy()
+  })
+})
+
+describe('a Windows PC', () => {
+  it('gets psmux, which needs nobody’s password', () => {
+    const t = readTmux(r('MINGW64_NT-10.0-26300\n'))
+    expect(t).toMatchObject({ installed: false, os: 'windows', canInstall: true, error: null })
+    expect(t.command).toContain('sha256sum -c')
+    expect(spawnSync('bash', ['-n', '-c', t.command!]).status).toBe(0)
+    expect(readTmux(r('HAVE-TMUX\nMINGW64_NT-10.0-26300\n'))).toMatchObject({ installed: true, os: 'windows' })
+  })
+  it('a download that isn’t the known one installs nothing', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-psmux-'))
+    try {
+      const bin = path.join(home, 'fake')
+      fs.mkdirSync(bin)
+      fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done; echo other > "$2"\n', { mode: 0o755 })
+      const x = spawnSync('bash', ['-c', PSMUX_INSTALL], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+      expect(x.status).toBe(1)
+      expect(x.stdout).toContain('nothing was installed')
+      expect(fs.existsSync(path.join(home, '.local'))).toBe(false)
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
   })
 })
 

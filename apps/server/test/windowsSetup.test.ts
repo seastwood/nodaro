@@ -174,7 +174,7 @@ describe("Windows computers (windowsSetup.ts)", () => {
     expect(r.status).toBe(7);
   });
 
-  it("tmux: Git Bash has none, and says what still works", () => {
+  it("tmux: none in Git Bash, so the server can install psmux", () => {
     const t = readTmux({
       code: 0,
       stdout: "MINGW64_NT-10.0-22631\n",
@@ -183,9 +183,8 @@ describe("Windows computers (windowsSetup.ts)", () => {
     expect(t).toMatchObject({
       installed: false,
       os: "windows",
-      canInstall: false,
-      command: null,
+      canInstall: true,
     });
-    expect(t.error).toMatch(/Terminal tabs still work/);
+    expect(t.command).toContain("psmux");
   });
 });

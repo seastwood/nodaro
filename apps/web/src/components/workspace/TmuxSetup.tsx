@@ -11,7 +11,8 @@ import { WsSheet, WsWarning } from './WsWarning'
  * watch a run live and terminal tabs stop when the app closes. This says so and
  * fixes it in place: Install tmux (the server does it, via Homebrew), or, when
  * it needs your password there, a terminal tab on that computer with the
- * command typed in, then Check again.
+ * command typed in, then Check again. On a Windows PC it's psmux, a tmux for
+ * Windows, which the server installs by itself.
  */
 
 interface TmuxHere {
@@ -115,9 +116,6 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
     )
   if (!here || here.installed || later) return null
 
-  // Windows has none to install: nothing to warn about, just a word on it in Computers
-  if (here.os === 'windows') return banner ? null : <p className="hint">{here.error}</p>
-
   const mac = here.os === 'mac'
   const noBrew = mac && !here.canInstall
   const body = (
@@ -132,6 +130,9 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
             </button>
           )}
         </p>
+        {here.os === 'windows' && (
+          <p className="hint">On Windows this installs psmux, a free program that does what tmux does. It’s one file in this user’s own folder (.local\bin), and needs no administrator.</p>
+        )}
         {!here.canInstall && here.command && (
           <>
             <p className="hint">

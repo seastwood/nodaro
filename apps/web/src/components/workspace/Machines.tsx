@@ -19,7 +19,7 @@ import { TmuxSetup } from './TmuxSetup'
  * A Windows PC (server: windowsSetup.ts) gets one PowerShell block instead of
  * step 2: it turns on OpenSSH Server, installs Git for Windows, makes Git Bash
  * the SSH shell and puts the key where Windows looks (an administrator's in
- * C:\ProgramData\ssh). More users on one computer: "Add another user" (the
+ * C:\ProgramData\ssh). Its tmux is psmux (server: tmuxSetup.ts). More users on one computer: "Add another user" (the
  * host key confirmed for one carries over to the others).
  */
 
@@ -293,7 +293,6 @@ function MachineRow({ m, pub, onChanged, onAnotherUser }: { m: MachineInfo; pub:
         <p className="hint">
           {check.system} · home {check.home} ·{' '}
           {Object.entries(check.tools)
-            .filter(([t]) => !(check.windows && t === 'tmux'))
             .map(([t, ok]) => `${t} ${ok ? '✓' : '✗ missing'}`)
             .join(' · ')}
         </p>

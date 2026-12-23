@@ -125,13 +125,16 @@ describe('the Workspace’s warnings about where a project runs', () => {
     }
   })
 
-  it('Windows has no tmux to install, so nothing warns about it', async () => {
+  it('a Windows PC is offered tmux too (psmux)', async () => {
     claude = { [mac]: here() }
     const usual = wapi.getMockImplementation()!
     wapi.mockImplementation(async (m: string, url: string) =>
-      url.includes('/tmux/') ? { tmux: { installed: false, os: 'windows', canInstall: false, command: null, error: 'none' } } : usual(m, url),
+      url.includes('/tmux/') ? { tmux: { installed: false, os: 'windows', canInstall: true, command: 'install psmux', error: null } } : usual(m, url),
     )
     await draw(mac, [machine(mac, here())])
-    expect(lines()).toEqual([])
+    expect(lines()).toEqual([`tmux isn’t installed on ${mac}: runs can’t be watched live`])
+    await act(async () => button('Install…').click())
+    expect(host.textContent).toContain('psmux')
+    expect(button('Install tmux')).toBeTruthy()
   })
 })

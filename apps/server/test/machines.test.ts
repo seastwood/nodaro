@@ -175,6 +175,11 @@ describe('machines: projects on another computer', () => {
     const tab = projects.terminalCommand('p1', 'main')
     expect(tab.machineId).toBe(m.id)
     expect(tab.command).toContain('/opt/homebrew/bin')
+    expect(tab.command).not.toContain('paste-detection')
+    // a Windows PC (psmux): Git Bash asked for by name, and text the app types isn't taken for a paste
+    const pc = new Projects({ store, ssh: server, machines: { get: () => ({ name: 'PC', os: 'windows' }) }, mcpUrl: '' } as never)
+    for (const l of ['main', 'auto-x']) expect(pc.terminalCommand('p1', l).command).toContain('set-option -q paste-detection off')
+    expect(pc.terminalCommand('p1', 'main').command).toContain('bash -l')
     fs.rmSync(code, { recursive: true, force: true })
   })
 

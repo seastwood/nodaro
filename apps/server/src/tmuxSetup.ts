@@ -15,6 +15,12 @@ import type { ExecResult } from './userSsh'
  * there with the command typed in, for you to enter your password:
  * `sudo apt-get install -y tmux`, or Homebrew's own installer on a Mac that has
  * no Homebrew yet (then `brew install tmux`).
+ *
+ * tmux itself doesn't run in Git Bash on Windows. psmux does the same there: a
+ * native Windows program that takes tmux's commands and calls itself tmux.exe.
+ * Its sessions outlive the SSH connection that started them. One file in
+ * ~/.local/bin (on Nodaro's PATH there), so it needs no administrator and no
+ * winget (which a login over SSH often doesn't have).
  */
 
 export interface TmuxHere {
@@ -47,6 +53,16 @@ const PACKAGE: Record<string, string> = {
   pacman: 'pacman -S --noconfirm tmux',
   zypper: 'zypper --non-interactive install tmux',
 }
+/** psmux, as released on GitHub: this version and nothing else (its zip's checksum is compared). x64 also runs on ARM PCs. */
+const PSMUX = { version: '3.4.0', sha256: 'a66b6be7c13c6fa0dc3660a267b9e34eaa91a4eb7f07fbd55a0468018bd0f721' }
+/** In a subshell: also typed into a terminal tab, which a failure mustn't close. */
+export const PSMUX_INSTALL = [
+  '( set -e; t=$(mktemp -d); trap \'rm -rf "$t"\' EXIT',
+  `curl -fsSL --retry 2 -o "$t/psmux.zip" https://github.com/psmux/psmux/releases/download/v${PSMUX.version}/psmux-v${PSMUX.version}-windows-x64.zip`,
+  `echo "${PSMUX.sha256}  $t/psmux.zip" | sha256sum -c - >/dev/null || { echo 'The download of psmux is not what it should be: nothing was installed.'; exit 1; }`,
+  'unzip -oq "$t/psmux.zip" tmux.exe LICENSE -d "$t"',
+  'mkdir -p "$HOME/.local/bin"; mv -f "$t/tmux.exe" "$HOME/.local/bin/tmux.exe"; mv -f "$t/LICENSE" "$HOME/.local/bin/psmux-LICENSE.txt" )',
+].join('; ')
 const STALE_MS = 10 * 60_000
 
 /** What LOOK said → what's there and how to install it. */
@@ -54,11 +70,10 @@ export function readTmux(r: ExecResult): TmuxHere {
   const out = r.stdout
   const at = Date.now()
   const has = (t: string) => out.includes(`has-${t}`)
-  const os = /Darwin/.test(out) ? 'mac' : /Linux/.test(out) ? 'linux' : (out.split('\n').find((l) => l && !l.startsWith('has-') && l !== 'HAVE-TMUX' && l !== 'NOPASS') ?? '').toLowerCase()
+  const windows = /MINGW|MSYS|CYGWIN/i.test(out)
+  const os = windows ? 'windows' : /Darwin/.test(out) ? 'mac' : /Linux/.test(out) ? 'linux' : (out.split('\n').find((l) => l && !l.startsWith('has-') && l !== 'HAVE-TMUX' && l !== 'NOPASS') ?? '').toLowerCase()
   if (out.includes('HAVE-TMUX')) return { installed: true, os, canInstall: false, command: null, error: null, at }
-  // Git Bash has no tmux: tabs and Watch work without it (a run's output, then a shell)
-  if (/MINGW|MSYS|CYGWIN/i.test(out))
-    return { installed: false, os: 'windows', canInstall: false, command: null, error: 'Windows has no tmux, and doesn’t need it: Terminal tabs still work (they end when you close the app), and Watch shows a run’s output.', at }
+  if (windows) return { installed: false, os, canInstall: true, command: PSMUX_INSTALL, error: null, at }
   if (has('brew')) return { installed: false, os, canInstall: true, command: 'brew install tmux', error: null, at }
   if (os === 'mac') return { installed: false, os, canInstall: false, command: `${BREW_INSTALL} && ${AFTER_BREW}`, error: null, at }
   const pm = Object.keys(PACKAGE).find(has)
@@ -108,7 +123,7 @@ export class TmuxSetup {
     const t = await this.check(where, true)
     if (t.installed) return t
     if (!t.canInstall || !t.command) throw new Error(t.command ? `This needs your password there: run ${t.command}` : (t.error ?? 'Can’t install tmux there.'))
-    const cmd = t.command.startsWith('sudo ') ? t.command.replace(/^sudo /, 'sudo -n ') : `HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 ${t.command}`
+    const cmd = t.os === 'windows' ? t.command : t.command.startsWith('sudo ') ? t.command.replace(/^sudo /, 'sudo -n ') : `HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 ${t.command}`
     const r = await this.sshFor(where).exec(`${cmd} 2>&1`, { timeoutMs: 10 * 60_000 })
     const after = await this.check(where, true)
     if (!after.installed) {
