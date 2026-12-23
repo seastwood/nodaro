@@ -244,3 +244,46 @@ describe('the AI’s question, with its links', () => {
     expect(q[2]).toBe(' first.')
   })
 })
+
+describe('the header of an AI card', () => {
+  const head = (n = 0) => dom().querySelectorAll<HTMLElement>('.ai-head')[n]
+  const READY = { aiId: 'aih1', aiStatus: 'ready', aiPri: 'high' }
+
+  it('comes before the item’s text, with its status in a word and its priority', () => {
+    make([{ type: 'taskList', content: [aiItem('Fix it', READY), aiItem('Old', DONE)] }])
+    expect(head().nextElementSibling?.textContent).toBe('Fix it')
+    expect(head().querySelector('.ai-status')?.textContent).toBe('Ready')
+    expect(head().querySelector('.pri-mark.high')).not.toBeNull()
+    // finished: no priority any more
+    expect(head(1).querySelector('.ai-status')?.textContent).toBe('Done')
+    expect(head(1).querySelector('.pri-mark')).toBeNull()
+  })
+
+  it('shows its number in the queue when it’s known, without drawing the header again', async () => {
+    const { aiQueueStore } = await import('../lib/aiQueue')
+    make([{ type: 'taskList', content: [aiItem('Fix it', READY)] }])
+    const before = head()
+    const place = before.querySelector<HTMLElement>('.ai-place')!
+    expect(place.hidden).toBe(true)
+    const t = (aiId: string) => ({ noteId: 'n1', title: '', folder: [], aiId, text: aiId, state: 'queued' as const, by: null, key: null, at: null, note: null, priority: null, yourAi: false, ask: false, after: [] })
+    const projects = [{ id: 'p', name: 'P', notes: ['n1'], next: ['n1:first', 'n1:aih1'], runs: [], commitMode: null }]
+    aiQueueStore.set({ q: { items: [t('aih1'), t('first')], automations: { onReady: [], running: [] }, projects } })
+    expect(place.textContent).toBe('#2')
+    expect(head()).toBe(before)
+    aiQueueStore.set({ q: null })
+    expect(place.hidden).toBe(true)
+  })
+
+  it('its buttons say which to-do was tapped', () => {
+    make([{ type: 'taskList', attrs: { kind: 'ai' }, content: [aiItem('Fix it', READY)] }])
+    const got: [string, unknown][] = []
+    for (const type of ['ai-pill', 'ai-item-menu']) dom().addEventListener(type, (e) => got.push([type, (e as CustomEvent).detail]))
+    head().querySelector<HTMLElement>('.ai-status')!.click()
+    head().querySelector<HTMLElement>('.ai-head-pri')!.click()
+    head().querySelector<HTMLElement>('.ai-head-more')!.click()
+    expect(got[0]).toEqual(['ai-pill', { aiId: 'aih1' }])
+    expect(got[1]).toEqual(['ai-pill', { aiId: 'aih1', order: true }])
+    // the position just inside the item
+    expect(got[2][1]).toMatchObject({ item: posIn('Fix it') - 1 })
+  })
+})

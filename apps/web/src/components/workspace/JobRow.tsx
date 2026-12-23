@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode, type Ref } from 'react'
-import { ArrowDown, ArrowUp, MoreHorizontal, Pause, Play } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpToLine, Check, MoreHorizontal, Pause, Play } from 'lucide-react'
 import { Popover } from '../Popover'
+import { PriorityMark } from '../PriorityMark'
+import { PRIORITIES, levelOf } from '../../lib/priority'
 
 /**
  * One job in a list: what it is gets the width (up to two lines), with one quiet line of details under it.
@@ -50,27 +52,59 @@ export function JobRow({
   )
 }
 
-/** The ⋯ of a job in Up next: pause before it, move it. */
-export function JobMenu({ first, last, paused, onPause, onMove }: { first: boolean; last: boolean; paused: boolean; onPause: (on: boolean) => void; onMove: (by: -1 | 1) => void }) {
+/** The ⋯ of a job in Up next: its priority, pause before it, move it. */
+export function JobMenu({
+  first,
+  last,
+  paused,
+  priority,
+  menuClass = '',
+  onPause,
+  onMove,
+  onTop,
+  onPriority,
+}: {
+  first: boolean
+  last: boolean
+  paused: boolean
+  priority: string | null
+  /** "ws-pop": the Workspace's dark look */
+  menuClass?: string
+  onPause: (on: boolean) => void
+  onMove: (by: -1 | 1) => void
+  onTop: () => void
+  onPriority: (p: 'force' | 'high' | 'low' | null) => void
+}) {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   return (
     // the menu is a portal, but React passes its clicks up to the row
     <span className="wjob-menu" onClick={(e) => e.stopPropagation()}>
-      <button ref={btn} className="icon" aria-label="Pause or move this job" title="Pause or move" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={btn} className="icon" aria-label="Priority, pause or move this job" title="Priority, pause or move" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <MoreHorizontal size={17} />
       </button>
       {open && (
-        <Popover anchorRef={btn} align="right" className="ws-pop" onClose={() => setOpen(false)}>
-          <button role="menuitem" onClick={() => onPause(!paused)}>
-            {paused ? <Play size={15} /> : <Pause size={15} />} {paused ? 'Remove the pause and continue' : 'Pause before this'}
-          </button>
+        <Popover anchorRef={btn} align="right" className={menuClass} onClose={() => setOpen(false)}>
+          <div className="menu-label">Priority</div>
+          {PRIORITIES.map((p) => (
+            <button key={p.level} role="menuitemradio" aria-checked={levelOf(priority) === p.level} title={p.hint} onClick={() => levelOf(priority) !== p.level && onPriority(p.value)}>
+              <PriorityMark priority={p.value} silent /> {p.name}
+              {levelOf(priority) === p.level && <Check size={15} className="menu-tick" />}
+            </button>
+          ))}
           <div className="menu-sep" />
+          <button role="menuitem" disabled={first} onClick={onTop}>
+            <ArrowUpToLine size={15} /> Move to the top
+          </button>
           <button role="menuitem" disabled={first} onClick={() => onMove(-1)}>
             <ArrowUp size={15} /> Move up
           </button>
           <button role="menuitem" disabled={last} onClick={() => onMove(1)}>
             <ArrowDown size={15} /> Move down
+          </button>
+          <div className="menu-sep" />
+          <button role="menuitem" onClick={() => onPause(!paused)}>
+            {paused ? <Play size={15} /> : <Pause size={15} />} {paused ? 'Remove the pause and continue' : 'Pause before this'}
           </button>
         </Popover>
       )}

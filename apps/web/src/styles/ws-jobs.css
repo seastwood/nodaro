@@ -51,6 +51,32 @@
   color: var(--ws-soft);
 }
 
+/* the same rows in Tasks › AI (components/AiQueue.tsx), in the app's own theme */
+.ai-jobs {
+  --ws-text: var(--text);
+  --ws-soft: var(--muted);
+  --ws-line: var(--line);
+  --ws-hover: var(--hover);
+  --ws-raised: color-mix(in srgb, var(--text) 8%, transparent);
+  --wjob-attention: var(--attention);
+  --wjob-success: var(--success-text);
+}
+.ai-jobs :is(ul, ol) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+/* in the open note */
+.wjob-where.current {
+  color: var(--accent-text);
+}
+.ai-jobs .wjob-note {
+  font-size: 13px;
+}
+
 /* one job (workspace/JobRow.tsx). Not .job-row: that's the Jobs panel's (jobs.css) */
 .wjob {
   display: flex;
@@ -120,21 +146,22 @@
 }
 .wjob-pri {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.wjob-tag {
+  flex: none;
   padding: 0 7px;
   border-radius: var(--radius-pill);
   background: var(--ws-raised);
   font-size: 11px;
   line-height: 1.6;
 }
-.wjob-pri.high,
-.wjob-pri.force {
-  color: var(--wjob-attention);
-  background: color-mix(in srgb, var(--attention) 14%, transparent);
-}
 .wjob.waits .wjob-text {
   color: var(--ws-soft);
 }
-.ws-overlay .wjob .icon {
+:is(.ws-overlay, .ai-jobs) .wjob .icon {
   flex: none;
   width: 32px;
   height: 32px;
@@ -143,12 +170,12 @@
   border-radius: var(--radius-sm);
   color: var(--ws-soft);
 }
-.ws-overlay .wjob .icon:is(:hover, [aria-expanded='true']) {
+:is(.ws-overlay, .ai-jobs) .wjob .icon:is(:hover, [aria-expanded='true']) {
   background: var(--ws-raised);
   color: var(--ws-text);
 }
 @media (pointer: coarse) {
-  .ws-overlay .wjob .icon {
+  :is(.ws-overlay, .ai-jobs) .wjob .icon {
     width: 40px;
     height: 40px;
     margin: -8px -2px;
@@ -156,7 +183,7 @@
 }
 
 /* Up next: the number with its grip is what you drag (pointer events, so a finger works); it takes the row's whole height */
-.ws-jobs .wjob-handle {
+:is(.ws-jobs, .ai-jobs) .wjob-handle {
   flex: none;
   align-self: stretch;
   display: flex;
@@ -171,7 +198,7 @@
   background: none;
   color: var(--ws-soft);
 }
-.ws-jobs button.wjob-handle {
+:is(.ws-jobs, .ai-jobs) button.wjob-handle {
   cursor: grab;
   touch-action: none;
 }
@@ -200,7 +227,7 @@
   background: var(--ws-raised);
   box-shadow: inset 2px 0 0 var(--accent);
 }
-.ws-jobs .wjob.dragging .wjob-handle {
+:is(.ws-jobs, .ai-jobs) .wjob.dragging .wjob-handle {
   cursor: grabbing;
 }
 
@@ -226,7 +253,7 @@
   align-items: center;
   gap: 6px;
 }
-.ws-overlay .wjob-pause button {
+:is(.ws-overlay, .ai-jobs) .wjob-pause button {
   padding: 5px 8px;
   gap: 4px;
   border: 0;
@@ -283,15 +310,6 @@
 }
 a.job-commit:hover {
   text-decoration: underline;
-}
-.ai-queue-summary {
-  font-size: 0.85em;
-  opacity: 0.85;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 /* "waiting on you" counts: Tasks in the sidebar, its AI tab, the phone bar's Tasks, the Workspace's Jobs */

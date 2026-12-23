@@ -191,6 +191,43 @@ const baseLabel = (
   return { text: "AI", cls: "", title: "" };
 };
 
+/** The status in a word or two, for the card's header (what it means in full is the label's title, a tap away). */
+export function shortLabel(
+  a: Record<string, unknown>,
+  cls: string,
+  waits: Waits = NO_WAITS,
+): string {
+  switch (cls) {
+    case "waiting":
+      return `${waits.onYou ? "Tick first" : "After"}: ${waits.open.length === 1 ? `“${clip(waits.open[0], 40)}”` : `${waits.open.length} to-dos`}`;
+    case "ready":
+      return a.aiAsk ? "Question" : a.aiFor === YOUR_AI ? "Your AI" : "Ready";
+    case "working":
+      return a.aiAsk ? "Answering" : "Working";
+    case "question":
+      return "Asks you";
+    case "needs":
+      return "For you";
+    case "done":
+      return "Done";
+    case "dropped":
+      return "Dropped";
+  }
+  return "AI";
+}
+
+/** In a For AI list, a to-do not handed over yet: a card too, with Ready for AI in its header. */
+export const isDraft = (node: PMNode, list: PMNode | null | undefined) =>
+  list?.type.name === "taskList" &&
+  list.attrs.kind === "ai" &&
+  !node.attrs.aiStatus &&
+  !node.attrs.checked;
+
+/** Does this item show as an AI card, with its buttons in its header (aiHead.ts)? */
+export const isCard = (node: PMNode, list: PMNode | null | undefined) =>
+  Boolean(node.attrs.aiStatus && node.attrs.aiId && node.firstChild?.isTextblock) ||
+  isDraft(node, list);
+
 export const ATTR_NAMES = Object.values(AI_ATTRS);
 
 export const clip = (t: string, n: number) =>

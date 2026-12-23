@@ -19,6 +19,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import type * as Y from "yjs";
 import { copyChecklistItem } from "./checklistCopy";
 import { handToAi, startNow } from "./aiTask";
+import type { HeadTap } from "./aiHead";
 import { itemHere } from "./itemButtonsRoom";
 import {
   addItemBelow,
@@ -33,6 +34,8 @@ import { Popover } from "../components/Popover";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { newId } from "@nodaro/core";
 import { useYourAi } from "../lib/aiApps";
+import { refreshAiQueue, useAiQueue } from "../lib/aiQueue";
+import { isSyncConfigured } from "../lib/settings";
 import { showActionToast } from "../lib/toast";
 import { grabTodo } from "../lib/todoGrab";
 import { moveToNote } from "../lib/moveToNote";
@@ -45,6 +48,7 @@ import { moveToNote } from "../lib/moveToNote";
  * in room kept free beside that line only (itemButtonsRoom.ts) – so it doesn't
  * move as you type and is never over what you're reading or editing, while the
  * rest of the item still uses the note's whole width.
+ * An AI card has its ⋯ (and Ready for AI) in its header instead (aiHead.ts): this opens the same menu from there.
  */
 export function ItemCopyButton({
   editor,
@@ -84,6 +88,12 @@ export function ItemCopyButton({
   );
   const onCopied = (ok: boolean) => {
     if (!ok) return;
+    const b = headButton.current;
+    if (b) {
+      b.classList.add("copied");
+      setTimeout(() => b.classList.remove("copied"), 1400);
+      return;
+    }
     setCopied(true);
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(false), 1400);
@@ -99,14 +109,39 @@ export function ItemCopyButton({
   // "Move to another note…": the to-do's id (given one first, if it had none)
   const [moving, setMoving] = useState<string | null>(null);
   const yourAi = useYourAi();
+  useCardNumbers(editor);
   // a tap on ⋯ while its menu is open closes it (the menu already closed itself as the finger went down)
   const closedAt = useRef(0);
   const closeMenu = () => ((closedAt.current = Date.now()), setMenu(null));
   const toggleMenu = (item: number) => {
     if (menu || Date.now() - closedAt.current < 500) return closeMenu();
+    headButton.current = null;
     if (button.current)
       setMenu({ item, rect: button.current.getBoundingClientRect() });
   };
+  // ⋯ and Ready for AI in an AI card's header
+  const fromHead = useRef({
+    menu: (_: HeadTap) => {},
+    press: (_: HeadTap) => {},
+    ready: (_: HeadTap) => {},
+  });
+  // the header button its menu was opened from: it ticks when the item is copied
+  const headButton = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const dom = editor.view.dom;
+    const tap = (e: Event) => (e as CustomEvent<HeadTap>).detail;
+    const onMenu = (e: Event) => fromHead.current.menu(tap(e));
+    const onPress = (e: Event) => fromHead.current.press(tap(e));
+    const onReady = (e: Event) => fromHead.current.ready(tap(e));
+    dom.addEventListener("ai-item-menu", onMenu);
+    dom.addEventListener("ai-item-press", onPress);
+    dom.addEventListener("ai-item-ready", onReady);
+    return () => {
+      dom.removeEventListener("ai-item-menu", onMenu);
+      dom.removeEventListener("ai-item-press", onPress);
+      dom.removeEventListener("ai-item-ready", onReady);
+    };
+  }, [editor]);
   const toggleRef = useRef(toggleMenu);
   toggleRef.current = toggleMenu;
   // a touch is the button's own: the note keeps its focus (and keyboard), the menu opens as the finger lifts
@@ -171,7 +206,7 @@ export function ItemCopyButton({
   };
   // press ⋯ and move: the to-do card comes up under the pointer, to drop on a note in the list (todoGrab.ts)
   const grabbed = useRef(false);
-  const pressGrab = (e: React.PointerEvent, item: number) => {
+  const pressGrab = (e: React.PointerEvent | PointerEvent, item: number) => {
     grabbed.current = false;
     if (!editor.isEditable || (e.pointerType === "mouse" && e.button !== 0)) return;
     const x0 = e.clientX;
@@ -206,6 +241,24 @@ export function ItemCopyButton({
     addEventListener("pointerup", stop, true);
     addEventListener("pointercancel", stop, true);
   };
+  fromHead.current = {
+    menu: ({ item, button: b }) => {
+      if (!editor.isEditable || grabbed.current) return;
+      if (menu || Date.now() - closedAt.current < 500) return closeMenu();
+      headButton.current = b;
+      setMenu({ item, rect: b.getBoundingClientRect() });
+    },
+    press: ({ item, press }) => press && pressGrab(press, item),
+    ready: ({ item }) => editor.isEditable && ready(item),
+  };
+  const ready = (item: number) => {
+    handToAi(editor, item);
+    showActionToast(
+      "Ready for AI: an automation or a connected AI app picks it up within a minute",
+      "Start now",
+      () => void startNow(),
+    );
+  };
   const startMove = (item: number) => {
     const id = idOf(item);
     if (id) setMoving(id);
@@ -220,6 +273,7 @@ export function ItemCopyButton({
           yourAi={yourAi}
           onCopy={copy}
           onMove={startMove}
+          onReady={ready}
           onClose={closeMenu}
         />
       )}
@@ -267,14 +321,7 @@ export function ItemCopyButton({
           className="item-copy item-ai"
           style={{ left: pos.left - 32, top: pos.top }}
           onPointerDown={(e) => e.preventDefault()}
-          onClick={() => {
-            handToAi(editor, shown.item);
-            showActionToast(
-              "Ready for AI: an automation or a connected AI app picks it up within a minute",
-              "Start now",
-              () => void startNow(),
-            );
-          }}
+          onClick={() => ready(shown.item)}
           aria-label="Ready for AI"
           title="Ready for AI – hand this to-do to an AI app"
         >
@@ -322,6 +369,7 @@ function ItemMenu({
   yourAi,
   onCopy,
   onMove,
+  onReady,
   onClose,
 }: {
   editor: Editor;
@@ -330,6 +378,7 @@ function ItemMenu({
   yourAi: boolean;
   onCopy: (item: number) => void;
   onMove: (item: number) => void;
+  onReady: (item: number) => void;
   onClose: () => void;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
@@ -418,14 +467,7 @@ function ItemMenu({
         )}
         {toDo && (
           <button
-            onClick={() => {
-              handToAi(editor, item);
-              showActionToast(
-                "Ready for AI: an automation or a connected AI app picks it up within a minute",
-                "Start now",
-                () => void startNow(),
-              );
-            }}
+            onClick={() => onReady(item)}
           >
             <Bot size={16} /> Ready for AI
           </button>
@@ -462,4 +504,31 @@ function ItemMenu({
       </Popover>
     </>
   );
+}
+
+/** The numbers on the note's AI cards: the queue kept fresh while there are any, and fetched when one of them moves in it. */
+function useCardNumbers(editor: Editor) {
+  const queued = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      let s = "";
+      e.state.doc.descendants((n) => {
+        if (n.type.name === "taskItem" && n.attrs.aiStatus)
+          s += `${n.attrs.aiId}:${n.attrs.aiStatus}:${n.attrs.aiPri ?? ""}:${n.attrs.aiAfter ?? ""}:${n.attrs.checked} `;
+        return !n.isTextblock;
+      });
+      return s;
+    },
+  });
+  const any = queued.includes(":ready:");
+  useAiQueue(any && isSyncConfigured() ? 60_000 : 0);
+  const before = useRef(queued);
+  useEffect(() => {
+    if (before.current === queued) return;
+    before.current = queued;
+    if (!isSyncConfigured()) return;
+    // once the change has reached the server
+    const t = setTimeout(() => void refreshAiQueue(), 1500);
+    return () => clearTimeout(t);
+  }, [queued]);
 }

@@ -202,17 +202,6 @@
     box-shadow: 0 0 0 0 rgba(63, 185, 80, 0);
   }
 }
-/* the pill below everything under an AI's to-do (aiTask.tsx pills) */
-.ai-pill-row {
-  display: block;
-  margin: 4px 0 2px;
-  line-height: 1;
-}
-.ai-pill-row .ai-pill {
-  margin-left: 0;
-  font-size: 0.8em;
-  padding: 2px 9px;
-}
 /* on your message under it: whether the AI has read it yet */
 .ai-seen {
   display: inline-block;
@@ -230,18 +219,6 @@
 .ai-seen.read {
   color: var(--success-text);
   background: color-mix(in srgb, var(--success) 14%, transparent);
-}
-/* a pill whose to-do an automation is on now (aiTask.tsx followRun) */
-.ai-pill.live::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 5px;
-  vertical-align: 1px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pulse 1.2s ease-in-out infinite;
 }
 .ws-notice > div,
 .ws-notice p:last-of-type {

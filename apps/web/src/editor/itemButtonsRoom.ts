@@ -3,6 +3,7 @@ import type { EditorState } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { isCard } from './aiShared'
 
 /**
  * The checklist item the cursor is in (the innermost, with text on its first line):
@@ -19,9 +20,10 @@ export function itemHere(state: EditorState): { item: number; end: number; ai: b
     const first = node.firstChild
     if (!first?.isTextblock || !first.content.size) return null
     const list = $pos.node(d - 1)
-    // the Ready for AI button beside it: in a For AI list, or a to-do list that already holds an AI
-    // to-do (checklistKind.ts). In a plain to-do list it's in the ⋯ menu, keeping the list simple.
-    const ai = !node.attrs.aiStatus && list?.type.name === 'taskList' && (list.attrs.kind === 'ai' || (list.attrs.kind !== 'list' && hasAiItem(list)))
+    // an AI card has them in its header (aiHead.ts)
+    if (isCard(node, list)) return null
+    // the Ready for AI button beside it: in a to-do list that already holds an AI to-do (checklistKind.ts). In a plain to-do list it's in the ⋯ menu, keeping the list simple.
+    const ai = !node.attrs.aiStatus && list?.type.name === 'taskList' && list.attrs.kind !== 'list' && hasAiItem(list)
     const item = $pos.start(d)
     return { item, end: item + first.nodeSize - 1, ai }
   }

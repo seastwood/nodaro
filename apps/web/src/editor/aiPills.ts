@@ -1,9 +1,10 @@
-// AI to-dos (aiTask.tsx): the pill at the end of an AI to-do's line, live while an automation runs it, and the box under it.
+// AI to-dos (aiTask.tsx): their cards – the header (aiHead.ts), and the box to write to the AI under them.
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { MESSAGE_PREFIX, isGoAhead } from "@nodaro/core";
-import { jobsStore, type RunningAutomation } from "../lib/jobs";
+import { levelOf } from "../lib/priority";
+import { cardHead } from "./aiHead";
 import {
   by,
   clip,
@@ -12,6 +13,8 @@ import {
   waitsOf,
   waitedOn,
   label,
+  shortLabel,
+  isDraft,
 } from "./aiShared";
 import { askable } from "./aiActions";
 
@@ -73,67 +76,18 @@ export function pills(doc: PMNode): DecorationSet {
           class: `ai-card ai-card-${l.cls || "ready"}`,
         }),
       );
-      // the pill goes below everything under the item (pictures, results, your messages), not counting the
-      // to-dos inside it: what the AI has been given is all above it. A folded item is cut after a few
-      // lines: its pill goes at the start, where it stays in view. Just one line: at its end.
-      let lastEnd = pos + 1 + first.nodeSize;
-      node.forEach((c, off) => {
-        if (!/List$/.test(c.type.name)) lastEnd = pos + 1 + off + c.nodeSize;
-      });
-      const below = !a.folded && lastEnd > pos + 1 + first.nodeSize;
-      const at = a.folded
-        ? pos + 2
-        : below
-          ? lastEnd
-          : pos + 1 + first.nodeSize - 1;
+      const waits = waitsOf(a, known);
       decos.push(
-        Decoration.widget(
-          at,
-          () => {
-            const b = document.createElement("button");
-            b.type = "button";
-            b.className = `ai-pill ${l.cls}`;
-            b.contentEditable = "false";
-            b.textContent = l.text;
-            b.title = l.title;
-            b.dataset.aiId = a.aiId as string;
-            // an automation started for it (it may not have claimed it yet: loading its model, say)
-            if (l.cls === "working" || l.cls === "ready")
-              followRun(b, a.aiId as string, l);
-            b.addEventListener("mousedown", (e) => e.preventDefault());
-            b.addEventListener("click", (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              b.dispatchEvent(
-                new CustomEvent("ai-pill", {
-                  bubbles: true,
-                  detail: { aiId: a.aiId },
-                }),
-              );
-            });
-            if (!below) return b;
-            const row = document.createElement("div");
-            row.className = "ai-pill-row";
-            row.contentEditable = "false";
-            row.append(b);
-            (
-              row as HTMLElement & { stopFollowing?: () => void }
-            ).stopFollowing = () =>
-              (
-                b as HTMLElement & { stopFollowing?: () => void }
-              ).stopFollowing?.();
-            return row;
-          },
-          {
-            side: a.folded ? -1 : below ? -2 : 1,
-            ignoreSelection: true,
-            key: `ai:${a.aiId}:${l.cls}:${l.text}:${l.title}:${a.folded ? "f" : below ? "b" : ""}`,
-            destroy: (n) =>
-              (
-                n as HTMLElement & { stopFollowing?: () => void }
-              ).stopFollowing?.(),
-          },
-        ),
+        cardHead(pos + 1, {
+          aiId: a.aiId as string,
+          cls: l.cls,
+          text: shortLabel(a, l.cls, waits),
+          title: l.title,
+          priority:
+            a.aiStatus === "done" || a.aiStatus === "dropped"
+              ? null
+              : levelOf(a.aiPri),
+        }),
       );
       // your messages to it: has it read each one yet? (aiSeen counts those it has been shown: in its brief
       // when it claimed it, or at update_task / complete_task since)
@@ -195,16 +149,13 @@ export function pills(doc: PMNode): DecorationSet {
             },
           ),
         );
-    } else if (
-      parent?.type.name === "taskList" &&
-      parent.attrs.kind === "ai" &&
-      !a.checked
-    ) {
+    } else if (isDraft(node, parent)) {
       // in a For AI list, a to-do not handed over yet: an empty card waiting for its Ready for AI
       decos.push(
         Decoration.node(pos, pos + node.nodeSize, {
           class: "ai-card ai-card-draft",
         }),
+        cardHead(pos + 1, null),
       );
     }
     if (
@@ -229,62 +180,6 @@ export function pills(doc: PMNode): DecorationSet {
     return true;
   });
   return DecorationSet.create(doc, decos);
-}
-
-/** "Loading qwen3:8b into memory" → "loading the model": short enough for the pill */
-function shortStep(step: string): string {
-  if (/^Getting .* ready/.test(step)) return "getting ready";
-  if (/^Loading .* into memory/.test(step)) return "loading the model";
-  if (step.startsWith("Waiting for"))
-    return step.includes("first word")
-      ? "reading its instructions"
-      : "thinking";
-  if (step.startsWith("Running "))
-    return step.slice(8).replace(/^nodaro: /, "");
-  if (step === "Choosing what to run") return "choosing a tool";
-  if (step === "Getting the latest from git") return "git pull";
-  if (step === "Starting Claude Code" || step === "Starting") return "starting";
-  return step.toLowerCase();
-}
-export const ago = (t: number) => {
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  return s < 60
-    ? `${s}s`
-    : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
-};
-
-/**
- * A working pill whose to-do an automation runs for (on the server): it says live which AI and where
- * it is – "qwen3:8b · loading the model · 40s", "Claude · Bash · 3s" – so it never just says "working".
- */
-function followRun(
-  b: HTMLElement & { stopFollowing?: () => void },
-  aiId: string,
-  l: { text: string; title: string },
-) {
-  const find = (): RunningAutomation | undefined =>
-    jobsStore
-      .get()
-      .automations?.find((r) => r.refs?.some((x) => x.endsWith(`:${aiId}`)));
-  const draw = () => {
-    const r = find();
-    b.classList.toggle("live", Boolean(r));
-    if (!r) {
-      b.textContent = l.text;
-      b.title = l.title;
-      return;
-    }
-    const step = r.step ? shortStep(r.step) : "working";
-    b.textContent = `${r.agent ?? "AI"} · ${step}${r.stepAt && Date.now() - r.stepAt > 5000 ? ` · ${ago(r.stepAt)}` : ""}`;
-    b.title = `${r.agent ?? "AI"} (automation “${r.name}”, running ${ago(r.since)}): ${r.step ?? "working"}${r.detail ? ` – ${r.detail}` : ""}${r.stepAt ? `, for ${ago(r.stepAt)}` : ""}. Tap › Watch it work to see its terminal.`;
-  };
-  draw();
-  const off = jobsStore.subscribe(draw);
-  const timer = setInterval(() => b.isConnected && find() && draw(), 1000);
-  b.stopFollowing = () => {
-    off();
-    clearInterval(timer);
-  };
 }
 
 export type ChatMode = "answer" | "message" | "reply" | "ask";

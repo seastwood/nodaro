@@ -79,6 +79,57 @@ export interface Queue {
   projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; limitUntil?: number | null; spareWait?: { count: number; from: number | null } | null; runs: QueueRun[]; commitMode: string | null }[]
 }
 
+/** A to-do as the server names it. */
+export const refOf = (t: { noteId: string; aiId: string }) => `${t.noteId}:${t.aiId}`
+
+/** One queue's to-dos: those free to start, in the order its runs take them, then those waiting for others. */
+export interface UpNextList {
+  upNext: QueueItem[]
+  waiting: QueueItem[]
+}
+
+/** `next`: the order the runs take them. Queued ones the runs don't list (your own AI's) come after. */
+export function upNextOf(items: QueueItem[], next: string[]): UpNextList {
+  const queued = items.filter((t) => t.state === 'queued')
+  const byRef = new Map(queued.map((t) => [refOf(t), t]))
+  const first = next.map((r) => byRef.get(r)).filter((t): t is QueueItem => Boolean(t))
+  const listed = new Set(next)
+  return { upNext: [...first, ...queued.filter((t) => !listed.has(refOf(t)))], waiting: items.filter((t) => t.state === 'waiting') }
+}
+
+/** The whole queue, project by project (each project's runs have their own order), then what's in no project's notes. */
+export function queueGroups(q: Queue): (UpNextList & { id: string | null; name: string | null })[] {
+  const taken = new Set<string>()
+  const out = (q.projects ?? []).map((p) => {
+    const notes = new Set(p.notes)
+    const items = q.items.filter((t) => notes.has(t.noteId) && !taken.has(refOf(t)))
+    items.forEach((t) => taken.add(refOf(t)))
+    return { id: p.id as string | null, name: p.name as string | null, ...upNextOf(items, p.next) }
+  })
+  out.push({ id: null, name: null, ...upNextOf(q.items.filter((t) => !taken.has(refOf(t))), []) })
+  return out.filter((g) => g.upNext.length + g.waiting.length > 0)
+}
+
+let placesFor: Queue | null = null
+let places = new Map<string, number>()
+/** A to-do's number in its queue (1 = next), as Jobs and Tasks › AI show it; null when it isn't in one. */
+export function queuePlace(aiId: string): number | null {
+  const { q } = aiQueueStore.get()
+  if (q !== placesFor) {
+    placesFor = q
+    places = new Map()
+    if (q) for (const g of queueGroups(q)) [...g.upNext, ...g.waiting].forEach((t, i) => places.set(t.aiId, i + 1))
+  }
+  return places.get(aiId) ?? null
+}
+
+/** Change something in the queue on the server (…/priority, /pause, /reorder, /handled). */
+export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reorder' | 'handled', body: unknown): Promise<T> {
+  const r = await fetch(apiUrl(`/api/ai-queue/${what}?unlocked=${encodeURIComponent(unlockedKey())}`), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!r.ok) throw new Error(`the server said ${r.status}`)
+  return (await r.json()) as T
+}
+
 interface State {
   q: Queue | null
   /** the folders unlocked when it was fetched (another set: fetched again) */

@@ -1787,11 +1787,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     })
     json(res, 200, { ok: true })
   })
-  // up or down the queue: a to-do Ready for AI made high, normal or low priority (the Jobs tab's arrows)
+  // up or down the queue: a to-do Ready for AI made force, high, normal or low priority (the ⋯ menu in Jobs and Tasks › AI)
   route('POST', '/api/ai-queue/priority', async (req, res, _p, url) => {
     const b = await readJson<{ noteId?: string; aiId?: string; priority?: string | null }>(req)
     if (!b.noteId || !/^[a-z0-9]{6,64}$/.test(b.noteId) || !b.aiId || !/^[a-z0-9]{6,64}$/.test(b.aiId)) throw new HttpError(400, 'noteId and aiId are needed')
-    if (b.priority != null && !['high', 'low'].includes(b.priority)) throw new HttpError(400, 'priority is high, low or null')
+    if (b.priority != null && !['force', 'high', 'low'].includes(b.priority)) throw new HttpError(400, 'priority is force, high, low or null')
     const meta = sync.noteMeta().get(b.noteId)
     if (!meta || !noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })(b.noteId)) throw new HttpError(404, 'No such note.')
     const ws = sync.getDoc(WORKSPACE_DOC)
@@ -1845,7 +1845,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         t.el.setAttribute(AI_ATTRS.order, w.order as unknown as string)
       }).catch(() => {})
     }
-    json(res, 200, { ok: true, wrote: writes.size })
+    // the priority it took on from its new neighbours, to say so
+    json(res, 200, { ok: true, wrote: writes.size, priority: writes.get(b.ref)?.priority ?? null })
   })
   route('POST', '/api/tasks/done', async (req, res) => {
     const b = await readJson<{ noteId?: string; i?: number; text?: string; done?: boolean }>(req)

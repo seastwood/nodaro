@@ -31,6 +31,8 @@ import {
 } from "@nodaro/core";
 import { Popover } from "../components/Popover";
 import { refreshAiApps, useYourAi } from "../lib/aiApps";
+import { PRIORITIES } from "../lib/priority";
+import { PriorityMark } from "../components/PriorityMark";
 import { showActionToast, showToast } from "../lib/toast";
 import { watchAiWork } from "../lib/terminal";
 import { isSyncConfigured } from "../lib/settings";
@@ -101,7 +103,8 @@ export function AiPillMenu({
         aiId: (e as CustomEvent).detail.aiId,
         rect: t.getBoundingClientRect(),
       });
-      setOrdering(false);
+      // the priority symbol goes straight to its page
+      setOrdering(Boolean((e as CustomEvent).detail.order));
       // your AI may have been set up (or the app opened offline) since it last asked
       void refreshAiApps();
     };
@@ -259,25 +262,14 @@ export function AiPillMenu({
               role="radiogroup"
               aria-label="Priority"
             >
-              {(
-                [
-                  ["force", "Force"],
-                  ["high", "High"],
-                  [null, "Normal"],
-                  ["low", "Low"],
-                ] as const
-              ).map(([v, name]) => (
+              {PRIORITIES.map(({ value: v, name, hint }) => (
                 <button
                   key={name}
                   data-keep-open
                   role="radio"
                   aria-checked={pri === v}
                   className={pri === v ? "on" : ""}
-                  title={
-                    v === "force"
-                      ? "Ahead of everything, and started right away"
-                      : undefined
-                  }
+                  title={hint}
                   onClick={() => {
                     patchItem(editor, open.aiId, { aiPri: v });
                     redraw((x) => x + 1);
@@ -291,6 +283,7 @@ export function AiPillMenu({
                       void startNow();
                   }}
                 >
+                  <PriorityMark priority={v} silent />
                   {name}
                 </button>
               ))}

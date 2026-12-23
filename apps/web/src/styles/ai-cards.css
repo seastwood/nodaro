@@ -9,6 +9,158 @@
   border-left: 3px solid var(--card);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--card) 5%, var(--paper));
+  /* the header sits beside the checkbox; the text under it has the card's whole width */
+  display: flow-root;
+}
+.note-content ul[data-type='taskList'] li.ai-card > label {
+  float: left;
+  margin-right: 0;
+}
+.note-content ul[data-type='taskList'] li.ai-card > div {
+  display: block;
+}
+/* to-dos inside it: indented under its text */
+.note-content ul[data-type='taskList'] li.ai-card > div > :is(ul, ol) {
+  margin-left: calc(1.15em + 10px);
+}
+
+/* the header (aiHead.ts): status, priority, number in the queue, and ⋯ at the end */
+.ai-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  /* level with the checkbox */
+  margin-top: calc(0.8em - 13px);
+  font-size: 13px;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: default;
+}
+.ai-head + * {
+  clear: left;
+}
+.ai-head button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* easy to hit with a finger: the tap area reaches above and below the row */
+.ai-head button::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+@media (hover: hover) {
+  .ai-head button:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+}
+.ai-head button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.ai-head .ai-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 7px;
+  color: var(--text);
+  font-weight: 600;
+}
+.ai-status-text {
+  min-width: 0;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-status:is(.waiting, .dropped, .done) {
+  font-weight: 500;
+}
+.ai-status:is(.waiting, .dropped) {
+  color: var(--muted);
+}
+.ai-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  --dot: var(--accent);
+  background: var(--dot);
+}
+.ai-status:is(.waiting, .dropped) .ai-dot {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--muted);
+}
+.ai-status.done .ai-dot {
+  --dot: var(--success);
+}
+/* waiting on you: red, with a ring so it's found at a glance */
+.ai-status:is(.question, .needs) .ai-dot {
+  --dot: var(--attention);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 28%, transparent);
+}
+.ai-status:is(.working, .live) .ai-dot {
+  --dot: var(--working);
+  animation: ai-dot-glow 1.8s ease-out infinite;
+}
+@keyframes ai-dot-glow {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dot) 65%, transparent);
+  }
+  75%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-status:is(.working, .live) .ai-dot {
+    animation: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 28%, transparent);
+  }
+}
+.ai-head .ai-head-pri {
+  flex: none;
+  padding: 0 6px;
+}
+.ai-place {
+  flex: none;
+  padding: 0 5px;
+  color: var(--muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ai-head .ai-head-more {
+  flex: none;
+  margin-left: auto;
+  margin-right: -4px;
+  touch-action: none;
+}
+.ai-head .ai-head-more.copied {
+  color: var(--on-strong);
+  background: var(--success);
+}
+.ai-head .ai-head-ready {
+  gap: 6px;
+  padding: 0 10px;
+  margin-left: 4px;
+  border-radius: var(--radius-pill);
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-weight: 600;
+}
+.ProseMirror[contenteditable='false'] :is(.ai-head-more, .ai-head-ready) {
+  display: none;
 }
 /* waiting its turn: a quiet edge, so the one being worked on stands out in a long list */
 .note-content ul[data-type='taskList'] li.ai-card-ready {
@@ -44,7 +196,7 @@
     animation: none;
   }
 }
-.note-content ul[data-type='taskList'] li.ai-card-question {
+.note-content ul[data-type='taskList'] :is(li.ai-card-question, li.ai-card-needs) {
   --card: var(--attention);
 }
 .note-content ul[data-type='taskList'] li.ai-card-done {
@@ -56,7 +208,7 @@
 .note-content ul[data-type='taskList'] li.ai-card[data-checked='true'] > div > :is(p, h1, h2, h3) {
   color: var(--text);
 }
-.note-content ul[data-type='taskList'] li.ai-card[data-checked='true'] > div > :is(p, h1, h2, h3):first-child {
+.note-content ul[data-type='taskList'] li.ai-card[data-checked='true'] > div > :is(p, h1, h2, h3):is(:first-child, .ai-head + *) {
   text-decoration: none;
 }
 .note-content ul[data-type='taskList'] li.ai-card-dropped,
@@ -71,8 +223,8 @@
   border-left-style: dashed;
   background: transparent;
 }
-.note-content ul[data-type='taskList'] li.ai-card > div > :first-child {
-  margin-top: 0;
+.note-content ul[data-type='taskList'] li.ai-card > div > .ai-head + * {
+  margin-top: 4px;
 }
 .note-content ul[data-type='taskList'] li.ai-card > div > :last-child {
   margin-bottom: 0;
@@ -85,7 +237,7 @@
   padding: 0;
 }
 .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li.ai-card > label {
-  /* level with the first line (the tap area reaches past the box) */
+  /* level with the header (the tap area reaches past the box) */
   margin-top: calc(0.22em - 6px);
 }
 .note-content ul[data-type='taskList'] li.ai-card:focus-within {

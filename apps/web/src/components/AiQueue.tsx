@@ -2,31 +2,28 @@ import { useMemo, useState } from 'react'
 import { Play, Eye, Check } from 'lucide-react'
 import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
-import { apiUrl, authHeaders } from '../lib/settings'
-import { useFolderAccess } from '../lib/folderLock'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
-import { dropFromQueue, refreshAiQueue, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { dropFromQueue, postQueue, queueGroups, refOf, refreshAiQueue, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
 import { CommitBadge } from './CommitBadge'
+import { PriorityMark } from './PriorityMark'
+import { JobRow } from './workspace/JobRow'
+import { UpNext } from './workspace/UpNext'
 
 export type { QueueItem }
 
-const GROUPS: { state: QueueState[]; label: string; hint: string }[] = [
+const GROUPS: { state: QueueState[]; label: string; hint: string; last?: boolean }[] = [
   { state: ['question', 'needs'], label: 'Waiting on you', hint: 'An AI asked something, or finished and left you something to do (test it, run a command) – open it to see what' },
   { state: ['working'], label: 'Running', hint: 'An AI is working on these now' },
-  { state: ['queued'], label: 'Queued', hint: 'Ready for AI and free to start: the next run picks them up, highest priority first' },
-  { state: ['waiting'], label: 'Waiting for other to-dos', hint: 'Ready, but they come after to-dos that aren’t finished yet' },
-  { state: ['done', 'dropped'], label: 'Finished today', hint: 'Done or dropped in the last 24 hours' },
+  { state: ['done', 'dropped'], label: 'Finished today', hint: 'Done or dropped in the last 24 hours', last: true },
 ]
 
-const PILL: Record<QueueState, (t: QueueItem) => { text: string; cls: string }> = {
-  question: () => ({ text: 'Asks you', cls: 'question' }),
-  needs: () => ({ text: 'For you', cls: 'needs' }),
-  working: () => ({ text: 'Working', cls: 'working' }),
-  queued: (t) => ({ text: t.ask ? 'Question' : t.yourAi ? 'Your AI' : 'Ready', cls: 'ready' }),
-  waiting: () => ({ text: 'Waits', cls: 'waiting' }),
-  done: () => ({ text: 'Done', cls: 'done' }),
-  dropped: () => ({ text: 'Dropped', cls: 'dropped' }),
+const PILL: Partial<Record<QueueState, { text: string; cls: string }>> = {
+  question: { text: 'Asks you', cls: 'question' },
+  needs: { text: 'For you', cls: 'needs' },
+  working: { text: 'Working', cls: 'working' },
+  done: { text: 'Done', cls: 'done' },
+  dropped: { text: 'Dropped', cls: 'dropped' },
 }
 
 export function ago(at: number | null, now = Date.now()): string {
@@ -40,10 +37,11 @@ export function ago(at: number | null, now = Date.now()): string {
 
 /**
  * The Ready-for-AI queue: every to-do handed to AI across all notes – what's waiting on you, running,
- * queued and waiting for other to-dos, and what finished today – with Start now. Tap one to open it in its note.
+ * up next (numbered, with priorities, and put in order here: workspace/UpNext.tsx, the same list as the Workspace's
+ * Jobs), and what finished today – with Start now. Tap one to open it in its note. With several workspace projects,
+ * up next is one list for each: every project's runs have their own order.
  */
 export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
-  const key = useFolderAccess().unlockedIds.join(',')
   const { q, error: loadError } = useAiQueue(10_000)
   const [actError, setError] = useState<string | null>(null)
   const error = actError ?? loadError
@@ -63,8 +61,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   const handled = async (t: QueueItem) => {
     dropFromQueue(t.noteId, t.aiId)
     try {
-      const r = await fetch(apiUrl(`/api/ai-queue/handled?unlocked=${encodeURIComponent(key)}`), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ noteId: t.noteId, aiId: t.aiId }) })
-      if (!r.ok) throw new Error(`the server said ${r.status}`)
+      await postQueue('handled', { noteId: t.noteId, aiId: t.aiId })
     } catch (e) {
       setError(`Couldn’t mark it handled: ${(e as Error).message}`)
     }
@@ -72,12 +69,59 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   }
 
   const groups = useMemo(() => GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state)) })).filter((g) => g.items.length), [q])
+  const queues = useMemo(() => (q ? queueGroups(q) : []), [q])
 
   if (error && !q) return <li className="empty-hint">{error}</li>
   if (!q) return null
   const queued = q.items.filter((t) => t.state === 'queued' && !t.yourAi).length
   const { onReady, running } = q.automations
   const notHanded = q.notHanded ?? []
+  const open = (t: QueueItem) => void openItem(t.noteId, t.aiId, { open: onOpen })
+  const where = (t: { noteId: string; title: string; folder: string[] }) => <span className={`wjob-where${t.noteId === activeNoteId ? ' current' : ''}`}>{[t.title || 'Untitled', t.folder.join(' › ')].filter(Boolean).join(' · ')}</span>
+  const group = (g: (typeof groups)[number]) => (
+    <li key={g.label} className="due-group ai-jobs">
+      <div className="due-group-label" title={g.hint}>
+        {g.label} <span className="muted">· {g.items.length}</span>
+      </div>
+      <ul>
+        {g.items.map((t) => {
+          const pill = PILL[t.state]
+          const forYou = t.state === 'question' || t.state === 'needs'
+          return (
+            <JobRow
+              key={refOf(t)}
+              text={t.text}
+              note={t.state === 'question' || t.state === 'working' ? t.note : (t.note ?? t.summary)}
+              strongNote={forYou}
+              onOpen={() => open(t)}
+              pill={pill && <span className={`ai-pill ${pill.cls}`}>{pill.text}</span>}
+              meta={
+                <>
+                  {!g.last && t.priority && <PriorityMark priority={t.priority} size={14} />}
+                  <span>{[t.by, ago(t.at)].filter(Boolean).join(' · ')}</span>
+                  <CommitBadge t={t} />
+                  {where(t)}
+                </>
+              }
+              action={
+                t.state === 'needs' ? (
+                  <button className="icon" title="Mark it handled: you've done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
+                    <Check size={16} />
+                  </button>
+                ) : (
+                  t.state === 'working' && (
+                    <button className="icon" title="Watch it work in the Workspace" aria-label="Watch it work" onClick={(e) => (e.stopPropagation(), watchAiWork({ key: t.key, by: t.by ?? 'AI', task: t.aiId }))}>
+                      <Eye size={16} />
+                    </button>
+                  )
+                )
+              }
+            />
+          )
+        })}
+      </ul>
+    </li>
+  )
   return (
     <>
       <li className="ai-queue-bar">
@@ -92,78 +136,30 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           <Play size={13} /> Start now{queued ? ` (${queued})` : ''}
         </button>
       </li>
-      {!groups.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
-      {groups.map((g) => (
-        <li key={g.label} className="due-group">
-          <div className="due-group-label" title={g.hint}>
-            {g.label} <span className="muted">· {g.items.length}</span>
+      {!groups.length && !queues.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
+      {groups.filter((g) => !g.last).map(group)}
+      {queues.map((g) => (
+        <li key={`next:${g.id}`} className="due-group ai-jobs">
+          <div className="due-group-label" title="In the order the next runs take them: priority first, then where you put them, then oldest first. Drag one by its number to move it.">
+            Up next{queues.length > 1 ? ` in ${g.name ?? 'other notes'}` : ''} <span className="muted">· {g.upNext.length + g.waiting.length}</span>
           </div>
-          <ul>
-            {g.items.map((t) => {
-              const pill = PILL[t.state](t)
-              const sub =
-                t.state === 'waiting'
-                  ? `After ${t.after.map((a) => `“${a.text || 'a to-do'}”`).join(', ')}`
-                  : [t.state !== 'queued' && t.by, t.note, t.state === 'queued' && t.priority ? `${t.priority} priority` : '', ago(t.at)].filter(Boolean).join(' · ')
-              return (
-                <li key={`${t.noteId}:${t.aiId}`} className={`note-row due-row ai-queue-row${t.noteId === activeNoteId ? ' current' : ''}`} onClick={() => void openItem(t.noteId, t.aiId, { open: onOpen })}>
-                  <span className={`ai-pill ${pill.cls}`}>{pill.text}</span>
-                  <div>
-                    <div className="note-title">{t.text || '(empty to-do)'}</div>
-                    {(t.state === 'done' || t.state === 'dropped' || t.state === 'needs') && t.summary && <div className="ai-queue-summary">{t.summary}</div>}
-                    <div className="note-snippet">
-                      {sub && <span className="ai-queue-sub">{sub}</span>}
-                      <CommitBadge t={t} />
-                      <span className="muted">
-                        {t.title}
-                        {t.folder.length > 0 && ` · ${t.folder.join(' › ')}`}
-                      </span>
-                    </div>
-                  </div>
-                  {t.state === 'needs' && (
-                    <button
-                      className="ai-queue-watch"
-                      title="Mark it handled: you've done what it needed"
-                      aria-label="Mark it handled"
-                      onClick={(e) => (e.stopPropagation(), void handled(t))}
-                    >
-                      <Check size={15} />
-                    </button>
-                  )}
-                  {t.state === 'working' && (
-                    <button
-                      className="ai-queue-watch"
-                      title="Watch it work in the Workspace"
-                      aria-label="Watch it work"
-                      onClick={(e) => (e.stopPropagation(), watchAiWork({ key: t.key, by: t.by ?? 'AI', task: t.aiId }))}
-                    >
-                      <Eye size={15} />
-                    </button>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+          <UpNext upNext={g.upNext} waiting={g.waiting} onOpen={open} where={where} />
         </li>
       ))}
+      {groups.filter((g) => g.last).map(group)}
       {notHanded.length > 0 && (
-        <li className="due-group">
+        <li className="due-group ai-jobs">
           <div className="due-group-label" title="In a For AI list, but not marked Ready for AI: nothing picks them up until you do">
             Not handed over yet <span className="muted">· {notHanded.length}</span>
           </div>
           <ul>
             {notHanded.map((t) => (
-              <li key={`${t.noteId}:${t.i}`} className={`note-row due-row ai-queue-row${t.noteId === activeNoteId ? ' current' : ''}`} onClick={() => onOpen(t.noteId, findTextFor(t.text))}>
-                <div>
-                  <div className="note-title">{t.text}</div>
-                  <div className="note-snippet">
-                    <span className="muted">
-                      {t.title || 'Untitled'}
-                      {t.folder.length > 0 && ` · ${t.folder.join(' › ')}`}
-                    </span>
-                  </div>
-                </div>
-              </li>
+              <JobRow
+                key={`${t.noteId}:${t.i}`}
+                  text={t.text}
+                onOpen={() => onOpen(t.noteId, findTextFor(t.text))}
+                meta={where(t)}
+              />
             ))}
           </ul>
         </li>

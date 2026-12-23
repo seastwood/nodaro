@@ -69,6 +69,11 @@
   /* an AI is at work on it right now: this, moving into -glow */
   --working: #5b5bd6;
   --working-glow: #12a5c4;
+  /* AI to-do priorities (lib/priority.ts): readable on light and dark alike, the same in every theme */
+  --pri-force: #e5383b;
+  --pri-high: #d97706;
+  --pri-normal: #868e96;
+  --pri-low: #3b82f6;
   /* shadows */
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
@@ -137,6 +142,10 @@
   --attention: #d9480f;
   --working: #6a66e0;
   --working-glow: #4fd3ee;
+  --pri-force: #e5383b;
+  --pri-high: #d97706;
+  --pri-normal: #868e96;
+  --pri-low: #3b82f6;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
@@ -204,6 +213,10 @@
   --attention: #d9480f;
   --working: #6a66e0;
   --working-glow: #4fd3ee;
+  --pri-force: #e5383b;
+  --pri-high: #d97706;
+  --pri-normal: #868e96;
+  --pri-low: #3b82f6;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
   --shadow: 0 8px 30px rgba(2, 3, 8, 0.7);

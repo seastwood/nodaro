@@ -125,9 +125,11 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
         expect(document.querySelector('.menu')).toBeNull()
       }
       await pick(1, 'Pause before this')
+      await pick(1, 'Low')
       await pick(1, 'Move up')
       expect(calls).toEqual([
         ['/api/ai-queue/pause', { noteId: 'note1', aiId: 'a2', pause: true }],
+        ['/api/ai-queue/priority', { noteId: 'note1', aiId: 'a2', priority: 'low' }],
         ['/api/ai-queue/reorder', { refs: ['note1:a3', 'note1:a2'], ref: 'note1:a2', to: 0 }],
       ])
       // using the menu doesn't open the note

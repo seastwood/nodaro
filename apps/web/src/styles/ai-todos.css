@@ -71,14 +71,14 @@
   border-bottom: 6px solid var(--bubble);
 }
 /* a long to-do folded to its first lines, and its Collapse / Show all button (itemFold.ts) */
-.item-folded > div > :first-child {
+.item-folded > div > :is(:first-child:not(.ai-head), .ai-head + *) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
   overflow: hidden;
 }
-.item-folded > div > :not(:first-child):not(.item-fold):not(.ai-chat) {
+.item-folded > div > :not(:first-child):not(.ai-head + *):not(.item-fold):not(.ai-chat) {
   display: none;
 }
 .item-fold {
@@ -124,7 +124,7 @@
   display: none;
 }
 
-/* to-dos handed to AI: a pill at the end of the item's line */
+/* how an AI to-do is going, as a pill: in Jobs and Tasks › AI (its card in the note has a header: ai-cards.css) */
 .ai-pill {
   display: inline-flex;
   align-items: center;
@@ -180,21 +180,56 @@
 }
 .ai-order-pri button {
   flex: 1;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  padding: 6px 8px;
+  gap: 4px;
+  padding: 8px;
+  font-size: 13px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
 }
 .ai-order-pri button.on {
-  color: var(--on-strong);
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   border-color: var(--accent);
+  font-weight: 600;
 }
 .ai-order-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+/* a priority's symbol (lib/priority.ts) */
+.pri {
+  display: inline-flex;
+  flex: none;
+}
+.pri-mark {
+  display: block;
+  flex: none;
+  --pri: var(--pri-normal);
+}
+.pri-mark.force {
+  --pri: var(--pri-force);
+}
+.pri-mark.high {
+  --pri: var(--pri-high);
+}
+.pri-mark.low {
+  --pri: var(--pri-low);
+}
+.pri-mark .fill {
+  fill: var(--pri);
+}
+.pri-mark .ring {
+  stroke: var(--pri);
+}
+.pri-mark .on {
+  stroke: var(--on-strong);
+}
+.menu-tick {
+  margin-left: auto;
 }
 .menu-hint {
   margin-left: auto;
