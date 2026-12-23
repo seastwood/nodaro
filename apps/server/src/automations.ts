@@ -14,7 +14,7 @@ import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
 import { writeOutcome } from './aiTaskWrite'
 import { loadSnapshot, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
-import { PLANS_SETTING, makePlanNote, planDue, planLine, planPrompt, type PlanRecord } from './aiPlans'
+import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
 
 /**
  * Automations: Claude Code, run on the server for a project, by itself
@@ -263,6 +263,8 @@ interface PendingRun {
   /** the run's id, also in its folder on its computer (none: started before ids were kept) */
   id?: string
   tasks: { ref: string; text: string }[]
+  /** a planning session: its note and the to-dos it's for (counted once it's written) */
+  plan?: PlanRecord
   /** null: none could be taken (its project's commits are off, or git couldn't be read) */
   before: SavedSnapshot | null
 }
@@ -622,6 +624,8 @@ export class Automations {
       held?: () => boolean
       /** makes a plan's note (aiPlans.ts; tests replace it) */
       makePlan?: typeof makePlanNote
+      /** is a plan written, once its session ended? (tests replace it) */
+      keepPlan?: typeof keepPlanNote
       /** how long to wait before looking for a lost run again, by try (tests make it short) */
       rejoinWait?: (tries: number) => number
     },
@@ -745,12 +749,12 @@ export class Automations {
    * The same, with each one's text, in queue order (see compareQueue). Runs take only those before the first pause
    * point; all: every one, with where the pause is (for the Jobs list).
    */
-  readyItems(projectId: string): RunTask[] {
+  readyItems(projectId: string): (RunTask & QueuedTask)[] {
     return beforePause(this.queued(projectId)).map(({ pause: _p, ...t }) => t)
   }
 
   /** Every to-do Ready for AI that the project's Claude can see and that isn't waiting for others, in queue order. */
-  queued(projectId: string): (RunTask & { pause: boolean })[] {
+  queued(projectId: string): (RunTask & QueuedTask & { pause: boolean })[] {
     const p = this.ctx.projects.get(projectId)
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     if (!key) return []
@@ -765,7 +769,7 @@ export class Automations {
       for (const t of findAiTasks(doc)) if ((t.status === 'ready' || t.stale) && !t.for && !graph.blocked(`${n.id}:${t.id}`)) out.push({ ref: `${n.id}:${t.id}`, text: t.text, priority: t.priority, order: t.order, at: t.at, pause: t.pause })
     }
     // the run is told to do them in this order
-    return byPriority(out).map(({ priority: _p, order: _o, at: _a, ...t }) => t)
+    return byPriority(out).map(({ priority, order: _o, ...t }) => ({ ...t, force: priority === 'force' }))
   }
 
   private workCache: { at: number; v: ProjectWork[] } | null = null
@@ -846,7 +850,7 @@ export class Automations {
         continue
       }
       let why: string | null = null
-      let fresh: RunTask[] = []
+      let fresh: (RunTask & QueuedTask)[] = []
       let plan: RunTask[] | null = null
       if (a.onReady && !handled.has(a.projectId)) {
         handled.add(a.projectId)
@@ -858,11 +862,14 @@ export class Automations {
           this.seen.set(a.projectId, new Set(ready.filter((t) => seen.has(t.ref)).map((t) => t.ref)))
           // one of the project's to-do automations is at work: it may take these too, else they start a run once it ends
           if (all.some((x) => x.projectId === a.projectId && x.onReady && x.running)) fresh = []
+          // plan first: the new ones wait a few minutes for more, then are planned together before the first of them starts
+          // (they aren't marked seen, so they start after). Those a plan covers already go on meanwhile
+          const step = a.planFirst && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
+          if (step?.wait.length) fresh = fresh.filter((t) => !step.wait.includes(t))
           if (fresh.length) why = `${fresh.length} to-do${fresh.length > 1 ? 's' : ''} marked Ready for AI`
-          // plan first: all that's queued is planned together before the first of them starts (they aren't marked seen, so they start after)
-          if (fresh.length && a.planFirst && aboutTodos(a.prompt) && planDue(ready.map((t) => t.ref), this.plan(a.id))) {
-            plan = ready
-            why = `planning ${ready.length} to-dos before starting them`
+          if (step?.plan.length) {
+            plan = step.plan
+            why = `planning ${plan.length} to-dos before starting them`
           }
         } catch (e) {
           // its project is gone, say: the others still run
@@ -932,16 +939,22 @@ export class Automations {
     run.output += `\n\n⚠ ${model} didn’t claim or finish ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
   }
 
-  /** The automation's last plan (aiPlans.ts), if any. */
-  plan(id: string): PlanRecord | null {
-    return this.ctx.store.getSetting<Record<string, PlanRecord>>(PLANS_SETTING)?.[id] ?? null
+  /** The automation's plans (aiPlans.ts), newest first. */
+  plans(id: string): PlanRecord[] {
+    const v = this.ctx.store.getSetting<Record<string, PlanRecord | PlanRecord[]>>(PLANS_SETTING)?.[id]
+    return !v ? [] : Array.isArray(v) ? v : [v]
   }
 
-  private setPlan(id: string, v: PlanRecord | null) {
-    const all = { ...(this.ctx.store.getSetting<Record<string, PlanRecord>>(PLANS_SETTING) ?? {}) }
-    if (v) all[id] = v
-    else delete all[id]
-    this.ctx.store.setSetting(PLANS_SETTING, all)
+  private addPlan(id: string, v: PlanRecord) {
+    const all = this.ctx.store.getSetting<Record<string, PlanRecord | PlanRecord[]>>(PLANS_SETTING) ?? {}
+    this.ctx.store.setSetting(PLANS_SETTING, { ...all, [id]: [v, ...this.plans(id)].slice(0, MAX_PLANS) })
+  }
+
+  /** A planning session ended: its plan counts if it's written, else its empty note is removed. */
+  private async settlePlan(id: string, v: PlanRecord): Promise<boolean> {
+    const written = await (this.ctx.keepPlan ?? keepPlanNote)(this.ctx.sync, v.noteId).catch(() => false)
+    if (written) this.addPlan(id, v)
+    return written
   }
 
   private pending(id: string): PendingRun | null {
@@ -1335,13 +1348,18 @@ export class Automations {
     if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), before: before && saveSnapshot(before) })
     // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
     let prompt = a.prompt
-    const covering = a.planFirst && !opts.plan ? this.plan(id) : null
-    const planNote = covering && (run.tasks ?? []).some((t) => covering.refs.includes(t.ref)) ? planLine(covering) : ''
+    const covering = a.planFirst && run.tasks?.length ? planFor(run.tasks[0].ref, this.plans(id)) : null
+    const planNote = covering?.noteId ? planLine(covering) : ''
+    let planning: PlanRecord | null = (opts.adoptOnly && earlier?.plan) || null
     try {
       if (opts.plan?.length && !opts.adoptOnly) {
-        const made = await (this.ctx.makePlan ?? makePlanNote)(this.ctx.sync, p.folderId ?? null, run.at, opts.plan)
-        this.setPlan(id, { at: run.at, ...made, refs: opts.plan.map((t) => t.ref) })
-        prompt = planPrompt(opts.plan, made)
+        const now = new Set(opts.plan.map((t) => t.ref))
+        const known = earlierPlans(this.readyItems(a.projectId).filter((t) => !now.has(t.ref)), this.plans(id))
+        const made = await (this.ctx.makePlan ?? makePlanNote)(this.ctx.sync, p.folderId ?? null, run.at, opts.plan, known.plans)
+        planning = { at: run.at, ...made, refs: [...now] }
+        // kept, so a session Nodaro picks up after restarting still counts as this plan
+        this.setPending(id, { at: run.at, id: run.id, tasks: [], plan: planning, before: null })
+        prompt = planPrompt(opts.plan, made, known)
       }
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
@@ -1405,6 +1423,7 @@ export class Automations {
       if (r.stdout.includes(NOTHING_TO_ADOPT)) {
         // it ended while Nodaro was down: what it finished is committed now
         if (earlier?.tasks.length) await this.commitLate(p, earlier, commits)
+        if (earlier?.plan) await this.settlePlan(id, earlier.plan)
         this.setPending(id, null)
         return nothing()
       }
@@ -1419,6 +1438,9 @@ export class Automations {
         // ...but what the run picked up was for is known (kept when it started): its to-dos, and the snapshot to commit by
         before = loadSnapshot(earlier?.before)
         noBefore = ''
+        // (a plan just begun for a run that turned out to be going already: its note is still empty, and goes)
+        if (planning && planning !== earlier?.plan) await this.settlePlan(id, planning)
+        planning = earlier?.plan ?? null
         if (earlier?.tasks.length) {
           run.tasks = earlier.tasks.map((t) => ({ ...t }))
           if (commits && !before) noBefore = 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s'
@@ -1468,6 +1490,12 @@ export class Automations {
     }
     if (before && this.ctx.commits) await this.commitRun(p, run, before)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
+    // counted once it's written, also when the session was cut off after that. It ended well but wrote nothing: its
+    // to-dos start without a plan (planning them again could go on forever)
+    if (planning && !(await this.settlePlan(id, planning)) && run.ok) {
+      this.addPlan(id, { ...planning, noteId: '' })
+      run.output += '\n\n⚠ No plan was written, so its empty note was removed and the to-dos start without one.'
+    }
     this.setPending(id, null)
     if (signedOut) {
       run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
@@ -1498,11 +1526,8 @@ export class Automations {
         // its project is gone
       }
     }
-    if (opts.plan) {
-      // planned: its to-dos start now, one session each (not at the next look); failed: planned again when started again
-      if (run.ok) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
-      else if (this.plan(id)?.at === run.at) this.setPlan(id, null)
-    }
+    // planned: its to-dos start now, one session each (not at the next look)
+    if (planning && run.ok) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
     if (limited) run.output += `\n\n⏸ Claude’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
     this.running.delete(id)
     this.ctx.onChange?.()

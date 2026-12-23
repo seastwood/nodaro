@@ -403,7 +403,7 @@ function Editor({
               Plan first
               <small>
                 {' '}
-                – with two or more to-dos queued, one session reads them all before any is started: the best order, overlaps and clashes, shared groundwork. It writes a Plan note in an “AI Plans” folder, and each to-do’s session reads it first. Plans again once two or more new to-dos are queued.
+                – one session reads the new to-dos together before any is started: the best order, overlaps and clashes, shared groundwork. It writes a Plan note in “AI Plans” (a binder per day), and each to-do’s session reads it first. New to-dos start about 3 minutes after you mark the last one, so they’re planned in one go. Later ones get a short plan of their own that builds on the earlier one. Start now skips the wait.
               </small>
             </span>
           </label>

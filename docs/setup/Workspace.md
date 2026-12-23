@@ -73,7 +73,7 @@ If Claude Code wasn't installed yet, install it, then choose **⋯ › Connect C
 
 In the **Auto** tab, Claude can work on a project on its own, on the server (`claude -p` in the project's folder):
 
-- **When a to-do in the project's notes is marked Ready for AI.** The server checks every minute, which costs nothing. Claude runs only when a new to-do is waiting.
+- **When a to-do in the project's notes is marked Ready for AI.** The server checks every minute, which costs nothing. Claude runs only when a new to-do is waiting. With **Plan first** on, new to-dos wait about 3 minutes after you mark the last one, so they're planned together in one session. Its plan goes in *AI Plans*, in a binder for the day. **Start now** skips the wait.
 - **And/or every so many minutes**, for a standing job.
 
 Each automation has a prompt (by default: work on the Ready for AI to-dos) and a limit on what it may do without asking:

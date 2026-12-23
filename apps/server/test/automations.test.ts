@@ -16,7 +16,7 @@ import { ADOPTED, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeS
 import { limitsFrom } from '../src/claudeLimits'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { attachRun, recentMemory } from '../src/projects'
-import { planDue, planTitle } from '../src/aiPlans'
+import { planStep, planTitle } from '../src/aiPlans'
 
 function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>, held?: () => boolean, more: { signedOut?: (where: string) => void; exec?: () => { code: number; stdout: string } } = {}) {
   const settings = new Map<string, unknown>()
@@ -24,6 +24,7 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
   const alerts: string[] = []
   let readyNow: string[] = []
   const exit = { code: 0 }
+  const plan = { written: true }
   const a = new Automations({
     store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: unknown) => settings.set(k, v) } as never,
     sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never,
@@ -37,11 +38,12 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
     held,
     signedOut: more.signedOut,
     makePlan: async (_s, _f, at) => ({ noteId: `plan${at}`, title: 'Plan · test' }),
+    keepPlan: async () => plan.written,
   })
   a.readyItems = () => readyNow.map((ref) => ({ ref, text: `to-do ${ref}` }))
   const setReady = (r: string[]) => (readyNow = r)
   void ready
-  return { a, commands, alerts, setReady, engines, exit, settings }
+  return { a, commands, alerts, setReady, engines, exit, settings, plan }
 }
 const settle = () => new Promise((r) => setTimeout(r, 10))
 
@@ -225,11 +227,103 @@ describe('automations', () => {
     expect(commands[2]).toContain('This run is for to-do "n1:t2"')
   })
 
-  it('plans only when two or more queued to-dos aren’t in the last plan', () => {
-    expect(planDue(['a'], null)).toBe(false)
-    expect(planDue(['a', 'b'], null)).toBe(true)
-    expect(planDue(['a', 'b', 'c'], { at: 0, noteId: 'x', title: '', refs: ['a', 'b'] })).toBe(false)
-    expect(planDue(['a', 'c', 'd'], { at: 0, noteId: 'x', title: '', refs: ['a', 'b'] })).toBe(true)
+  it('a later plan covers only the new to-dos, builds on the earlier one, and leaves it its own', async () => {
+    const { a, commands, setReady } = make()
+    const auto = a.create({ projectId: 'p1', onReady: true, planFirst: true })
+    setReady(['n1:t1', 'n1:t2'])
+    await a.tick()
+    await settle()
+    const first = a.plans(auto.id)[0]
+    await new Promise((r) => setTimeout(r, 2))
+    setReady(['n1:t2', 'n1:t8', 'n1:t9'])
+    await a.tick()
+    await settle()
+    expect(a.runs()[0].why).toContain('planning 2 to-dos')
+    expect(commands[1]).toContain('1. to-do "n1:t8"')
+    expect(commands[1]).toContain(`id: ${first.noteId}`)
+    expect(commands[1]).toContain('- to-do "n1:t2"')
+    expect(a.plans(auto.id).map((p) => p.refs)).toEqual([['n1:t8', 'n1:t9'], ['n1:t1', 'n1:t2']])
+    // t2 still reads the plan written for it
+    await a.tick()
+    await settle()
+    expect(commands[2]).toContain('This run is for to-do "n1:t2"')
+    expect(commands[2]).toContain(`read_note "${first.noteId}"`)
+  })
+
+  it('waits for more to-dos before planning; the planned ones go on meanwhile, and Start now skips the wait', async () => {
+    const { a, commands, setReady, settings } = make()
+    const auto = a.create({ projectId: 'p1', onReady: true, planFirst: true })
+    const now = Date.now()
+    setReady(['n1:t1', 'n1:t2'])
+    const items = a.readyItems
+    a.readyItems = (p) => items(p).map((t) => ({ ...t, at: now }))
+    expect(await a.tick(now + 60_000)).toEqual([])
+    // the only plan of before (saved as one, not a list) still covers t2
+    settings.set('automationPlans', { [auto.id]: { at: 1, noteId: 'old', title: 'Plan · old', refs: ['n1:t2'] } })
+    expect(await a.tick(now + 60_000)).toHaveLength(1)
+    await settle()
+    expect(commands[0]).toContain('This run is for to-do "n1:t2"')
+    expect(commands[0]).toContain('read_note "old"')
+    settings.delete('automationPlans')
+    expect(await a.tick(now + 60_000, true)).toHaveLength(1)
+    await settle()
+    expect(a.runs()[0].why).toContain('planning 2')
+  })
+
+  it('a session that wrote no plan: its to-dos start without one, and aren’t planned over and over', async () => {
+    const { a, commands, setReady, plan } = make()
+    a.create({ projectId: 'p1', onReady: true, planFirst: true })
+    plan.written = false
+    setReady(['n1:t1', 'n1:t2'])
+    await a.tick()
+    await settle()
+    expect(a.runs()[0].output).toContain('No plan was written')
+    await a.tick()
+    await settle()
+    expect(commands[1]).toContain('This run is for to-do "n1:t1"')
+    expect(commands[1]).not.toContain('read the plan')
+  })
+
+  it('a planning session cut off counts only if its plan was written', async () => {
+    const { a, setReady, plan, exit } = make()
+    const auto = a.create({ projectId: 'p1', onReady: true, planFirst: true })
+    exit.code = 1
+    plan.written = false
+    setReady(['n1:t1', 'n1:t2'])
+    await a.tick()
+    await settle()
+    expect(a.plans(auto.id)).toEqual([])
+    plan.written = true
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(a.plans(auto.id)).toHaveLength(1)
+  })
+
+  it('a planning session picked up after a restart still counts as its plan', async () => {
+    const { a, settings } = make([], [], undefined, undefined, { exec: () => ({ code: 0, stdout: `${ADOPTED}\nPlanned.` }) })
+    const auto = a.create({ projectId: 'p1', onReady: true, planFirst: true })
+    const p = { at: 5, noteId: 'planx', title: 'Plan · x', refs: ['n1:t1', 'n1:t2'] }
+    settings.set('automationPending', { [auto.id]: { at: 5, tasks: [], plan: p, before: null } })
+    await a.run(auto.id, 'still going', [], { adoptOnly: true })
+    expect(a.plans(auto.id)).toEqual([p])
+  })
+
+  it('when to plan, wait or start', () => {
+    const t = (ref: string, at = 0, force = false) => ({ ref, text: ref, at, force })
+    const old = [{ at: 0, noteId: 'x', title: '', refs: ['n:a', 'n:b'] }]
+    const none = { plan: [], wait: [] }
+    const now = 60 * 60_000
+    expect(planStep([t('n:a')], [], now)).toEqual(none)
+    expect(planStep([t('n:a'), t('n:b')], [], now).plan).toHaveLength(2)
+    expect(planStep([t('n:a'), t('n:c')], old, now)).toEqual(none)
+    // moved to another note: still planned
+    expect(planStep([t('m:a'), t('m:b')], old, now)).toEqual(none)
+    expect(planStep([t('n:a'), t('n:c'), t('n:d')], old, now).plan.map((x) => x.ref)).toEqual(['n:c', 'n:d'])
+    // one just marked: more may come. Not for ever, not when forced, not on Start now
+    expect(planStep([t('n:c', now - 1000)], [], now).wait).toHaveLength(1)
+    expect(planStep([t('n:c', now - 16 * 60_000), t('n:d', now - 1000)], [], now).plan).toHaveLength(2)
+    expect(planStep([t('n:c', now, true), t('n:d', now)], [], now)).toEqual(none)
+    expect(planStep([t('n:c', now), t('n:d', now)], [], null).plan).toHaveLength(2)
     expect(planTitle(Date.UTC(2026, 11, 23, 12))).toMatch(/^Plan · Wed 23 Dec 2026, \d\d:\d\d$/)
   })
 

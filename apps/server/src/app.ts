@@ -13,6 +13,7 @@ import { scheduleBackups } from './backup'
 import { startDigestSchedule } from './digest'
 import { GUIDES_FOLDER, seedSetupGuides } from './setupGuides'
 import { log } from './log'
+import { binOldPlans } from './aiPlans'
 import { binOldResults } from './aiTaskWrite'
 import { refreshTags } from './refreshTags'
 import { Devices } from './devices'
@@ -66,6 +67,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   sync.overviewMissing()
   // result notes from before day binders: into them, once
   void binOldResults({ store, sync }).catch((err) => log.warn(`old AI results not put in binders: ${(err as Error).message}`))
+  void binOldPlans({ store, sync }).catch((err) => log.warn(`old AI plans not put in binders: ${(err as Error).message}`))
   // tags saved by an older rule (colour codes, tags in code): worked out again, once
   void refreshTags(store, sync).catch((err) => log.warn(`saved tags not refreshed: ${(err as Error).message}`))
   const stopBackups = opts.backups === false ? () => {} : scheduleBackups(config, store, sync)

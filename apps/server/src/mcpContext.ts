@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { effectiveFolderId, getContent, noteDocName, noteToMarkdown, plainOf, type FolderData, type NoteData } from '@nodaro/core'
 import type { SyncEngine } from './sync'
+import { PLANS_FOLDER } from './aiPlans'
 
 /**
  * Context for AI apps
@@ -68,6 +69,8 @@ export function allContext(sync: SyncEngine, v: ContextView, max = MAX_TOTAL): C
   for (const n of v.meta.values()) {
     if (!n.tags.includes(CONTEXT_TAG) || !v.canRead(n)) continue
     const folderId = effectiveFolderId(n, v.liveFolders)
+    // a plan that mentions the tag isn't context: each to-do's session is told which plan to read
+    if (upFrom(v, folderId).some((id) => v.folders.get(id)!.folder.name === PLANS_FOLDER)) continue
     out.push({ note: n, folderId, scope: folderId ? (v.folders.get(folderId)?.path ?? '') : 'everything', text: '' })
   }
   out.sort((a, b) => Number(Boolean(a.folderId)) - Number(Boolean(b.folderId)) || a.scope.localeCompare(b.scope) || a.note.title.localeCompare(b.note.title))

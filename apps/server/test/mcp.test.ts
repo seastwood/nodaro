@@ -701,6 +701,48 @@ describe('day binders for results', () => {
   })
 })
 
+describe('plans in day binders', () => {
+  it('a new plan goes in its day’s binder; old ones are moved in once; an empty one is removed', async () => {
+    const { binOldPlans, keepPlanNote, makePlanNote } = await import('../src/aiPlans')
+    const { allContext } = await import('../src/mcpContext')
+    const at = new Date(2026, 11, 3, 9).getTime()
+    const tasks = [{ ref: 'a:b', text: 'x' }, { ref: 'a:c', text: 'y' }]
+    const one = await makePlanNote(app.sync, F.home, at, tasks)
+    const two = await makePlanNote(app.sync, F.home, at + 3600_000, tasks, [{ at, ...one, refs: ['a:b'] }])
+    const folders = () => listFolders(app.sync.getDoc(WORKSPACE_DOC)!)
+    const meta = (id: string) => app.sync.noteMeta().get(id)!
+    const day = folders().find((f) => f.id === meta(one.noteId).folderId)!
+    expect(day).toMatchObject({ kind: 'binder', name: dayLabel(at) })
+    expect(meta(two.noteId).folderId).toBe(day.id)
+    expect(meta(two.noteId).links).toContain(one.noteId)
+    const plans = folders().find((f) => f.id === day.parentId)!
+    expect(plans).toMatchObject({ name: 'AI Plans', parentId: F.home })
+    // loose ones, once; your own note stays
+    await addNote('notemcpplanold01', plans.id, 'Plan · Thu 3 Dec 2026, 08:00')
+    await addNote('notemcpplanown01', plans.id, 'My own note')
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, 'notemcpplanold01', { createdAt: at }))
+    app.store.setSetting('plansBinned', null)
+    expect(await binOldPlans(app)).toBe(1)
+    expect(meta('notemcpplanold01').folderId).toBe(day.id)
+    expect(meta('notemcpplanown01').folderId).toBe(plans.id)
+    expect(await binOldPlans(app)).toBe(0)
+    // written or not
+    await app.sync.change(noteDocName(one.noteId), (doc) => {
+      const p = new Y.XmlElement('paragraph')
+      p.insert(0, [new Y.XmlText('Do b, then c. #ai-context')])
+      getContent(doc).push([p])
+    })
+    expect(await keepPlanNote(app.sync, one.noteId)).toBe(true)
+    expect(await keepPlanNote(app.sync, two.noteId)).toBe(false)
+    expect(meta(two.noteId).trashedAt).toBeTruthy()
+    // a plan that mentions the tag isn't context for every session
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, one.noteId, { tags: ['ai-context'] }))
+    const all = folders().filter((f) => !f.trashedAt)
+    const view = { folders: new Map(all.map((f) => [f.id, { folder: f, path: f.name }])), canRead: () => true, meta: app.sync.noteMeta(), liveFolders: new Set(all.map((f) => f.id)) }
+    expect(allContext(app.sync, view, 1e6).map((c) => c.note.id)).not.toContain(one.noteId)
+  })
+})
+
 describe('moving notes, and tidying results into their folder', () => {
   it('a key allowed to write moves notes between the folders it sees', async () => {
     const writer = (await api('POST', '/api/agent-keys', { name: 'Mover', folders: [F.work], write: true })).body.token

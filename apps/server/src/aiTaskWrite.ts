@@ -95,9 +95,9 @@ export function resultsBinder(ws: Y.Doc, folderId: string | null, at = Date.now(
   return isResults ? dayBinder(ws, results, at) : results
 }
 
-/** The notes lying loose in an "AI results" folder: into a binder for the day each was written. */
-export function binResults(ws: Y.Doc, resultsId: string): number {
-  const loose = listNotes(ws).filter((n) => !n.trashedAt && n.folderId === resultsId)
+/** The notes lying loose in an "AI results" folder (or "AI Plans"): into a binder for the day each was written. */
+export function binResults(ws: Y.Doc, resultsId: string, which: (n: NoteData) => boolean = () => true): number {
+  const loose = listNotes(ws).filter((n) => !n.trashedAt && n.folderId === resultsId && which(n))
   for (const n of loose) moveNote(ws, n.id, dayBinder(ws, resultsId, n.createdAt || Date.now()))
   return loose.length
 }
@@ -108,19 +108,22 @@ const BINNED = 'resultsBinned'
  * Once per server: the result notes written before day binders, into them – in every
  * "AI results" folder. Only once, so a note you put back loose stays there.
  */
-export async function binOldResults(ctx: Pick<Ctx, 'sync' | 'store'>): Promise<number> {
-  if (ctx.store.getSetting(BINNED)) return 0
+export const binOldResults = (ctx: Pick<Ctx, 'sync' | 'store'>) => binOnce(ctx, { setting: BINNED, folder: RESULTS_FOLDER, what: 'AI result note' })
+
+/** Once per server (`setting` remembers it): the loose notes in every folder with this name, into day binders. */
+export async function binOnce(ctx: Pick<Ctx, 'sync' | 'store'>, o: { setting: string; folder: string; what: string; which?: (n: NoteData) => boolean }): Promise<number> {
+  if (ctx.store.getSetting(o.setting)) return 0
   let moved = 0
   await ctx.sync.change(WORKSPACE_DOC, (ws) => {
     for (const f of listFolders(ws)) {
-      if (f.trashedAt || f.kind === 'binder' || f.name !== RESULTS_FOLDER) continue
-      const n = binResults(ws, f.id)
+      if (f.trashedAt || f.kind === 'binder' || f.name !== o.folder) continue
+      const n = binResults(ws, f.id, o.which)
       if (n && f.sort === 'manual') updateFolder(ws, f.id, { sort: 'created' })
       moved += n
     }
   })
-  ctx.store.setSetting(BINNED, { at: Date.now(), moved })
-  if (moved) log.info(`put ${moved} AI result note${moved === 1 ? '' : 's'} into day binders`)
+  ctx.store.setSetting(o.setting, { at: Date.now(), moved })
+  if (moved) log.info(`put ${moved} ${o.what}${moved === 1 ? '' : 's'} into day binders`)
   return moved
 }
 
