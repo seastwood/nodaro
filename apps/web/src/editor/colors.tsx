@@ -45,8 +45,62 @@ export function setTextColor(editor: Editor, key: string | null) {
   return editor.chain().focus().setColor(textColor(key)).run()
 }
 
+/** a colour picked in Nodaro (var(--tc-…), var(--hl-…)): already made for each theme */
+const themed = (c: unknown) => typeof c === 'string' && c.trim().startsWith('var(')
+/** safe to put in a style attribute */
+const plain = (c: unknown): c is string => typeof c === 'string' && c.length > 0 && c.length < 64 && !/[;{}<>"]/.test(c)
+
+/**
+ * Colours from pasted or imported text (white text from a dark page, a black
+ * highlight…) are fixed values that can vanish on the other theme. They're
+ * still saved as they came, but shown with their lightness kept in a range
+ * that reads on the current background (see .tc-fixed / .hl-fixed in
+ * theme.css). The inline colour stays too, as the fallback and so copy and
+ * paste keep it.
+ */
+const ReadableColor = Color.extend({
+  addGlobalAttributes() {
+    const base = this.parent?.() ?? []
+    return base.map((g) => ({
+      ...g,
+      attributes: {
+        ...g.attributes,
+        color: {
+          ...g.attributes.color,
+          renderHTML: (attrs: Record<string, unknown>) => {
+            const c = attrs.color
+            if (!plain(c)) return {}
+            if (themed(c)) return { style: `color: ${c}` }
+            return { class: 'tc-fixed', style: `color: ${c}; --fixed-color: ${c}` }
+          },
+        },
+      },
+    }))
+  },
+})
+
+const ReadableHighlight = Highlight.extend({
+  addAttributes() {
+    const base: Record<string, any> = this.parent?.() ?? {}
+    if (!base.color) return base
+    return {
+      ...base,
+      color: {
+        ...base.color,
+        renderHTML: (attrs: Record<string, unknown>) => {
+          const c = attrs.color
+          if (!plain(c)) return {}
+          const style = `background-color: ${c}; color: inherit`
+          if (themed(c)) return { 'data-color': c, style }
+          return { 'data-color': c, class: 'hl-fixed', style: `${style}; --fixed-color: ${c}` }
+        },
+      },
+    }
+  },
+})
+
 /** The colour marks for the editor. */
 export const ColorMarks = Extension.create({
   name: 'colorMarks',
-  addExtensions: () => [TextStyle, Color, Highlight.configure({ multicolor: true })],
+  addExtensions: () => [TextStyle, ReadableColor, ReadableHighlight.configure({ multicolor: true })],
 })

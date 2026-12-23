@@ -81,6 +81,13 @@
   --hl-pink: #ffd0e6;
   --hl-orange: #ffdcb0;
   --hl-purple: #e3d2ff;
+  /* pasted text and highlight colours are shown with their lightness (oklch) kept in
+     these ranges, so they read on this theme's paper (see .tc-fixed below). A custom
+     background colour should set these to suit it. */
+  --fixed-text-l-min: 0;
+  --fixed-text-l-max: 0.6;
+  --fixed-hl-l-min: 0.86;
+  --fixed-hl-l-max: 1;
   /* the workspace (terminal, files, git) is dark in every theme */
   --ws-bg: #16181d;
   --ws-text: #e6e6e6;
@@ -135,6 +142,10 @@
   --hl-pink: #6e2448;
   --hl-orange: #6e3d0c;
   --hl-purple: #46306e;
+  --fixed-text-l-min: 0.74;
+  --fixed-text-l-max: 1;
+  --fixed-hl-l-min: 0;
+  --fixed-hl-l-max: 0.42;
   --ws-bg: #16181d;
   --ws-text: #e6e6e6;
   --ws-line: #2c2f36;
@@ -193,6 +204,10 @@
   --hl-pink: #6e2448;
   --hl-orange: #6e3d0c;
   --hl-purple: #46306e;
+  --fixed-text-l-min: 0.74;
+  --fixed-text-l-max: 1;
+  --fixed-hl-l-min: 0;
+  --fixed-hl-l-max: 0.42;
   /* the workspace in the same warm ink instead of its blue-grey */
   --ws-bg: #121317;
   --ws-text: #ece4d2;
@@ -205,4 +220,16 @@
   --ws-menu: #1b1c21;
   --ws-deep: #0d0e11;
   --ws-link: #e9c677;
+}
+
+/* Text and highlight colours that came with pasted or imported text (fixed values, not
+   the theme's own): keep their hue but clamp their lightness, so white text from a dark
+   page shows dark here, and a black highlight doesn't hide the words. */
+@supports (color: oklch(from red l c h)) {
+  .tc-fixed {
+    color: oklch(from var(--fixed-color) clamp(var(--fixed-text-l-min), l, var(--fixed-text-l-max)) c h) !important;
+  }
+  .hl-fixed {
+    background-color: oklch(from var(--fixed-color) clamp(var(--fixed-hl-l-min), l, var(--fixed-hl-l-max)) c h) !important;
+  }
 }

@@ -28,6 +28,7 @@ import { DRAW_ORIGIN } from '../editor/undo'
 import { inkUi, selectTool, toolState, useInkUi, useTools } from './toolState'
 import { inkClipboard } from './inkClipboard'
 import { settings, useSettings } from '../lib/settings'
+import { backgroundBehind, readableOn, type RGB } from '../lib/contrast'
 import { hideKeyboard } from '../lib/keyboard'
 import { WordHighlights } from '../editor/findHighlights'
 import { inRecording, playFrom, replay, strokeAt, useReplay } from '../lib/replay'
@@ -62,13 +63,16 @@ const MAX_HEIGHT = 20000
 
 const isDark = () => document.documentElement.dataset.theme === 'dark'
 
-/** Like Apple Notes, black ink shows as white in dark mode (and vice versa). */
-function displayColor(c: string, dark: boolean) {
-  if (!dark) return c
-  const l = c.toLowerCase()
-  if (l === '#000000' || l === '#000') return '#f5f5f5'
-  if (l === '#5b5b5b') return '#bdbdbd'
-  return c
+/**
+ * The colour a stroke shows in: ink too faint on this background (black ink in
+ * dark mode, white ink written in dark mode and seen in light mode, a dark blue
+ * on a dark page…) is lightened or darkened until it stands out. The saved
+ * colour never changes. `bg` is null for ink on a picture, which shows as drawn.
+ * Highlighter is meant to be pale, so it's left alone.
+ */
+function displayColor(s: Stroke, bg: RGB | null) {
+  if (!bg || s.tool === 'highlighter') return s.color
+  return readableOn(s.color, bg, 3)
 }
 
 /**
@@ -215,12 +219,22 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     return ctx
   }
 
-  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke, dark: boolean, path?: Path2D) => {
+  /** the colour behind the ink, worked out again when the theme changes */
+  const bgRef = useRef<RGB | null>(null)
+  const pageBg = () => {
+    if (overlay) return null
+    if (bgRef.current) return bgRef.current
+    const bg = backgroundBehind(wrapRef.current)
+    if (wrapRef.current) bgRef.current = bg
+    return bg
+  }
+
+  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null, path?: Path2D) => {
     // replaying a recording: ink not yet written at this point is faded
     const r = replay.get()
     const later = r.playhead !== null && inRecording(s, r) && (s.t ?? 0) > r.playhead
     ctx.globalAlpha = strokeOpacity(s) * (later ? 0.15 : 1)
-    ctx.fillStyle = displayColor(s.color, dark)
+    ctx.fillStyle = displayColor(s, bg)
     ctx.fill(path ?? pathFor(s))
   }
 
@@ -229,11 +243,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   const renderBase = () => {
     const ctx = prepare(baseRef.current)
     if (!ctx) return
-    const dark = isDark()
+    const bg = pageBg()
     // Highlighter goes underneath other ink, like a real highlighter.
     const all = strokes.toArray().filter((s) => !hiddenIds.current.has(s.id))
-    for (const s of all) if (s.tool === 'highlighter') paintStroke(ctx, s, dark)
-    for (const s of all) if (s.tool !== 'highlighter') paintStroke(ctx, s, dark)
+    for (const s of all) if (s.tool === 'highlighter') paintStroke(ctx, s, bg)
+    for (const s of all) if (s.tool !== 'highlighter') paintStroke(ctx, s, bg)
     ctx.globalAlpha = 1
   }
 
@@ -254,8 +268,12 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(renderBase)
     })
-    const mo = new MutationObserver(renderBase)
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    // a theme, palette or background change: read the background again and redraw
+    const mo = new MutationObserver(() => {
+      bgRef.current = null
+      renderBase()
+    })
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'style', 'class'] })
     return () => {
       strokes.unobserve(obs)
       unReplay()
@@ -396,8 +414,9 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     if (!ctx) return
     const g = gesture.current
     const dark = isDark()
+    const bg = pageBg()
     if (g?.kind === 'ink' && g.stroke.pts.length) {
-      paintStroke(ctx, g.stroke, dark, new Path2D(strokePath(g.stroke)))
+      paintStroke(ctx, g.stroke, bg, new Path2D(strokePath(g.stroke)))
     }
     if (g?.kind === 'lasso' && g.poly.length > 2) {
       ctx.globalAlpha = 1
@@ -421,7 +440,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
           ctx.translate(dx + bx, dy + by)
           ctx.scale(k, k)
           ctx.translate(-bx, -by)
-          paintStroke(ctx, s, dark)
+          paintStroke(ctx, s, bg)
           ctx.restore()
         }
       }
