@@ -28,6 +28,8 @@ import { useFolderAccess } from './lib/folderLock'
 import { startShareInbox } from './lib/shareInbox'
 import { Toaster } from './components/Toaster'
 import { UpdateBanner } from './components/UpdateBanner'
+import { DemoBanner } from './components/DemoBanner'
+import { checkDemo } from './lib/demo'
 import { HideKeyboardButton } from './components/HideKeyboardButton'
 import { Panel } from './components/Panel'
 import { refreshAiApps } from './lib/aiApps'
@@ -106,6 +108,8 @@ export function App() {
     // the editor, ready before the first note is opened (see loadEditor)
     const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 200))
     idle(() => void loadEditor())
+    // the public demo: notes stay in this browser, with sample notes (lib/demo.ts)
+    void checkDemo()
   }, [])
   const ws = useWorkspace()
   // whether the server has an AI of its own ("Give it to your AI"): asked here, not only by the
@@ -937,6 +941,7 @@ export function App() {
       <ColumnDrag enabled={!narrow} />
       <Toaster />
       <UpdateBanner />
+      <DemoBanner onTour={() => setTourOpen(true)} />
       <HideKeyboardButton />
       <RecordingPill shownNoteId={editorVisible ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />
       <ImageViewerHost />

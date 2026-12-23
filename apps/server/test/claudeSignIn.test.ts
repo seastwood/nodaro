@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ClaudeSignIn, linkIn, plain, readStatus, tokenIn } from '../src/claudeSignIn'
+import { ClaudeSignIn, linkIn, NO_DOWNLOADER, plain, readStatus, tokenIn } from '../src/claudeSignIn'
 import { CLAUDE_TOKEN_ENV } from '../src/userSsh'
 
 /** A "computer": a home folder here, with a stand-in claude, run with bash (pty: plain pipes). */
@@ -64,6 +64,29 @@ describe('signing Claude in on a computer (claudeSignIn.ts)', () => {
     const s = new ClaudeSignIn(() => c.ssh)
     expect(await s.check('server')).toMatchObject({ installed: false })
     expect(await s.start('server')).toMatchObject({ state: 'failed' })
+  })
+
+  it('Install says why when there is no curl or wget, or when claude is still missing after it', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-install-'))
+    fs.mkdirSync(`${root}/bin`)
+    fs.symlinkSync('/bin/bash', `${root}/bin/bash`)
+    const ssh = {
+      exec: async (command: string) => {
+        const r = spawnSync('/bin/bash', ['-c', command], { env: { HOME: root, PATH: `${root}/bin` }, encoding: 'utf8' })
+        return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr }
+      },
+      pty: async () => {
+        throw new Error('no pty')
+      },
+    }
+    const s = new ClaudeSignIn(() => ssh)
+    await expect(s.install('m1')).rejects.toThrow(NO_DOWNLOADER)
+    // a curl that hands bash an empty script: bash exits 0, yet nothing was installed
+    fs.writeFileSync(`${root}/bin/curl`, '#!/bin/bash\nexit 0\n', { mode: 0o755 })
+    await expect(s.install('m1')).rejects.toThrow(/still isn’t found/)
+    // a failed download fails the whole pipe
+    fs.writeFileSync(`${root}/bin/curl`, '#!/bin/bash\necho "curl: (6) Could not resolve host" >&2; exit 6\n', { mode: 0o755 })
+    await expect(s.install('m1')).rejects.toThrow(/installer failed/)
   })
 
   it('shows the link, takes the code, saves the token there (only that user can read it), and is signed in', async () => {

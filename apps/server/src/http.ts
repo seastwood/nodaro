@@ -38,6 +38,7 @@ import type { Caller, Devices } from './devices'
 import { Shares, type PersonRow, type ShareRow } from './shares'
 import { serveShare } from './shareServer'
 import { AgentKeys, KEY_PERMISSIONS } from './agentKeys'
+import { DEMO_REFUSED, RateLimit, clientIp, demoAllows } from './demo'
 import { BUILD, UpdateCheck } from './updates'
 import { AutoUpdater, type UpdateMode } from './autoUpdate'
 import { Terminal, TerminalError } from './terminal'
@@ -145,7 +146,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     githubToken: config.githubToken,
     // installing restarts Nodaro: it waits until no Automation run is going (automations is made below)
     busy: (): string[] => automations.busyNames(),
-    settings: { get: () => store.getSetting<UpdateMode>('updates.mode'), set: (m) => store.setSetting('updates.mode', m) },
+    // the demo can't be reached in Settings, so it keeps itself up to date with main
+    settings: { get: () => (config.demo ? 'auto' : store.getSetting<UpdateMode>('updates.mode')), set: (m) => store.setSetting('updates.mode', m) },
   })
   if (config.updateCheck) autoUpdate.start()
   // the terminal's user, for the workspace's files, git and Claude (userSsh.ts, projects.ts)
@@ -223,6 +225,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   let httpsMemo: { port: number; privateCa: boolean } | null | undefined
   const httpsInfo = () => (httpsMemo ??= loadTls(config) ? { port: config.httpsPort, privateCa: !config.tlsCert && !!caCertificate(config) } : null)
   const routes: [string, RegExp, Handler][] = []
+  /** the public demo: requests per visitor per minute (page loads fetch many files at once) */
+  const demoLimit = new RateLimit(600, 60_000)
   const route = (method: string, pattern: string, handler: Handler) =>
     routes.push([method, new RegExp(`^${pattern}$`), handler])
 
@@ -230,6 +234,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, {
       ok: true,
       version: VERSION,
+      // the public demo (demo.ts): the app keeps visitors' notes in their browser and shows sample notes
+      ...(config.demo ? { demo: true } : {}),
       ai: { handwriting: ai.canHandwriting, images: ai.canImages, pdf: ai.canPdf, compile: ai.canCompile, audio: ai.canAudio },
       // to-dos can be handed to the AI on this server
       yourAi: Boolean(yourAi?.available),
@@ -1981,6 +1987,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       res.writeHead(204)
       return res.end()
     }
+    // the public demo: only the web app and the health check, a visitor at a time (demo.ts)
+    if (config.demo) {
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Referrer-Policy', 'same-origin')
+      res.setHeader('X-Frame-Options', 'DENY')
+      if (!demoLimit.allow(clientIp(req))) return json(res, 429, { error: 'Too many requests: try again in a minute.' })
+      if (!demoAllows(req.method ?? '', url.pathname)) return json(res, 403, { error: DEMO_REFUSED })
+    }
     try {
       // share links (also on the share port, which serves nothing else – shareServer.ts)
       if (url.pathname.startsWith('/s/') && ['GET', 'HEAD', 'POST'].includes(req.method ?? '') && (await serveShare({ store, sync, shares }, req, res, url))) return
@@ -2037,6 +2051,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // --- WebSocket sync -------------------------------------------------------
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 })
   const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+    // the public demo has no sync and no terminal: visitors' notes stay in their browser
+    if (config.demo) return socket.destroy()
     const url = new URL(req.url ?? '/', 'http://localhost')
     // the terminal: its ticket (from POST /api/terminal/open) is its key
     if (url.pathname === '/terminal') return terminal.upgrade(req, socket, head, url)

@@ -59,6 +59,8 @@ export interface Config {
   terminalHost: string
   terminalPort: number
   maxUploadBytes: number
+  /** the public demo (demo.ts): serves only the web app; everything else is refused and switched off */
+  demo: boolean
 }
 
 const bool = (v: string | undefined, dflt: boolean) => (v === undefined || v === '' ? dflt : /^(1|true|yes|on)$/i.test(v))
@@ -75,7 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const handwritingProvider = provider(env.NODARO_HANDWRITING_PROVIDER)
   const imageProvider = provider(env.NODARO_IMAGE_PROVIDER)
   const aiOn = (p: AiProvider) => (p === 'anthropic' && Boolean(anthropicApiKey)) || (p === 'ollama' && Boolean(ollamaUrl))
-  return {
+  const config: Config = {
     port: Number(env.NODARO_PORT ?? env.PORT ?? 8787),
     httpsPort: Number(env.NODARO_HTTPS_PORT ?? 8443),
     /** the port that serves shared notes and folders, and nothing else (0: none) – see shareServer.ts */
@@ -115,5 +117,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     terminalHost: env.NODARO_TERMINAL_HOST || '127.0.0.1',
     terminalPort: Number(env.NODARO_TERMINAL_PORT ?? 22),
     maxUploadBytes: Number(env.NODARO_MAX_UPLOAD_MB ?? 200) * 1024 * 1024,
+    demo: bool(env.NODARO_DEMO, false),
   }
+  // the public demo: nothing that saves, runs or reaches out is switched on, whatever else the env says
+  if (config.demo)
+    Object.assign(config, {
+      sharePort: 0,
+      anthropicApiKey: null,
+      ollamaUrl: null,
+      transcribeUrl: null,
+      handwritingProvider: 'none',
+      imageProvider: 'none',
+      compileProvider: 'none',
+      autoHandwriting: false,
+      autoImageText: false,
+      terminal: false,
+      maxUploadBytes: 0,
+    } satisfies Partial<Config>)
+  return config
 }

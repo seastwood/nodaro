@@ -67,6 +67,8 @@ export class SyncEngine {
       debounce: 1500,
       maxDebounce: 10_000,
       onAuthenticate: async ({ token, documentName }) => {
+        // the public demo syncs nothing (http.ts refuses the socket too)
+        if (config.demo) throw new Error('unauthorized')
         const caller = this.devices ? this.devices.check(token ?? '') : safeEqual(token ?? '', config.token) ? { kind: 'main' as const } : null
         if (!caller) throw new Error('unauthorized')
         if (!DOC_NAME.test(documentName)) throw new Error('invalid document name')
@@ -79,6 +81,7 @@ export class SyncEngine {
         return document
       },
       onStoreDocument: async ({ documentName, document }) => {
+        if (config.demo) return
         store.saveDocument(documentName, Y.encodeStateAsUpdate(document))
         this.afterStore(documentName, document)
       },

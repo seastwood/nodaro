@@ -110,3 +110,15 @@
     white-space: normal;
   }
 }
+
+/* the public demo's banner (DemoBanner): at the bottom, clear of the toolbar */
+.update-banner.demo-banner {
+  top: auto;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  z-index: 254;
+}
+@media (max-width: 600px) {
+  .update-banner.demo-banner {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}

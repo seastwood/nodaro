@@ -52,7 +52,20 @@ export const TOKEN_FILE = '"$HOME/.config/nodaro/claude-token"'
 const STATUS = 'command -v claude >/dev/null 2>&1 || { echo NO-CLAUDE; exit 0; }; claude auth status --json 2>&1 </dev/null'
 /** (CLAUDE_CODE_OAUTH_TOKEN off: an old saved token mustn't get in the way of making a new one) */
 const SETUP = 'BROWSER=true env -u CLAUDE_CODE_OAUTH_TOKEN claude setup-token'
-export const INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash 2>&1'
+/**
+ * Anthropic's installer, fetched with curl or wget. Without either, `curl … | bash` used to "succeed"
+ * (bash read nothing and exited 0), so Install seemed to do nothing: now it says NO-DOWNLOADER.
+ */
+export const INSTALL = [
+  'set -o pipefail',
+  'URL=https://claude.ai/install.sh',
+  'if command -v curl >/dev/null 2>&1; then curl -fsSL "$URL" | bash 2>&1',
+  'elif command -v wget >/dev/null 2>&1; then wget -qO- "$URL" | bash 2>&1',
+  'else echo NO-DOWNLOADER; exit 127; fi',
+].join('\n')
+/** What to say when the computer has neither curl nor wget. */
+export const NO_DOWNLOADER =
+  'That computer has neither curl nor wget, so the installer can’t be downloaded. Install curl there (and git, which Automations use), e.g. sudo apt install -y curl git, then try again.'
 /** a status this old is checked again when asked for */
 const STALE_MS = 10 * 60_000
 /** how long a sign-in may wait for you */
@@ -160,8 +173,12 @@ export class ClaudeSignIn {
   /** Install Claude Code there (Anthropic's installer, into ~/.local/bin). */
   async install(where: string): Promise<ClaudeHere> {
     const r = await this.sshFor(where).exec(INSTALL, { timeoutMs: 5 * 60_000 })
+    if (r.stdout.includes('NO-DOWNLOADER')) throw new Error(NO_DOWNLOADER)
     if (r.code !== 0) throw new Error(`The installer failed: ${lastWords(r.stdout + r.stderr) || `exit ${r.code}`}`)
-    return this.check(where)
+    const k = await this.check(where)
+    // it said it worked, yet there's no claude: say so, rather than leave the button as it was
+    if (!k.installed) throw new Error(`The installer finished, but claude still isn’t found there${lastWords(r.stdout + r.stderr) ? `: ${lastWords(r.stdout + r.stderr)}` : '.'}`)
+    return k
   }
 
   login(where: string): ClaudeLogin {
