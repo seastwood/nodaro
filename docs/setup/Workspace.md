@@ -55,6 +55,15 @@ Making the project also:
 
 If Claude Code wasn't installed yet, install it, then choose **⋯ › Connect Claude to its notes again**.
 
+### A project in several repositories
+
+When a project is split up, for example into a frontend and a backend, choose **⋯ › Edit project › Repositories** and add the others: clone one, or give the folder of one that's already there. They must be on the project's own computer.
+
+- Terminals and Claude start in the main repository, and Claude may work in the others too. A terminal where Claude was already running needs a new Claude session first.
+- **Files** and **Git** get a list at the top to choose the repository you see.
+- When an Automation finishes a to-do, each repository it changed gets its own commit, linked under the to-do. One setting (**When an AI to-do is done**) covers them all.
+- Taking a repository out of the project leaves its folder where it is.
+
 ## Using it
 
 - **Files**: open a folder, or search for a file by name. Files open in tabs where you can edit and save them (⌘S). If a file changed on the server since you opened it, for example because Claude edited it, saving is refused, so nothing gets overwritten.

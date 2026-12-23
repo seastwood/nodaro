@@ -60,6 +60,50 @@
   margin: 2px 0 0;
 }
 
+/* Edit project › Repositories */
+.ws-new .ws-repos ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ws-new .ws-repos li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+}
+.ws-new .ws-repos li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-new .ws-repos li small {
+  opacity: 0.7;
+}
+.ws-new .ws-repos input {
+  color: var(--ws-text);
+  font-size: 16px;
+  width: 100%;
+  min-width: 0;
+}
+.ws-new .ws-repo-add {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Files and Git: which repository they show */
+.ws-repo-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 0;
+}
+.ws-repo-pick select {
+  flex: 1;
+  min-width: 0;
+}
+
 /* the server updating itself (UpdateBanner): "Update ready – Install", progress, Reload */
 .update-banner {
   position: fixed;

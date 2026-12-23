@@ -298,6 +298,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (!terminal.checkUnlock(req, String(req.headers['x-terminal-unlock'] ?? ''), callers.get(req))) throw new HttpError(423, 'Locked: enter the terminal’s password.')
   }
   const path_ = (url: URL) => url.searchParams.get('path') ?? ''
+  // ?repo=: one of the project's other repositories (none: the main one)
+  const repo_ = (url: URL) => url.searchParams.get('repo') || null
   route('GET', '/api/projects', async (req, res) => {
     unlocked(req)
     await projects.fileOldFolders()
@@ -440,41 +442,56 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     unlocked(req)
     json(res, 200, { messages: await projects.connectClaude(id) })
   })
+  // its other repositories: cloned or added in the background (see soon), and taken off the list (their folders stay)
+  route('GET', `/api/projects/${ID}/repos`, (req, res, [id]) => {
+    unlocked(req)
+    json(res, 200, projects.repos(id))
+  })
+  route('POST', `/api/projects/${ID}/repos`, async (req, res, [id]) => {
+    unlocked(req)
+    await soon(projects.startAdd(id, await readJson(req)).done)
+    json(res, 200, projects.repos(id))
+  })
+  route('DELETE', `/api/projects/${ID}/repos/${ID}`, (req, res, [id, repo]) => {
+    unlocked(req)
+    projects.removeRepo(id, repo)
+    json(res, 200, projects.repos(id))
+  })
   route('GET', `/api/projects/${ID}/files`, async (req, res, [id], url) => {
     unlocked(req)
-    json(res, 200, { entries: await projects.files(id, path_(url)) })
+    json(res, 200, { entries: await projects.files(id, path_(url), repo_(url)) })
   })
-  route('GET', `/api/projects/${ID}/all-files`, async (req, res, [id]) => {
+  route('GET', `/api/projects/${ID}/all-files`, async (req, res, [id], url) => {
     unlocked(req)
-    json(res, 200, { paths: await projects.allFiles(id) })
+    json(res, 200, { paths: await projects.allFiles(id, repo_(url)) })
   })
   route('GET', `/api/projects/${ID}/file`, async (req, res, [id], url) => {
     unlocked(req)
-    json(res, 200, await projects.read(id, path_(url)))
+    json(res, 200, await projects.read(id, path_(url), repo_(url)))
   })
   route('PUT', `/api/projects/${ID}/file`, async (req, res, [id], url) => {
     unlocked(req)
     const b = await readJson<{ content?: string; mtime?: number | null }>(req)
     if (typeof b.content !== 'string') throw new HttpError(400, 'Send the file’s content.')
-    json(res, 200, await projects.write(id, path_(url), b.content, typeof b.mtime === 'number' ? b.mtime : null))
+    json(res, 200, await projects.write(id, path_(url), b.content, typeof b.mtime === 'number' ? b.mtime : null, repo_(url)))
   })
   route('GET', `/api/projects/${ID}/git`, async (req, res, [id], url) => {
     unlocked(req)
-    json(res, 200, await projects.git(id, { quick: url.searchParams.get('quick') === '1', fetch: url.searchParams.get('fetch') === '1' }))
+    json(res, 200, await projects.git(id, { quick: url.searchParams.get('quick') === '1', fetch: url.searchParams.get('fetch') === '1', repo: repo_(url) }))
   })
-  route('POST', `/api/projects/${ID}/pull`, async (req, res, [id]) => {
+  route('POST', `/api/projects/${ID}/pull`, async (req, res, [id], url) => {
     unlocked(req)
-    json(res, 200, { said: await projects.pull(id) })
+    json(res, 200, { said: await projects.pull(id, repo_(url)) })
   })
-  route('POST', `/api/projects/${ID}/commit`, async (req, res, [id]) => {
+  route('POST', `/api/projects/${ID}/commit`, async (req, res, [id], url) => {
     unlocked(req)
     const b = await readJson<{ message?: string }>(req)
-    json(res, 200, { said: await projects.commit(id, String(b.message ?? '').slice(0, 10_000)) })
+    json(res, 200, { said: await projects.commit(id, String(b.message ?? '').slice(0, 10_000), repo_(url)) })
   })
   // the Git tab's "Write it": a commit message for what changed, by your AI (a plain one from the file list without one)
-  route('POST', `/api/projects/${ID}/commit-message`, async (req, res, [id]) => {
+  route('POST', `/api/projects/${ID}/commit-message`, async (req, res, [id], url) => {
     unlocked(req)
-    const c = await projects.pending(id)
+    const c = await projects.pending(id, repo_(url))
     if (!c) throw new HttpError(409, 'Nothing changed since the last commit.')
     if (!ai.agents.available('ask') && !ai.agents.available('compile')) return json(res, 200, { message: plainCommitMessage(c.stat), agent: null, note: 'No AI is set up (Settings › AI), so this one only lists the files.' })
     try {
@@ -495,11 +512,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     unlocked(req)
     json(res, 200, githubLogins.for(projects.get(id).machineId).status())
   })
-  route('POST', `/api/projects/${ID}/github-login`, async (req, res, [id]) => {
+  route('POST', `/api/projects/${ID}/github-login`, async (req, res, [id], url) => {
     unlocked(req)
     const flow = githubLogins.for(projects.get(id).machineId)
     try {
-      json(res, 200, await flow.start(() => projects.pushBlocked(id)))
+      json(res, 200, await flow.start(() => projects.pushBlocked(id, repo_(url))))
     } catch (e) {
       throw new HttpError(502, (e as Error).message)
     }
@@ -510,19 +527,19 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     flow.cancel()
     json(res, 200, flow.status())
   })
-  route('POST', `/api/projects/${ID}/push`, async (req, res, [id]) => {
+  route('POST', `/api/projects/${ID}/push`, async (req, res, [id], url) => {
     unlocked(req)
     const b = await readJson<{ noreply?: boolean }>(req).catch(() => ({}) as { noreply?: boolean })
-    json(res, 200, { said: await projects.push(id, { noreply: b.noreply === true }) })
+    json(res, 200, { said: await projects.push(id, { noreply: b.noreply === true, repo: repo_(url) }) })
   })
-  route('POST', `/api/projects/${ID}/branch`, async (req, res, [id]) => {
+  route('POST', `/api/projects/${ID}/branch`, async (req, res, [id], url) => {
     unlocked(req)
     const b = await readJson<{ name?: string; create?: boolean }>(req)
-    json(res, 200, { said: await projects.switchBranch(id, String(b.name ?? '').slice(0, 200), b.create === true) })
+    json(res, 200, { said: await projects.switchBranch(id, String(b.name ?? '').slice(0, 200), b.create === true, repo_(url)) })
   })
   route('GET', `/api/projects/${ID}/diff`, async (req, res, [id], url) => {
     unlocked(req)
-    json(res, 200, { diff: await projects.diff(id, path_(url)) })
+    json(res, 200, { diff: await projects.diff(id, path_(url), repo_(url)) })
   })
   // 3D models: made and changed by a job (the model in the note shows how it goes)
   // add-ons the server uses (Settings › Add-ons): their versions, updating (tried first; the one before kept), rolling back, automatic updates

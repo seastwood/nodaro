@@ -45,9 +45,13 @@ export interface QueueItem {
   summary: string | null
   /** the commit its changes went into (autoCommit's "· committed abc1234 pushed to main" at the end of its ✅ line) */
   commit: TaskCommit | null
+  /** all of them, one for each repository it changed (`commit` is the first) */
+  commits: TaskCommit[]
 }
 
 export interface TaskCommit {
+  /** one of the project's other repositories, by name; null: the main one */
+  repo: string | null
   hash: string
   branch: string
   pushed: boolean
@@ -57,30 +61,38 @@ export interface TaskCommit {
 }
 
 const REPLY = /^(✅|🚫|💡|❓)\s*/
-const COMMITTED = /\s·\s*committed ([0-9a-f]{7,40}) (?:(pushed to|on) (\S+)(?: \(pull request\))?)( \(not pushed\))?\s*$/
+// (a repository's name never has a "·", see repoName in projects.ts: so one commit's match can't run into the next)
+const COMMITTED = /\s·\s*committed ([0-9a-f]{7,40})(?: in ([^·]+?))? (pushed to|on) (\S+)( \(pull request\))?( \(not pushed\))?\s*$/
 
-/** The AI's last reply line under a to-do, as text, and the commit linked at its end (see AutoCommit.link). */
-export function replyOf(el: Y.XmlElement): { summary: string | null; commit: TaskCommit | null } {
+/** The AI's last reply line under a to-do, as text, and the commits linked at its end (see AutoCommit.link). */
+export function replyOf(el: Y.XmlElement): { summary: string | null; commit: TaskCommit | null; commits: TaskCommit[] } {
   const line = el
     .toArray()
     .filter((c): c is Y.XmlElement => c instanceof Y.XmlElement && c.nodeName === 'paragraph')
     .reverse()
     .find((p) => REPLY.test(plainOf(p).trim()))
-  if (!line) return { summary: null, commit: null }
+  if (!line) return { summary: null, commit: null, commits: [] }
   let text = plainOf(line).trim()
-  let commit: TaskCommit | null = null
-  const m = COMMITTED.exec(text)
-  if (m) {
-    let url: string | null = null
-    for (const x of line.toArray())
-      if (x instanceof Y.XmlText)
-        for (const d of x.toDelta() as { insert?: unknown; attributes?: { link?: { href?: string } } }[])
-          if (typeof d.insert === 'string' && d.attributes?.link?.href && /^[0-9a-f]{7,40}$/.test(d.insert.trim().split(/\s/)[0]) && m[1].startsWith(d.insert.trim().split(/\s/)[0])) url = d.attributes.link.href
-    commit = { hash: m[1], branch: m[3], pushed: m[2] === 'pushed to' && !m[4], pr: /\(pull request\)/.test(m[0]), url }
+  const commits: TaskCommit[] = []
+  // from the end: one for each repository
+  for (let m = COMMITTED.exec(text); m; m = COMMITTED.exec(text)) {
+    commits.unshift({ hash: m[1], repo: m[2] ?? null, branch: m[4], pushed: m[3] === 'pushed to' && !m[6], pr: Boolean(m[5]), url: linkOf(line, m[1]) })
     text = text.slice(0, m.index).trim()
   }
   text = text.replace(REPLY, '').replace(/\s*→\s*\[\[[^\]]*\]\]\s*$/, '').trim()
-  return { summary: text ? (text.length > 400 ? `${text.slice(0, 399).trimEnd()}…` : text) : null, commit }
+  return { summary: text ? (text.length > 400 ? `${text.slice(0, 399).trimEnd()}…` : text) : null, commit: commits[0] ?? null, commits }
+}
+
+/** Where a commit's hash in a reply line links to. */
+function linkOf(line: Y.XmlElement, hash: string): string | null {
+  let url: string | null = null
+  for (const x of line.toArray())
+    if (x instanceof Y.XmlText)
+      for (const d of x.toDelta() as { insert?: unknown; attributes?: { link?: { href?: string } } }[]) {
+        const word = typeof d.insert === 'string' ? d.insert.trim().split(/\s/)[0] : ''
+        if (d.attributes?.link?.href && /^[0-9a-f]{7,40}$/.test(word) && hash.startsWith(word)) url = d.attributes.link.href
+      }
+  return url
 }
 
 const ORDER: QueueState[] = ['question', 'needs', 'working', 'queued', 'waiting', 'done', 'dropped']
@@ -125,7 +137,7 @@ export function aiQueue(sync: SyncEngine, allowed: (noteId: string) => boolean, 
         ask: t.ask,
         // a blocker you can't see is named only as "a to-do"
         after: state === 'waiting' ? blockers.map((b) => ({ noteId: b.noteId, text: allowed(b.noteId) ? b.text : '' })) : [],
-        ...(state === 'queued' || state === 'waiting' || state === 'working' ? { summary: null, commit: null } : replyOf(t.el)),
+        ...(state === 'queued' || state === 'waiting' || state === 'working' ? { summary: null, commit: null, commits: [] } : replyOf(t.el)),
       })
     }
   }

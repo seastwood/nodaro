@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import path from 'node:path'
 import { blockedUntil, limitLine, limitsFrom, spareLimit, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
 import { currentRef } from './itemLinks'
 import { beforePause, findAiTasks, noteDocName, type Priority } from '@nodaro/core'
@@ -13,7 +14,7 @@ import { PULL, runLog } from './projects'
 import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
 import { writeOutcome } from './aiTaskWrite'
-import { loadSnapshot, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
+import { loadSnapshot, modeFor, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
 
 /**
@@ -277,7 +278,16 @@ interface PendingRun {
   plan?: PlanRecord
   /** null: none could be taken (its project's commits are off, or git couldn't be read) */
   before: SavedSnapshot | null
+  /** the same for the project's other repositories, by their id (none: it had none, or a run from before they existed) */
+  repos?: Record<string, SavedSnapshot>
 }
+/** snapshots of a project's other repositories, by their id */
+type RepoSnapshots = Map<string, Snapshot>
+const loadRepos = (o: PendingRun['repos'] | null): RepoSnapshots =>
+  new Map(Object.entries(o ?? {}).flatMap(([id, v]) => {
+    const s = loadSnapshot(v)
+    return s ? [[id, s] as [string, Snapshot]] : []
+  }))
 /** the server's limits, and those of the project's other computers by machine id */
 const LIMITS = 'claudeLimits'
 const MACHINE_LIMITS = 'claudeLimitsOn'
@@ -350,13 +360,15 @@ export class AutomationError extends Error {
 const NO_COMMANDS = "--disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reconnotes__run_on_computer'"
 
 /** The claude command for a prompt and what it may do without asking (headless: anything not allowed is refused). */
-export function claudeCommand(prompt: string, permission: Permission, engine: Engine | null = null, model: ClaudeModel = '', more: { effort?: Effort; fallback?: ClaudeModel } = {}): string {
-  const flags =
+export function claudeCommand(prompt: string, permission: Permission, engine: Engine | null = null, model: ClaudeModel = '', more: { effort?: Effort; fallback?: ClaudeModel; dirs?: string[] } = {}): string {
+  const may =
     permission === 'all'
       ? '--dangerously-skip-permissions'
       : permission === 'edit'
         ? `--permission-mode acceptEdits --allowedTools 'mcp__nodaro' 'mcp__reconnotes' ${NO_COMMANDS}`
         : `--allowedTools 'mcp__nodaro' 'mcp__reconnotes' ${NO_COMMANDS}`
+  // the project's other repositories (last: it takes every word up to the next option)
+  const flags = more.dirs?.length ? `${may} --add-dir ${more.dirs.map(sh).join(' ')}` : may
   if (engine) return `${engineEnv(engine)}claude --model ${sh(engine.model)} -p ${sh(prompt)} ${flags}`
   const fallback = more.fallback && more.fallback !== model ? `--fallback-model ${sh(more.fallback)} ` : ''
   return `claude ${model ? `--model ${sh(model)} ` : ''}${more.effort ? `--effort ${sh(more.effort)} ` : ''}${fallback}-p ${sh(prompt)} ${flags}`
@@ -474,15 +486,21 @@ rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usag
  * Its folder (output, exit code, id) stays until the next run, so one that ended while the connection was down can still
  * be read: with adoptOnly, a run whose id is in `wanted` is picked up also when it has ended ('' is one without an id).
  */
-export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string }; adoptOnly?: boolean; id?: string; wanted?: string[] }): string {
+export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string }; adoptOnly?: boolean; id?: string; wanted?: string[]; repos?: string[] }): string {
   const pre = o.preload
   const inner = [
     'd="$1"',
     `st() { printf '%s' "$1" > "$d/state"; }`,
     `cd ${sh(o.dir)} || exit 3`,
     `echo ${sh(`▶ ${o.title}`)} | tee -a "$d/out"`,
+    // (each in a subshell: Claude starts in the main folder whatever happens in the others)
     o.pull
-      ? `if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then st 'Getting the latest from git'; if ${PULL} | tail -n 3 | tee -a "$d/out"; [ "\${PIPESTATUS[0]}" = 0 ]; then :; else echo '⚠ Couldn’t get the latest from git (changes here?): working on what’s here.' | tee -a "$d/out"; fi; fi`
+      ? [o.dir, ...(o.repos ?? [])]
+          .map((dir, i) => {
+            const name = i ? ` in ${path.posix.basename(dir)}` : ''
+            return `( cd ${sh(dir)} 2>/dev/null || exit 0; if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then st ${sh(`Getting the latest from git${name}`)}; if ${PULL} | tail -n 3 | tee -a "$d/out"; [ "\${PIPESTATUS[0]}" = 0 ]; then :; else echo ${sh(`⚠ Couldn’t get the latest from git${name} (changes here?): working on what’s here.`)} | tee -a "$d/out"; fi; fi )`
+          })
+          .join('\n')
       : '',
     // your own model: loaded into the GPU first, saying so (after a while unused that's the long wait)
     pre
@@ -1042,9 +1060,16 @@ export class Automations {
     if (!commits || !this.ctx.commits) return
     const run = { tasks: earlier.tasks.map((t) => ({ ...t, ...this.taskState(t.ref) })), output: '' } as AutomationRun
     const before = loadSnapshot(earlier.before)
-    if (before) await this.commitRun(p, run, before)
+    const repos = loadRepos(earlier.repos)
+    if (before || repos.size) await this.commitRun(p, run, before, repos)
     else await this.cantCommit(p, run, 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s')
     if (run.output.trim()) log.info(`${p.name}: a run that ended while Nodaro was down: ${run.output.trim()}`)
+  }
+
+  /** What's dirty in each of the project's other repositories now (those git can be read in). */
+  private async snapshotRepos(p: Project): Promise<RepoSnapshots> {
+    const all = await Promise.all((p.repos ?? []).map(async (r) => [r.id, await this.ctx.commits!.snapshot(this.sshOf(p), r.dir)] as const))
+    return new Map(all.filter((x): x is [string, Snapshot] => Boolean(x[1])))
   }
 
   /** It finished to-dos, but what it changed can't be committed: said in its output and under each (when anything's uncommitted). */
@@ -1054,29 +1079,57 @@ export class Automations {
     run.output += `\n\n⚠ Not committed: ${why}.`
     const ssh = this.sshOf(p)
     for (const ref of done) await this.ctx.commits.notCommitted(ref, why, { ssh, dir: p.dir }).catch(() => {})
+    for (const r of p.repos ?? []) for (const ref of done) await this.ctx.commits.notCommitted(ref, why, { ssh, dir: r.dir }, r.name).catch(() => {})
   }
 
-  /** The run's to-dos it finished: what it changed becomes one commit, pushed, linked in each one's ✅ line. */
-  private async commitRun(p: Project, run: AutomationRun, before: Snapshot) {
+  /** The run's to-dos it finished: what it changed becomes one commit (in each repository it changed), pushed, linked in each one's ✅ line. */
+  private async commitRun(p: Project, run: AutomationRun, before: Snapshot | null, repos: RepoSnapshots) {
     const done = (run.tasks ?? []).filter((t) => t.status === 'done').map((t) => t.ref)
     if (!done.length || !this.ctx.commits) return
+    if (!p.repos?.length) {
+      if (before) await this.commitIn(p, run, done, { dir: p.dir, before, mode: p.commitMode })
+      return
+    }
+    // one setting for the whole project: not chosen, CI in any of its repositories counts for all
+    const mode = modeFor(p.commitMode, { ci: Boolean(before?.ci) || [...repos.values()].some((s) => s.ci) })
+    if (mode === 'off') return
+    // one after another, each on its own: a push that fails in one doesn't stop the others
+    for (const r of [{ id: '', name: undefined, dir: p.dir }, ...p.repos]) {
+      const was = r.id ? repos.get(r.id) : before
+      if (was) await this.commitIn(p, run, done, { dir: r.dir, before: was, mode, repo: r.name, keep: true })
+      else {
+        // git couldn't be read before the run (or the main folder isn't a repository): only said when there's something uncommitted
+        const now = await this.ctx.commits.snapshot(this.sshOf(p), r.dir)
+        if (!now?.files.size) continue
+        const why = `Nodaro couldn’t read its git before the run started, so it can’t tell which changes are this run’s`
+        run.output += `\n\n⚠ Not committed${r.name ? ` in ${r.name}` : ''}: ${why}.`
+        for (const ref of done) await this.ctx.commits.notCommitted(ref, why, null, r.name).catch(() => {})
+      }
+    }
+    this.ctx.commits.forget(done)
+  }
+
+  /** Commit what the run changed in one repository. Never throws: what went wrong is said in the run's output and under its to-dos. */
+  private async commitIn(p: Project, run: AutomationRun, done: string[], o: { dir: string; before: Snapshot; mode: Project['commitMode']; repo?: string; keep?: boolean }) {
+    const commits = this.ctx.commits!
+    const inRepo = o.repo ? ` in ${o.repo}` : ''
     try {
-      const c = await this.ctx.commits.afterRun({ ssh: this.sshOf(p), dir: p.dir, mode: p.commitMode, before, done })
+      const c = await commits.afterRun({ ssh: this.sshOf(p), dir: o.dir, mode: o.mode, before: o.before, done, ...(o.keep ? { keep: true } : {}) })
       if (!c) return
       if ('error' in c) {
-        run.output += `\n\n⚠ ${c.error}`
-        for (const ref of done) await this.ctx.commits.notCommitted(ref, c.error).catch(() => {})
+        run.output += `\n\n⚠ ${o.repo ? `${o.repo}: ` : ''}${c.error}`
+        for (const ref of done) await commits.notCommitted(ref, c.error, null, o.repo).catch(() => {})
         return
       }
       const short = c.hash.slice(0, 7)
-      const what = c.files.length ? `Committed ${short} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `Claude committed itself (${short})`
+      const what = c.files.length ? `Committed ${short}${inRepo} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `Claude committed itself${inRepo} (${short})`
       run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
       if (c.skipped.length) run.output += `\n⚠ Left out (they look like secrets): ${c.skipped.join(', ')}.`
       if (c.named.length) run.output += `\nAlso committed, as the changes refer to them (left uncommitted from before the run): ${c.named.join(', ')}.`
-      for (const ref of done) await this.ctx.commits.link(ref, c)
+      for (const ref of done) await commits.link(ref, o.repo ? { ...c, repo: o.repo } : c)
     } catch (e) {
-      run.output += `\n\n⚠ Couldn’t commit what it changed: ${(e as Error).message}`
-      for (const ref of done) await this.ctx.commits.notCommitted(ref, `Couldn’t commit: ${(e as Error).message}`).catch(() => {})
+      run.output += `\n\n⚠ Couldn’t commit what it changed${inRepo}: ${(e as Error).message}`
+      for (const ref of done) await commits.notCommitted(ref, `Couldn’t commit: ${(e as Error).message}`, null, o.repo).catch(() => {})
     }
   }
 
@@ -1406,6 +1459,7 @@ export class Automations {
     let engineNote: string | null = null
     // what's dirty before it starts, so only what the run changes is committed once its to-do is done
     let before: Snapshot | null = null
+    let beforeRepos: RepoSnapshots = new Map()
     const commits = Boolean(this.ctx.commits) && a.permission !== 'notes' && p.commitMode !== 'off'
     // what an earlier run of it (going when Nodaro restarted) was for, in case this one turns out to be picking it up
     const earlier = this.pending(id)
@@ -1416,10 +1470,10 @@ export class Automations {
       if (earlier.tasks.length) run.tasks = earlier.tasks.map((t) => ({ ...t }))
       this.ctx.onChange?.()
     }
-    if (commits && !opts.adoptOnly && tasks.length) before = await this.ctx.commits!.snapshot(this.sshOf(p), p.dir)
+    if (commits && !opts.adoptOnly && tasks.length) [before, beforeRepos] = await Promise.all([this.ctx.commits!.snapshot(this.sshOf(p), p.dir), this.snapshotRepos(p)])
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
-    let noBefore = commits && !opts.adoptOnly && tasks.length && !before ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
-    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), before: before && saveSnapshot(before) })
+    let noBefore = commits && !opts.adoptOnly && tasks.length && !before && !beforeRepos.size ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
+    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: Object.fromEntries([...beforeRepos].map(([k, v]) => [k, saveSnapshot(v)])) } : {}) })
     // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
     let prompt = a.prompt
     const covering = a.planFirst && run.tasks?.length ? planFor(run.tasks[0].ref, this.plans(id)) : null
@@ -1442,9 +1496,10 @@ export class Automations {
       const script = (adoptOnly: boolean, wanted: string[]) =>
         runScript({
           dir: p.dir,
-          command: claudeCommand(opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + reviewNote, a.permission, engine, a.model ?? '', { effort: a.effort, fallback: a.fallback }),
+          command: claudeCommand(opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + reviewNote, a.permission, engine, a.model ?? '', { effort: a.effort, fallback: a.fallback, dirs: p.repos?.map((r) => r.dir) }),
           session,
           pull: a.pull,
+          repos: p.repos?.map((r) => r.dir),
           title: `${a.name} – ${why}${engine ? ` · on ${engine.model}` : ''}`,
           ...(engine ? { preload: { url: engine.baseUrl, model: engine.model } } : {}),
           id: run.id,
@@ -1513,13 +1568,14 @@ export class Automations {
         delete run.tasks
         // ...but what the run picked up was for is known (kept when it started): its to-dos, and the snapshot to commit by
         before = loadSnapshot(earlier?.before)
+        beforeRepos = loadRepos(earlier?.repos ?? null)
         noBefore = ''
         // (a plan just begun for a run that turned out to be going already: its note is still empty, and goes)
         if (planning && planning !== earlier?.plan) await this.settlePlan(id, planning)
         planning = earlier?.plan ?? null
         if (earlier?.tasks.length) {
           run.tasks = earlier.tasks.map((t) => ({ ...t }))
-          if (commits && !before) noBefore = 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s'
+          if (commits && !before && !beforeRepos.size) noBefore = 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s'
         }
       }
       r.stderr = r.stderr
@@ -1564,7 +1620,7 @@ export class Automations {
       const left = (run.tasks ?? []).filter((t) => t.status === 'ready')
       if (left.length && !limited) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
     }
-    if (before && this.ctx.commits) await this.commitRun(p, run, before)
+    if ((before || beforeRepos.size) && this.ctx.commits) await this.commitRun(p, run, before, beforeRepos)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
     // counted once it's written, also when the session was cut off after that. It ended well but wrote nothing: its
     // to-dos start without a plan (planning them again could go on forever)

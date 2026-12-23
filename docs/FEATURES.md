@@ -136,7 +136,7 @@ It's built for one person's daily notes, and anyone can run it.
   project's files (browse, find, edit), terminal tabs that keep running (tmux), git's changes and
   pull request, and the project's notes on one screen, on a computer, iPad or phone. Claude in a
   project gets your notes about it as each session starts, keeps a memory note of what it learned,
-  and can work on the project's to-dos. "To Claude" hands it a file, the lines you selected or a
+  and can work on the project's to-dos. A project can have several repositories. "To Claude" hands it a file, the lines you selected or a
   note. It works through a terminal on the server, which is off until you switch it on, has its own password and opens only
   over HTTPS. See [`docs/setup/Workspace.md`](setup/Workspace.md).
 - **3D models.** Describe something ("a phone stand, 80 mm wide") and your AI on the server designs

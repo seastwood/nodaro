@@ -4,6 +4,7 @@ import { Laptop } from 'lucide-react'
 import { wapi, type Project } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import { TmuxSetup } from './TmuxSetup'
+import { ProjectRepos } from './ProjectRepos'
 
 export interface MachineBrief {
   id: string
@@ -75,6 +76,7 @@ export function NewProject({
   folders,
   onCancel,
   onMade,
+  onChanged,
   onComputers,
 }: {
   info: { home: string; dirs: string[]; machines: MachineBrief[] }
@@ -83,6 +85,8 @@ export function NewProject({
   folders: { id: string; name: string; parentId: string | null }[]
   onCancel: () => void
   onMade: (p: Project, messages: string[]) => void
+  /** its repositories changed (that's saved at once) */
+  onChanged: () => void
   onComputers: () => void
 }) {
   const [machineId, setMachineId] = useState(editing?.machineId ?? '')
@@ -150,7 +154,7 @@ export function NewProject({
           repository’s origin, and the old folder is left as it was.
         </p>
       ) : (
-        <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos.</p>
+        <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos. More repositories can be added to it afterwards, in Edit project.</p>
       )}
       <label>
         On
@@ -193,6 +197,12 @@ export function NewProject({
           ))}
         </datalist>
       </label>
+      {editing &&
+        (moved ? (
+          editing.repos?.length && machineId !== (editing.machineId ?? '') ? <p className="hint">Its other repositories come along: used if they’re on the new computer already, else cloned from their origin.</p> : null
+        ) : (
+          <ProjectRepos project={editing} dirs={where.dirs.map((d) => (where.home ? d.replace(where.home, '~') : d))} onChanged={onChanged} />
+        ))}
       <label>
         Its notes
         <select value={folderId} onChange={(e) => setFolderId(e.target.value)}>

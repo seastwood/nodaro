@@ -31,6 +31,11 @@ import { identityOf } from './githubLogin'
  * ~/.config/nodaro, never in the repository; the hook in
  * .claude/settings.local.json, which git is told to ignore.
  *
+ * A project can have more repositories next to its main folder (`repos`: a
+ * frontend and a backend, say), all on the project's computer. Claude, its key
+ * and the terminal tabs start in the main folder; files, git and the commits of
+ * Automations work in each.
+ *
  * Everything on disk is done as the terminal's user over SSH (userSsh.ts).
  */
 
@@ -38,11 +43,29 @@ import { identityOf } from './githubLogin'
 export type CommitMode = 'main' | 'branch' | 'off'
 export const COMMIT_MODES: readonly CommitMode[] = ['main', 'branch', 'off']
 
+/** Another repository of a project, on the same computer as its main folder. */
+export interface ProjectRepo {
+  id: string
+  /** unique in the project; in the commit line under a to-do ("committed abc1234 in api pushed to main") */
+  name: string
+  dir: string
+}
+
+/** A repository being cloned or checked, or that couldn't be added. */
+export interface RepoAdding {
+  id: string
+  name: string
+  state: 'adding' | 'failed'
+  error?: string
+}
+
 export interface Project {
   id: string
   name: string
   /** the code: an absolute path on the server (or on its machine) */
   dir: string
+  /** its other repositories, next to `dir` (the main one) */
+  repos?: ProjectRepo[]
   /** on another computer (machines.ts); none: on the server */
   machineId?: string | null
   /** other computers Claude working on it may also run commands on (run_on_computer): machine ids, or 'server' */
@@ -156,6 +179,25 @@ export function cloneSource(s: string): { kind: 'github'; repo: string } | { kin
   if (/^[\w.-]+@[\w.-]+:[\w./~%+-]+$/.test(t) && !t.startsWith('-')) return { kind: 'url', url: t }
   return null
 }
+
+type CloneFrom = NonNullable<ReturnType<typeof cloneSource>>
+
+/** The shell command that clones it into `dir`, never asking for a password. */
+function cloneCommand(src: CloneFrom, dir: string): string {
+  const parent = `mkdir -p ${sh(path.posix.dirname(dir))}`
+  return src.kind === 'github'
+    ? `${parent} && (command -v gh >/dev/null && gh repo clone ${sh(src.repo)} ${sh(dir)} || GIT_TERMINAL_PROMPT=0 git clone -- ${sh(`https://github.com/${src.repo}.git`)} ${sh(dir)})`
+    : `${parent} && GIT_TERMINAL_PROMPT=0 git clone -- ${sh(src.url)} ${sh(dir)}`
+}
+
+const BAD_SOURCE = 'That isn’t a repository address: use owner/name (GitHub), https://…, ssh://… or git@host:owner/name.'
+
+/** A repository's name: one plain line, without the marks the commit line under a to-do is read by (aiQueue.ts). */
+const repoName = (s: string) =>
+  s
+    .replace(/[·()[\]\s]+/g, ' ')
+    .trim()
+    .slice(0, 60)
 
 /** A path inside the project, never above it. */
 export function inside(dir: string, rel: unknown): string {
@@ -273,6 +315,15 @@ export class Projects {
     return p
   }
 
+  /** The project as seen from one of its repositories: `dir` is that one's folder (none given: the main one). */
+  private at(id: string, repo?: string | null): Project {
+    const p = this.get(id)
+    if (!repo) return p
+    const r = p.repos?.find((x) => x.id === repo)
+    if (!r) throw new ProjectError(404, 'That repository isn’t in this project any more.')
+    return { ...p, dir: r.dir }
+  }
+
   /** Where a project's code is: its machine's connection, or the server's. */
   sshOf(p: { machineId?: string | null } | null | undefined): UserSsh {
     if (!p?.machineId) return this.ctx.ssh
@@ -343,12 +394,8 @@ export class Projects {
       if (there) throw new ProjectError(409, `${dir} already exists: leave out the repository to use the folder as it is.`)
       // owner/name from GitHub (with gh, signed in) or a git address – checked, and after `--` so it's never an option
       const src = cloneSource(clone)
-      if (!src) throw new ProjectError(400, 'That isn’t a repository address: use owner/name (GitHub), https://…, ssh://… or git@host:owner/name.')
-      const cmd =
-        src.kind === 'github'
-          ? `mkdir -p ${sh(path.posix.dirname(dir))} && (command -v gh >/dev/null && gh repo clone ${sh(src.repo)} ${sh(dir)} || git clone -- ${sh(`https://github.com/${src.repo}.git`)} ${sh(dir)})`
-          : `mkdir -p ${sh(path.posix.dirname(dir))} && git clone -- ${sh(src.url)} ${sh(dir)}`
-      const r = await this.sshOf(p).exec(cmd, { timeoutMs: 10 * 60_000 })
+      if (!src) throw new ProjectError(400, BAD_SOURCE)
+      const r = await this.sshOf(p).exec(cloneCommand(src, dir), { timeoutMs: 10 * 60_000 })
       if (r.code !== 0) throw new ProjectError(400, `Couldn’t clone ${clone}: ${(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ')}`)
       messages.push(`Cloned ${clone} into ${dir}.`)
     } else if (!there) {
@@ -463,45 +510,154 @@ export class Projects {
     const to = { machineId }
     const moving = machineId !== (p.machineId ?? null) || (o.dir !== undefined && String(o.dir).trim() !== p.dir)
     let dir = p.dir
+    /** its other repositories where it's going (undefined: as they are), and those to clone there */
+    let repos: ProjectRepo[] | undefined
+    const bring: { name: string; dir: string; from: CloneFrom }[] = []
     if (moving) {
       const ssh = this.sshOf(to)
       // the same folder name, under the new computer's home, unless another is given
       let given = o.dir !== undefined ? String(o.dir).trim() : ''
       if (!given) {
-        const oldHome = await Promise.resolve()
-          .then(() => this.sshOf(p).homeDir())
-          .catch(() => '')
-        given = oldHome && p.dir.startsWith(`${oldHome}/`) ? `~/${p.dir.slice(oldHome.length + 1)}` : p.dir.replace(/^\/(Users|home)\/[^/]+\//, '~/')
+        given = await this.underHome(p, p.dir)
       }
       dir = await this.resolveDir(ssh, given, name)
       if (this.list().some((x) => x.id !== id && x.dir === dir && (x.machineId ?? null) === machineId)) throw new ProjectError(409, `${dir} is already a project.`)
+      if (machineId === (p.machineId ?? null) && p.repos?.some((r) => r.dir === dir)) throw new ProjectError(409, `${dir} is one of this project’s other repositories: remove it from the list first.`)
       const there = await ssh.stat(dir)
       const where = machineId ? this.ctx.machines!.get(machineId).name : 'the server'
-      // what the old copy knows: where it came from, and work that's only there
-      const old = await Promise.resolve()
-        .then(() => this.sshOf(p).exec(`cd ${sh(p.dir)} 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 || exit 0; printf '@@origin\\n'; git remote get-url origin 2>/dev/null; printf '@@changes\\n'; git status --porcelain 2>/dev/null | wc -l; printf '@@unpushed\\n'; git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0`, { timeoutMs: 20_000 }))
-        .then((r) => r.stdout, () => '')
-      const part = (k: string) => (old.split(`@@${k}\n`)[1] ?? '').split('\n@@')[0].trim()
-      const origin = part('origin').split('\n')[0] || ''
+      const { origin, unsaved } = await this.oldCopy(p, p.dir)
       if (!there) {
         if (!origin) throw new ProjectError(400, `${dir} isn’t on ${where}, and the old copy has no git origin to clone it from. Copy the code there first (or choose its folder), then move the project.`)
         const r = await ssh.exec(`mkdir -p ${sh(path.posix.dirname(dir))} && GIT_TERMINAL_PROMPT=0 git clone -- ${sh(origin)} ${sh(dir)}`, { timeoutMs: 10 * 60_000 })
         if (r.code !== 0) throw new ProjectError(400, `${dir} isn’t on ${where}, and cloning ${origin} there failed: ${(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ')}`)
         messages.push(`Cloned ${origin} into ${dir} on ${where}.`)
       } else if (!there.dir) throw new ProjectError(400, `${dir} on ${where} is a file, not a folder.`)
-      const changes = Number(part('changes')) || 0
-      const unpushed = Number(part('unpushed')) || 0
-      if (changes || unpushed)
-        messages.push(
-          `⚠ The old copy (${p.dir}) has ${[changes ? `${changes} uncommitted change${changes === 1 ? '' : 's'}` : '', unpushed ? `${unpushed} unpushed commit${unpushed === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} that the new one doesn’t have: commit and push them there, then pull here.`,
-        )
+      if (unsaved) messages.push(`⚠ The old copy (${p.dir}) has ${unsaved} that the new one doesn’t have: commit and push them there, then pull here.`)
       messages.push(`The project is now on ${where}, in ${dir}. Its files, git, terminal tabs and Automations run there; the old folder is left as it was.`)
+      if (machineId !== (p.machineId ?? null) && p.repos?.length) {
+        // its other repositories come along: used where they're there already, else cloned (in the background, below)
+        repos = []
+        for (const r of p.repos) {
+          const to = await this.resolveDir(ssh, await this.underHome(p, r.dir), r.name)
+          const { origin, unsaved } = await this.oldCopy(p, r.dir)
+          const st = await ssh.stat(to)
+          if (st?.dir) {
+            repos.push({ ...r, dir: to })
+            messages.push(`Its repository ${r.name} is used from ${to} on ${where}.`)
+          } else if (!st && origin) {
+            bring.push({ name: r.name, dir: to, from: { kind: 'url', url: origin } })
+            messages.push(`Its repository ${r.name} is being cloned into ${to} on ${where}: Edit project shows when it’s there.`)
+          } else messages.push(`⚠ Its repository ${r.name} (${r.dir}) didn’t come along: ${st ? `${to} on ${where} is a file` : 'it has no git origin to clone it from'}. Copy it to ${where}, then add it in Edit project.`)
+          if (unsaved) messages.push(`⚠ The old copy of ${r.name} (${r.dir}) has ${unsaved} that the new one doesn’t have: commit and push them there, then pull here.`)
+        }
+      }
     }
-    this.save(this.list().map((x) => (x.id === id ? (({ machineId: _, ...rest }) => ({ ...rest, name, folderId, dir, ...(machineId ? { machineId } : {}) }))(x) : x)))
+    this.save(this.list().map((x) => (x.id === id ? (({ machineId: _, ...rest }) => ({ ...rest, name, folderId, dir, ...(machineId ? { machineId } : {}), ...(repos ? { repos } : {}) }))(x) : x)))
+    for (const b of bring) void this.beginAdd(id, b)
     if (o.alsoOn !== undefined && o.alsoOn !== null) messages.push(this.alsoOnMessage(this.get(id)))
     // Claude's key covers the notes folder, and its config lives in the code's folder: set up again when either moved
     if (moving || folderId !== p.folderId || name !== p.name) messages.push(...(await this.connectClaude(id)))
     return { project: this.get(id), messages }
+  }
+
+  /** A folder of the project as "~/…" when it's under its computer's home, so it can be found under another's. */
+  private async underHome(p: Project, dir: string): Promise<string> {
+    const home = await Promise.resolve()
+      .then(() => this.sshOf(p).homeDir())
+      .catch(() => '')
+    return home && dir.startsWith(`${home}/`) ? `~/${dir.slice(home.length + 1)}` : dir.replace(/^\/(Users|home)\/[^/]+\//, '~/')
+  }
+
+  /** What a copy being left behind knows: where it came from, and the work that's only there ("2 uncommitted changes", or ''). */
+  private async oldCopy(p: Project, dir: string): Promise<{ origin: string; unsaved: string }> {
+    const old = await Promise.resolve()
+      .then(() => this.sshOf(p).exec(`cd ${sh(dir)} 2>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 || exit 0; printf '@@origin\\n'; git remote get-url origin 2>/dev/null; printf '@@changes\\n'; git status --porcelain 2>/dev/null | wc -l; printf '@@unpushed\\n'; git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0`, { timeoutMs: 20_000 }))
+      .then((r) => r.stdout, () => '')
+    const part = (k: string) => (old.split(`@@${k}\n`)[1] ?? '').split('\n@@')[0].trim()
+    const some = (k: string, what: string) => {
+      const n = Number(part(k)) || 0
+      return n ? `${n} ${what}${n === 1 ? '' : 's'}` : ''
+    }
+    return { origin: part('origin').split('\n')[0] || '', unsaved: [some('changes', 'uncommitted change'), some('unpushed', 'unpushed commit')].filter(Boolean).join(' and ') }
+  }
+
+  /**
+   * More repositories
+   * -----------------
+   * Added by cloning, or by choosing a folder that's there (Workspace › Edit project). Cloning can take
+   * minutes, and a proxy in front gives up on a request long before (504): it goes on in the background, and
+   * the app asks how it's going (repos()).
+   */
+  private adding = new Map<string, RepoAdding[]>()
+
+  repos(id: string): { repos: ProjectRepo[]; adding: RepoAdding[] } {
+    return { repos: this.get(id).repos ?? [], adding: this.adding.get(id) ?? [] }
+  }
+
+  /** Add a repository: what's wrong with the request is thrown now; the promise is the work, and never rejects. */
+  startAdd(id: string, o: { clone?: unknown; dir?: unknown; name?: unknown }): { done: Promise<void> } {
+    this.get(id)
+    const clone = String(o.clone ?? '').trim()
+    const dir = String(o.dir ?? '').trim()
+    if (!clone && !dir) throw new ProjectError(400, 'Give a repository to clone, or the folder of one that’s there.')
+    const from = clone ? cloneSource(clone) : null
+    if (clone && !from) throw new ProjectError(400, BAD_SOURCE)
+    const last = (s: string) => s.replace(/[/\\]+$/, '').replace(/\.git$/, '').split(/[/:\\]/).pop() ?? ''
+    const name = repoName(String(o.name ?? '')) || repoName(last(clone || dir)) || 'repository'
+    return { done: this.beginAdd(id, { name, dir, from }) }
+  }
+
+  private async beginAdd(id: string, o: { name: string; dir: string; from: CloneFrom | null }): Promise<void> {
+    const it: RepoAdding = { id: crypto.randomBytes(8).toString('hex'), name: o.name, state: 'adding' }
+    const others = () => (this.adding.get(id) ?? []).filter((x) => x.id !== it.id)
+    // (one that failed before under this name is being tried again)
+    this.adding.set(id, [...others().filter((x) => x.state === 'adding' || x.name !== it.name), it])
+    try {
+      await this.addRepo(id, o)
+      this.adding.set(id, others())
+    } catch (e) {
+      // taken off the list, or the project forgotten, meanwhile: nobody to tell
+      if ((this.adding.get(id) ?? []).some((x) => x.id === it.id)) this.adding.set(id, [...others(), { ...it, state: 'failed', error: (e as Error).message }])
+    }
+  }
+
+  private async addRepo(id: string, o: { name: string; dir: string; from: CloneFrom | null }): Promise<void> {
+    const p = this.get(id)
+    const ssh = this.sshOf(p)
+    const dir = await this.resolveDir(ssh, o.dir, o.name)
+    const already = new ProjectError(409, `${dir} is in this project already.`)
+    const taken = (x: Project) => [x.dir, ...(x.repos ?? []).map((r) => r.dir)]
+    if (taken(p).includes(dir)) throw already
+    const there = await ssh.stat(dir)
+    if (o.from) {
+      if (there) throw new ProjectError(409, `${dir} already exists: to use it as it is, give the folder without a repository to clone.`)
+      const r = await ssh.exec(cloneCommand(o.from, dir), { timeoutMs: 10 * 60_000 })
+      if (r.code !== 0) throw new ProjectError(400, `Couldn’t clone it: ${(r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ').slice(0, 400) || 'git failed'}`)
+    } else if (!there?.dir) throw new ProjectError(400, `There’s no folder ${dir}.`)
+    // a repository's own top folder, and not one that's in the list by another path (a symlink)
+    const r = await ssh.exec(
+      `cd ${sh(dir)} || exit 3; [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || exit 4; [ -z "$(git rev-parse --show-prefix)" ] || exit 5; me=$(pwd -P); for d in ${taken(p).map(sh).join(' ')}; do [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$me" ] && exit 6; done; exit 0`,
+      { timeoutMs: 20_000 },
+    )
+    if (r.code === 4) throw new ProjectError(400, `${dir} isn’t a git repository.`)
+    if (r.code === 5) throw new ProjectError(400, `${dir} is a folder inside a repository: give the repository’s top folder.`)
+    if (r.code === 6) throw already
+    if (r.code !== 0) throw new ProjectError(400, `Couldn’t look at ${dir}: ${r.stderr.trim().slice(0, 300) || 'git failed'}`)
+    // cloning takes a while: the project as it is now
+    const now = this.get(id)
+    if ((now.machineId ?? null) !== (p.machineId ?? null)) throw new ProjectError(409, 'The project moved to another computer meanwhile: add it again.')
+    if (taken(now).includes(dir)) throw already
+    const names = new Set((now.repos ?? []).map((x) => x.name))
+    let name = o.name
+    for (let n = 2; names.has(name); n++) name = `${o.name} ${n}`
+    this.patch(id, { repos: [...(now.repos ?? []), { id: crypto.randomBytes(8).toString('hex'), name, dir }] })
+  }
+
+  /** Take a repository (or one that couldn't be added) off the project's list. Its folder stays where it is. */
+  removeRepo(id: string, repo: string): void {
+    const p = this.get(id)
+    this.adding.set(id, (this.adding.get(id) ?? []).filter((x) => x.id !== repo || x.state === 'adding'))
+    if (p.repos?.some((r) => r.id === repo)) this.patch(id, { repos: p.repos.filter((r) => r.id !== repo) })
   }
 
   /**
@@ -584,6 +740,7 @@ export class Projects {
     const p = this.get(id)
     if (p.keyId) this.ctx.keys.revoke(p.keyId)
     this.save(this.list().filter((x) => x.id !== id))
+    this.adding.delete(id)
   }
 
   /**
@@ -632,6 +789,10 @@ export class Projects {
     if (!p) return null
     const v = viewFor(this.ctx.sync, key)
     const parts: string[] = [`# Nodaro: the project “${p.name}”`, `Your notes for this project are in the Nodaro folder “${p.folderId ? (v.folders.get(p.folderId)?.path ?? p.name) : p.name}”, reachable with the nodaro MCP tools.`]
+    if (p.repos?.length)
+      parts.push(
+        `## Its repositories\n\nThis project is split over several git repositories:\n\n${[`- ${p.dir} (the main one, where you start)`, ...p.repos.map((r) => `- ${r.name}: ${r.dir}`)].join('\n')}\n\nA task may need changes in more than one. Before working in another one, read its CLAUDE.md if it has one, and run git there (git -C <folder>). When Nodaro commits a run's changes, it makes one commit in each repository that changed, all with the same message.`,
+      )
     const ctxNotes = contextFor(this.ctx.sync, v, p.folderId)
     if (ctxNotes.length) parts.push(`## What the user wants you to know\n\n${contextMarkdown(ctxNotes)}`)
     const memory = p.memoryNoteId ? v.meta.get(p.memoryNoteId) : undefined
@@ -676,23 +837,23 @@ export class Projects {
 
   // ---- files -----------------------------------------------------------------
 
-  async files(id: string, rel: string) {
-    const p = this.get(id)
+  async files(id: string, rel: string, repo?: string | null) {
+    const p = this.at(id, repo)
     const list = await this.sshOf(p).list(inside(p.dir, rel))
     return list.filter((e) => e.name !== '.git').sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
   }
 
   /** Every file's path (git's, or all but .git), for finding one by name. */
-  async allFiles(id: string): Promise<string[]> {
-    const p = this.get(id)
+  async allFiles(id: string, repo?: string | null): Promise<string[]> {
+    const p = this.at(id, repo)
     const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} && (git ls-files -co --exclude-standard 2>/dev/null || find . -type f -not -path './.git/*' -not -path '*/node_modules/*' | sed 's|^\\./||') | head -n ${MAX_FILES}`,
     )
     return r.stdout.split('\n').filter(Boolean)
   }
 
-  async read(id: string, rel: string): Promise<{ path: string; content: string | null; binary: boolean; size: number; mtime: number; tooBig: boolean }> {
-    const p = this.get(id)
+  async read(id: string, rel: string, repo?: string | null): Promise<{ path: string; content: string | null; binary: boolean; size: number; mtime: number; tooBig: boolean }> {
+    const p = this.at(id, repo)
     const file = inside(p.dir, rel)
     const st = await this.sshOf(p).stat(file)
     if (!st) throw new ProjectError(404, 'That file doesn’t exist.')
@@ -704,8 +865,8 @@ export class Projects {
   }
 
   /** Save a file – unless it changed on the server since it was opened (`mtime`), then 409. */
-  async write(id: string, rel: string, content: string, mtime: number | null): Promise<{ mtime: number }> {
-    const p = this.get(id)
+  async write(id: string, rel: string, content: string, mtime: number | null, repo?: string | null): Promise<{ mtime: number }> {
+    const p = this.at(id, repo)
     const file = inside(p.dir, rel)
     if (file === p.dir) throw new ProjectError(400, 'Say which file.')
     const st = await this.sshOf(p).stat(file)
@@ -725,8 +886,8 @@ export class Projects {
    * fetch: first git fetch origin (quietly, given up after 20s), so "behind" and
    * the history know about commits pushed from elsewhere.
    */
-  async git(id: string, o: { quick?: boolean; fetch?: boolean } = {}): Promise<GitStatus> {
-    const p = this.get(id)
+  async git(id: string, o: { quick?: boolean; fetch?: boolean; repo?: string | null } = {}): Promise<GitStatus> {
+    const p = this.at(id, o.repo)
     const fetch = o.fetch ? `GIT_TERMINAL_PROMPT=0 timeout 20 git fetch -q --no-tags origin >/dev/null 2>&1 </dev/null; ` : ''
     const gh = o.quick
       ? `printf '@@gh\\n'; printf '@@pr\\n'; `
@@ -778,8 +939,8 @@ export class Projects {
   }
 
   /** Commit everything that changed (new files too) with this message. */
-  async commit(id: string, message: string): Promise<string> {
-    const p = this.get(id)
+  async commit(id: string, message: string, repo?: string | null): Promise<string> {
+    const p = this.at(id, repo)
     const msg = message.trim()
     if (!msg) throw new ProjectError(400, 'Say what the commit is: write a message.')
     const r = await this.sshOf(p).exec(
@@ -810,8 +971,8 @@ export class Projects {
    * With `noreply`, first switch git to the GitHub no-reply address (from gh) and re-sign the commits
    * not pushed yet with it: the fix for GitHub refusing a private email (GH007).
    */
-  async push(id: string, opts: { noreply?: boolean } = {}): Promise<string> {
-    const p = this.get(id)
+  async push(id: string, opts: { noreply?: boolean; repo?: string | null } = {}): Promise<string> {
+    const p = this.at(id, opts.repo)
     let note = ''
     if (opts.noreply) note = await this.useNoreply(p)
     const r = await this.sshOf(p).exec(`cd ${sh(p.dir)} || exit 3; ${PUSH}`, { timeoutMs: 120_000 })
@@ -843,8 +1004,8 @@ export class Projects {
   }
 
   /** Why a push from the project's computer wouldn't get through, or null. Tries one without sending anything. */
-  async pushBlocked(id: string): Promise<string | null> {
-    const p = this.get(id)
+  async pushBlocked(id: string, repo?: string | null): Promise<string | null> {
+    const p = this.at(id, repo)
     const r = await this.sshOf(p).exec(`cd ${sh(p.dir)} || exit 3; ${PUSH_CHECK}`, { timeoutMs: 60_000 })
     const said = (r.stdout + r.stderr).trim()
     // behind the remote, or nothing committed yet: the sign-in itself is fine
@@ -872,8 +1033,8 @@ export class Projects {
   }
 
   /** Go to a branch, or make a new one from here (changes not committed come along). */
-  async switchBranch(id: string, name: string, create: boolean): Promise<string> {
-    const p = this.get(id)
+  async switchBranch(id: string, name: string, create: boolean, repo?: string | null): Promise<string> {
+    const p = this.at(id, repo)
     const b = name.trim()
     if (!b || b.startsWith('-')) throw new ProjectError(400, 'That isn’t a branch name.')
     const r = await this.sshOf(p).exec(
@@ -893,8 +1054,8 @@ export class Projects {
    * few subjects (so the message matches the project's style). Staged in a throwaway copy of the
    * index, so what's staged for real doesn't change. null: nothing changed.
    */
-  async pending(id: string, max = 24_000): Promise<{ stat: string; diff: string; recent: string[] } | null> {
-    const p = this.get(id)
+  async pending(id: string, repo?: string | null, max = 24_000): Promise<{ stat: string; diff: string; recent: string[] } | null> {
+    const p = this.at(id, repo)
     const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} || exit 3; ix=$(mktemp) || exit 1; trap 'rm -f "$ix"' EXIT; cp "$(git rev-parse --git-path index)" "$ix" 2>/dev/null || rm -f "$ix"; export GIT_INDEX_FILE="$ix"; git add -A 2>/dev/null; ` +
         `printf '@@stat\n'; git diff --cached --stat=120 --no-color 2>/dev/null; printf '@@recent\n'; git log -n 8 --format=%s 2>/dev/null; printf '@@diff\n'; git diff --cached --no-color --no-ext-diff -U2 2>/dev/null | head -c ${Math.max(1000, max) + 1}; true`,
@@ -907,8 +1068,8 @@ export class Projects {
     return { stat: m[1].trimEnd(), diff, recent: m[2].split('\n').map((l) => l.trim()).filter(Boolean) }
   }
 
-  async diff(id: string, rel: string): Promise<string> {
-    const p = this.get(id)
+  async diff(id: string, rel: string, repo?: string | null): Promise<string> {
+    const p = this.at(id, repo)
     const f = path.posix.normalize('/' + rel).slice(1)
     const r = await this.sshOf(p).exec(
       `cd ${sh(p.dir)} && if git ls-files --error-unmatch -- ${sh(f)} >/dev/null 2>&1; then git diff HEAD --no-color -- ${sh(f)}; else git diff --no-color --no-index -- /dev/null ${sh(f)}; fi; true`,
@@ -944,8 +1105,8 @@ export class Projects {
   }
 
   /** Get what's new from the project's remote: only a fast-forward (never a merge), and never asking for a password. */
-  async pull(id: string): Promise<string> {
-    const p = this.get(id)
+  async pull(id: string, repo?: string | null): Promise<string> {
+    const p = this.at(id, repo)
     const r = await this.sshOf(p).exec(`cd ${sh(p.dir)} || exit 3; ${PULL}`, { timeoutMs: 90_000 })
     if (r.code === 3) throw new ProjectError(404, `${p.dir} doesn’t exist any more.`)
     const said = (r.stdout + r.stderr).trim()

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, ExternalLink, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, Plus, RotateCw, Sparkles } from 'lucide-react'
-import { q, wapi, type GitStatus, type GithubLogin } from '../../lib/workspaceApi'
+import { projectUrl, wapi, type GitStatus, type GithubLogin } from '../../lib/workspaceApi'
 import { useLive } from '../../lib/useLive'
 
 /** Signs gh in to GitHub through the browser (a one-time code at github.com/login/device), then lets git push and pull with it. On another computer it's kept in gh's own file: SSH can't open a Mac's Keychain. */
@@ -21,7 +21,7 @@ const ago = (at: number) => {
  * (the ones not pushed yet marked), signing in to GitHub, and links to its
  * page and pull request.
  */
-export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = true }: { project: string; onDiff: (path: string) => void; onRunInTerminal: (label: string, command: string) => void; refreshKey: number; live?: boolean }) {
+export function GitPanel({ project, repo = null, onDiff, onRunInTerminal, refreshKey, live = true }: { project: string; /** one of its other repositories; null: the main one */ repo?: string | null; onDiff: (path: string) => void; onRunInTerminal: (label: string, command: string) => void; refreshKey: number; live?: boolean }) {
   const [s, setS] = useState<GitStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -44,7 +44,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
     const n = ++seq.current
     setBusy(true)
     try {
-      const r = await wapi<GitStatus>('GET', `/api/projects/${project}/git`)
+      const r = await wapi<GitStatus>('GET', projectUrl(project, repo, 'git'))
       if (n === seq.current) (setS(r), setError(null))
     } catch (e) {
       if (n === seq.current) setError((e as Error).message)
@@ -62,8 +62,8 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
   const quiet = async () => {
     if (busy || !s?.git) return
     const n = seq.current
-    const fetch = s.remote && ++ticks.current % 12 === 0 ? '&fetch=1' : ''
-    const r = await wapi<GitStatus>('GET', `/api/projects/${project}/git?quick=1${fetch}`).catch(() => null)
+    const fetch: Record<string, string> = s.remote && ++ticks.current % 12 === 0 ? { fetch: '1' } : {}
+    const r = await wapi<GitStatus>('GET', projectUrl(project, repo, 'git', { quick: '1', ...fetch })).catch(() => null)
     if (!r || n !== seq.current) return
     setS((old) => {
       const next = { ...r, github: old?.github ?? null, pr: old?.pr ?? null }
@@ -82,7 +82,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
     setWriting(true)
     if (asked) setSaid(null)
     try {
-      const r = await wapi<{ message: string; agent: string | null; note?: string }>('POST', `/api/projects/${project}/commit-message`)
+      const r = await wapi<{ message: string; agent: string | null; note?: string }>('POST', projectUrl(project, repo, 'commit-message'))
       setMessage((m) => {
         const mine = !m.trim() || m === wrote.current?.text
         if (!asked && !mine) return m
@@ -113,7 +113,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
     setPrivateEmail(false)
     setConnected(false)
     try {
-      setSaid((await wapi<{ said: string }>('POST', `/api/projects/${project}/${path}`, body)).said)
+      setSaid((await wapi<{ said: string }>('POST', projectUrl(project, repo, path), body)).said)
       if (path === 'push' || path === 'pull') setTurnedDown(false)
       after?.()
     } catch (e) {
@@ -132,7 +132,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
     ticks.current = 0
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, refreshKey])
+  }, [project, repo, refreshKey])
 
   const word = (x: string, y: string) => (x === '?' ? 'new' : x === 'R' ? 'renamed' : x === 'A' ? 'added' : x === 'D' || y === 'D' ? 'deleted' : x === 'U' || y === 'U' ? 'conflict' : 'changed')
   const unpushed = s?.log.filter((c) => !c.pushed).length ?? 0
@@ -215,6 +215,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
               <ConnectGithub
                 key={project}
                 project={project}
+                repo={repo}
                 computer={s.computer}
                 onDone={(m) => {
                   setSaid(m)
@@ -344,7 +345,7 @@ export function GitPanel({ project, onDiff, onRunInTerminal, refreshKey, live = 
  * approved the server signs gh in on the computer the project is on, lets git
  * use it, and checks there that a push would get through.
  */
-function ConnectGithub({ project, computer, onDone, onTerminal }: { project: string; computer: string | null; onDone: (said: string) => void; onTerminal: () => void }) {
+function ConnectGithub({ project, repo, computer, onDone, onTerminal }: { project: string; repo: string | null; computer: string | null; onDone: (said: string) => void; onTerminal: () => void }) {
   const [l, setL] = useState<GithubLogin>({ state: 'idle' })
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
@@ -376,7 +377,7 @@ function ConnectGithub({ project, computer, onDone, onTerminal }: { project: str
   const start = async () => {
     setL({ state: 'finishing' })
     try {
-      const n = await wapi<GithubLogin>('POST', `/api/projects/${project}/github-login`)
+      const n = await wapi<GithubLogin>('POST', projectUrl(project, repo, 'github-login'))
       setL(n)
       poll()
     } catch (e) {
@@ -457,15 +458,15 @@ function WhoCommits({ project, onSaved }: { project: string; onSaved: (said: str
 }
 
 /** A file's changes since the last commit, coloured. */
-export function DiffTab({ project, path, visible }: { project: string; path: string; visible: boolean }) {
+export function DiffTab({ project, repo = null, path, visible }: { project: string; repo?: string | null; path: string; visible: boolean }) {
   const [diff, setDiff] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    wapi<{ diff: string }>('GET', `/api/projects/${project}/diff?path=${q(path)}`).then(
+    wapi<{ diff: string }>('GET', projectUrl(project, repo, 'diff', { path })).then(
       (r) => setDiff(r.diff),
       (e: Error) => setError(e.message),
     )
-  }, [project, path])
+  }, [project, repo, path])
   return (
     <div className="ws-diff" style={{ display: visible ? undefined : 'none' }}>
       <div className="ws-code-bar">

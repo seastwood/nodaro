@@ -16,6 +16,8 @@ export type QueueState = 'question' | 'needs' | 'working' | 'queued' | 'waiting'
 
 /** Where a finished to-do's changes are: committed (and pushed), or not. */
 export interface QueueCommit {
+  /** one of the project's other repositories, by name (null: the main one) */
+  repo?: string | null
   hash: string
   branch: string
   pushed: boolean
@@ -46,6 +48,8 @@ export interface QueueItem {
   summary?: string | null
   /** the commit its changes went into (null: none) */
   commit?: QueueCommit | null
+  /** all of them, one for each repository it changed (older servers send only `commit`) */
+  commits?: QueueCommit[]
 }
 
 /** One automation run, for the Workspace's Jobs tab. */

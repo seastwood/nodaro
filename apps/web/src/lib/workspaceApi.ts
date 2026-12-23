@@ -9,10 +9,25 @@ import { biometricSecrets } from './biometric'
  * forgotten when the server says it's locked again.
  */
 
+/** Another repository of a project, on the same computer. */
+export interface ProjectRepo {
+  id: string
+  name: string
+  dir: string
+}
+/** A repository being cloned or checked, or that couldn't be added. */
+export interface RepoAdding {
+  id: string
+  name: string
+  state: 'adding' | 'failed'
+  error?: string
+}
 export interface Project {
   id: string
   name: string
   dir: string
+  /** its other repositories; `dir` is the main one */
+  repos?: ProjectRepo[]
   /** on another computer (Machines.tsx); none: on the server */
   machineId?: string | null
   /** other computers Claude working on it may run commands on: machine ids, or 'server' */
@@ -171,3 +186,12 @@ export async function wapi<T>(method: string, path: string, body?: unknown, unlo
 }
 
 export const q = (p: string) => encodeURIComponent(p)
+
+/** A project's files or git: `/api/projects/<id>/<what>`, in one of its other repositories when `repo` is given. */
+export function projectUrl(project: string, repo: string | null | undefined, what: string, params: Record<string, string> = {}): string {
+  const all = Object.entries({ ...params, ...(repo ? { repo } : {}) }).map(([k, v]) => `${k}=${q(v)}`)
+  return `/api/projects/${project}/${what}${all.length ? `?${all.join('&')}` : ''}`
+}
+
+/** Said to Claude Code as it starts in a terminal tab: it may work in the project's other repositories too. */
+export const addDirs = (p: Pick<Project, 'repos'> | null) => (p?.repos?.length ? ` --add-dir ${p.repos.map((r) => `'${r.dir.replace(/'/g, `'\\''`)}'`).join(' ')}` : '')

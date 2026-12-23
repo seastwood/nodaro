@@ -6,7 +6,7 @@ import { keymap } from '@codemirror/view'
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { q, wapi, type FileData } from '../../lib/workspaceApi'
+import { projectUrl, wapi, type FileData } from '../../lib/workspaceApi'
 
 /**
  * A file of the project: read, edited and saved (refused when it changed on
@@ -16,12 +16,15 @@ import { q, wapi, type FileData } from '../../lib/workspaceApi'
 
 export function CodeTab({
   project,
+  repo = null,
   path,
   visible,
   onDirty,
   onSendToClaude,
 }: {
   project: string
+  /** one of its other repositories; null: the main one */
+  repo?: { id: string; dir: string } | null
   path: string
   visible: boolean
   onDirty: (dirty: boolean) => void
@@ -43,7 +46,7 @@ export function CodeTab({
     setError(null)
     setStatus(null)
     try {
-      const f = await wapi<FileData>('GET', `/api/projects/${project}/file?path=${q(path)}`)
+      const f = await wapi<FileData>('GET', projectUrl(project, repo?.id, 'file', { path }))
       setFile(f)
       mtime.current = f.mtime
       saved.current = f.content ?? ''
@@ -62,7 +65,7 @@ export function CodeTab({
     setStatus('Saving…')
     try {
       const text = v.state.doc.toString()
-      const r = await wapi<{ mtime: number }>('PUT', `/api/projects/${project}/file?path=${q(path)}`, { content: text, mtime: mtime.current })
+      const r = await wapi<{ mtime: number }>('PUT', projectUrl(project, repo?.id, 'file', { path }), { content: text, mtime: mtime.current })
       mtime.current = r.mtime
       saved.current = text
       setDirty(false)
@@ -79,7 +82,7 @@ export function CodeTab({
   useEffect(() => {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, path])
+  }, [project, repo?.id, path])
 
   // the editor, once there's text to show
   useEffect(() => {
@@ -121,7 +124,8 @@ export function CodeTab({
 
   const send = () => {
     const v = view.current
-    let ref = `@${path}`
+    // (Claude starts in the main repository: a file of another one goes by its full path)
+    let ref = repo ? `@${repo.dir}/${path}` : `@${path}`
     if (v && sel) {
       const a = v.state.doc.lineAt(sel.from).number
       const b = v.state.doc.lineAt(sel.to).number

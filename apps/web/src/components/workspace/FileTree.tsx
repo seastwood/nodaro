@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, File, Folder, RotateCw, Search } from 'lucide-react'
-import { q, wapi, type DirEntry } from '../../lib/workspaceApi'
+import { projectUrl, wapi, type DirEntry } from '../../lib/workspaceApi'
 import { useLive } from '../../lib/useLive'
 
 /**
  * The project's files: folders open where they are, and a search over every
  * file's path finds one by name. Each file and folder can be opened or handed
- * to Claude ("@path").
+ * to Claude ("@path"; in another repository of the project its full path, as Claude starts in the main one).
  */
-export function FileTree({ project, onOpen, onSendToClaude, live = true }: { project: string; onOpen: (path: string) => void; onSendToClaude: (ref: string) => void; live?: boolean }) {
+export function FileTree({ project, repo = null, onOpen, onSendToClaude, live = true }: { project: string; /** one of its other repositories; null: the main one */ repo?: { id: string; dir: string } | null; onOpen: (path: string) => void; onSendToClaude: (ref: string) => void; live?: boolean }) {
+  const repoId = repo?.id ?? null
+  const ref_ = repo ? `@${repo.dir}/` : '@'
   const [dirs, setDirs] = useState<Record<string, DirEntry[] | 'loading' | { error: string }>>({})
   const [open, setOpen] = useState<Set<string>>(new Set(['']))
   const [find, setFind] = useState('')
@@ -17,7 +19,7 @@ export function FileTree({ project, onOpen, onSendToClaude, live = true }: { pro
   const loadDir = async (p: string) => {
     setDirs((d) => ({ ...d, [p]: 'loading' }))
     try {
-      const r = await wapi<{ entries: DirEntry[] }>('GET', `/api/projects/${project}/files?path=${q(p)}`)
+      const r = await wapi<{ entries: DirEntry[] }>('GET', projectUrl(project, repoId, 'files', { path: p }))
       setDirs((d) => ({ ...d, [p]: r.entries }))
     } catch (e) {
       setDirs((d) => ({ ...d, [p]: { error: (e as Error).message } }))
@@ -25,13 +27,13 @@ export function FileTree({ project, onOpen, onSendToClaude, live = true }: { pro
   }
 
   // the open folders keep up with the terminal and Claude by themselves (new, renamed and deleted files)
-  const at = useRef(project)
-  at.current = project
+  const at = useRef('')
+  at.current = `${project}/${repoId ?? ''}`
   useLive(async () => {
-    const was = project
+    const was = at.current
     const shown = [...open].filter((p) => Array.isArray(dirs[p]))
     for (const p of shown) {
-      const r = await wapi<{ entries: DirEntry[] }>('GET', `/api/projects/${was}/files?path=${q(p)}`).catch(() => null)
+      const r = await wapi<{ entries: DirEntry[] }>('GET', projectUrl(project, repoId, 'files', { path: p })).catch(() => null)
       if (at.current !== was) return
       if (r) setDirs((d) => (Array.isArray(d[p]) && JSON.stringify(d[p]) === JSON.stringify(r.entries) ? d : { ...d, [p]: r.entries }))
     }
@@ -46,12 +48,12 @@ export function FileTree({ project, onOpen, onSendToClaude, live = true }: { pro
     setFind('')
     void loadDir('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project])
+  }, [project, repoId])
 
   useEffect(() => {
     if (!find || all) return
-    void wapi<{ paths: string[] }>('GET', `/api/projects/${project}/all-files`).then((r) => setAll(r.paths), () => setAll([]))
-  }, [find, all, project])
+    void wapi<{ paths: string[] }>('GET', projectUrl(project, repoId, 'all-files')).then((r) => setAll(r.paths), () => setAll([]))
+  }, [find, all, project, repoId])
 
   const found = useMemo(() => {
     if (!find || !all) return []
@@ -80,7 +82,7 @@ export function FileTree({ project, onOpen, onSendToClaude, live = true }: { pro
           {e.dir ? <Folder size={14} /> : <File size={14} />}
           <span>{e.name}</span>
         </button>
-        <button className="ws-tree-ai" onClick={() => onSendToClaude(`@${p}${e.dir ? '/' : ''} `)} title="Send to Claude" aria-label={`Send ${p} to Claude`}>
+        <button className="ws-tree-ai" onClick={() => onSendToClaude(`${ref_}${p}${e.dir ? '/' : ''} `)} title="Send to Claude" aria-label={`Send ${p} to Claude`}>
           <Bot size={13} />
         </button>
       </div>
@@ -123,7 +125,7 @@ export function FileTree({ project, onOpen, onSendToClaude, live = true }: { pro
                         <small> {p.split('/').slice(0, -1).join('/')}</small>
                       </span>
                     </button>
-                    <button className="ws-tree-ai" onClick={() => onSendToClaude(`@${p} `)} title="Send to Claude">
+                    <button className="ws-tree-ai" onClick={() => onSendToClaude(`${ref_}${p} `)} title="Send to Claude">
                       <Bot size={13} />
                     </button>
                   </div>

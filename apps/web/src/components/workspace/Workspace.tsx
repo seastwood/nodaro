@@ -6,7 +6,7 @@ import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
 import { safeLocalGet, safeLocalSet, useStore } from '../../lib/store'
 import { useWorkspace } from '../../lib/workspace'
-import { lock, unlockState, wapi, type Project, type Session } from '../../lib/workspaceApi'
+import { addDirs, lock, unlockState, wapi, type Project, type Session } from '../../lib/workspaceApi'
 import { TermSession, type TermHandle } from './TermSession'
 import { FileTree } from './FileTree'
 import { DiffTab, GitPanel } from './GitPanel'
@@ -23,6 +23,7 @@ import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
 
 import { DockResizer, SideResizer, SideToggle } from './Resizers'
 import { NewProject, ProjectWarnings, ProjectWhere, type MachineBrief } from './NewProject'
+import { RepoPicker } from './ProjectRepos'
 import { Unlock } from './Unlock'
 
 const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab })))
@@ -42,7 +43,8 @@ const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab
  * terminal on the server, so it opens with the terminal's password.
  */
 
-type Tab = { id: string; kind: 'term'; session: string; label: string } | { id: string; kind: 'code'; path: string; dirty?: boolean } | { id: string; kind: 'diff'; path: string }
+/** repo: the file is in one of the project's other repositories (none: the main one) */
+type Tab = { id: string; kind: 'term'; session: string; label: string } | { id: string; kind: 'code'; path: string; repo?: string; dirty?: boolean } | { id: string; kind: 'diff'; path: string; repo?: string }
 type Side = 'files' | 'git' | 'notes' | 'auto' | 'jobs'
 /** one of your own AI agents (Ollama) that Claude Code can run on */
 type Engine = { id: string; name: string; model: string; command: string }
@@ -313,6 +315,10 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
     const notes = new Set(aiQ?.projects?.find((p) => p.id === current)?.notes ?? [])
     return aiQ ? aiQ.items.filter((t) => (t.state === 'question' || t.state === 'needs') && notes.has(t.noteId)).length : 0
   })()
+  /** Files and Git: the repository chosen in each project with several (none: the main one) */
+  const [repoBy, setRepoBy] = useState<Record<string, string | null>>({})
+  const repoOf = (id: string | null | undefined) => (id ? (project?.repos?.find((r) => r.id === id) ?? null) : null)
+  const repo = repoOf(current && repoBy[current])
   const tabs = (current && tabsBy[current]) || []
   const active = (current && activeBy[current]) || null
   const setTabs = (fn: (t: Tab[]) => Tab[]) => current && setTabsBy((m) => ({ ...m, [current]: fn(m[current] ?? []) }))
@@ -355,7 +361,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   }
 
   const openTab = (t: Tab) => {
-    const same = tabs.find((x) => (x.kind === t.kind && 'path' in x && 'path' in t && x.path === t.path) || (x.kind === 'term' && t.kind === 'term' && x.session === t.session && !endedTabs.current.has(x.id)))
+    const same = tabs.find((x) => (x.kind === t.kind && 'path' in x && 'path' in t && x.path === t.path && x.repo === t.repo) || (x.kind === 'term' && t.kind === 'term' && x.session === t.session && !endedTabs.current.has(x.id)))
     if (same) return activate(same.id)
     // a tab of an earlier run of this session that has ended: a fresh tab takes its place
     const dead = t.kind === 'term' ? tabs.find((x) => x.kind === 'term' && x.session === t.session && endedTabs.current.has(x.id)) : undefined
@@ -449,7 +455,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       const h = handles.current.get(id)
       if (h?.ready) {
         // on your own model: the server's Ollama, through the API Claude Code speaks (the server fills in its address)
-        h.send(engine ? `${engine.command}\r` : 'claude\r')
+        h.send(`${engine ? engine.command : 'claude'}${addDirs(project)}\r`)
         if (text) setTimeout(() => h.send(text), 2500)
       } else if (tries) setTimeout(() => wait(tries - 1), 300)
     }
@@ -495,11 +501,20 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   }
   if (!token) return hidden ? null : <Unlock className={overlayClass} docked={docked} place={place} topEnd={topEnd} extras={<Setup compact check={check} onRecheck={() => void loadCheck()} onOpenGuide={openGuide} />} />
 
+  const picker = project && <RepoPicker project={project} repo={repo?.id ?? null} onPick={(r) => setRepoBy((m) => ({ ...m, [project.id]: r }))} />
+  /** Files and Git start afresh in another project or repository (a commit message being written belongs to one) */
+  const here = `${current}/${repo?.id ?? ''}`
   const sideBody = (which: Side) =>
     !project ? null : which === 'files' ? (
-      <FileTree project={project.id} live={!hidden} onOpen={(p) => openTab({ id: uid(), kind: 'code', path: p })} onSendToClaude={toClaude} />
+      <>
+        {picker}
+        <FileTree key={here} project={project.id} repo={repo} live={!hidden} onOpen={(p) => openTab({ id: uid(), kind: 'code', path: p, repo: repo?.id })} onSendToClaude={toClaude} />
+      </>
     ) : which === 'git' ? (
-      <GitPanel project={project.id} live={!hidden} refreshKey={gitKey} onDiff={(p) => openTab({ id: uid(), kind: 'diff', path: p })} onRunInTerminal={runInTerm} />
+      <>
+        {picker}
+        <GitPanel key={here} project={project.id} repo={repo?.id ?? null} live={!hidden} refreshKey={gitKey} onDiff={(p) => openTab({ id: uid(), kind: 'diff', path: p, repo: repo?.id })} onRunInTerminal={runInTerm} />
+      </>
     ) : which === 'jobs' ? (
       <JobsTab project={project.id} onWatch={openWatched} onOpenNote={openNote} />
     ) : which === 'auto' ? (
@@ -739,6 +754,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           editing={editing}
           onComputers={() => setMachinesOpen(true)}
           folders={ws.folders.filter((f) => !f.trashedAt)}
+          onChanged={() => void load()}
           onCancel={projects?.length ? () => (setNewOpen(false), setEditing(null)) : onClose}
           onMade={(p, messages) => {
             setNewOpen(false)
@@ -784,7 +800,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                   }}
                   onDragEnd={() => (setDragTab(null), setDropAt(null))}
                 >
-                  <button onClick={() => activate(t.id)} title={`${'path' in t ? t.path : `Terminal ${t.label}`}${phone ? '' : ' · drag it into the tabs’ area to see it beside another'}`}>
+                  <button onClick={() => activate(t.id)} title={`${'path' in t ? `${t.repo ? `${repoOf(t.repo)?.name ?? 'another repository'}: ` : ''}${t.path}` : `Terminal ${t.label}`}${phone ? '' : ' · drag it into the tabs’ area to see it beside another'}`}>
                     {t.kind === 'term' ? <SquareTerminal size={13} /> : t.kind === 'diff' ? <FileDiff size={13} /> : <FileCode size={13} />}
                     {t.kind === 'term' ? t.label : base(t.path)}
                     {t.kind === 'code' && t.dirty ? ' •' : ''}
@@ -851,7 +867,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                     <X size={12} />
                   </button>
                 )}
-                {t.kind === 'term' ? (
+                {'path' in t && t.repo && !repoOf(t.repo) ? (
+                  <p className="ws-empty">This file’s repository isn’t in the project any more. Add it again in Edit project, or close the tab.</p>
+                ) : t.kind === 'term' ? (
                   <TermSession
                     getTicket={ticketFor(t.session)}
                     visible={shown(t.id)}
@@ -864,6 +882,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                   <Suspense fallback={<p className="ws-empty">Opening…</p>}>
                     <CodeTab
                       project={project.id}
+                      repo={repoOf(t.repo)}
                       path={t.path}
                       visible={shown(t.id)}
                       onDirty={(d) => setTabs((list) => list.map((x) => (x.id === t.id ? { ...x, dirty: d } : x)))}
@@ -871,7 +890,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                     />
                   </Suspense>
                 ) : (
-                  <DiffTab project={project.id} path={t.path} visible={shown(t.id)} />
+                  <DiffTab project={project.id} repo={t.repo ?? null} path={t.path} visible={shown(t.id)} />
                 )}
                 </div>
               ))}

@@ -48,6 +48,10 @@ import { sh, type UserSsh } from './userSsh'
  *  - off:    nothing is committed.
  * Not chosen: main when the project has CI (.github/workflows, .gitlab-ci.yml),
  * else off.
+ *
+ * A project with more repositories: each has its own snapshot, and gets a commit
+ * of its own when the run changed it (Automations.commitRun), with the same mode
+ * and message. The ✅ line then has one "· committed …" for each.
  */
 
 export type { CommitMode }
@@ -79,6 +83,8 @@ export interface CommitResult {
   named: string[]
   /** what went wrong pushing, said plainly */
   problem: string | null
+  /** one of the project's other repositories, by name; none: the main one */
+  repo?: string
 }
 
 /** The shell lines that print a snapshot (see parseSnapshot). */
@@ -390,9 +396,10 @@ export class AutoCommit {
 
   /**
    * The run is over and `done` (refs "noteId:aiId") were finished by it: commit what it changed and push.
+   * keep: the messages the AI wrote are kept for the project's other repositories (then call forget).
    * null: nothing to do (off, no changes). { error }: it should have been committed and wasn't (said on the to-do).
    */
-  async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[] }): Promise<CommitResult | { error: string } | null> {
+  async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[]; keep?: boolean }): Promise<CommitResult | { error: string } | null> {
     if (!o.done.length) return null
     const mode = modeFor(o.mode, o.before)
     if (mode === 'off') return null
@@ -402,7 +409,8 @@ export class AutoCommit {
     const skipped = changed.filter(isSecret)
     const files = changed.filter((f) => !isSecret(f))
     // Claude committed itself: its commits are pushed along (main only), even with nothing left to commit
-    const moved = after.head !== o.before.head
+    // (not commits that only came in with the pull a run starts with)
+    const moved = after.head !== o.before.head && !(mode === 'main' && !files.length && (await this.onlyPulled(o.ssh, o.dir, o.before.head)))
     if (!files.length && !(moved && mode === 'main')) return skipped.length ? { error: `Not committed: the only files it changed look like secrets (${skipped.join(', ')}).` } : null
     const named = files.length ? await this.named(o.ssh, o.dir, o.before, after, files) : []
     const [first] = o.done
@@ -411,7 +419,7 @@ export class AutoCommit {
       o.done.length === 1
         ? commitMessage({ written: this.written.get(first), summary: todo.summary, ref: first })
         : manyMessage(o.done.map((r) => ({ written: this.written.get(r), summary: this.todo(r).summary, ref: r })))
-    for (const r of o.done) this.written.delete(r)
+    if (!o.keep) this.forget(o.done)
     const branch = mode === 'branch' ? branchFor(message.split('\n')[0], first.split(':')[1] ?? first) : after.branch
     const hasOrigin = Boolean(after.origin)
     if (!files.length) {
@@ -441,6 +449,18 @@ export class AutoCommit {
     return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files: [...files, ...named], skipped, carried, named, problem }
   }
 
+  /** Did HEAD get from `from` to where it is by fast-forward pulls alone (git's reflog)? Can't tell: false. */
+  private async onlyPulled(ssh: UserSsh, dir: string, from: string): Promise<boolean> {
+    try {
+      const r = await ssh.exec(`cd ${sh(dir)} && git log -g -n 200 --format='%H %gs' HEAD`, { timeoutMs: 20_000 })
+      const moves = r.stdout.split('\n').filter(Boolean)
+      const at = moves.findIndex((l) => l.startsWith(from))
+      return r.code === 0 && at > 0 && moves.slice(0, at).every((l) => /^\w+ pull\b.*: Fast-forward$/i.test(l))
+    } catch {
+      return false
+    }
+  }
+
   /** Files left from before the run, not committed yet, that the run's changes name (see namedScript). */
   private async named(ssh: UserSsh, dir: string, before: Snapshot, after: Snapshot, changed: string[]): Promise<string[]> {
     const cands = leftoverPaths(before, after)
@@ -460,7 +480,7 @@ export class AutoCommit {
    * A to-do the run finished wasn't committed, though there may be changes to commit: a "👉 For you: not committed – …"
    * line under it (so it isn't silent), unless the project has nothing uncommitted at all.
    */
-  async notCommitted(ref: string, why: string, check?: { ssh: UserSsh; dir: string }): Promise<void> {
+  async notCommitted(ref: string, why: string, check?: { ssh: UserSsh; dir: string } | null, repo?: string): Promise<void> {
     if (check) {
       const now = await this.snapshot(check.ssh, check.dir)
       if (now && !now.files.size) return
@@ -468,7 +488,7 @@ export class AutoCommit {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const reason = why.replace(/^\s*⚠?\s*(Not committed|Couldn’t commit):\s*/i, '').replace(/[.\s]+$/, '')
     const hint = /secrets/.test(reason) ? '' : ' Commit its changes from Workspace › Git, or run `git commit` and `git push` in the project.'
-    await addNeedsYou(this.ctx, noteId, aiId, `not committed – ${reason}.${hint}`)
+    await addNeedsYou(this.ctx, noteId, aiId, `not committed${repo ? ` in ${repo}` : ''} – ${reason}.${hint}`)
   }
 
   private commitUrl(origin: string, hash: string): string | null {
@@ -486,6 +506,11 @@ export class AutoCommit {
     else this.written.delete(ref)
   }
 
+  /** Their run's commits are made: the messages written for them aren't needed any more. */
+  forget(refs: string[]): void {
+    for (const r of refs) this.written.delete(r)
+  }
+
   /** A to-do's line and the summary in its ✅ line. */
   private todo(ref: string): { text: string; summary: string } {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
@@ -494,7 +519,10 @@ export class AutoCommit {
     return { text: t?.text ?? 'AI to-do', summary: t ? summaryOf(t.details) : '' }
   }
 
-  /** At the end of the to-do's ✅ line: where its commit is ("· committed abc1234 to main"), linked. */
+  /**
+   * At the end of the to-do's ✅ line: where its commit is ("· committed abc1234 pushed to main"; in another of the
+   * project's repositories "· committed abc1234 in api pushed to main"), linked. Read back by replyOf (aiQueue.ts).
+   */
   async link(ref: string, c: CommitResult): Promise<void> {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const short = c.hash.slice(0, 7)
@@ -513,14 +541,14 @@ export class AutoCommit {
       }
       text.insert(text.length, ' · committed ', {})
       text.insert(text.length, short, c.url ? { link: { href: c.url, target: '_blank', rel: 'noopener noreferrer nofollow', class: null } } : {})
-      text.insert(text.length, ` ${where}${c.pushed ? '' : ' (not pushed)'}`, {})
+      text.insert(text.length, `${c.repo ? ` in ${c.repo}` : ''} ${where}${c.pushed ? '' : ' (not pushed)'}`, {})
     }).catch(() => {})
     // what's left for you: a pull request to merge, or a commit that's only here (a project with no remote: nothing to push to)
     const left = c.pr
       ? `Review and merge the pull request: ${c.pr}`
       : c.pushed && c.branch.startsWith('ai/')
-        ? `Its work is on the branch ${c.branch}: open a pull request for it and merge it.`
-        : c.pushed || c.problem?.startsWith('the project has no remote') ? '' : `Its commit ${short} isn’t pushed${c.problem ? ` (${c.problem.replace(/[.\s]+$/, '')})` : ''}: push it from Workspace › Git, or run \`git push\` in the project.`
+        ? `Its work${c.repo ? ` in ${c.repo}` : ''} is on the branch ${c.branch}: open a pull request for it and merge it.`
+        : c.pushed || c.problem?.startsWith('the project has no remote') ? '' : `Its commit ${short}${c.repo ? ` in ${c.repo}` : ''} isn’t pushed${c.problem ? ` (${c.problem.replace(/[.\s]+$/, '')})` : ''}: push it from Workspace › Git, or run \`git push\` in the project.`
     if (left) await addNeedsYou(this.ctx, noteId, aiId, left)
   }
 }

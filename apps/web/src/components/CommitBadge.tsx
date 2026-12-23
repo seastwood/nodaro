@@ -1,11 +1,11 @@
 import { GitCommitHorizontal } from 'lucide-react'
-import type { QueueItem } from '../lib/aiQueue'
+import type { QueueCommit, QueueItem } from '../lib/aiQueue'
 
-/** Where a finished to-do's changes went, as a small badge. */
+/** Where a finished to-do's changes went, as small badges: one for each repository it changed. */
 export function CommitBadge({ t, mode }: { t: QueueItem; mode?: string | null }) {
   if (t.state !== 'done' && t.state !== 'needs') return null
-  const c = t.commit
-  if (!c) {
+  const all = t.commits?.length ? t.commits : t.commit ? [t.commit] : []
+  if (!all.length) {
     // servers from before this don't say (undefined): nothing shown
     if (t.commit === undefined) return null
     return (
@@ -14,10 +14,21 @@ export function CommitBadge({ t, mode }: { t: QueueItem; mode?: string | null })
       </span>
     )
   }
+  return (
+    <>
+      {all.map((c) => (
+        <OneCommit key={`${c.repo ?? ''}/${c.hash}`} c={c} />
+      ))}
+    </>
+  )
+}
+
+function OneCommit({ c }: { c: QueueCommit }) {
   const short = c.hash.slice(0, 7)
-  const label = c.pr ? `Pull request · ${c.branch}` : c.pushed ? `Pushed · ${short}` : `Committed, not pushed · ${short}`
+  const inRepo = c.repo ? ` in ${c.repo}` : ''
+  const label = `${c.repo ? `${c.repo}: ` : ''}${c.pr ? `Pull request · ${c.branch}` : c.pushed ? `Pushed · ${short}` : `Committed, not pushed · ${short}`}`
   const cls = c.pr || !c.pushed ? 'local' : 'pushed'
-  const title = c.pr ? `Committed ${short} on ${c.branch}, with a pull request to merge` : c.pushed ? `Committed ${short} and pushed to ${c.branch}` : `Committed ${short} on ${c.branch}, but not pushed: push it from Git`
+  const title = c.pr ? `Committed ${short}${inRepo} on ${c.branch}, with a pull request to merge` : c.pushed ? `Committed ${short}${inRepo} and pushed to ${c.branch}` : `Committed ${short}${inRepo} on ${c.branch}, but not pushed: push it from Git`
   const body = (
     <>
       <GitCommitHorizontal size={12} /> {label}
