@@ -34,6 +34,7 @@ import { listBackups, runBackup } from './backup'
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
 import { addToDeck, deckCards, decksIn, type DeckRef } from './flashcardsWrite'
+import { readAnkiPackage } from './ankiImport'
 import type { Caller, Devices } from './devices'
 import { Shares, type PersonRow, type ShareRow } from './shares'
 import { serveShare } from './shareServer'
@@ -1112,6 +1113,19 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       if (doc) for (const d of decksIn(doc)) decks.push({ noteId: id, noteTitle: n.title || 'Untitled', ...d })
     }
     json(res, 200, { decks })
+  })
+
+  /**
+   * Cards from an Anki package (.apkg/.colpkg, sent as the request body): every field of each
+   * note, its pictures (saved as attachments) and its progress. The app adds them to the deck.
+   */
+  route('POST', '/api/flashcards/anki', async (req, res) => {
+    const data = await readBody(req, config.maxUploadBytes)
+    try {
+      json(res, 200, readAnkiPackage(store, data))
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message)
+    }
   })
 
   /**

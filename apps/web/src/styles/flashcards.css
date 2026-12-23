@@ -175,6 +175,94 @@
   border-color: var(--success);
   color: var(--on-strong);
 }
+/* Again / Hard / Good / Easy, each with when the card comes back */
+.fc-deck .fc-grades button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 2px;
+  font-size: 15px;
+}
+.fc-grades button span {
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.fc-deck .fc-grades .fc-again {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.fc-deck .fc-grades .fc-hard {
+  border-color: var(--warning-text);
+  color: var(--warning-text);
+}
+.fc-deck .fc-grades .fc-good {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--on-strong);
+}
+.fc-deck .fc-grades .fc-easy {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* pictures on a card */
+.fc-pics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.fc-pics .fc-pic img {
+  max-width: 100%;
+  max-height: 260px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.fc-pic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fc-sidebox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.fc-side-pics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.fc-side-pics .fc-pic img {
+  height: 48px;
+  max-width: 96px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.fc-deck .fc-side-pics .fc-pic-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.fc-deck .fc-side-pics .fc-add-pic {
+  min-height: 0;
+  padding: 2px 4px;
+  color: var(--muted);
+}
 .fc-finished p {
   margin: 0;
 }
@@ -308,7 +396,7 @@
   .fc-row .fc-n {
     display: none;
   }
-  .fc-row textarea:nth-of-type(2) {
+  .fc-row .fc-sidebox:nth-of-type(2) {
     grid-column: 1;
   }
   .fc-row .fc-icon {
@@ -423,8 +511,14 @@
     display: block;
     grid-row: 1 / span 2;
   }
-  .fc-row.selecting textarea {
+  .fc-row.selecting .fc-sidebox {
     grid-column: 2;
   }
 }
 
+/* with a mouse, a side's "add a picture" shows on the card you point at (touch: always) */
+@media (hover: hover) {
+  .fc-row:not(:hover):not(:focus-within) .fc-side-pics:not(:has(.fc-pic)) {
+    display: none;
+  }
+}

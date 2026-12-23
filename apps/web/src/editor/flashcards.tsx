@@ -1,12 +1,13 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { ArrowLeftRight, Check, CheckSquare, ChevronRight, Copy, Download, FileText, FileUp, Folder, FolderInput, Layers, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Shuffle, Sparkles, Trash2, X } from 'lucide-react'
-import { answer, cardsToTsv, isDue, mergeCards, newId, parseCards, readCards, resetCards, shuffled, writeCards, type Flashcard } from '@nodaro/core'
+import { ArrowLeftRight, Check, CheckSquare, ImagePlus, ChevronRight, Copy, Download, FileText, FileUp, Folder, FolderInput, Layers, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Shuffle, Sparkles, Trash2, X } from 'lucide-react'
+import { answer, cardsToTsv, GRADES, isDue, mergeCards, newId, nextDays, parseCards, readCards, resetCards, shuffled, writeCards, type Flashcard, type Grade } from '@nodaro/core'
 import { api } from '../lib/api'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
 import { saveBlob } from '../lib/files'
-import { isSyncConfigured } from '../lib/settings'
+import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
+import { addAttachment, attachmentUrl } from '../lib/attachments'
 import { unlockedFolders, useWorkspace } from '../lib/workspace'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
@@ -19,8 +20,9 @@ import { copyBlock } from './blockClipboard'
  *
  * Cards are made by hand, imported (Anki, Quizlet, CSV or lines like
  * "front :: back") or made by your AI from a topic, this note or a folder.
- * Study shows the cards that are due (Leitner boxes); what you know is kept
- * in the note, so it syncs to your other devices.
+ * Study shows the cards that are due (Leitner boxes, rated Again / Hard /
+ * Good / Easy); what you know is kept in the note, so it syncs to your other
+ * devices. A side can have pictures (attachments, e.g. from an Anki package).
  */
 
 export const FlashcardsNode = Node.create({
@@ -127,7 +129,7 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
         </div>
         {panel === 'study' && <Study cards={cards} save={editable ? save : null} done={() => setPanel(null)} />}
         {panel === 'cards' && <CardList cards={cards} save={save} editable={editable} title={a.title} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} />}
-        {panel === 'import' && editable && <Import add={add} done={() => setPanel('cards')} />}
+        {panel === 'import' && editable && <Import add={add} setTitle={(t) => !a.title && t && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
         {panel === 'ai' && editable && <MakeWithAi add={add} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
       </div>
     </NodeViewWrapper>
@@ -151,9 +153,10 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   const card = live.length ? byId.get(live[0]) : undefined
   const total = useRef(queue.length)
 
-  const mark = (right: boolean) => {
+  const mark = (grade: Grade) => {
     if (!card) return
-    const next = answer(card, right)
+    const right = grade !== 'again'
+    const next = answer(card, grade)
     setLocal((l) => ({ ...l, [card.id]: next }))
     save?.(cards.map((c) => (c.id === card.id ? next : (local[c.id] ?? c))))
     setTally((t) => (right ? { ...t, right: t.right + 1 } : { ...t, wrong: t.wrong + 1 }))
@@ -186,15 +189,16 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
     setFlipped(false)
   }
 
-  // keys: space/enter turns over, 1 / ← missed, 2 / → got it, s shuffles
+  // keys: space/enter turns over, 1–4 Again/Hard/Good/Easy (← Again, → Good), s shuffles
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
       if (!card) return
       if (e.key === ' ' || e.key === 'Enter') (e.preventDefault(), setFlipped((f) => !f))
-      else if (flipped && (e.key === '1' || e.key === 'ArrowLeft')) (e.preventDefault(), mark(false))
-      else if (flipped && (e.key === '2' || e.key === 'ArrowRight')) (e.preventDefault(), mark(true))
+      else if (flipped && /^[1-4]$/.test(e.key)) (e.preventDefault(), mark(GRADES[Number(e.key) - 1]))
+      else if (flipped && e.key === 'ArrowLeft') (e.preventDefault(), mark('again'))
+      else if (flipped && e.key === 'ArrowRight') (e.preventDefault(), mark('good'))
       else if (e.key === 's') (e.preventDefault(), reshuffle())
       else if (e.key === 'Escape') done()
     }
@@ -226,7 +230,9 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
       </div>
     )
   }
-  const shown = flipped !== reverse ? card.back || '(no back)' : card.front || '(no front)'
+  const backSide = flipped !== reverse
+  const pics = (backSide ? card.backImgs : card.frontImgs) ?? []
+  const shown = backSide ? card.back || (pics.length ? '' : '(no back)') : card.front || (pics.length ? '' : '(no front)')
   return (
     // a press anywhere while studying mustn't move the caret into the note (it opens the keyboard on phones)
     <div className="fc-study" onMouseDown={(e) => e.preventDefault()}>
@@ -252,18 +258,25 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
       </div>
       <button className={`fc-card${flipped ? ' flipped' : ''}`} {...tap(() => setFlipped((f) => !f))} aria-label={flipped ? 'Turned over – tap to turn back' : 'Tap to turn over'}>
         <span className="fc-side">{flipped !== reverse ? 'Answer' : 'Question'}</span>
-        <span className="fc-text">{shown}</span>
+        {pics.length > 0 && (
+          <span className="fc-pics">
+            {pics.map((id) => (
+              <CardImg key={id} id={id} />
+            ))}
+          </span>
+        )}
+        {shown && <span className="fc-text">{shown}</span>}
         {!flipped && <span className="fc-hint">Tap to turn over</span>}
         {flipped && card.by && <span className="fc-hint">Made by {card.by}</span>}
       </button>
       {flipped ? (
-        <div className="fc-answer">
-          <button className="fc-wrong" {...tap(() => mark(false))}>
-            <X size={16} /> Missed it
-          </button>
-          <button className="fc-right" {...tap(() => mark(true))}>
-            <Check size={16} /> Got it
-          </button>
+        <div className="fc-answer fc-grades">
+          {GRADES.map((g, i) => (
+            <button key={g} className={`fc-${g}`} title={`${GRADE_LABEL[g]} (${i + 1})`} {...tap(() => mark(g))}>
+              <strong>{GRADE_LABEL[g]}</strong>
+              <span>{whenAgain(nextDays(card, g))}</span>
+            </button>
+          ))}
         </div>
       ) : (
         <div className="fc-answer">
@@ -271,6 +284,70 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
             {reverse ? 'Show question' : 'Show answer'}
           </button>
         </div>
+      )}
+    </div>
+  )
+}
+
+const GRADE_LABEL: Record<Grade, string> = { again: 'Again', hard: 'Hard', good: 'Good', easy: 'Easy' }
+/** When a card rated this way comes back: "now", "1 day", "2 weeks"… */
+const whenAgain = (days: number) => (days === 0 ? 'again now' : days === 1 ? 'tomorrow' : days % 7 === 0 ? `${days / 7} week${days === 7 ? '' : 's'}` : days >= 28 ? `${Math.round(days / 30)} month${days < 45 ? '' : 's'}` : `${days} days`)
+
+/** A card's picture (an attachment), loaded from this device or the server. */
+function CardImg({ id, onRemove }: { id: string; onRemove?: () => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    attachmentUrl(id)
+      .then((u) => live && (u ? setUrl(u) : setFailed(true)))
+      .catch(() => live && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [id])
+  return (
+    <span className="fc-pic">
+      {url ? <img src={url} alt="" draggable={false} /> : <span className="fc-muted">{failed ? 'Picture not here' : <Loader2 size={14} className="spin" />}</span>}
+      {onRemove && (
+        <button className="fc-icon fc-pic-x" aria-label="Remove picture" title="Remove picture" {...tap(onRemove)}>
+          <X size={12} />
+        </button>
+      )}
+    </span>
+  )
+}
+
+/** A side's pictures in the card list, with a button to add one (editable). */
+function SidePics({ ids, editable, side, n, set }: { ids: string[]; editable: boolean; side: 'front' | 'back'; n: number; set: (ids: string[]) => void }) {
+  const file = useRef<HTMLInputElement>(null)
+  if (!ids.length && !editable) return null
+  return (
+    <div className="fc-side-pics">
+      {ids.map((id) => (
+        <CardImg key={id} id={id} onRemove={editable ? () => set(ids.filter((x) => x !== id)) : undefined} />
+      ))}
+      {editable && (
+        <>
+          <button className="fc-icon fc-add-pic" aria-label={`Add a picture to card ${n} ${side}`} title={`Add a picture to the ${side}`} {...tap(() => file.current?.click())}>
+            <ImagePlus size={13} />
+          </button>
+          <input
+            ref={file}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={async (e) => {
+              const fs = [...(e.target.files ?? [])].filter((f) => f.type.startsWith('image/'))
+              e.target.value = ''
+              if (!fs.length) return
+              const added: string[] = []
+              for (const f of fs) added.push(await addAttachment(f, f.name))
+              set([...ids, ...added].slice(0, 8))
+            }}
+          />
+        </>
       )}
     </div>
   )
@@ -292,8 +369,14 @@ function CardRow({ card, n, editable, change, remove, picked }: { card: Flashcar
           {card.by ? <Sparkles size={11} aria-label={`Card ${n}, made by ${card.by}`} /> : n}
         </span>
       )}
-      <textarea rows={1} value={front} placeholder="Front" aria-label={`Card ${n} front`} readOnly={!editable} onChange={(e) => setFront(e.target.value)} onBlur={commit} />
-      <textarea rows={1} value={back} placeholder="Back" aria-label={`Card ${n} back`} readOnly={!editable} onChange={(e) => setBack(e.target.value)} onBlur={commit} />
+      <div className="fc-sidebox">
+        <textarea rows={1} value={front} placeholder="Front" aria-label={`Card ${n} front`} readOnly={!editable} onChange={(e) => setFront(e.target.value)} onBlur={commit} />
+        <SidePics ids={card.frontImgs ?? []} editable={editable && !picked} side="front" n={n} set={(ids) => change(withPics({ ...card, front: front.trim(), back: back.trim() }, 'frontImgs', ids))} />
+      </div>
+      <div className="fc-sidebox">
+        <textarea rows={1} value={back} placeholder="Back" aria-label={`Card ${n} back`} readOnly={!editable} onChange={(e) => setBack(e.target.value)} onBlur={commit} />
+        <SidePics ids={card.backImgs ?? []} editable={editable && !picked} side="back" n={n} set={(ids) => change(withPics({ ...card, front: front.trim(), back: back.trim() }, 'backImgs', ids))} />
+      </div>
       {editable && !picked && (
         <button className="fc-icon" aria-label={`Delete card ${n}`} title="Delete card" {...tap(remove)}>
           <Trash2 size={14} />
@@ -301,6 +384,14 @@ function CardRow({ card, n, editable, change, remove, picked }: { card: Flashcar
       )}
     </li>
   )
+}
+
+/** The card with a side's pictures set (none: the list left off). */
+function withPics(c: Flashcard, side: 'frontImgs' | 'backImgs', ids: string[]): Flashcard {
+  const next = { ...c }
+  if (ids.length) next[side] = ids
+  else delete next[side]
+  return next
 }
 
 interface DeckInfo {
@@ -479,9 +570,19 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
   )
 }
 
-function Import({ add, done }: { add: (c: Flashcard[]) => number; done: () => void }) {
+/** An Anki package read on the server: its cards with every field, pictures and progress. */
+async function importAnkiPackage(f: File): Promise<{ cards: Flashcard[]; title: string; notes: number; pictures: number; missing: number }> {
+  if (!isSyncConfigured()) throw new Error('Opening an Anki package uses your Nodaro server – connect one in Settings, or in Anki use File › Export › “Notes in Plain Text” and open that here.')
+  const res = await fetch(apiUrl('/api/flashcards/anki'), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/octet-stream' }, body: f })
+  const body = (await res.json().catch(() => ({}))) as { error?: string; cards?: unknown }
+  if (!res.ok) throw new Error(body.error || `Couldn’t read that package (${res.status}).`)
+  return { ...(body as { title: string; notes: number; pictures: number; missing: number }), cards: readCards(body.cards) }
+}
+
+function Import({ add, setTitle, done }: { add: (c: Flashcard[]) => number; setTitle: (t: string) => void; done: () => void }) {
   const [text, setText] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const found = useMemo(() => parseCards(text), [text])
   const go = () => {
@@ -493,26 +594,45 @@ function Import({ add, done }: { add: (c: Flashcard[]) => number; done: () => vo
   return (
     <div className="fc-import">
       <p className="fc-muted">
-        Paste cards, or open a file: an Anki “Notes in plain text” export, a Quizlet export, a CSV, or one card a line like <code>front :: back</code>, <code>front - back</code> or <code>Q: … A: …</code>.
+        Paste cards, or open a file: an Anki package (.apkg, with its pictures and progress), an Anki “Notes in plain text” export, a Quizlet export, a CSV, or one card a line like <code>front :: back</code>, <code>front - back</code> or <code>Q: … A: …</code>.
       </p>
       <textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Hund :: dog\nKatze :: cat'} aria-label="Cards to import" />
       <div className="fc-tools">
         <button className="fc-primary" disabled={!found.length} {...tap(go)}>
           <ListPlus size={14} /> {found.length ? `Add ${found.length} card${found.length === 1 ? '' : 's'}` : 'Add cards'}
         </button>
-        <button {...tap(() => file.current?.click())}>
-          <FileUp size={14} /> Open a file…
+        <button disabled={busy} {...tap(() => file.current?.click())}>
+          {busy ? <Loader2 size={14} className="spin" /> : <FileUp size={14} />} {busy ? 'Reading the package…' : 'Open a file…'}
         </button>
         <input
           ref={file}
           type="file"
-          accept=".txt,.csv,.tsv,.md,text/plain,text/csv,text/tab-separated-values"
+          accept=".apkg,.colpkg,.txt,.csv,.tsv,.md,text/plain,text/csv,text/tab-separated-values"
           hidden
           onChange={async (e) => {
             const f = e.target.files?.[0]
             e.target.value = ''
             if (!f) return
-            if (/\.(apkg|colpkg)$/i.test(f.name)) return setMsg('That’s an Anki package. In Anki, use File › Export › “Notes in Plain Text” and open that file here.')
+            if (/\.(apkg|colpkg)$/i.test(f.name)) {
+              setBusy(true)
+              setMsg(null)
+              try {
+                const r = await importAnkiPackage(f)
+                const n = add(r.cards)
+                setTitle(r.title)
+                const left = [
+                  r.cards.length - n > 0 && `${r.cards.length - n} were already in the deck`,
+                  r.notes > r.cards.length && `${r.notes - r.cards.length} left out (a deck holds ${r.cards.length} at most)`,
+                  r.missing > 0 && `${r.missing} picture${r.missing === 1 ? ' wasn’t' : 's weren’t'} in the package`,
+                ].filter(Boolean)
+                setMsg(`Added ${n} card${n === 1 ? '' : 's'}${r.pictures ? ` with ${r.pictures} picture${r.pictures === 1 ? '' : 's'}` : ''}.${left.length ? ` ${left.join(', ')}.` : ''}`)
+              } catch (err) {
+                setMsg(errorText(err))
+              } finally {
+                setBusy(false)
+              }
+              return
+            }
             setText(await f.text())
             setMsg(null)
           }}

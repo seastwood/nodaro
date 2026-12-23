@@ -8,9 +8,12 @@ import { newId } from './ids'
  * is known live in the block's `cards` attribute as JSON, so a deck syncs,
  * works offline and moves with the note like anything else in it.
  *
- * Studying uses Leitner boxes: a card you get right moves up a box and comes
- * back after longer (box 1: tomorrow … box 5: in a month); one you miss goes
- * back to box 0 and comes up again in this session.
+ * Studying uses Leitner boxes, rated like Anki: Again puts a card back in box 0
+ * (it comes up again this session), Hard keeps it in its box, Good moves it up
+ * one and Easy two (box 1: tomorrow … box 5: in a month).
+ *
+ * A side may have pictures (attachment ids, like an image block's), e.g. from
+ * an Anki package (server: ankiImport.ts) or added in the card list.
  */
 
 export interface Flashcard {
@@ -23,7 +26,31 @@ export interface Flashcard {
   due?: number
   /** the AI model that made it ("Ollama · qwen3:8b"); absent: written or imported by hand */
   by?: string
+  /** pictures on the front and back (attachment ids) */
+  frontImgs?: string[]
+  backImgs?: string[]
 }
+
+/** How well an answer went (Again: missed it). */
+export type Grade = 'again' | 'hard' | 'good' | 'easy'
+export const GRADES: Grade[] = ['again', 'hard', 'good', 'easy']
+
+const MAX_IMGS = 8
+const imgList = (v: unknown): string[] | undefined => {
+  if (!Array.isArray(v)) return undefined
+  const ids = v.filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(x)).slice(0, MAX_IMGS)
+  return ids.length ? ids : undefined
+}
+/** The card with its pictures (empty lists left off). */
+const withImgs = (card: Flashcard, front: unknown, back: unknown): Flashcard => {
+  const f = imgList(front)
+  const b = imgList(back)
+  if (f) card.frontImgs = f
+  if (b) card.backImgs = b
+  return card
+}
+/** Every picture a deck's cards use (so they sync, go offline and in exports with the note). */
+export const cardImages = (cards: Flashcard[]): string[] => [...new Set(cards.flatMap((c) => [...(c.frontImgs ?? []), ...(c.backImgs ?? [])]))]
 
 /** Days until a card in each box comes up again. */
 export const BOX_DAYS = [0, 1, 3, 7, 14, 30]
@@ -45,8 +72,8 @@ export function readCards(json: unknown): Flashcard[] {
     const o = c as Record<string, unknown>
     const front = typeof o.front === 'string' ? o.front : ''
     const back = typeof o.back === 'string' ? o.back : ''
-    if (!front && !back) continue
-    const card: Flashcard = { id: typeof o.id === 'string' && o.id ? o.id : newId(), front, back }
+    const card = withImgs({ id: typeof o.id === 'string' && o.id ? o.id : newId(), front, back }, o.frontImgs, o.backImgs)
+    if (!front && !back && !card.frontImgs && !card.backImgs) continue
     if (typeof o.box === 'number' && o.box > 0) card.box = Math.min(BOX_DAYS.length - 1, Math.floor(o.box))
     if (typeof o.due === 'number' && o.due > 0) card.due = o.due
     if (typeof o.by === 'string' && o.by) card.by = o.by.slice(0, 120)
@@ -59,10 +86,26 @@ export const writeCards = (cards: Flashcard[]) => JSON.stringify(cards.slice(0, 
 
 export const isDue = (c: Flashcard, now = Date.now()) => !c.due || c.due <= now
 
-/** The card after an answer: right moves it up a box (later), wrong back to box 0 (now). */
-export function answer(c: Flashcard, right: boolean, now = Date.now()): Flashcard {
-  if (!right) return { ...c, box: 0, due: undefined }
-  const box = Math.min(BOX_DAYS.length - 1, (c.box ?? 0) + 1)
+/** The box a card goes to after an answer (true/false: Good/Again). */
+export function nextBox(c: Flashcard, grade: Grade | boolean): number {
+  const g: Grade = grade === true ? 'good' : grade === false ? 'again' : grade
+  const box = c.box ?? 0
+  const top = BOX_DAYS.length - 1
+  if (g === 'again') return 0
+  if (g === 'hard') return Math.max(1, box)
+  return Math.min(top, box + (g === 'easy' ? 2 : 1))
+}
+
+/** Days until a card comes back after this answer (0: this session). */
+export const nextDays = (c: Flashcard, grade: Grade | boolean) => BOX_DAYS[nextBox(c, grade)]
+
+/**
+ * The card after an answer: Again back to box 0 (now), Hard stays in its box (at least box 1),
+ * Good up one box, Easy up two – each box comes back later. `true`/`false` mean Good/Again.
+ */
+export function answer(c: Flashcard, grade: Grade | boolean, now = Date.now()): Flashcard {
+  const box = nextBox(c, grade)
+  if (box === 0) return { ...c, box: 0, due: undefined }
   // due at the start of that day (4 am), so a card studied in the evening isn't a day late
   const d = new Date(now + BOX_DAYS[box] * 86_400_000)
   d.setHours(4, 0, 0, 0)
@@ -70,7 +113,7 @@ export function answer(c: Flashcard, right: boolean, now = Date.now()): Flashcar
 }
 
 /** Every card new again (who made it is kept). */
-export const resetCards = (cards: Flashcard[]): Flashcard[] => cards.map(({ id, front, back, by }) => (by ? { id, front, back, by } : { id, front, back }))
+export const resetCards = (cards: Flashcard[]): Flashcard[] => cards.map(({ box: _b, due: _d, ...c }) => c)
 
 /** A side as compared for duplicates: case, spacing, quotes and end punctuation don't count. */
 const norm = (s: string) =>
@@ -92,24 +135,26 @@ export function mergeCards(
   more: Partial<Flashcard>[],
   opts: { sameFront?: boolean; keepIds?: boolean } = {},
 ): { cards: Flashcard[]; added: number; skipped: number } {
-  const key = (c: { front: string; back: string }) => (opts.sameFront ? norm(c.front) : `${norm(c.front)}\u0000${norm(c.back)}`)
+  const pics = (c: Partial<Flashcard>) => [...(c.frontImgs ?? []), '|', ...(c.backImgs ?? [])].join(',')
+  const key = (c: Partial<Flashcard> & { front: string; back: string }) => (opts.sameFront ? norm(c.front) : `${norm(c.front)}\u0000${norm(c.back)}\u0000${pics(c)}`)
   const have = new Set(cards.map(key))
-  if (opts.sameFront) for (const c of cards) have.add(`${norm(c.front)}\u0000${norm(c.back)}`)
+  if (opts.sameFront) for (const c of cards) have.add(`${norm(c.front)}\u0000${norm(c.back)}\u0000${pics(c)}`)
   const ids = new Set(cards.map((c) => c.id))
   const fresh: Flashcard[] = []
   let skipped = 0
   for (const m of more) {
     const front = clip(String(m.front ?? ''))
     const back = clip(String(m.back ?? ''))
-    if (!front && !back) continue
-    const k = key({ front, back })
+    const imgs = withImgs({ id: '', front, back }, m.frontImgs, m.backImgs)
+    if (!front && !back && !imgs.frontImgs && !imgs.backImgs) continue
+    const k = key(imgs)
     if (have.has(k)) {
       skipped++
       continue
     }
     have.add(k)
-    const card: Flashcard = { id: opts.keepIds && m.id && !ids.has(m.id) ? m.id : newId(), front, back }
-    if (opts.keepIds) {
+    const card: Flashcard = { ...imgs, id: opts.keepIds && m.id && !ids.has(m.id) ? m.id : newId() }
+    if (opts.keepIds || m.box || m.due) {
       if (m.box) card.box = m.box
       if (m.due) card.due = m.due
     }
@@ -152,20 +197,72 @@ function splitDelimited(line: string, sep: string): string[] {
   return out
 }
 
-/** Anki's exports have HTML in the fields: plain text of it. */
-function fromHtml(s: string): string {
+/** Anki's exports have HTML in the fields: plain text of it. Pictures go into `pics` (their file names) when given. */
+function fromHtml(s: string, pics?: string[]): string {
+  s = s.replace(/\[sound:[^\]]*\]/g, '')
   if (!/<[a-z/][^>]*>|&[a-z#0-9]+;/i.test(s)) return s
   return s
+    .replace(/<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi, (_m, a?: string, b?: string, c?: string) => {
+      const name = decodeEntities(a ?? b ?? c ?? '').trim()
+      if (!name) return ''
+      if (pics) return pics.push(name), ''
+      return `[picture: ${name}]`
+    })
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(div|p|li)>/gi, '\n')
+    .replace(/<\/(div|p|li|h[1-6]|tr)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&')
+    .replace(/&[a-z#0-9]+;/gi, decodeEntities)
+    .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
+}
+
+function decodeEntities(s: string): string {
+  return s.replace(/&(nbsp|lt|gt|quot|apos|amp|#\d+|#x[0-9a-f]+);/gi, (m, e: string) => {
+    const k = e.toLowerCase()
+    if (k === 'nbsp') return ' '
+    if (k === 'lt') return '<'
+    if (k === 'gt') return '>'
+    if (k === 'quot') return '"'
+    if (k === 'apos') return "'"
+    if (k === 'amp') return '&'
+    const n = k.startsWith('#x') ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10)
+    return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m
+  })
+}
+
+const CLOZE = /\{\{c\d+::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g
+
+/** A card from an Anki note's fields (HTML), with the file names of its pictures on each side. */
+export interface AnkiCard {
+  front: string
+  back: string
+  frontPics: string[]
+  backPics: string[]
+}
+
+/**
+ * One card from all of an Anki note's fields, so nothing is lost: the first field is the front
+ * and every other field that has something goes on the back, one after another (an Anki note
+ * often has more than two: "Ares (4)", "Is the god / goddess of…", "War", a picture…).
+ * A cloze note ({{c1::…}}) asks with the gaps as […] (or their hint) and shows them filled in.
+ */
+export function cardFromAnki(fields: string[]): AnkiCard | null {
+  const clozeAt = fields.findIndex((f) => /\{\{c\d+::/.test(f))
+  const frontPics: string[] = []
+  const backPics: string[] = []
+  let front: string
+  const back: string[] = []
+  if (clozeAt >= 0) {
+    const f = fields[clozeAt]
+    front = fromHtml(f.replace(CLOZE, (_m, _a: string, hint?: string) => `[${hint?.trim() || '…'}]`), frontPics)
+    back.push(fromHtml(f.replace(CLOZE, (_m, a: string) => a), []))
+    fields.forEach((x, i) => i !== clozeAt && back.push(fromHtml(x, backPics)))
+  } else {
+    front = fromHtml(fields[0] ?? '', frontPics)
+    for (const x of fields.slice(1)) back.push(fromHtml(x, backPics))
+  }
+  const card = { front: clip(front), back: clip(back.map((b) => b.trim()).filter(Boolean).join('\n\n')), frontPics, backPics }
+  return card.front || card.back || frontPics.length || backPics.length ? card : null
 }
 
 /** Records of a CSV/TSV text: quoted fields may run over several lines. */
@@ -207,14 +304,27 @@ export function parseCards(text: string): Flashcard[] {
   const done = (cards: (Flashcard | null)[]) => cards.filter((c): c is Flashcard => c !== null).slice(0, MAX_CARDS)
   const header = (r: string[]) => /^(front|question|term|word|q)$/i.test(r[0]?.trim() ?? '') && /^(back|answer|definition|meaning|a)$/i.test(r[1]?.trim() ?? '')
 
-  // Anki: "#separator:tab" etc.
+  // Anki: "#separator:tab", "#guid column:1", "#deck column:3" etc.
   const sepLine = /^#separator:(\w+)/m.exec(src)?.[1]?.toLowerCase()
   const ankiSep = sepLine ? ({ tab: '\t', comma: ',', semicolon: ';', pipe: '|', space: ' ' } as Record<string, string>)[sepLine] : undefined
-  const body = lines.filter((l) => l.trim() && !/^#\w+:/.test(l))
-  const tabbed = body.filter((l) => l.includes('\t')).length
-  if (ankiSep || tabbed >= Math.max(1, body.length * 0.6)) {
+  // (blank lines kept: they may be inside a quoted field)
+  const body = lines.filter((l) => !/^#[\w ]+:/.test(l))
+  const filled = body.filter((l) => l.trim())
+  const tabbed = filled.filter((l) => l.includes('\t')).length
+  if (ankiSep || tabbed >= Math.max(1, filled.length * 0.6)) {
+    // columns that aren't the note's fields (1-based in the header)
+    const meta = new Set<number>()
+    for (const m of src.matchAll(/^#(?:guid|notetype|deck|tags) column:(\d+)/gm)) meta.add(Number(m[1]) - 1)
     const rs = records(body.join('\n'), ankiSep ?? '\t').filter((r) => r.length >= 2)
-    return done((header(rs[0] ?? []) ? rs.slice(1) : rs).map((r) => make(r[0], r[1])))
+    return done(
+      (header(rs[0] ?? []) ? rs.slice(1) : rs).map((r) => {
+        const c = cardFromAnki(r.filter((_, i) => !meta.has(i)))
+        if (!c) return null
+        // a text export has no pictures in it: their names say what was there
+        const side = (t: string, pics: string[]) => clip([t, ...pics.map((n) => `[picture: ${n}]`)].filter(Boolean).join('\n'))
+        return { id: newId(), front: side(c.front, c.frontPics), back: side(c.back, c.backPics) }
+      }),
+    )
   }
 
   // CSV: most lines have a comma outside quotes, and as many fields

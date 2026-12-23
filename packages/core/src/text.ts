@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { getContent, getTranscripts } from './schema'
-import { readCards } from './flashcards'
+import { readCards, cardImages } from './flashcards'
 
 /**
  * Block-level node names; a newline is emitted after each so extracted text
@@ -131,6 +131,8 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
         // a flash card deck: found by its title and its cards
         const t = node.getAttribute('title') as string | undefined
         const cards = readCards(node.getAttribute('cards'))
+        // its cards' pictures go along offline and in exports, like an image block's
+        attachments.push(...cardImages(cards))
         cur = [cur, t, ...cards.map((c) => `${c.front} ${c.back}`)].filter(Boolean).join(' ')
         return
       }

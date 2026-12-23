@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { answer, BOX_DAYS, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards, mergeCards, resetCards } from '../src'
+import { answer, BOX_DAYS, cardFromAnki, cardImages, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards, mergeCards, resetCards } from '../src'
 
 const pairs = (text: string) => parseCards(text).map((c) => [c.front, c.back])
 
@@ -10,6 +10,24 @@ describe('parseCards', () => {
       ['Hund', 'dog'],
       ['Katze', 'cat\nfeline'],
     ])
+  })
+  it('keeps every field of an Anki note, and skips its guid/notetype/deck/tags columns', () => {
+    const text = '#separator:tab\n#html:true\n#guid column:1\n#notetype column:2\n#deck column:3\n#tags column:7\nab12\tBasic\tGreek gods\tAres (4)\tIs the god / goddess of...\t"War<br><img src=""ares.jpg"">"\tmyth\n'
+    expect(pairs(text)).toEqual([['Ares (4)', 'Is the god / goddess of...\n\nWar\n[picture: ares.jpg]']])
+  })
+  it('keeps blank lines inside a quoted Anki field', () => {
+    expect(pairs('#separator:tab\n#html:false\nfront\t"line one\n\nline two"\n')).toEqual([['front', 'line one\n\nline two']])
+  })
+  it('turns Anki cloze notes into a gap and its answer', () => {
+    expect(cardFromAnki(['The {{c1::Nile}} is in {{c2::Africa::continent}}', 'extra'])).toEqual({
+      front: 'The […] is in [continent]',
+      back: 'The Nile is in Africa\n\nextra',
+      frontPics: [],
+      backPics: [],
+    })
+  })
+  it('collects Anki pictures per side', () => {
+    expect(cardFromAnki(['<img src="a.png"> Ares', '<div>war</div><img src=\'b.jpg\'>[sound:x.mp3]'])).toEqual({ front: 'Ares', back: 'war', frontPics: ['a.png'], backPics: ['b.jpg'] })
   })
   it('reads Quizlet exports (tabs)', () => {
     expect(pairs('mitochondria\tpowerhouse of the cell\nribosome\tmakes proteins')).toEqual([
@@ -73,6 +91,24 @@ describe('study', () => {
     expect(c.due! - now).toBeLessThan(BOX_DAYS[1] * 86_400_000)
     expect(c.due!).toBeGreaterThan(now)
     expect(answer(c, false, now)).toMatchObject({ box: 0, due: undefined })
+  })
+  it('rates answers Again / Hard / Good / Easy', () => {
+    const now = new Date(2026, 0, 1, 20).getTime()
+    const c = { id: '1', front: 'a', back: 'b', box: 2 }
+    expect(answer(c, 'again', now).box).toBe(0)
+    expect(answer(c, 'hard', now).box).toBe(2)
+    expect(answer(c, 'good', now).box).toBe(3)
+    expect(answer(c, 'easy', now).box).toBe(4)
+    expect(answer({ ...c, box: 0 }, 'hard', now).box).toBe(1)
+    expect(answer({ ...c, box: 5 }, 'easy', now).box).toBe(5)
+  })
+  it('keeps pictures on cards', () => {
+    const [c] = readCards('[{"id":"x","front":"","back":"b","frontImgs":["abcdefgh12","../bad"]}]')
+    expect(c.frontImgs).toEqual(['abcdefgh12'])
+    const r = mergeCards([c], [{ front: '', back: 'b', frontImgs: ['abcdefgh12'] }, { front: '', back: '', backImgs: ['zzzzzzzz99'] }])
+    expect(r.added).toBe(1)
+    expect(cardImages(r.cards)).toEqual(['abcdefgh12', 'zzzzzzzz99'])
+    expect(resetCards([{ ...c, box: 3, due: 5 }])[0]).toEqual(c)
   })
   it('reads broken attributes safely', () => {
     expect(readCards('nope')).toEqual([])
