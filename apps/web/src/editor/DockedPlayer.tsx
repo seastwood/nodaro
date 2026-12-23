@@ -59,7 +59,9 @@ export function DockedPlayer({ audio, anchor, name }: { audio: HTMLAudioElement 
     if (!shown || !scroller) return
     const place = () => {
       const r = scroller.getBoundingClientRect()
-      setBox({ top: r.top, left: r.left, width: r.width })
+      // (the second note's bar lies over the note's top: under it, so its buttons stay in reach)
+      const bar = scroller.parentElement?.querySelector('.side-note-bar')?.getBoundingClientRect()
+      setBox({ top: Math.max(r.top, bar?.bottom ?? 0), left: r.left, width: r.width })
     }
     place()
     const ro = new ResizeObserver(place)

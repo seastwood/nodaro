@@ -327,10 +327,17 @@ export function ItemCopyButton({
     const right = box.right - pad;
     pos = { left: right - 28, top: (first.top + first.bottom) / 2 - 14 };
     // never over the toolbar above the note (or past its bottom): the item is scrolled out of sight
-    const scroller = view.dom
-      .closest(".editor-scroll")
+    const scrollEl = view.dom.closest(".editor-scroll");
+    const scroller = scrollEl?.getBoundingClientRect();
+    // (the second note's bar lies over the note's top: not over its buttons either)
+    const bar = scrollEl?.parentElement
+      ?.querySelector(".side-note-bar")
       ?.getBoundingClientRect();
-    if (scroller && (pos.top < scroller.top || pos.top + 28 > scroller.bottom))
+    if (
+      scroller &&
+      (pos.top < Math.max(scroller.top, bar?.bottom ?? 0) ||
+        pos.top + 28 > scroller.bottom)
+    )
       return menuEl || null;
   } catch {
     return menuEl || null;

@@ -16,7 +16,12 @@ It's built for one person's daily notes, and anyone can run it.
   never throws work away. That includes ink: strokes drawn on two devices are merged stroke by
   stroke.
 - **Folders inside folders.** Drag and drop to nest and reorder them. Each folder can sort by
-  manual order, title, date created or date edited.
+  manual order, title, date created or date edited. All Notes can also sort by last viewed (on this
+  device) or by folder.
+- **Recent notes.** The last few notes you had open sit at the foot of the notes list (under its title
+  on a phone), so you can go back and forth between them. Tap *Recent* to fold them away.
+- **Where a note is.** A frosted glass bar over the top of the note shows its folders; the note blurs
+  behind it as you scroll. Tap a folder to go there, or fold the bar away.
 - **Colours and icons.** Give a folder its own colour and icon, and a note's title a colour, from their
   ⋯ menus. A title coloured in the note itself shows in that colour in the notes list too. *Settings › General* has an accent colour and a background colour for the whole app.
 - **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Eraser that removes

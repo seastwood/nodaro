@@ -90,7 +90,7 @@ interface Props {
   onShowFolder?: (view: View) => void
   /** the note beside the open one (lib/noteTabs): ⌘F only while you're in it, its commands not in ⌘K */
   secondary?: boolean
-  /** a row under the toolbar, above the path (the tabs; the second note's own bar) */
+  /** a row under the toolbar, above the path (the tabs); with `secondary`, laid over the note's top (its own bar) */
   header?: React.ReactNode
 }
 
@@ -193,6 +193,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       // (made afresh when it turns read only or back, so its pictures, drawings and checkboxes follow)
       editable: !readOnly,
       editorProps: {
+        // the second note's bar lies over its top (--crumb-bar-h): the cursor isn't left under it
+        ...(secondary ? { scrollThreshold: { top: 38, right: 0, bottom: 0, left: 0 }, scrollMargin: { top: 43, right: 5, bottom: 5, left: 5 } } : {}),
         attributes: { class: `note-content${readOnly ? ' read-only' : ''}`, spellcheck: 'true' },
         handlePaste: (view, event) => {
           if (readOnlyRef.current) return true
@@ -550,9 +552,11 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
             readOnly={ro}
             scroller={scrollRef}
           />
-          {header}
+          {!secondary && header}
           {find && <FindBar key={find.n} editor={editor} initial={find.text} focus={find.focus} onClose={() => setFind(null)} canReplace={!readOnly} />}
           {onShowFolder && <NotePath noteId={noteId} folderId={folderId} onShow={onShowFolder} />}
+          {/* the second note's bar lies over the note, as the path does */}
+          {secondary && header && <div className="crumb-bar-hang">{header}</div>}
           <div className="editor-scroll" ref={scrollRef} onPointerDownCapture={onPointerDownCapture}>
             <SuggestTitleBar editor={editor} noteId={noteId} readOnly={readOnly} />
             {settingUp && (

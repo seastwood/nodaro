@@ -192,11 +192,17 @@ body.pane-dragging * {
   box-sizing: border-box;
   height: var(--crumb-bar-h, 38px);
   padding: 0 4px 0 4px;
-  background: var(--paper);
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
   cursor: grab;
   touch-action: none;
+}
+/* over the top of the note, like the path (editor.css): the note shows through it, blurred */
+.crumb-bar-hang > .side-note-bar {
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: calc(var(--crumb-bar-h) + 6px);
+  padding-top: 6px;
 }
 .side-note-bar .icon {
   width: 30px;

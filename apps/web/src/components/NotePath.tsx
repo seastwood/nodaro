@@ -60,12 +60,24 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
   useEffect(() => {
     const el = crumbs.current
     if (!el) return
-    const toEnd = () => (el.scrollLeft = el.scrollWidth)
+    // which ends have more to scroll to: only those fade (on glass a fade shows, over a picture)
+    const mark = () => {
+      el.classList.toggle('more-before', el.scrollLeft > 1)
+      el.classList.toggle('more-after', el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+    }
+    const toEnd = () => {
+      el.scrollLeft = el.scrollWidth
+      mark()
+    }
     toEnd()
+    el.addEventListener('scroll', mark, { passive: true })
     // (and again once laid out, or the screen turns)
     const watch = new ResizeObserver(toEnd)
     watch.observe(el)
-    return () => watch.disconnect()
+    return () => {
+      watch.disconnect()
+      el.removeEventListener('scroll', mark)
+    }
   }, [open, noteId, folderId, title, path])
   const sep = <ChevronRight size={12} className="crumb-bar-sep" aria-hidden />
   if (!open)
