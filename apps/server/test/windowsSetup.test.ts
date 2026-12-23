@@ -56,6 +56,27 @@ describe("Windows computers (windowsSetup.ts)", () => {
     expect(windowsSetup("k", "o'brien")).toContain(`$user = 'o''brien'`);
   });
 
+  it("the key step copes with a locked authorized_keys left by a setup by hand", () => {
+    const s = windowsSetup("ssh-ed25519 AAAA nodaro", "ropeai");
+    const step = s.slice(s.indexOf("4/4"));
+    // Administrators take the file (and the user's .ssh) before reading it, then hand it back
+    expect(step.indexOf("takeown /f $file /a")).toBeGreaterThan(-1);
+    expect(step.indexOf("takeown /f $file /a")).toBeLessThan(
+      step.indexOf("Get-Content $file"),
+    );
+    expect(step).toContain("takeown /f $parent /a");
+    expect(step).toContain("icacls $file /setowner $owner");
+    // a read that still fails says what to do, instead of PowerShell's own error
+    expect(step).toMatch(/try \{ \$lines = .*Get-Content \$file.*\} catch \{ throw "Couldn't read/);
+    // admin by SID, and the user's own file always gets the key; the shared one for admins too
+    expect(step).toContain("Get-LocalGroupMember -SID 'S-1-5-32-544'");
+    expect(step).toContain('& $addKey "$dir\\.ssh\\authorized_keys"');
+    expect(step).toMatch(/if \(\$isAdmin\) \{ & \$addKey "\$env:ProgramData\\ssh\\administrators_authorized_keys"/);
+    expect(step).not.toContain("Select-String");
+    // written again as ASCII (a UTF-16 file from `echo > file` is unreadable to sshd)
+    expect(step).toContain("Set-Content -Path $file -Value $lines -Encoding ascii");
+  });
+
   it("another user on the same computer: named after it, its confirmed host key and kind carry over", () => {
     const first = machines.list().find((m) => m.name === "nokenwpc")!;
     (machines as unknown as { save: (l: unknown) => void }).save(

@@ -17,7 +17,12 @@
  *     C:\ProgramData\ssh\administrators_authorized_keys (its sshd_config says
  *     so, and ignores their own ~/.ssh/authorized_keys), anyone else's in
  *     C:\Users\<them>\.ssh\authorized_keys. Both must be writable only by them,
- *     Administrators and SYSTEM, or sshd ignores the file.
+ *     Administrators and SYSTEM, or sshd ignores the file. The user's own file
+ *     always gets the key too (and an administrator's the shared one as well):
+ *     admin membership is checked by SID, since a name match can miss it. A file
+ *     left by a setup by hand may shut Administrators out, or be UTF-16 (from
+ *     `echo key > file` in PowerShell), so the block takes ownership first, then
+ *     writes it again as ASCII and hands it back to its owner.
  *
  * `windowsSetup()` is one PowerShell block that does all of it (each part only
  * when needed, so running it again, e.g. for another user, is safe) and ends by
@@ -52,21 +57,29 @@ New-Item -Path 'HKLM:\\SOFTWARE\\OpenSSH' -Force | Out-Null
 New-ItemProperty -Path 'HKLM:\\SOFTWARE\\OpenSSH' -Name DefaultShell -Value $bash -PropertyType String -Force | Out-Null
 New-ItemProperty -Path 'HKLM:\\SOFTWARE\\OpenSSH' -Name DefaultShellCommandOption -Value '-c' -PropertyType String -Force | Out-Null
 Write-Host "4/4 Nodaro's key for $user"
-$adminGroup = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\\')[-1]
-$isAdmin = [bool](net localgroup $adminGroup | Where-Object { $_ -match ('(^|\\\\)' + [regex]::Escape($user) + '$') })
-if ($isAdmin) {
-  $file = "$env:ProgramData\\ssh\\administrators_authorized_keys"
-  $grant = @('*S-1-5-32-544:F', '*S-1-5-18:F')
-} else {
-  try { $sid = (New-Object Security.Principal.NTAccount $user).Translate([Security.Principal.SecurityIdentifier]).Value } catch { throw "There's no Windows user called $user on this PC: in Nodaro, use the name of their folder in C:\\Users." }
-  $dir = (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\$sid" -ErrorAction SilentlyContinue).ProfileImagePath
-  if (-not $dir) { $dir = "$env:SystemDrive\\Users\\$user" }
-  New-Item -ItemType Directory -Force -Path "$dir\\.ssh" | Out-Null
-  $file = "$dir\\.ssh\\authorized_keys"
-  $grant = @("*\${sid}:F", '*S-1-5-32-544:F', '*S-1-5-18:F')
+try { $sid = (New-Object Security.Principal.NTAccount $user).Translate([Security.Principal.SecurityIdentifier]).Value } catch { throw "There's no Windows user called $user on this PC: in Nodaro, use the name of their folder in C:\\Users." }
+$isAdmin = $false
+try { $isAdmin = [bool](Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.SID.Value -eq $sid }) } catch {
+  $adminGroup = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\\')[-1]
+  $isAdmin = [bool](net localgroup $adminGroup | Where-Object { $_.Trim() -match ('(^|\\\\)' + [regex]::Escape($user) + '$') })
 }
-if (-not (Test-Path $file) -or -not (Select-String -Path $file -SimpleMatch $key -Quiet)) { Set-Content -Path $file -Value (@(if (Test-Path $file) { Get-Content $file }) + $key) -Encoding ascii }
-icacls $file /inheritance:r /grant $grant | Out-Null
+$addKey = {
+  param($file, $owner, $grant)
+  $parent = Split-Path $file
+  $own = $owner -ne '*S-1-5-32-544'
+  if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null } elseif ($own) { takeown /f $parent /a | Out-Null; icacls $parent /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null }
+  if (Test-Path $file) { takeown /f $file /a | Out-Null; icacls $file /grant '*S-1-5-32-544:F' | Out-Null }
+  try { $lines = @(if (Test-Path $file) { Get-Content $file | ForEach-Object { $_.Trim() } | Where-Object { $_ } }) } catch { throw "Couldn't read $file even as administrator: delete it, then paste this again. ($_)" }
+  if ($lines -notcontains $key) { $lines += $key }
+  Set-Content -Path $file -Value $lines -Encoding ascii
+  icacls $file /inheritance:r /grant $grant | Out-Null
+  icacls $file /setowner $owner | Out-Null
+  if ($own) { icacls $parent /setowner $owner | Out-Null }
+}
+$dir = (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\$sid" -ErrorAction SilentlyContinue).ProfileImagePath
+if (-not $dir) { $dir = "$env:SystemDrive\\Users\\$user" }
+& $addKey "$dir\\.ssh\\authorized_keys" "*$sid" @("*\${sid}:F", '*S-1-5-32-544:F', '*S-1-5-18:F')
+if ($isAdmin) { & $addKey "$env:ProgramData\\ssh\\administrators_authorized_keys" '*S-1-5-32-544' @('*S-1-5-32-544:F', '*S-1-5-18:F') }
 Restart-Service sshd
 $print = & "$env:WINDIR\\System32\\OpenSSH\\ssh-keygen.exe" -lf "$env:ProgramData\\ssh\\ssh_host_ed25519_key.pub"
 Write-Host ''
