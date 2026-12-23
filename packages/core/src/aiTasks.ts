@@ -407,6 +407,16 @@ export function plainOf(el: Y.XmlElement | Y.XmlText): string {
     .join('')
 }
 
+/** A to-do's first line as a link to it shows it: note links as their words, no due date, not too long. */
+export function itemLabel(text: string): string {
+  const t = text
+    .replace(/\[\[([^\]]*)\]\]/g, '$1')
+    .replace(/(^|\s)!\d{4}-\d{2}-\d{2}(@\d{1,2}:\d{2})?(?=[\s.,;:)]|$)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return (t.length > 60 ? `${t.slice(0, 59)}…` : t) || 'a to-do'
+}
+
 /** Is this taskItem in a to-do list (not a checklist you tick through)? */
 export const isTodoItem = (el: Y.XmlElement) => el.nodeName === 'taskItem' && (el.parent as Y.XmlElement | null)?.getAttribute?.('kind') !== 'list'
 

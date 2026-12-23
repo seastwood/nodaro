@@ -2,12 +2,13 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, ListChecks, Plus } from 'lucide-react'
+import { FileText, ListChecks, Plus, SquareCheck } from 'lucide-react'
 import * as Y from 'yjs'
 import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
 import { FooterList } from '../components/FooterList'
+import { itemLinkLabel, savedWords, searchTodos, todoId, useLiveItem, type FoundTodo } from '../lib/liveItems'
 import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 
 /**
@@ -15,8 +16,9 @@ import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
  * ===================
  *
  * A link is an inline chip holding the target note's id; it always shows the
- * note's current title. Typing "[[" opens a picker to choose (or create) the
- * note. The note list remembers who links to whom, for "Linked from".
+ * note's current title. One to a single to-do shows that to-do's current text,
+ * and a tick once it's done. Typing "[[" opens a picker to choose a note or a
+ * to-do, or create the note. The note list remembers who links to whom, for "Linked from".
  */
 
 export interface NoteLinkOptions {
@@ -43,9 +45,12 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const note = ws.notes.find((n) => n.id === id)
   const title = note?.title || (node.attrs.title as string) || 'Untitled'
   // its own words (an imported page's "see G206", "installing it"), else the note's title
-  const label = (node.attrs.label as string) || title
-  // a link to one to-do in the note (lib/itemJump.ts)
+  const saved = (node.attrs.label as string) || title
+  // a link to one to-do in the note (lib/itemJump.ts), shown as the to-do is now
   const item = (node.attrs.item as string) || undefined
+  const button = useRef<HTMLButtonElement>(null)
+  const now = useLiveItem(id, item, button)
+  const label = item ? itemLinkLabel(node.attrs.label, node.attrs.auto as boolean | null, now) || title : saved
   // (a to-do outlives the note it was in: its link is looked up when it's tapped)
   const gone = !item && (!note || Boolean(note.trashedAt))
   // opened on the tap itself: on iPhone / iPad the first tap in a note can go to the note (the cursor,
@@ -58,8 +63,9 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
     ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined, item, !item && isResultSource({ editor, getPos }))
   }
   return (
-    <NodeViewWrapper as="span" className={`note-link${item ? ' item-link' : ''}${gone ? ' gone' : ''}`} contentEditable={false}>
+    <NodeViewWrapper as="span" className={`note-link${item ? ' item-link' : ''}${now?.done ? ' done' : ''}${gone ? ' gone' : ''}`} contentEditable={false}>
       <button
+        ref={button}
         type="button"
         onPointerDown={(e) => {
           start.current = { x: e.clientX, y: e.clientY }
@@ -83,9 +89,9 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
           e.preventDefault()
           openInNewTab(id)
         }}
-        title={gone ? 'This note was deleted' : item ? 'Go to this to-do, wherever it is now' : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
+        title={gone ? 'This note was deleted' : item ? (now?.done ? 'Done – go to this to-do, wherever it is now' : 'Go to this to-do, wherever it is now') : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
       >
-        {item ? <ListChecks size={13} /> : <FileText size={13} />}
+        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : <FileText size={13} />}
         {label}
       </button>
     </NodeViewWrapper>
@@ -105,8 +111,8 @@ export const NoteLink = Node.create<NoteLinkOptions>({
 
   addAttributes() {
     // label: the link's own words (shown instead of the note's title); find: where in the note it points;
-    // item: the one to-do in it it points to (its aiId)
-    return { noteId: { default: null }, title: { default: '' }, label: { default: '' }, find: { default: '' }, item: { default: '' } }
+    // item: the one to-do in it it points to (its aiId); auto: the label is that to-do's text, not words of its own (null: a link from before this was kept)
+    return { noteId: { default: null }, title: { default: '' }, label: { default: '' }, find: { default: '' }, item: { default: '' }, auto: { default: null } }
   },
 
   parseHTML() {
@@ -157,7 +163,16 @@ async function createTitledNote(title: string): Promise<string> {
   return id
 }
 
-/** The note picker shown for "[[" (or ⋯ › Link to note…). */
+/** What was picked: a note, or a to-do in it (`item`; `find`: a to-do that can't have an id, found by its words). */
+export interface Picked {
+  id: string
+  title: string
+  label?: string
+  item?: string
+  find?: string
+}
+
+/** The note and to-do picker shown for "[[" (or ⋯ › Link to note…). */
 export function LinkPicker({
   currentNoteId,
   at,
@@ -167,7 +182,7 @@ export function LinkPicker({
   currentNoteId: string
   /** the cursor: left edge, bottom and top (viewport coordinates) */
   at: { x: number; y: number; top: number }
-  onPick: (note: { id: string; title: string }) => void
+  onPick: (picked: Picked) => void
   onClose: () => void
 }) {
   const ws = useWorkspace()
@@ -175,6 +190,25 @@ export function LinkPicker({
   const [sel, setSel] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
+  // to-dos with those words, wherever they are (from the server)
+  const [todos, setTodos] = useState<FoundTodo[]>([])
+  useEffect(() => {
+    setTodos([])
+    if (q.trim().length < 2) return
+    let stale = false
+    const t = setTimeout(() => void searchTodos(q).then((found) => !stale && setTodos(found)), 180)
+    return () => {
+      stale = true
+      clearTimeout(t)
+    }
+  }, [q])
+  // closed while a to-do was being given its id, or a note made: nothing is put in
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => void (open.current = false)
+  }, [])
+  const busy = useRef(false)
   const matches: NoteData[] = useMemo(() => {
     const query = q.trim().toLocaleLowerCase()
     return ws.notes
@@ -183,10 +217,27 @@ export function LinkPicker({
       .slice(0, 8)
   }, [ws.notes, q, currentNoteId])
   const canCreate = q.trim() && !matches.some((n) => n.title.toLocaleLowerCase() === q.trim().toLocaleLowerCase())
-  const total = matches.length + (canCreate ? 1 : 0)
+  // (to-dos come last: they arrive a moment later, and mustn't move what Enter is about to choose)
+  const todosAt = matches.length + (canCreate ? 1 : 0)
+  const total = todosAt + todos.length
   const choose = async (i: number) => {
-    if (i < matches.length) onPick({ id: matches[i].id, title: matches[i].title })
-    else if (canCreate) onPick({ id: await createTitledNote(q.trim()), title: q.trim() })
+    if (busy.current) return
+    if (i < matches.length) return onPick({ id: matches[i].id, title: matches[i].title })
+    busy.current = true
+    try {
+      let picked: Picked
+      if (i < todosAt) picked = { id: await createTitledNote(q.trim()), title: q.trim() }
+      else if (todos[i - todosAt]) {
+        const t = todos[i - todosAt]
+        const item = await todoId(t)
+        // (`find` is only for a read-only note or a to-do that changed: it needs the words)
+        const words = savedWords(t.noteId, t.label, t.title)
+        picked = { id: t.noteId, ...words, ...(item ? { item } : words.title ? { find: t.label.replace(/…$/, '') } : { label: '' }) }
+      } else return
+      if (open.current) onPick(picked)
+    } finally {
+      busy.current = false
+    }
   }
   // Below the cursor if it fits in what's visible above the on-screen
   // keyboard, otherwise above the cursor.
@@ -211,11 +262,11 @@ export function LinkPicker({
   return (
     <>
       <div className="picker-backdrop" onPointerDown={onClose} />
-      <div className="link-picker" style={style} role="dialog" aria-label="Link to a note">
+      <div className="link-picker" style={style} role="dialog" aria-label="Link to a note or to-do">
         <input
           ref={input}
           value={q}
-          placeholder="Link to note…"
+          placeholder="Link to a note or to-do…"
           onChange={(e) => {
             setQ(e.target.value)
             setSel(0)
@@ -242,6 +293,17 @@ export function LinkPicker({
               </button>
             </li>
           )}
+          {todos.map((t, n) => (
+            <li key={`${t.noteId}:${t.i}`}>
+              <button className={sel === todosAt + n ? 'on' : ''} onPointerEnter={() => setSel(todosAt + n)} onClick={() => void choose(todosAt + n)}>
+                {t.done ? <SquareCheck size={15} aria-label="Done to-do" /> : <ListChecks size={15} aria-label="To-do" />}
+                <span className="picker-todo">
+                  {t.label}
+                  <small>{t.title.replace(/\s+/g, ' ')}</small>
+                </span>
+              </button>
+            </li>
+          ))}
           {!total && <li className="hint">No other notes yet – type a name to create one.</li>}
         </ul>
       </div>

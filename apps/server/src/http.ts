@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, isBoardColumn, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
+import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, isBoardColumn, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -54,7 +54,7 @@ import { AutoCommit } from './autoCommit'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
 import { changeTask, refreshMeta } from './aiTaskWrite'
-import { markdownToNodes } from './importNotes'
+import { ITEM_REF, markdownToNodes } from './importNotes'
 import { FORMATS, type Format } from './sculta'
 import { serveMcp } from './mcp'
 import type { YourAi } from './yourAi'
@@ -65,12 +65,12 @@ import { JOB_KINDS, compileMarkdown, removeJobResult, flipEditJob } from './jobH
 import { backupNotes, describeBackups, restoreFromBackup } from './restoreBackup'
 import { log } from './log'
 import { aiHealth } from './health'
-import { aiSkips, noteFilter, scopeFromQuery, unlockedFilter } from './access'
+import { aiSkips, noteFilter, scopeFromInput, scopeFromQuery, unlockedFilter } from './access'
 import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
 import { Tasks } from './tasks'
-import { ItemIndex } from './itemLinks'
+import { ItemIndex, giveItemId } from './itemLinks'
 import { aiQueue } from './aiQueue'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
@@ -1773,6 +1773,40 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const found = index.find(aiId, () => true, hint)
     const binned = !found && Boolean(index.find(aiId, () => true, hint, true))
     json(res, 200, { noteId: found?.noteId ?? null, ...(result ? { aiId } : {}), ...(binned ? { binned } : {}) })
+  })
+  // the to-dos that links on screen point at ("noteId:aiId"), as they are now: their text, and whether they're done.
+  // Nothing about one in a folder that's locked on the asking device (the link keeps the text it was saved with)
+  route('POST', '/api/items/now', async (req, res) => {
+    const b = await readJson<{ refs?: unknown; unlocked?: unknown }>(req)
+    const refs = (Array.isArray(b.refs) ? b.refs : []).map(String).filter((r) => ITEM_REF.test(r)).slice(0, 300)
+    const allowed = unlockedFilter(sync, scopeFromInput({ unlocked: b.unlocked }).unlocked)
+    const index = ItemIndex.get(sync)
+    const items: Record<string, { noteId: string; label: string; done: boolean }> = {}
+    for (const ref of refs) {
+      const [noteId, aiId] = ref.split(':')
+      const f = index.find(aiId, allowed, noteId)
+      if (f) items[ref] = { noteId: f.noteId, label: itemLabel(f.text), done: f.done }
+    }
+    json(res, 200, { items })
+  })
+  // to-dos by their words, for the [[ picker
+  route('POST', '/api/items/search', async (req, res) => {
+    const b = await readJson<{ q?: unknown; unlocked?: unknown }>(req)
+    const allowed = noteFilter(sync, { unlocked: scopeFromInput({ unlocked: b.unlocked }).unlocked })
+    const found = ItemIndex.get(sync).search(String(b.q ?? '').slice(0, 200), allowed)
+    json(res, 200, { items: found.map((f) => ({ ...f, label: itemLabel(f.text) })) })
+  })
+  // …and the id of the one picked, given one when it has none yet
+  route('POST', '/api/items/id', async (req, res) => {
+    const b = await readJson<{ noteId?: unknown; i?: unknown; text?: unknown; unlocked?: unknown }>(req)
+    const noteId = String(b.noteId ?? '')
+    const meta = sync.noteMeta().get(noteId)
+    if (!meta || !unlockedFilter(sync, scopeFromInput({ unlocked: b.unlocked }).unlocked)(noteId)) throw new HttpError(404, 'No such note.')
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    if (ws && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly) throw new HttpError(403, 'That note is read only.')
+    const aiId = await giveItemId(sync, noteId, Number(b.i), String(b.text ?? ''))
+    if (!aiId) throw new HttpError(409, 'That to-do has changed.')
+    json(res, 200, { aiId })
   })
   // done what an AI to-do left for you (👉 For you): its flag goes; the line stays, as a record
   route('POST', '/api/ai-queue/handled', async (req, res, _p, url) => {

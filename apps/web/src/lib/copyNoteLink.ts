@@ -14,8 +14,16 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  * (span[data-note-link], which NoteLink's parseHTML takes); anywhere else it's the note's web address.
  */
 export async function copyNoteLink(id: string, title: string): Promise<void> {
-  const url = noteUrl(id)
-  const html = `<span data-note-link="${esc(id)}">${esc(title || 'Note')}</span>`
+  await copyLink(noteUrl(id), `<span data-note-link="${esc(id)}">${esc(title || 'Note')}</span>`)
+}
+
+/** The same for one to-do: a to-do link in a note, elsewhere a web address that goes to it wherever it is then. */
+export async function copyItemLink(noteId: string, aiId: string, label: string, title: string): Promise<void> {
+  const html = `<span data-note-link="${esc(noteId)}" title="${esc(title)}" label="${esc(label)}" item="${esc(aiId)}" auto="true">${esc(label)}</span>`
+  await copyLink(`${noteUrl(noteId)}&item=${aiId}`, html)
+}
+
+async function copyLink(url: string, html: string): Promise<void> {
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([url], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })])
   } catch {

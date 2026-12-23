@@ -40,6 +40,7 @@ import { isSyncConfigured } from "../lib/settings";
 import { putAwayFinished } from "../lib/putAway";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { openItem } from "../lib/itemJump";
+import { flashItem } from "./itemFlash";
 import { addAttachment } from "../lib/attachments";
 import {
   by,
@@ -639,14 +640,9 @@ export function goToItem(editor: Editor, aiId: string, focus = true): boolean {
       .setTextSelection(at + 2)
       .scrollIntoView()
       .run();
+  flashItem(editor.view, at);
   const dom = editor.view.nodeDOM(at);
-  if (dom instanceof HTMLElement) {
-    dom.scrollIntoView({ block: "center", behavior: "smooth" });
-    dom.classList.remove("item-flash");
-    void dom.offsetWidth; // (again, when it's already flashing)
-    dom.classList.add("item-flash");
-    setTimeout(() => dom.classList.remove("item-flash"), 1600);
-  }
+  if (dom instanceof HTMLElement) dom.scrollIntoView({ block: "center", behavior: "smooth" });
   return true;
 }
 

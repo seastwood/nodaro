@@ -12,6 +12,7 @@ import {
   noteDocName,
   readFolder,
   updateNote,
+  itemLabel,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -315,8 +316,9 @@ function inlines(tokens: Token[] | undefined, ctx: Ctx, marks: Marks = {}): (Inl
         const item = ref ? ctx.itemFor?.(ref[1], ref[2]) : null
         if (ref && item) {
           // [[noteId:aiId]] / [[noteId:aiId|its own words]]: to that one to-do, shown by its text
-          const words = match[2]?.trim() || (item.text.length > 60 ? `${item.text.slice(0, 59)}…` : item.text) || 'a to-do'
-          node = el('noteLink', { noteId: item.noteId, title: item.title, label: words, item: ref[2] })
+          // (auto: not words of its own, so the app shows the to-do's text as it is now)
+          const own = match[2]?.trim()
+          node = el('noteLink', { noteId: item.noteId, title: item.title, label: own || itemLabel(item.text), item: ref[2], auto: !own })
         } else {
           const bare = whole.replace(/#.*$/, '').trim()
           const title = ctx.noteFor(whole) ? whole : bare

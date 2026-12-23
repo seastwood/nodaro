@@ -22,6 +22,10 @@
   text-decoration: line-through;
   cursor: default;
 }
+/* a to-do that's done: its tick, and a quieter label */
+.note-link.done button {
+  color: var(--muted);
+}
 .ProseMirror-selectednode.note-link button,
 .note-link.ProseMirror-selectednode button {
   outline: 2px solid var(--accent);
@@ -74,6 +78,20 @@
 }
 .link-picker li button.on {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.link-picker li svg {
+  flex-shrink: 0;
+}
+.picker-todo {
+  min-width: 0;
+}
+.picker-todo small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .link-picker li.hint {
   padding: 8px 10px;

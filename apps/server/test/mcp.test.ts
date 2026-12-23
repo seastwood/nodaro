@@ -922,6 +922,50 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect((await api('GET', '/api/items/where?aiId=nosuchitem01')).body).toEqual({ noteId: null })
   })
 
+  it('tells links what their to-dos read now, and finds to-dos to link to – not in locked folders', async () => {
+    const A = 'notemcplive00001'
+    const L = 'notemcplive00002'
+    const task = (words: string, attrs: Record<string, unknown> = {}) => {
+      const e = new Y.XmlElement('taskItem')
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v as string)
+      const p = new Y.XmlElement('paragraph')
+      p.insert(0, [new Y.XmlText(words)])
+      e.insert(0, [p])
+      return e
+    }
+    const list = (...items: Y.XmlElement[]) => {
+      const l = new Y.XmlElement('taskList')
+      l.insert(0, items)
+      return l
+    }
+    await addNote(A, F.work, 'Live A')
+    await addNote(L, F.locked, 'Live locked')
+    await app.sync.change(noteDocName(A), (d) => getContent(d).push([list(task('Zebra stripes painted', { aiId: 'zebralive001', checked: true }), task('Zebra fence mended'), task('Reopened', { aiId: 'zebralive003', aiStatus: 'done', checked: false }))]))
+    await app.sync.change(noteDocName(L), (d) => getContent(d).push([list(task('Zebra secret plan', { aiId: 'zebralive002' }))]))
+    const now = async (body: unknown) => (await api('POST', '/api/items/now', body)).body
+    const refs = [`${A}:zebralive001`, `${L}:zebralive002`, `${A}:nosuchitem01`, 'rubbish']
+    expect(await now({ refs })).toEqual({ items: { [refs[0]]: { noteId: A, label: 'Zebra stripes painted', done: true } } })
+    expect((await now({ refs, unlocked: [F.locked] })).items[refs[1]]).toEqual({ noteId: L, label: 'Zebra secret plan', done: false })
+
+    // unticked again after an AI finished it
+    expect((await now({ refs: [`${A}:zebralive003`] })).items[`${A}:zebralive003`].done).toBe(false)
+
+    const find = async (body: unknown) => (await api('POST', '/api/items/search', body)).body.items as { label: string; aiId: string | null; i: number; text: string; noteId: string }[]
+    const found = await find({ q: 'zebra' })
+    expect(found.map((f) => [f.label, f.aiId])).toEqual([['Zebra fence mended', null], ['Zebra stripes painted', 'zebralive001']])
+    expect((await find({ q: 'plan zebra', unlocked: [F.locked] })).map((f) => f.label)).toEqual(['Zebra secret plan'])
+    expect(await find({ q: '  ' })).toEqual([])
+
+    // one without an id is given one when it's picked, once; not when it has changed, or its folder is locked
+    const { noteId, i, text: words } = found[0]
+    expect((await api('POST', '/api/items/id', { noteId, i, text: 'Something else' })).status).toBe(409)
+    expect((await api('POST', '/api/items/id', { noteId: L, i: 0, text: 'Zebra secret plan' })).status).toBe(404)
+    const id = (await api('POST', '/api/items/id', { noteId, i, text: words })).body.aiId
+    expect(id).toMatch(/^[a-z0-9]{6,64}$/)
+    expect((await api('POST', '/api/items/id', { noteId, i, text: words })).body.aiId).toBe(id)
+    expect((await now({ refs: [`${A}:${id}`] })).items[`${A}:${id}`].label).toBe('Zebra fence mended')
+  })
+
   it('a to-do is found wherever it goes: moved, put in a locked folder or the bin, and from its old result note', async () => {
     const A = 'notemcpfollow001'
     const B = 'notemcpfollow002'

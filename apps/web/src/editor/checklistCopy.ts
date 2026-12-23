@@ -49,7 +49,7 @@ export function blocksToText(nodes: PMNode[], indent = ''): string[] {
 }
 
 /** A text block's text, with due dates and note links as they read. */
-function inlineText(node: PMNode): string {
+export function inlineText(node: PMNode): string {
   let s = ''
   node.forEach((c) => {
     // a meeting note's ▶ link into its recording means nothing outside the note

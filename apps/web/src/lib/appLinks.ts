@@ -109,14 +109,14 @@ export function startAppLinks(handle: (a: LinkAction) => void) {
   // web app: home-screen shortcuts open /#new, /#record, /#scan, /#today; calendar events link to /#note=ID
   const fromHash = () => {
     const m = /^#(new|record|scan|today)$/.exec(location.hash)
-    // (#note=ID&find=… – a calendar event: land on its item)
-    const note = /^#note=([a-z0-9]{8,64})(?:&find=([^&]*))?$/.exec(location.hash)
+    // (#note=ID&find=… – a calendar event: land on its item; #note=ID&item=ID – a copied link to a to-do)
+    const note = /^#note=([a-z0-9]{8,64})(?:&find=([^&]*)|&item=([a-z0-9]{6,64}))?$/.exec(location.hash)
     // (#clip=<address> – the clipper bookmark)
     const clip = /^#clip=(.+)$/.exec(location.hash)
     if (!m && !note && !clip) return
     history.replaceState(null, '', location.pathname + location.search)
     if (clip) return run(`nodaro://clip?url=${clip[1]}`)
-    run(note ? `nodaro://open?note=${note[1]}${note[2] ? `&find=${note[2]}` : ''}` : `nodaro://${m![1]}`)
+    run(note ? `nodaro://open?note=${note[1]}${note[2] ? `&find=${note[2]}` : ''}${note[3] ? `&item=${note[3]}` : ''}` : `nodaro://${m![1]}`)
   }
   fromHash()
   window.addEventListener('hashchange', fromHash)

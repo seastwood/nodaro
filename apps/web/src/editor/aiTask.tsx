@@ -1,3 +1,4 @@
+import { itemFlashPlugin } from './itemFlash'
 import { TaskItem } from '@tiptap/extension-task-item'
 import { BOARD_ATTR } from '@nodaro/core'
 import { itemFoldPlugin } from './itemFold'
@@ -28,7 +29,7 @@ export const AiTaskItem = TaskItem.extend({
     return { ...this.parent?.(), ...extra }
   },
   addProseMirrorPlugins() {
-    return [...(this.parent?.() ?? []), pillPlugin(), repliesPlugin(), putAwayLinePlugin(), itemFoldPlugin(() => this.editor.options.editable !== false)]
+    return [...(this.parent?.() ?? []), pillPlugin(), repliesPlugin(), putAwayLinePlugin(), itemFlashPlugin(), itemFoldPlugin(() => this.editor.options.editable !== false)]
   },
 })
 

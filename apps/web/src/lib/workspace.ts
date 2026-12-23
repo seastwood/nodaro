@@ -146,6 +146,9 @@ export function useWorkspace(): WorkspaceSnapshot {
   )
 }
 
+/** The same, outside a component. */
+export const getWorkspace = (): WorkspaceSnapshot => snapshot
+
 export const workspaceDoc = doc
 
 /** Open a note document for the lifetime of a component. */

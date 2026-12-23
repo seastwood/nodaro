@@ -134,7 +134,8 @@ It's built for one person's daily notes, and anyone can run it.
   claim it, work on it and report back in the note – done, dropped or a question for you – with a
   version saved first and a notification when it's done. The to-do being worked on stands out from those
   waiting: its card has a colour of its own, moving slowly down the left edge. A link to a to-do follows it: moved to another note or
-  put away, tapping the link still goes straight to it. Or give a to-do to **your own AI** on the server, which
+  put away, tapping the link still goes straight to it, and it shows the to-do's current text, with a tick once it's done.
+  Make one with *Copy link* in a to-do's ⋯ menu, or type `[[` and pick the to-do. Or give a to-do to **your own AI** on the server, which
   does it in the background the same way. Connected apps can ask your AI about your notes and hand it routine
   work, so it costs them none of their tokens. See
   [`docs/setup/AI apps (MCP).md`](setup/AI%20apps%20(MCP).md).

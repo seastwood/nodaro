@@ -384,7 +384,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'flashcards', feature: 'flashcards' as const, label: 'Add flash cards', section: S, keywords: 'deck study quiz anki quizlet learn memorize revise', run: () => insertFlashcards(editor) },
       { id: 'tracker', feature: 'trackers' as const, label: 'Add tracker', section: S, keywords: 'track log workout gym sets reps weight exercise habit sleep reading progress graph chart stats', run: () => insertTracker(editor) },
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
-      { id: 'link', label: 'Link to another note', section: S, keywords: '[[ reference', run: () => openLinkPicker(null) },
+      { id: 'link', label: 'Link to a note or to-do', section: S, keywords: '[[ reference another', run: () => openLinkPicker(null) },
       ...STYLES.map((st) => ({ id: `style-${st.key}`, label: `Style: ${st.label.replace(/^[^A-Za-z0-9]+/, '')}`, section: S, run: () => applyStyle(editor, st.key) })),
       { id: 'history', label: 'Version history', section: S, keywords: 'restore earlier undo', run: () => setHistoryOpen(true) },
       { id: 'share', label: 'Share a read-only link', section: S, keywords: 'public url send', run: () => setShareOpen(true) },
@@ -601,7 +601,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
                 editor
                   .chain()
                   .focus()
-                  .insertContentAt(range, [{ type: 'noteLink', attrs: { noteId: n.id, title: n.title } }, { type: 'text', text: ' ' }])
+                  .insertContentAt(range, [{ type: 'noteLink', attrs: { noteId: n.id, title: n.title, label: n.label ?? '', item: n.item ?? '', find: n.find ?? '', auto: n.item ? true : null } }, { type: 'text', text: ' ' }])
                   .run()
               }}
             />

@@ -11,13 +11,14 @@ import {
   FileInput,
   IndentDecrease,
   IndentIncrease,
+  Link,
   MoreHorizontal,
   Plus,
   Trash2,
 } from "lucide-react";
 import type { Transaction } from "@tiptap/pm/state";
 import type * as Y from "yjs";
-import { copyChecklistItem } from "./checklistCopy";
+import { copyChecklistItem, inlineText } from "./checklistCopy";
 import { handToAi, startNow } from "./aiTask";
 import type { HeadTap } from "./aiHead";
 import { itemHere } from "./itemButtonsRoom";
@@ -32,17 +33,20 @@ import {
 } from "./itemActions";
 import { Popover } from "../components/Popover";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
-import { newId } from "@nodaro/core";
+import { getNotes, itemLabel, newId, readNote } from "@nodaro/core";
 import { useYourAi } from "../lib/aiApps";
 import { refreshAiQueue, useAiQueue } from "../lib/aiQueue";
 import { isSyncConfigured } from "../lib/settings";
-import { showActionToast } from "../lib/toast";
+import { showActionToast, showToast } from "../lib/toast";
+import { copyItemLink } from "../lib/copyNoteLink";
+import { savedWords } from "../lib/liveItems";
+import { workspaceDoc } from "../lib/workspace";
 import { grabTodo } from "../lib/todoGrab";
 import { moveToNote } from "../lib/moveToNote";
 
 /**
  * A small ⋯ button next to the checklist item the cursor is in, with the item's
- * menu: copy it (a plain tap, which iOS lets copy – pressing and holding the
+ * menu: copy it, or a link to it (a plain tap, which iOS lets copy – pressing and holding the
  * checkbox does too, where it can), add an item below, duplicate, move up or
  * down, indent or outdent, give it to your AI, delete it (what's under it moves up). It sits at the right edge, level with the item's first line,
  * in room kept free beside that line only (itemButtonsRoom.ts) – so it doesn't
@@ -259,6 +263,23 @@ export function ItemCopyButton({
       () => void startNow(),
     );
   };
+  const copyLink = async (item: number) => {
+    const first = editor.state.doc.nodeAt(item - 1)?.firstChild;
+    const id = idOf(item);
+    if (!id) return;
+    const meta = getNotes(workspaceDoc).get(noteId);
+    const label = itemLabel(first?.isTextblock ? inlineText(first) : "");
+    try {
+      const saved = savedWords(noteId, label, meta ? readNote(meta).title : "");
+      await copyItemLink(noteId, id, saved.label, saved.title);
+      onCopied(true);
+      showToast(
+        "Link to the to-do copied: paste it into a note, or anywhere for its web address",
+      );
+    } catch {
+      showToast("Couldn’t copy the link");
+    }
+  };
   const startMove = (item: number) => {
     const id = idOf(item);
     if (id) setMoving(id);
@@ -272,6 +293,7 @@ export function ItemCopyButton({
           rect={menu.rect}
           yourAi={yourAi}
           onCopy={copy}
+          onCopyLink={(i) => void copyLink(i)}
           onMove={startMove}
           onReady={ready}
           onClose={closeMenu}
@@ -368,6 +390,7 @@ function ItemMenu({
   rect,
   yourAi,
   onCopy,
+  onCopyLink,
   onMove,
   onReady,
   onClose,
@@ -377,6 +400,7 @@ function ItemMenu({
   rect: DOMRect;
   yourAi: boolean;
   onCopy: (item: number) => void;
+  onCopyLink: (item: number) => void;
   onMove: (item: number) => void;
   onReady: (item: number) => void;
   onClose: () => void;
@@ -426,6 +450,12 @@ function ItemMenu({
       <Popover anchorRef={anchor} align="right" onClose={onClose} keepFocus>
         <button onClick={() => onCopy(item)}>
           <Copy size={16} /> Copy
+        </button>
+        <button
+          onClick={() => onCopyLink(item)}
+          title="A link that goes to this to-do, wherever it’s moved to"
+        >
+          <Link size={16} /> Copy link
         </button>
         <button onClick={() => run(addItemBelow(editor.state, item))}>
           <Plus size={16} /> Add an item below
