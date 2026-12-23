@@ -8,6 +8,7 @@ import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
 import { FooterList } from '../components/FooterList'
+import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 
 /**
  * Links between notes
@@ -59,8 +60,18 @@ function NoteLinkView({ node, extension }: ReactNodeViewProps) {
           if (e.pointerType !== 'mouse' && s0 && Math.hypot(e.clientX - s0.x, e.clientY - s0.y) < 10) open()
         }}
         onPointerCancel={() => (start.current = null)}
-        onClick={open}
-        title={gone ? 'This note was deleted' : item ? `Go to this to-do in “${title}”` : `Open “${title}”`}
+        onClick={(e) => {
+          // ⌘ / Ctrl-click: in a new tab; shift-click: side by side (lib/noteTabs)
+          if (!gone && !item && (e.metaKey || e.ctrlKey)) return openInNewTab(id)
+          if (!gone && !item && e.shiftKey && canOpenBeside()) return openBeside(id)
+          open()
+        }}
+        onAuxClick={(e) => {
+          if (e.button !== 1 || gone || item) return
+          e.preventDefault()
+          openInNewTab(id)
+        }}
+        title={gone ? 'This note was deleted' : item ? `Go to this to-do in “${title}”` : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
       >
         {item ? <ListChecks size={13} /> : <FileText size={13} />}
         {label}

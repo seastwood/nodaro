@@ -43,6 +43,9 @@ import { ImageViewerHost } from './components/ImageViewer'
 import { CommandPalette } from './components/CommandPalette'
 import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
+import { addTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setTabOpener, tabs as tabsStore, useTabs } from './lib/noteTabs'
+import { NoteTabs } from './components/NoteTabs'
+import { SideNote } from './components/SideNote'
 import { registerCommands, type Command } from './lib/commands'
 import { createFolder, createNote, listNotes } from '@nodaro/core'
 import { pinNotes, trashNotes } from './lib/noteActions'
@@ -221,6 +224,9 @@ export function App() {
   const note = meta ? readNote(meta) : null
   useEffect(() => {
     if (!ws.loaded || !nav.noteId || (note && !note.trashedAt)) return
+    // more notes open in tabs: the one beside it shows instead
+    const other = closeTab(nav.noteId, nav.noteId)
+    if (other && isOpenable(other)) return setNav({ ...nav, noteId: other })
     // back to the list of the folder it was in
     const folder = note?.folderId ? ws.folders.find((f) => f.id === note.folderId && !f.trashedAt) : undefined
     const view: View = !note ? nav.view : folder ? { kind: 'folder', folderId: folder.id } : nav.view.kind === 'folder' ? { kind: 'all' } : nav.view
@@ -244,6 +250,17 @@ export function App() {
   useEffect(() => resumeRecording(nav.noteId), [])
   // the notes opened last (⌘K and search offer them)
   useEffect(() => noteOpened(nav.noteId), [nav.noteId])
+  // tabs (lib/noteTabs): the note shows in the tab you're on; deleted notes leave theirs
+  const openTabs = useTabs()
+  const shownBefore = useRef<string | null>(null)
+  useEffect(() => {
+    tabShows(shownBefore.current, nav.noteId)
+    shownBefore.current = nav.noteId
+  }, [nav.noteId])
+  useEffect(() => {
+    if (ws.loaded) pruneTabs(isOpenable)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ws])
   // iOS app: tapping a notification from the server opens what it's about
   useEffect(() => startPush({ note: (id) => openFromReminder.current(id), search: (q) => appRef.current.showSearch(q) }), [])
   // iOS app: things shared to Nodaro become notes
@@ -297,6 +314,26 @@ export function App() {
     setNav({ ...nav, noteId: id })
     setPane('note')
     setTrail({ back: [], forward: [] })
+  }
+  /** close a tab: the one beside it shows, when it was the open one */
+  const closeNoteTab = (id: string) => {
+    const open = closeTab(nav.noteId, id)
+    if (open) openNote(open)
+    else if (open === null) setNav({ ...nav, noteId: null })
+  }
+  /** a note in a tab of its own (the notes list's menu, ⌘-click on a link…) */
+  const openInTab = (id: string) => {
+    addTab(nav.noteId, id)
+    openNote(id)
+  }
+  /** a note beside the open one (iPad / computer) */
+  const openBesideNote = (id: string) => {
+    if (narrow) return openInTab(id)
+    if (!nav.noteId) return openNote(id)
+    if (id === nav.noteId) return
+    // (a tab of its own moves beside)
+    closeTab(nav.noteId, id)
+    setSide(id)
   }
   /** search from elsewhere (⌘K, a Shortcut): the folders panel shows the results */
   const showSearch = (query: string) => {
@@ -615,6 +652,57 @@ export function App() {
   const appRef = useRef({ nav, showView, openNote, showSearch, setTheme: (t: 'light' | 'dark' | 'system') => settings.set({ theme: t }) })
   appRef.current = { nav, showView, openNote, showSearch, setTheme: (t) => settings.set({ theme: t }) }
   // the buttons on "job finished" messages
+  const tabRef = useRef({ openInTab, openBesideNote, closeNoteTab, narrow, noteId: nav.noteId })
+  tabRef.current = { openInTab, openBesideNote, closeNoteTab, narrow, noteId: nav.noteId }
+  useEffect(
+    () =>
+      setTabOpener({
+        inTab: (id) => tabRef.current.openInTab(id),
+        beside: (id) => tabRef.current.openBesideNote(id),
+        canBeside: () => !tabRef.current.narrow,
+      }),
+    [],
+  )
+  // ⌘K, and Ctrl+Tab / Ctrl+Shift+Tab (where the browser lets it through: the app, mostly)
+  useEffect(() => {
+    const go = (dir: 1 | -1) => {
+      const id = nextTab(tabsStore.get(), tabRef.current.noteId, dir)
+      if (id) appRef.current.openNote(id)
+      return Boolean(id)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab' && go(e.shiftKey ? -1 : 1)) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  useEffect(() => {
+    const T = 'Tabs'
+    const cmds: Command[] = []
+    const many = openTabs.ids.length > 1
+    const go = (dir: 1 | -1) => {
+      const to = nextTab(tabsStore.get(), tabRef.current.noteId, dir)
+      if (to) appRef.current.openNote(to)
+    }
+    if (nav.noteId) {
+      const id = nav.noteId
+      if (many) {
+        cmds.push(
+          { id: 'tab-next', label: 'Next tab', section: T, shortcut: '⌃Tab', keywords: 'switch note', run: () => go(1) },
+          { id: 'tab-prev', label: 'Previous tab', section: T, shortcut: '⌃⇧Tab', keywords: 'switch note', run: () => go(-1) },
+          { id: 'tab-close', label: 'Close this tab', section: T, keywords: 'note', run: () => tabRef.current.closeNoteTab(id) },
+        )
+      }
+    }
+    if (openTabs.side && !narrow) {
+      const side = openTabs.side
+      cmds.push(
+        { id: 'side-swap', label: 'Swap the two notes side by side', section: T, keywords: 'split switch', run: () => appRef.current.openNote(side) },
+        { id: 'side-close', label: 'Close the note beside', section: T, keywords: 'split side by side', run: () => setSide(null) },
+      )
+    }
+    return registerCommands('tabs', cmds)
+  }, [openTabs, nav.noteId, narrow])
   useEffect(() => setJobNavigator({ openNote: (id) => appRef.current.openNote(id), showJobs: () => appRef.current.showView({ kind: 'jobs' }) }), [])
   const templatesKey = ws.notes.filter((n) => n.template && !n.trashedAt).map((n) => `${n.id}:${n.title}`).join('|')
   const openNoteMeta = note && !note.trashedAt ? note : null
@@ -840,6 +928,9 @@ export function App() {
       {askLeft && askHost}
       <Panel show={editorVisible || peek === 'note'} mode={narrow ? 'push' : 'none'} dir={navDir.current} className="panel-editor" instant={narrow && (instant || peek !== null)} style={peekStyle('note')}>
         <main className="editor-col">
+          {openTabs.ids.length > 1 && (
+            <NoteTabs ids={openTabs.ids} current={nav.noteId} onOpen={(id) => openNote(id)} onClose={closeNoteTab} onBeside={narrow ? undefined : openBesideNote} />
+          )}
           {noteLockedBy ? (
             <LockedScreen folderId={noteLockedBy} what="note" />
           ) : noteDoc?.ready && nav.noteId ? (
@@ -885,6 +976,22 @@ export function App() {
           )}
         </main>
       </Panel>
+      {/* a second note beside the open one (lib/noteTabs) */}
+      {!narrow && openTabs.side && nav.noteId && openTabs.side !== nav.noteId && editorVisible && Editor && (
+        <SideNote
+          noteId={openTabs.side}
+          Editor={Editor.NoteEditor}
+          onFollow={(id) => (id === nav.noteId ? undefined : setSide(id))}
+          onOpenNote={openNote}
+          onSwap={() => openNote(openTabs.side!)}
+          onInTab={() => {
+            const id = openTabs.side!
+            setSide(null)
+            openInTab(id)
+          }}
+          onClose={() => setSide(null)}
+        />
+      )}
       {!askLeft && askHost}
       <Suspense fallback={null}>
         {wsOn && workspace !== 'never' && (

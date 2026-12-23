@@ -1,10 +1,11 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 import { useFeature } from '../lib/features'
 import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
-import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil } from 'lucide-react'
+import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2 } from 'lucide-react'
 import {
   createFolder,
   createNote,
@@ -550,6 +551,12 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             todoDrop={canTakeTodo(n) ? n.id : undefined}
             onClick={(e) => clickRow(e, n)}
             liProps={{
+              // middle click: in a new tab, like a browser's link (lib/noteTabs)
+              onAuxClick: (e) => {
+                if (e.button !== 1 || view.kind === 'trash' || selecting) return
+                e.preventDefault()
+                openInNewTab(n.id)
+              },
               onDragStart: (e) => setDrag(e, { kind: 'note', id: n.id, ids: selected.has(n.id) && selected.size > 1 ? ids : undefined }),
               onDragOver: (e) => {
                 if (view.kind === 'folder') {
@@ -668,6 +675,15 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button onClick={act(() => openRefs(n.id))}>
                 <BookOpen size={16} /> References…
               </button>
+              <div className="menu-sep" />
+              <button onClick={act(() => openInNewTab(n.id))} title="Keep the open note in its tab and flip between them">
+                <PanelTop size={16} /> Open in a new tab
+              </button>
+              {canOpenBeside() && noteId && noteId !== n.id && (
+                <button onClick={act(() => openBeside(n.id))} title="Read one, write in the other">
+                  <Columns2 size={16} /> Open side by side
+                </button>
+              )}
               <div className="menu-sep" />
               <button onClick={act(() => pinNotes([n.id], !n.pinned))}>
                 {n.pinned ? <PinOff size={16} /> : <Pin size={16} />} {n.pinned ? 'Unpin' : 'Pin to top'}

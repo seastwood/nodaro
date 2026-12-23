@@ -1,0 +1,133 @@
+/* ---------------------------------------------------------------- more than one note open (lib/noteTabs) */
+
+/* tabs above the open note: shown once there are two */
+.note-tabs {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 6px 8px 0;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.note-tabs::-webkit-scrollbar {
+  display: none;
+}
+.note-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 200px;
+  min-width: 110px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--muted);
+  margin-bottom: -1px;
+}
+.note-tab:hover {
+  background: var(--hover);
+}
+.note-tab.on {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--text);
+}
+.note-tab-go {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 4px 7px 10px;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+.note-tab.on .note-tab-go {
+  font-weight: 600;
+}
+.note-tab .icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  color: var(--muted);
+  border-radius: var(--radius-xs);
+}
+.note-tab .icon:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+/* the side-by-side button: on hover with a mouse (a touch screen always shows it) */
+@media (hover: hover) {
+  .note-tab-side {
+    opacity: 0;
+  }
+  .note-tab:hover .note-tab-side,
+  .note-tab-side:focus-visible {
+    opacity: 1;
+  }
+}
+/* the note under the tabs takes the rest of the height */
+.note-tabs + .editor {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+/* phones: bigger targets, the tabs scroll sideways */
+.app.narrow .note-tab {
+  flex: 0 0 auto;
+  max-width: 60vw;
+}
+.app.narrow .note-tab-go {
+  padding: 9px 4px 9px 12px;
+  font-size: 14px;
+}
+.app.narrow .note-tab .icon {
+  width: 30px;
+  height: 30px;
+}
+
+/* a second note beside the open one */
+.side-note {
+  flex: 1;
+  min-width: 320px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+}
+.side-note-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 4px 6px 4px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.side-note-bar .icon {
+  width: 30px;
+  height: 30px;
+}
+.side-note-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-note-body {
+  flex: 1;
+  min-height: 0;
+}
+.side-note-body > .editor {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+.app.list-expanded .side-note {
+  display: none;
+}

@@ -25,7 +25,7 @@ import { CONTENT_FIELD, getTranscripts, newId } from '@nodaro/core'
 import { DrawingNode, NoteContext } from '../drawing/DrawingNode'
 import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette } from '../drawing/PencilPalette'
-import { inkUi } from '../drawing/toolState'
+import { inkUi, useInkUi } from '../drawing/toolState'
 import { AudioNode, FileNode, ImageNode, insertFiles } from './nodes'
 import { Model3dNode, insertModel3d } from './model3d'
 import { FlashcardsNode, insertFlashcards } from './flashcards'
@@ -85,9 +85,11 @@ interface Props {
   initialFind?: { query: string; n: number }
   /** show the folder the note is in (its path at the top) */
   onShowFolder?: (view: View) => void
+  /** the note beside the open one (lib/noteTabs): ⌘F only while you're in it, its commands not in ⌘K */
+  secondary?: boolean
 }
 
-export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = onOpenNote, onBack, onTogglePanels, fullScreen, initialFind, onOpenTag, onShowFolder }: Props) {
+export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = onOpenNote, onBack, onTogglePanels, fullScreen, initialFind, onOpenTag, onShowFolder, secondary }: Props) {
   const undoManager = useMemo(() => createUndoManager(doc), [doc])
   const [historyOpen, setHistoryOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -293,9 +295,15 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   }
   const openFindRef = useRef(openFind)
   openFindRef.current = openFind
+  const rootRef = useRef<HTMLDivElement>(null)
+  const secondaryRef = useRef(secondary)
+  secondaryRef.current = secondary
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f') {
+        // two notes side by side: the one you're in finds (the open one, when you're in neither)
+        const inSide = Boolean((document.activeElement as HTMLElement | null)?.closest?.('.side-note'))
+        if (secondaryRef.current ? !rootRef.current?.contains(document.activeElement) : inSide) return
         e.preventDefault()
         openFindRef.current()
       }
@@ -308,7 +316,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   const folderRef = useRef(folderId)
   folderRef.current = folderId
   useEffect(() => {
-    if (!editor) return
+    if (!editor || secondary) return
     const c = () => editor.chain().focus()
     const S = 'This note'
     const toggleRo = {
@@ -352,7 +360,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId) },
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, noteId, doc, readOnly, ro.folderId])
+  }, [editor, noteId, doc, readOnly, ro.folderId, secondary])
 
   // opened by "Scan" in the widget / Siri: scan straight away
   useEffect(() => {
@@ -480,11 +488,15 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   // a new meeting: its setup first (who's there, the agenda), then it records
   const settingUp = useStore(meetingSetup, (m) => m.noteId === noteId)
 
+  // two notes side by side: the drawing tools show in the one being drawn in
+  const activeDrawing = useInkUi((s) => s.activeDrawing)
+  const drawingHere = activeDrawing !== null && Boolean(editor && hasDrawing(editor, activeDrawing))
+  const inkHere = secondary ? drawingHere : activeDrawing === null || drawingHere
   if (!editor) return null
   return (
     <NoteContext.Provider value={ctx}>
       <UndoContext.Provider value={undoManager}>
-        <div className="editor">
+        <div className="editor" ref={rootRef}>
           <EditorToolbar
             editor={editor}
             noteId={noteId}
@@ -559,10 +571,20 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           {historyOpen && <VersionHistory noteId={noteId} onClose={() => setHistoryOpen(false)} />}
           {shareOpen && <ShareDialog noteId={noteId} onClose={() => setShareOpen(false)} />}
           {shareWithOpen && <ShareWithDialog item={{ kind: 'note', id: noteId }} name={editor.state.doc.firstChild?.textContent || 'this note'} onClose={() => setShareWithOpen(false)} />}
-          <InkToolbar hideForPencil />
-          <PencilPalette />
+          {inkHere && <InkToolbar hideForPencil />}
+          {inkHere && <PencilPalette />}
         </div>
       </UndoContext.Provider>
     </NoteContext.Provider>
   )
+}
+
+/** this note holds the drawing */
+function hasDrawing(editor: TiptapEditor, drawingId: string) {
+  let found = false
+  editor.state.doc.descendants((n) => {
+    if (n.type.name === 'drawing' && n.attrs.drawingId === drawingId) found = true
+    return !found
+  })
+  return found
 }
