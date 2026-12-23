@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { Client, type SFTPWrapper } from 'ssh2'
 import type { Config } from './config'
 import { keyBlob, terminalPaths } from './terminal'
+import { winSftpPath } from './windowsSetup'
 
 /**
  * The terminal's user, for the workspace
@@ -28,11 +29,20 @@ export class SshError extends Error {
 }
 
 /** What went wrong reaching another machine, said plainly. */
-export function sshProblem(where: string, e: Error): string {
+export function sshProblem(where: string, e: Error, windows = false): string {
   const m = e.message
-  if (/ECONNREFUSED/.test(m)) return `${where} refused the SSH connection: switch on Remote Login (on a Mac: System Settings › General › Sharing).`
-  if (/EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EHOSTDOWN|ENOTFOUND|EAI_AGAIN|Timed out/i.test(m)) return `${where} is offline: it can’t be reached (asleep, or away from this network?).`
-  if (/authentication/i.test(m)) return `${where} turned down Nodaro’ key: add its line to ~/.ssh/authorized_keys there (Workspace: ⋯ › Computers).`
+  if (/ECONNREFUSED/.test(m))
+    return windows
+      ? `${where} refused the SSH connection: OpenSSH Server isn’t running there. Run the Windows setup (Workspace: ⋯ › Computers) in PowerShell as administrator.`
+      : `${where} refused the SSH connection: switch on Remote Login (on a Mac: System Settings › General › Sharing).`
+  if (/EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EHOSTDOWN|ENOTFOUND|EAI_AGAIN|Timed out/i.test(m))
+    return windows
+      ? `${where} can’t be reached: asleep, away from this network, or Windows Firewall is blocking port 22 (the Windows setup opens it).`
+      : `${where} is offline: it can’t be reached (asleep, or away from this network?).`
+  if (/authentication/i.test(m))
+    return windows
+      ? `${where} turned down Nodaro’s key. On Windows an administrator’s key must be in C:\\ProgramData\\ssh\\administrators_authorized_keys (not ~/.ssh), with strict permissions: the Windows setup (Workspace: ⋯ › Computers) puts it in the right place. Check the user name too.`
+      : `${where} turned down Nodaro’s key: add its line to ~/.ssh/authorized_keys there (Workspace: ⋯ › Computers).`
   if (/host.*(verif|key)|Handshake failed/i.test(m)) return `${where} answered with a different host key than the one you confirmed. If you reinstalled it, remove the machine and add it again; otherwise something is in the way.`
   return `${where}: ${m}`
 }
@@ -73,6 +83,8 @@ export interface SshTarget {
   label?: string
   /** run before each command (OTHER_MACHINE) */
   prefix?: string
+  /** a Windows PC (bash there is Git Bash): its SFTP paths are C:/…, not /c/… */
+  windows?: boolean
 }
 
 /**
@@ -132,6 +144,8 @@ export class UserSsh {
   private lastFail: { at: number; error: Error } | null = null
 
   private prefix = ''
+  /** a path as Nodaro has it (bash's) → as the SFTP server takes it */
+  private fsPath = (p: string) => p
 
   private connect(): Promise<{ client: Client; sftp: SFTPWrapper }> {
     if (this.conn) return this.conn
@@ -143,6 +157,7 @@ export class UserSsh {
       return Promise.reject(e)
     }
     this.prefix = t.prefix ?? ''
+    this.fsPath = t.windows ? winSftpPath : (p) => p
     const pinned = t.hostKey
     const where = t.label ?? 'the server'
     const attempt: Promise<{ client: Client; sftp: SFTPWrapper }> = new Promise((resolve, reject) => {
@@ -174,7 +189,7 @@ export class UserSsh {
             }
           }),
         )
-        .on('error', (e) => (clearTimeout(timer), drop(), fail(where === 'the server' ? e : new SshError(sshProblem(where, e)))))
+        .on('error', (e) => (clearTimeout(timer), drop(), fail(where === 'the server' ? e : new SshError(sshProblem(where, e, t.windows)))))
         // closed before it was ready (no error said why): fail, never hang
         .on('close', () => (clearTimeout(timer), drop(), fail(where === 'the server' ? new Error('The SSH connection closed.') : new SshError(`${where} closed the SSH connection.`))))
         .connect({
@@ -294,7 +309,7 @@ export class UserSsh {
     const { sftp } = await this.connect()
     this.touch()
     return new Promise((resolve, reject) =>
-      sftp.readdir(dir, (err, list) => {
+      sftp.readdir(this.fsPath(dir), (err, list) => {
         if (err) return reject(new Error(err.message === 'No such file' ? 'That folder doesn’t exist.' : err.message))
         resolve(list.map((e) => ({ name: e.filename, dir: e.attrs.isDirectory(), size: e.attrs.size, mtime: e.attrs.mtime * 1000 })))
       }),
@@ -304,7 +319,7 @@ export class UserSsh {
   async stat(file: string): Promise<{ dir: boolean; size: number; mtime: number } | null> {
     const { sftp } = await this.connect()
     this.touch()
-    return new Promise((resolve) => sftp.stat(file, (err, a) => resolve(err ? null : { dir: a.isDirectory(), size: a.size, mtime: a.mtime * 1000 })))
+    return new Promise((resolve) => sftp.stat(this.fsPath(file), (err, a) => resolve(err ? null : { dir: a.isDirectory(), size: a.size, mtime: a.mtime * 1000 })))
   }
 
   async read(file: string, max: number): Promise<Buffer> {
@@ -313,7 +328,7 @@ export class UserSsh {
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = []
       let size = 0
-      const s = sftp.createReadStream(file, { start: 0, end: max - 1 })
+      const s = sftp.createReadStream(this.fsPath(file), { start: 0, end: max - 1 })
       s.on('data', (d: Buffer) => {
         size += d.length
         chunks.push(d)
@@ -333,7 +348,8 @@ export class UserSsh {
     const { sftp } = await this.connect()
     this.touch()
     const call = (fn: (cb: (err: Error | null | undefined) => void) => void) => new Promise<void>((resolve, reject) => fn((err) => (err ? reject(err) : resolve())))
-    const target = await new Promise<string>((r) => sftp.realpath(file, (err, p) => r(err || !p ? file : p)))
+    const asked = this.fsPath(file)
+    const target = await new Promise<string>((r) => sftp.realpath(asked, (err, p) => r(err || !p ? asked : p)))
     const mode = await new Promise<number | null>((r) => sftp.stat(target, (err, a) => r(err ? null : a.mode & 0o7777)))
     const inPlace = () => call((cb) => sftp.writeFile(target, data, mode === null ? {} : { mode }, cb))
     const tmp = `${target}.nodaro-${Date.now().toString(36)}.tmp`

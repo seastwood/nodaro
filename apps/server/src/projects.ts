@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { WORKSPACE_DOC, createFolder, createNote, effectiveFolderId, findAiTasks, getContent, listFolders, moveFolder, noteDocName, noteToMarkdown, type AiTask } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
+import { fromWindowsPath } from './windowsSetup'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -392,7 +393,8 @@ export class Projects {
   /** A project's folder as given ("~/x", "x" or "/x") on the computer `ssh` reaches, made absolute. */
   private async resolveDir(ssh: UserSsh, given: string, name: string): Promise<string> {
     const home = await ssh.homeDir()
-    let dir = given.trim() || `~/projects/${slug(name)}`
+    // on a Windows PC, C:\\Users\\me\\x as typed there is /c/Users/me/x for bash
+    let dir = fromWindowsPath(given.trim()) || `~/projects/${slug(name)}`
     if (dir.startsWith('~/')) dir = `${home}/${dir.slice(2)}`
     else if (!dir.startsWith('/')) dir = `${home}/${dir}`
     return path.posix.normalize(dir).replace(/\/+$/, '')

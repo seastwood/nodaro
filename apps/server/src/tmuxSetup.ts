@@ -53,6 +53,9 @@ export function readTmux(r: ExecResult): TmuxHere {
   const has = (t: string) => out.includes(`has-${t}`)
   const os = /Darwin/.test(out) ? 'mac' : /Linux/.test(out) ? 'linux' : (out.split('\n').find((l) => l && !l.startsWith('has-') && l !== 'HAVE-TMUX' && l !== 'NOPASS') ?? '').toLowerCase()
   if (out.includes('HAVE-TMUX')) return { installed: true, os, canInstall: false, command: null, error: null, at }
+  // Git Bash has no tmux: tabs and Watch work without it (a run's output, then a shell)
+  if (/MINGW|MSYS|CYGWIN/i.test(out))
+    return { installed: false, os: 'windows', canInstall: false, command: null, error: 'Windows (Git Bash) has no tmux. Terminal tabs still work, and Watch shows a run’s output; for tabs that keep running, put the project in WSL or on a Mac/Linux computer.', at }
   if (has('brew')) return { installed: false, os, canInstall: true, command: 'brew install tmux', error: null, at }
   if (os === 'mac') return { installed: false, os, canInstall: false, command: `${BREW_INSTALL} && ${AFTER_BREW}`, error: null, at }
   const pm = Object.keys(PACKAGE).find(has)

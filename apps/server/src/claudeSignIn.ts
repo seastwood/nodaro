@@ -58,6 +58,8 @@ const SETUP = 'BROWSER=true env -u CLAUDE_CODE_OAUTH_TOKEN claude setup-token'
  */
 export const INSTALL = [
   'set -o pipefail',
+  // a Windows PC (Git Bash): Anthropic's PowerShell installer, into ~/.local/bin as well
+  'case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex" 2>&1 | cat; exit $?;; esac',
   'URL=https://claude.ai/install.sh',
   'if command -v curl >/dev/null 2>&1; then curl -fsSL "$URL" | bash 2>&1',
   'elif command -v wget >/dev/null 2>&1; then wget -qO- "$URL" | bash 2>&1',

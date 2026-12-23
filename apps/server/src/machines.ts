@@ -6,6 +6,7 @@ import ssh2, { Client } from 'ssh2'
 import type { Store } from './store'
 import { log } from './log'
 import { OTHER_MACHINE, UserSsh, sh, sshProblem, type SshTarget } from './userSsh'
+import { isWindowsUname, windowsSetup, windowsShellProblem } from './windowsSetup'
 
 /**
  * Machines: projects on another computer
@@ -25,6 +26,11 @@ import { OTHER_MACHINE, UserSsh, sh, sshProblem, type SshTarget } from './userSs
  *     server. No certificates, no firewall rules. While a machine has projects
  *     its connection is kept open (and made again when it comes back online).
  *   - Asleep or away: its projects say "MacBook is offline" until it's back.
+ *   - A Windows PC works the same way once Git Bash is its SSH shell: one
+ *     PowerShell block sets that up (windowsSetup.ts).
+ *   - More than one user on a computer: each is a machine of its own (same
+ *     address, another user). The host key confirmed for one is the computer's,
+ *     so the others take it over without asking again.
  */
 
 export interface Machine {
@@ -33,6 +39,8 @@ export interface Machine {
   host: string
   port: number
   user: string
+  /** 'windows': a Windows PC (Git Bash as its SSH shell, its own setup); unset: a Mac or Linux */
+  os?: 'windows'
   /** the confirmed host key's blob (base64); null until you confirm its fingerprint */
   hostKey: string | null
   /** on the machine, 127.0.0.1:tunnelPort reaches this server (for Claude's notes tools) */
@@ -142,9 +150,14 @@ export class Machines {
     return { line, command: `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo ${sh(line)} >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys` }
   }
 
-  view(): { machines: (Machine & { fingerprint: string | null; status: MachineStatus })[]; publicKey: { line: string; command: string } } {
+  view(): { machines: (Machine & { fingerprint: string | null; status: MachineStatus; windowsSetup?: string })[]; publicKey: { line: string; command: string } } {
     return {
-      machines: this.list().map((m) => ({ ...m, fingerprint: m.hostKey ? fingerprint(Buffer.from(m.hostKey, 'base64')) : null, status: this.statusOf(m.id) })),
+      machines: this.list().map((m) => ({
+        ...m,
+        fingerprint: m.hostKey ? fingerprint(Buffer.from(m.hostKey, 'base64')) : null,
+        status: this.statusOf(m.id),
+        ...(m.os === 'windows' ? { windowsSetup: windowsSetup(this.key().publicLine, m.user) } : {}),
+      })),
       publicKey: this.publicKey(),
     }
   }
@@ -157,20 +170,25 @@ export class Machines {
     this.status.set(id, { ...this.statusOf(id), ...patch, at: Date.now() })
   }
 
-  add(o: { name?: unknown; host?: unknown; port?: unknown; user?: unknown }): Machine {
+  add(o: { name?: unknown; host?: unknown; port?: unknown; user?: unknown; os?: unknown }): Machine {
     const host = cleanHost(o.host)
     const user = cleanUser(o.user)
     const port = Number(o.port ?? 22) || 22
     if (port < 1 || port > 65535) throw new MachineError(400, 'The SSH port is a number from 1 to 65535 (usually 22).')
-    const name = String(o.name ?? '').trim().slice(0, 60) || defaultName(host)
+    // the same computer as one already here (another user on it): its confirmed host key and kind carry over
+    const same = this.list().filter((m) => m.host.toLowerCase() === host.toLowerCase() && m.port === port)
+    if (same.some((m) => m.user.toLowerCase() === user.toLowerCase())) throw new MachineError(409, `${user} on ${host} is here already.`)
+    const name = String(o.name ?? '').trim().slice(0, 60) || (same.length ? `${same[0].name} (${user})` : defaultName(host))
     this.nameFree(name)
-    const m: Machine = { id: crypto.randomBytes(8).toString('hex'), name, host, port, user, hostKey: null, tunnelPort: TUNNEL_PORT, createdAt: Date.now() }
+    const os = o.os === 'windows' || (o.os === undefined && same.some((m) => m.os === 'windows')) ? 'windows' : undefined
+    const hostKey = same.find((m) => m.hostKey)?.hostKey ?? null
+    const m: Machine = { id: crypto.randomBytes(8).toString('hex'), name, host, port, user, ...(os ? { os } : {}), hostKey, tunnelPort: TUNNEL_PORT, createdAt: Date.now() }
     this.key()
     this.save([...this.list(), m])
     return m
   }
 
-  update(id: string, o: { name?: unknown; host?: unknown; port?: unknown; user?: unknown; tunnelPort?: unknown }): Machine {
+  update(id: string, o: { name?: unknown; host?: unknown; port?: unknown; user?: unknown; tunnelPort?: unknown; os?: unknown }): Machine {
     const m = this.get(id)
     const next: Machine = { ...m }
     if (o.name !== undefined) {
@@ -181,6 +199,10 @@ export class Machines {
     if (o.host !== undefined && cleanHost(o.host) !== m.host) ((next.host = cleanHost(o.host)), (next.hostKey = null))
     if (o.port !== undefined) next.port = Number(o.port) || 22
     if (o.user !== undefined) next.user = cleanUser(o.user)
+    if (o.os !== undefined) {
+      if (o.os === 'windows') next.os = 'windows'
+      else delete next.os
+    }
     if (o.tunnelPort !== undefined) {
       const t = Number(o.tunnelPort)
       if (!(t >= 1024 && t <= 65535)) throw new MachineError(400, 'The tunnel’s port is a number from 1024 to 65535.')
@@ -226,7 +248,7 @@ export class Machines {
         c.end()
       }
       const timer = setTimeout(() => finish(() => reject(new MachineError(504, `${m.name} is offline: it can’t be reached (asleep, or away from this network?).`))), 15_000)
-      c.on('error', (e) => finish(() => reject(new MachineError(502, sshProblem(m.name, e)))))
+      c.on('error', (e) => finish(() => reject(new MachineError(502, sshProblem(m.name, e, m.os === 'windows')))))
       c.connect({
         host: m.host,
         port: m.port,
@@ -273,7 +295,7 @@ export class Machines {
   targetFor(id: string): SshTarget {
     const m = this.get(id)
     if (!m.hostKey) throw new MachineError(409, `${m.name} isn’t confirmed yet: confirm its fingerprint in the Workspace: ⋯ › Computers.`)
-    return { host: m.host, port: m.port, username: m.user, privateKey: this.key().privateKey, hostKey: Buffer.from(m.hostKey, 'base64'), label: m.name, prefix: OTHER_MACHINE }
+    return { host: m.host, port: m.port, username: m.user, privateKey: this.key().privateKey, hostKey: Buffer.from(m.hostKey, 'base64'), label: m.name, prefix: OTHER_MACHINE, windows: m.os === 'windows' }
   }
 
   /** The machine's connection (made when first used). */
@@ -317,9 +339,12 @@ export class Machines {
     return `http://127.0.0.1:${this.get(id).tunnelPort}/mcp`
   }
 
-  /** Logged in and the tools there: tmux, git, claude, gh (and what the machine is). */
-  async check(id: string): Promise<{ home: string; system: string; tools: Record<string, boolean>; tunnel: boolean; tunnelError: string | null }> {
-    const m = this.get(id)
+  /**
+   * Logged in and the tools there: tmux, git, claude, gh (and what the machine is). A computer found to be
+   * Windows is marked so; one whose commands don't reach Git Bash says exactly why.
+   */
+  async check(id: string): Promise<{ home: string; system: string; tools: Record<string, boolean>; tunnel: boolean; tunnelError: string | null; windows: boolean }> {
+    let m = this.get(id)
     const u = this.sshFor(id)
     let r
     try {
@@ -328,13 +353,35 @@ export class Machines {
       throw new MachineError(502, (e as Error).message)
     }
     const lines = r.stdout.trim().split('\n')
+    const system = lines[1] ?? ''
+    const said = `${r.stdout}\n${r.stderr}`
+    const problem = windowsShellProblem(m.name, said, m.os === 'windows' ? system : '')
+    if (problem) {
+      // it's Windows, whatever it was added as: its setup is shown from now on
+      if (m.os !== 'windows') this.mark(id, 'windows')
+      throw new MachineError(502, problem)
+    }
+    if (r.code !== 0 && lines.length < 3) throw new MachineError(502, `Logged in to ${m.name}, but a bash command failed there: ${said.trim().slice(0, 300) || `exit ${r.code}`}`)
+    const windows = isWindowsUname(system)
+    if (windows !== (m.os === 'windows')) m = this.mark(id, windows ? 'windows' : undefined)
     const tools: Record<string, boolean> = {}
     for (const l of lines.slice(2)) {
       const [t, yes] = l.split(' ')
       if (t) tools[t] = yes === 'yes'
     }
     const st = this.statusOf(m.id)
-    return { home: lines[0] ?? '', system: lines[1] ?? '', tools, tunnel: st.tunnel, tunnelError: st.tunnelError }
+    return { home: lines[0] ?? '', system, tools, tunnel: st.tunnel, tunnelError: st.tunnelError, windows }
+  }
+
+  /** Found out what kind of computer it is (its SFTP paths change with it, so its connection is made again). */
+  private mark(id: string, os: 'windows' | undefined): Machine {
+    const m = this.get(id)
+    const next: Machine = { ...m }
+    if (os) next.os = os
+    else delete next.os
+    this.save(this.list().map((x) => (x.id === id ? next : x)))
+    this.drop(id)
+    return next
   }
 
   /** Keep the connection (and its tunnel) of each machine with projects open: made again once it's back online. */

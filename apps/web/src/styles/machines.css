@@ -166,3 +166,33 @@
   vertical-align: 1px;
 }
 
+
+/* Mac/Linux or Windows, when adding a computer */
+.ws-machine-kind {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ws-machine-kind button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-pill);
+  padding: 4px 12px;
+  background: transparent;
+}
+.ws-machine-kind button.on {
+  border-color: var(--accent);
+  background: rgba(232, 182, 76, 0.16);
+  color: var(--accent-text);
+}
+/* the Windows setup block: long, so it scrolls */
+.ws-machine-script {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
