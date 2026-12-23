@@ -59,13 +59,54 @@ export function blockedUntil(l: ClaudeLimits | null, model = '', now = Date.now(
     if (t <= now) continue
     const refused = w.status === 'rejected'
     const full = refused || (w.utilization ?? 0) >= 1
-    const only = /^seven_day_(opus|sonnet|haiku)$/.exec(w.name)?.[1]
+    const only = /^seven_day_(fable|opus|sonnet|haiku)$/.exec(w.name)?.[1]
     // one model's own limit holds back only that model (Claude Code's default: only once it was refused);
     // any other kind only counts once it refused something
     const holds = only ? (model ? only === model && full : refused) : w.name === 'five_hour' || w.name === 'seven_day' ? full : refused
     if (holds && (until === null || t > until)) until = t
   }
   return until
+}
+
+/** Low-priority to-dos run in the last hour of the 5-hour window… */
+const SPARE_BEFORE = 60 * 60_000
+/** …while less than this of it is used (a run still fits, and some is left for you) */
+const SPARE_USED = 0.75
+/** a week's limit: kept for your own work above this, except in its last day (then up to SPARE_WEEK_LAST) */
+const SPARE_WEEK = 0.8
+const SPARE_WEEK_LAST = 0.95
+const DAY = 24 * 60 * 60_000
+/** what was seen longer ago may be out of date: your own Claude use since then isn't in it */
+const SPARE_FRESH = 10 * 60_000
+
+/**
+ * May low-priority work use what's left of your Claude plan now? `now`: yes. `wait`: not yet (from: when it's worth
+ * looking again, as far as is known). `look`: what was last seen is too old to say, so ask Claude Code first.
+ */
+export function spareLimit(l: ClaudeLimits | null, model = '', now = Date.now()): { state: 'now' | 'wait' | 'look'; from: number | null } {
+  if (!l) return { state: 'look', from: null }
+  const used = (w: LimitWindow) => (w.status === 'rejected' ? 1 : (w.utilization ?? 0))
+  // the week first: with little of it left, there's nothing to ask about until it resets
+  let week: number | null = null
+  for (const w of l.windows) {
+    if (!w.name.startsWith('seven_day') || w.resetsAt === null || w.resetsAt * 1000 <= now) continue
+    const only = /^seven_day_(fable|opus|sonnet|haiku)$/.exec(w.name)?.[1]
+    if (only && model && only !== model) continue
+    const reset = w.resetsAt * 1000
+    if (used(w) < (reset - now <= DAY ? SPARE_WEEK_LAST : SPARE_WEEK)) continue
+    week = Math.max(week ?? 0, used(w) < SPARE_WEEK_LAST ? reset - DAY : reset + AFTER_RESET)
+  }
+  if (week !== null) return { state: 'wait', from: week }
+  const old = now - l.at > SPARE_FRESH
+  const five = l.windows.find((w) => w.name === 'five_hour')
+  // a sign-in without a 5-hour limit has nothing to wait for
+  if (!five || five.resetsAt === null) return { state: old ? 'look' : 'now', from: null }
+  const reset = five.resetsAt * 1000
+  if (reset <= now) return { state: 'look', from: null }
+  if (now < reset - SPARE_BEFORE) return { state: 'wait', from: reset - SPARE_BEFORE }
+  // (used only goes up until the reset: a full one needn't be asked about again)
+  if (used(five) >= SPARE_USED) return { state: 'wait', from: reset + AFTER_RESET }
+  return { state: old ? 'look' : 'now', from: null }
 }
 
 /** The line Claude Code ends with when it's cut off: "You've hit your 5-hour limit · resets 10:10pm (UTC) · …". Not a monthly spending limit: that has no reset to wait for. */
@@ -76,7 +117,7 @@ export function limitLine(output: string): string | null {
 
 /** The window such a line is about, used up until the time it names (none that can be read: an hour from now). */
 export function windowFromLine(line: string, now = Date.now()): LimitWindow {
-  const model = /hit your (?:weekly )?(opus|sonnet|haiku)/i.exec(line)?.[1]?.toLowerCase()
+  const model = /hit your (?:weekly )?(fable|opus|sonnet|haiku)/i.exec(line)?.[1]?.toLowerCase()
   const name = model ? `seven_day_${model}` : /weekly/i.test(line) ? 'seven_day' : 'five_hour'
   return { name, utilization: 1, resetsAt: Math.round((resetTime(line, now) ?? now + 3_600_000) / 1000), status: 'rejected' }
 }

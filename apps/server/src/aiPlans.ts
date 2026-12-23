@@ -66,6 +66,8 @@ export interface QueuedTask extends PlanTask {
   at?: number | null
   /** to be started right away: it waits for no plan */
   force?: boolean
+  /** low priority: it may wait for spare limit (automations.ts, startable) */
+  low?: boolean
 }
 
 /**

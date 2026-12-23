@@ -74,13 +74,20 @@ If Claude Code wasn't installed yet, install it, then choose **⋯ › Connect C
 In the **Auto** tab, Claude can work on a project on its own, on the server (`claude -p` in the project's folder):
 
 - **When a to-do in the project's notes is marked Ready for AI.** The server checks every minute, which costs nothing. Claude runs only when a new to-do is waiting. With **Plan first** on, new to-dos wait about 3 minutes after you mark the last one, so they're planned together in one session. Its plan goes in *AI Plans*, in a binder for the day. **Start now** skips the wait.
-- **And/or every so many minutes**, for a standing job.
+- **And/or on a timer** (every 15 minutes up to every week), for a standing job. **Audit the project every week** fills one in: Claude reads through the project, writes an *Audit* note and files what it finds as to-dos for you to hand over. It changes no files.
 
 Each automation has a prompt (by default: work on the Ready for AI to-dos) and a limit on what it may do without asking:
 
 - **Only your notes:** Nodaro' tools.
 - **Notes, and edit the project's files:** no commands.
 - **Anything:** commands too, such as tests and git. Only use this for a project you trust it with.
+
+For automations on Claude you can also choose:
+
+- **Model, and effort**: how hard Claude thinks. A level the model doesn't have becomes the nearest lower one.
+- **Backup model**: steps in while the chosen model is overloaded or unavailable. Claude Code doesn't switch when your limit is reached.
+- **Review before it commits**: a second Claude with fresh eyes checks each to-do's changes, and problems are fixed before the to-do is completed and committed. Off by default, as it uses more of your limit.
+- **Low priority on spare limit**: to-dos marked low priority wait for the last hour before the 5-hour limit resets. They start if less than 75% of it is used, and less than 80% of the week (95% on the week's last day). When what Nodaro last saw is too old, it asks Claude Code for one word to find out, which uses a sliver of the limit. **Start now** starts them anyway.
 
 Every run happens in a terminal tab of its own, named `auto-…`. Use **Watch** (or **Its terminal** afterwards) to follow Claude's steps as they happen, or to read what it did. The tab stays open after the run until the next one starts. Every run is also listed with its output, and your devices are notified when one finishes.
 

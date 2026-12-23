@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { blockedUntil, limitLine, limitsFrom, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
+import { blockedUntil, limitLine, limitsFrom, spareLimit, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
 import { currentRef } from './itemLinks'
 import { beforePause, findAiTasks, noteDocName, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
@@ -198,6 +198,14 @@ export interface Automation {
   model?: ClaudeModel
   /** with two or more to-dos queued, a session first plans them all together (aiPlans.ts) before any is done */
   planFirst?: boolean
+  /** how hard Claude thinks ('' = Claude Code's default); a level the model doesn't have becomes the nearest lower one */
+  effort?: Effort
+  /** the model that steps in when the chosen one is overloaded or unavailable ('' = none). Not for a reached limit: Claude Code doesn't switch then */
+  fallback?: ClaudeModel
+  /** a second look at what it changed, by a fresh subagent, before its to-do is completed (and so before the commit) */
+  review?: boolean
+  /** low-priority to-dos wait for spare limit: the last hour before the 5-hour limit resets (spareLimit) */
+  lowOnSpare?: boolean
   enabled: boolean
   createdAt: number
   lastRun: number | null
@@ -248,8 +256,10 @@ export interface RunUsage {
   costUsd: number | null
 }
 
-export type ClaudeModel = '' | 'opus' | 'sonnet' | 'haiku'
-export const CLAUDE_MODELS: ClaudeModel[] = ['', 'opus', 'sonnet', 'haiku']
+export type ClaudeModel = '' | 'fable' | 'opus' | 'sonnet' | 'haiku'
+export const CLAUDE_MODELS: ClaudeModel[] = ['', 'fable', 'opus', 'sonnet', 'haiku']
+export type Effort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export const EFFORTS: Effort[] = ['', 'low', 'medium', 'high', 'xhigh', 'max']
 
 const SETTING = 'automations'
 const RUNS = 'automationRuns'
@@ -310,6 +320,10 @@ const OLD_DEFAULT_PROMPTS = [
   'Work on the to-dos marked Ready for AI in this project’s Nodaro notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.',
 ]
 
+/** Said to a run that is to have its changes reviewed: complete_task is what the commit waits for, so it comes before that. */
+export const REVIEW_NOTE =
+  '\n\nBefore complete_task, if you changed any files, have the changes reviewed: start one subagent (the Agent tool, general-purpose, not in the background), with fresh eyes. Tell it what the to-do asks for and which files you changed, and to read the changes (git diff, and new files in full) and the code around them, looking for bugs, broken existing behaviour, security problems and parts of the to-do that were missed. It reports only real problems, each with its file and line, and changes nothing. Check each one yourself, fix those that hold, and run the tests again if you can. End your complete_task summary with what the review found, in a few words. One review is enough: don\'t review the fixes again.'
+
 /** Claude is told which to-do its run is for, so it takes that one (not another the run didn't mark as started). */
 export function claudeStep(prompt: string, tasks: RunTask[], commits = false): string {
   const t = tasks[0]
@@ -336,7 +350,7 @@ export class AutomationError extends Error {
 const NO_COMMANDS = "--disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reconnotes__run_on_computer'"
 
 /** The claude command for a prompt and what it may do without asking (headless: anything not allowed is refused). */
-export function claudeCommand(prompt: string, permission: Permission, engine: Engine | null = null, model: ClaudeModel = ''): string {
+export function claudeCommand(prompt: string, permission: Permission, engine: Engine | null = null, model: ClaudeModel = '', more: { effort?: Effort; fallback?: ClaudeModel } = {}): string {
   const flags =
     permission === 'all'
       ? '--dangerously-skip-permissions'
@@ -344,7 +358,8 @@ export function claudeCommand(prompt: string, permission: Permission, engine: En
         ? `--permission-mode acceptEdits --allowedTools 'mcp__nodaro' 'mcp__reconnotes' ${NO_COMMANDS}`
         : `--allowedTools 'mcp__nodaro' 'mcp__reconnotes' ${NO_COMMANDS}`
   if (engine) return `${engineEnv(engine)}claude --model ${sh(engine.model)} -p ${sh(prompt)} ${flags}`
-  return `claude ${model ? `--model ${sh(model)} ` : ''}-p ${sh(prompt)} ${flags}`
+  const fallback = more.fallback && more.fallback !== model ? `--fallback-model ${sh(more.fallback)} ` : ''
+  return `claude ${model ? `--model ${sh(model)} ` : ''}${more.effort ? `--effort ${sh(more.effort)} ` : ''}${fallback}-p ${sh(prompt)} ${flags}`
 }
 
 /** The terminal tab an automation runs in (its tmux session's label in the project). */
@@ -597,6 +612,8 @@ export class Automations {
   private timer: NodeJS.Timeout | null = null
   /** runs whose computer can't be reached now, by automation: call it to look again at once */
   private rejoining = new Map<string, () => void>()
+  /** when Claude's limits may be asked for again for low-priority to-dos, by computer (lookForSpare) */
+  private nextLook = new Map<string, number>()
   /** Nodaro is closing: runs cut off by that aren't over (the next start picks them up) */
   private stopped = false
 
@@ -704,9 +721,15 @@ export class Automations {
     if (o.engine !== undefined && engine !== 'claude' && !this.ctx.engines?.().some((e) => e.id === engine)) throw new AutomationError(400, 'That AI agent isn’t one of yours that Claude Code can run on (an Ollama agent).')
     const pull = o.pull ?? base?.pull ?? true
     const model = (o.model ?? base?.model ?? '') as ClaudeModel
-    if (!CLAUDE_MODELS.includes(model)) throw new AutomationError(400, 'Choose Opus, Sonnet or Haiku (or Claude Code’s default).')
+    if (!CLAUDE_MODELS.includes(model)) throw new AutomationError(400, 'Choose Fable, Opus, Sonnet or Haiku (or Claude Code’s default).')
+    const fallback = (o.fallback ?? base?.fallback ?? '') as ClaudeModel
+    if (!CLAUDE_MODELS.includes(fallback)) throw new AutomationError(400, 'Choose Fable, Opus, Sonnet or Haiku as the backup model (or none).')
+    const effort = (o.effort ?? base?.effort ?? '') as Effort
+    if (!EFFORTS.includes(effort)) throw new AutomationError(400, 'Choose low, medium, high, xhigh or max effort (or Claude Code’s default).')
+    const review = (o.review ?? base?.review ?? false) === true
+    const lowOnSpare = (o.lowOnSpare ?? base?.lowOnSpare ?? false) === true
     const planFirst = (o.planFirst ?? base?.planFirst ?? false) === true
-    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, planFirst, enabled: o.enabled ?? base?.enabled ?? true }
+    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, enabled: o.enabled ?? base?.enabled ?? true }
   }
 
   create(o: Partial<Automation>): Automation {
@@ -769,7 +792,46 @@ export class Automations {
       for (const t of findAiTasks(doc)) if ((t.status === 'ready' || t.stale) && !t.for && !graph.blocked(`${n.id}:${t.id}`)) out.push({ ref: `${n.id}:${t.id}`, text: t.text, priority: t.priority, order: t.order, at: t.at, pause: t.pause })
     }
     // the run is told to do them in this order
-    return byPriority(out).map(({ priority, order: _o, ...t }) => ({ ...t, force: priority === 'force' }))
+    return byPriority(out).map(({ priority, order: _o, ...t }) => ({ ...t, force: priority === 'force', low: priority === 'low' }))
+  }
+
+  /** Of these to-dos, the ones it may start now: low-priority ones wait for spare limit when it's set to (your own model has none). */
+  private startable<T extends QueuedTask>(a: Automation, tasks: T[], now = Date.now()): T[] {
+    if (!tasks.some((t) => t.low) || this.spare(a, now)?.state === 'now') return tasks
+    return a.lowOnSpare && this.onClaude(a) ? tasks.filter((t) => !t.low) : tasks
+  }
+
+  private onClaude(a: Pick<Automation, 'engine'>): boolean {
+    return !a.engine || a.engine === 'claude'
+  }
+
+  /** Is there spare limit for its low-priority to-dos? Null: it doesn't wait for that. */
+  private spare(a: Automation, now: number): ReturnType<typeof spareLimit> | null {
+    if (!a.lowOnSpare || !this.onClaude(a)) return null
+    return spareLimit(this.limits(this.ctx.projects.get(a.projectId).machineId ?? null), a.model ?? '', now)
+  }
+
+  /**
+   * Low-priority to-dos wait, and what's known of the limits is too old to say if there's room: ask Claude Code (one
+   * word, see checkLimits), in the background; a later look starts them. Not more than every 10 minutes, or 30 after it failed.
+   */
+  private lookForSpare(projectId: string, now: number) {
+    const where = this.ctx.projects.get(projectId).machineId ?? 'server'
+    if (now < (this.nextLook.get(where) ?? 0)) return
+    this.nextLook.set(where, now + 10 * 60_000)
+    void this.checkLimits(projectId).catch((e: Error) => {
+      this.nextLook.set(where, now + 30 * 60_000)
+      log.warn(`automations: couldn’t look at Claude’s limits for low-priority to-dos: ${e.message}`)
+    })
+  }
+
+  /** The project's low-priority to-dos waiting for spare limit, and from when they may start (null: not known yet). */
+  private spareWait(projectId: string, now = Date.now()): { count: number; from: number | null } | null {
+    const a = this.list(projectId).find((x) => this.takesTodos(x) && !x.todosGoTo)
+    if (!a) return null
+    const ready = this.readyItems(projectId)
+    const count = ready.length - this.startable(a, ready, now).length
+    return count ? { count, from: this.spare(a, now)?.from ?? null } : null
   }
 
   private workCache: { at: number; v: ProjectWork[] } | null = null
@@ -818,10 +880,10 @@ export class Automations {
   }
 
   /** A timed run about the to-dos with none Ready for AI: it isn't started (no tokens spent on "nothing is ready"). */
-  private nothingToDo(a: Automation): boolean {
+  private nothingToDo(a: Automation, now: number): boolean {
     if (!aboutTodos(a.prompt)) return false
     try {
-      return this.readyItems(a.projectId).length === 0
+      return this.startable(a, this.readyItems(a.projectId), now).length === 0
     } catch {
       return true
     }
@@ -862,6 +924,12 @@ export class Automations {
           this.seen.set(a.projectId, new Set(ready.filter((t) => seen.has(t.ref)).map((t) => t.ref)))
           // one of the project's to-do automations is at work: it may take these too, else they start a run once it ends
           if (all.some((x) => x.projectId === a.projectId && x.onReady && x.running)) fresh = []
+          // low priority: only on spare limit (Start now starts them anyway)
+          if (!again) {
+            const may = this.startable(a, fresh, now)
+            if (may.length < fresh.length && this.spare(a, now)?.state === 'look') this.lookForSpare(a.projectId, now)
+            fresh = may
+          }
           // plan first: the new ones wait a few minutes for more, then are planned together before the first of them starts
           // (they aren't marked seen, so they start after). Those a plan covers already go on meanwhile
           const step = a.planFirst && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
@@ -878,7 +946,7 @@ export class Automations {
         }
       }
       if (this.running.has(a.id)) continue
-      if (!why && a.everyMinutes && (!a.lastRun || now - a.lastRun >= a.everyMinutes * 60_000) && !this.nothingToDo(a)) {
+      if (!why && a.everyMinutes && (!a.lastRun || now - a.lastRun >= a.everyMinutes * 60_000) && !this.nothingToDo(a, now)) {
         why = `every ${a.everyMinutes} minutes`
         fresh = []
       }
@@ -1016,7 +1084,7 @@ export class Automations {
    * A project's AI work, for the Workspace's Jobs tab: the notes its to-dos come from (its key's view), how it commits,
    * and its automations' runs, newest first (the running ones too), each with its to-dos and what it said at the end.
    */
-  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; limitUntil: number | null; commitMode: string | null; runs: JobRun[] } {
+  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; limitUntil: number | null; spareWait: { count: number; from: number | null } | null; commitMode: string | null; runs: JobRun[] } {
     const p = this.ctx.projects.get(projectId)
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     const notes: string[] = []
@@ -1058,7 +1126,13 @@ export class Automations {
     }
     // the automation that takes its to-dos waits for Claude's limit to reset
     const limitUntil = this.list(projectId).find((a) => this.takesTodos(a) && !a.todosGoTo)?.limitUntil ?? null
-    return { notes, next, pausedAt, limitUntil, commitMode: p.commitMode ?? null, runs }
+    let spareWait: { count: number; from: number | null } | null = null
+    try {
+      spareWait = this.spareWait(projectId)
+    } catch {
+      // its folder is gone: nothing waits
+    }
+    return { notes, next, pausedAt, limitUntil, spareWait, commitMode: p.commitMode ?? null, runs }
   }
 
   /** What became of a to-do: its status and who has it (null: it's gone). */
@@ -1350,6 +1424,8 @@ export class Automations {
     let prompt = a.prompt
     const covering = a.planFirst && run.tasks?.length ? planFor(run.tasks[0].ref, this.plans(id)) : null
     const planNote = covering?.noteId ? planLine(covering) : ''
+    // (your own model: small ones lose track of a review by a subagent)
+    const reviewNote = a.review && !chosen && a.permission !== 'notes' && run.tasks?.length ? REVIEW_NOTE : ''
     let planning: PlanRecord | null = (opts.adoptOnly && earlier?.plan) || null
     try {
       if (opts.plan?.length && !opts.adoptOnly) {
@@ -1366,7 +1442,7 @@ export class Automations {
       const script = (adoptOnly: boolean, wanted: string[]) =>
         runScript({
           dir: p.dir,
-          command: claudeCommand(opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote, a.permission, engine, a.model ?? ''),
+          command: claudeCommand(opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + reviewNote, a.permission, engine, a.model ?? '', { effort: a.effort, fallback: a.fallback }),
           session,
           pull: a.pull,
           title: `${a.name} – ${why}${engine ? ` · on ${engine.model}` : ''}`,
@@ -1507,7 +1583,7 @@ export class Automations {
     let more = 0
     if (a.onReady) {
       try {
-        const ready = this.readyItems(a.projectId)
+        const ready = this.startable(a, this.readyItems(a.projectId))
         const seen = this.seen.get(a.projectId) ?? new Set<string>()
         if (limited) for (const t of run.tasks ?? []) seen.delete(t.ref)
         else if (!run.ok) for (const t of ready) seen.add(t.ref)

@@ -37,16 +37,34 @@ export interface Automation {
   model?: ClaudeModel
   /** with two or more to-dos queued, one session plans them all together (a "Plan" note in AI Plans) before any is done */
   planFirst?: boolean
+  /** how hard Claude thinks ('' = Claude Code's default) */
+  effort?: Effort
+  /** steps in when the chosen model is overloaded or unavailable ('' = none) */
+  fallback?: ClaudeModel
+  /** a fresh subagent reviews its changes before the to-do is completed and committed */
+  review?: boolean
+  /** low-priority to-dos wait for the last hour before the 5-hour limit resets */
+  lowOnSpare?: boolean
   /** it starts on Ready for AI, but another of the project's automations takes the to-dos (its name): this one stands in while that one is off */
   todosGoTo?: string | null
   /** the Claude plan's limit holds it back until then (ms) */
   limitUntil?: number | null
 }
-export type ClaudeModel = '' | 'opus' | 'sonnet' | 'haiku'
+export type Effort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+const EFFORTS: Record<Effort, string> = {
+  '': 'Claude Code’s default',
+  low: 'Low – quick, uses least',
+  medium: 'Medium',
+  high: 'High – thinks longer',
+  xhigh: 'Extra high – for hard work',
+  max: 'Max – the most thorough, uses your limits fastest',
+}
+export type ClaudeModel = '' | 'fable' | 'opus' | 'sonnet' | 'haiku'
 export const MODELS: Record<ClaudeModel, string> = {
   '': 'Claude Code’s default',
-  opus: 'Opus – the strongest, uses your limits fastest',
-  sonnet: 'Sonnet – strong, uses much less',
+  fable: 'Fable – for the hardest work, uses your limits fastest',
+  opus: 'Opus – strong, for most work',
+  sonnet: 'Sonnet – for smaller, clear jobs, uses less',
   haiku: 'Haiku – quick small jobs, uses least',
 }
 export interface RunUsage {
@@ -111,8 +129,30 @@ export const PERMISSIONS: Record<Permission, { label: string; hint: string }> = 
   all: { label: 'Anything (commands too)', hint: 'Runs commands without asking – tests, git, installs. Also on the other computers you let it use (Edit project › Claude can also use). Only for a project you trust it with.' },
 }
 
+/**
+ * A standing check of the whole project: it changes nothing, and what it finds becomes to-dos you hand over yourself.
+ * (Its prompt doesn't name the queue's tools or its status: a timed run about those starts only when some are waiting.)
+ */
+const AUDIT: Partial<Automation> = {
+  name: 'Audit the project',
+  onReady: false,
+  everyMinutes: 10080,
+  permission: 'notes',
+  effort: 'high',
+  pull: true,
+  enabled: true,
+  prompt: [
+    'Audit this project. Only read: change no files and commit nothing.',
+    '1. Find the last audit with search_notes (“Audit ·”) and read it, so you don’t report the same thing twice. Look hardest at what changed since then (git log), then at the rest.',
+    '2. Look for bugs, security problems, ways to lose data, slow spots, missing tests for risky code, and docs that no longer match the code. Check each finding in the code before you report it. A few real problems are worth more than a long list.',
+    '3. Write one note with create_note, titled “Audit · ” and today’s date, in the project’s folder: a short overall verdict, then the findings with the most serious first (what goes wrong, when, and where in the code).',
+    '4. For each finding worth fixing, at most 8, add a to-do to that note with create_task (note: that note, ready: false), so I can decide which ones to hand over. Use high priority only for security problems and lost data.',
+    'If nothing is worth reporting, say so in the note in one line.',
+  ].join('\n'),
+}
+
 export const when = (a: Pick<Automation, 'onReady' | 'everyMinutes'>) =>
-  [a.onReady && 'when a to-do is marked Ready for AI', a.everyMinutes && `every ${a.everyMinutes >= 60 && a.everyMinutes % 60 === 0 ? `${a.everyMinutes / 60} h` : `${a.everyMinutes} min`}`].filter(Boolean).join(', and ')
+  [a.onReady && 'when a to-do is marked Ready for AI', a.everyMinutes && `every ${a.everyMinutes === 10080 ? 'week' : a.everyMinutes === 1440 ? 'day' : a.everyMinutes >= 60 && a.everyMinutes % 60 === 0 ? `${a.everyMinutes / 60} h` : `${a.everyMinutes} min`}`].filter(Boolean).join(', and ')
 
 export const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60_000)
@@ -123,7 +163,7 @@ const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M`
 /** a run's size, short: fresh tokens in (what counts most), out, and turns */
 export const usageLine = (u: RunUsage) => `${tokens(u.input + u.cacheWrite)} in · ${tokens(u.output)} out${u.cacheRead ? ` · ${tokens(u.cacheRead)} cached` : ''}${u.turns ? ` · ${u.turns} turns` : ''}${u.model ? ` · ${u.model.replace(/^claude-/, '')}` : ''}`
 
-const WINDOW_NAMES: Record<string, string> = { five_hour: '5 hours', seven_day: 'Week', seven_day_opus: 'Week (Opus)', seven_day_sonnet: 'Week (Sonnet)' }
+const WINDOW_NAMES: Record<string, string> = { five_hour: '5 hours', seven_day: 'Week', seven_day_fable: 'Week (Fable)', seven_day_opus: 'Week (Opus)', seven_day_sonnet: 'Week (Sonnet)' }
 const resets = (t: number) => {
   const d = new Date(t * 1000)
   const soon = d.getTime() - Date.now() < 86_400_000
@@ -271,7 +311,9 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
               {open && (
               <p>
                 {whenText} · {PERMISSIONS[a.permission].label}
-                {a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}` : a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}
+                {a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
+                {a.review && a.permission !== 'notes' ? ' · reviews before it commits' : ''}
+                {a.lowOnSpare && a.onReady ? ' · low priority on spare limit' : ''}
                 {a.running ? '' : a.lastRun ? ` · last ran ${ago(a.lastRun)}` : ''}
               </p>
               )}
@@ -345,6 +387,11 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
           <button onClick={() => setEditing({ projectId: project, onReady: true, everyMinutes: null, permission: 'edit', pull: true, enabled: true })}>
             <Plus size={14} /> {mine.length ? 'Another automation' : 'Work on Ready for AI to-dos by itself'}
           </button>
+          {data && !mine.some((a) => a.name === AUDIT.name) && (
+            <button onClick={() => setEditing({ ...AUDIT, projectId: project })} title="Claude reads through the project once a week and files what it finds as to-dos. It changes nothing itself">
+              <Plus size={14} /> Audit the project every week
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -368,6 +415,7 @@ function Editor({
   const [timer, setTimer] = useState(Boolean(value.everyMinutes))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const onClaude = (a.engine ?? 'claude') === 'claude'
   const set = (p: Partial<Automation>) => setA((x) => ({ ...x, ...p }))
   return (
     <form
@@ -408,12 +456,24 @@ function Editor({
             </span>
           </label>
         )}
+        {(a.onReady ?? true) && onClaude && (
+          <label className="ws-check">
+            <input type="checkbox" checked={a.lowOnSpare ?? false} onChange={(e) => set({ lowOnSpare: e.target.checked })} />
+            <span>
+              Low priority on spare limit
+              <small>
+                {' '}
+                – to-dos marked low priority wait for the last hour before your 5-hour limit resets, and start only if less than 75% of it is used and enough of the week is left. To know that, Nodaro sometimes asks Claude for one word, which uses a sliver of your limit. Start now starts them anyway.
+              </small>
+            </span>
+          </label>
+        )}
         <label className="ws-check">
           <input type="checkbox" checked={timer} onChange={(e) => setTimer(e.target.checked)} /> Every
           <select value={a.everyMinutes ?? 60} onChange={(e) => set({ everyMinutes: Number(e.target.value) })} disabled={!timer}>
-            {[15, 30, 60, 120, 240, 720, 1440].map((m) => (
+            {[15, 30, 60, 120, 240, 720, 1440, 10080].map((m) => (
               <option key={m} value={m}>
-                {m < 60 ? `${m} minutes` : m === 60 ? 'hour' : m === 1440 ? 'day' : `${m / 60} hours`}
+                {m < 60 ? `${m} minutes` : m === 60 ? 'hour' : m === 1440 ? 'day' : m === 10080 ? 'week' : `${m / 60} hours`}
               </option>
             ))}
           </select>
@@ -444,6 +504,43 @@ function Editor({
         )}
         {!engines.length && <small>Your own AI can run Claude Code too: add an Ollama agent (Ollama 0.14 or newer) in Settings › AI agents.</small>}
       </label>
+      {onClaude && (
+        <>
+          <label>
+            Effort
+            <select value={a.effort ?? ''} onChange={(e) => set({ effort: e.target.value as Effort })}>
+              {(Object.keys(EFFORTS) as Effort[]).map((x) => (
+                <option key={x} value={x}>
+                  {EFFORTS[x]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Backup model
+            <select value={a.fallback ?? ''} onChange={(e) => set({ fallback: e.target.value as ClaudeModel })}>
+              <option value="">None</option>
+              {(Object.keys(MODELS) as ClaudeModel[])
+                .filter((m) => m && (m !== a.model || m === a.fallback))
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {m[0].toUpperCase() + m.slice(1)}
+                  </option>
+                ))}
+            </select>
+            <small>Steps in while the model above is overloaded or unavailable. It doesn’t help when your limit is reached.</small>
+          </label>
+          {(a.permission ?? 'edit') !== 'notes' && (
+            <label className="ws-check">
+              <input type="checkbox" checked={a.review ?? false} onChange={(e) => set({ review: e.target.checked })} />
+              <span>
+                Review before it commits
+                <small> – a second Claude with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. Uses more of your limit.</small>
+              </span>
+            </label>
+          )}
+        </>
+      )}
       <label className="ws-check">
         <input type="checkbox" checked={a.pull ?? true} onChange={(e) => set({ pull: e.target.checked })} />
         <span>

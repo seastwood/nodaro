@@ -12,7 +12,7 @@ function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ADOPTED, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { ADOPTED, REVIEW_NOTE, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import { limitsFrom } from '../src/claudeLimits'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { attachRun, recentMemory } from '../src/projects'
@@ -120,6 +120,30 @@ describe('automations', () => {
     // on your own model: Claude Code sent to Ollama's Anthropic-compatible API
     const local = claudeCommand('x', 'notes', { id: 'a', name: 'Ollama', model: 'qwen3-coder', baseUrl: 'http://127.0.0.1:11434' })
     expect(local).toBe(`ANTHROPIC_BASE_URL='http://127.0.0.1:11434' ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= ANTHROPIC_DEFAULT_HAIKU_MODEL='qwen3-coder' ENABLE_TOOL_SEARCH=false claude --model 'qwen3-coder' -p 'x' --allowedTools 'mcp__nodaro' 'mcp__reconnotes' --disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reconnotes__run_on_computer'`)
+  })
+
+  it('passes on effort and a backup model, and refuses ones there aren’t', () => {
+    expect(claudeCommand('x', 'all', null, 'opus', { effort: 'high', fallback: 'sonnet' })).toBe(`claude --model 'opus' --effort 'high' --fallback-model 'sonnet' -p 'x' --dangerously-skip-permissions`)
+    // the same model as its own backup is none
+    expect(claudeCommand('x', 'all', null, 'opus', { fallback: 'opus' })).not.toContain('--fallback-model')
+    expect(claudeCommand('x', 'all', { id: 'a', name: 'O', model: 'qwen3', baseUrl: 'http://x' }, '', { effort: 'high', fallback: 'sonnet' })).not.toMatch(/--effort|--fallback/)
+    const { a } = make()
+    const auto = a.create({ projectId: 'p1', effort: 'max', fallback: 'haiku' })
+    expect(a.update(auto.id, { name: 'Renamed' })).toMatchObject({ effort: 'max', fallback: 'haiku', review: false, lowOnSpare: false })
+    expect(() => a.update(auto.id, { effort: 'huge' as never })).toThrow(/effort/)
+    expect(() => a.update(auto.id, { fallback: 'gpt; rm' as never })).toThrow(/backup/)
+  })
+
+  it('has its changes reviewed before the to-do is completed, when asked to and when it can change files', async () => {
+    const start = REVIEW_NOTE.trim().slice(0, 60)
+    for (const [o, says] of [[{ review: true }, true], [{}, false], [{ review: true, permission: 'notes' }, false]] as const) {
+      const { a, commands, setReady } = make()
+      a.create({ projectId: 'p1', onReady: true, ...o })
+      setReady(['n1:t1'])
+      await a.tick()
+      await settle()
+      expect(commands.some((c) => c.includes(start))).toBe(says)
+    }
   })
 
   it('won’t take an AI agent Claude Code can’t run on', () => {

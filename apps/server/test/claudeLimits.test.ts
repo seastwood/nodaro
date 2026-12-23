@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Automations } from '../src/automations'
-import { blockedUntil, limitLine, limitsFrom, waitText, windowFromLine } from '../src/claudeLimits'
+import { blockedUntil, limitLine, limitsFrom, spareLimit, waitText, windowFromLine } from '../src/claudeLimits'
 
 const NOW = Date.UTC(2026, 11, 23, 6, 0)
 const sec = (ms: number) => ms / 1000
@@ -46,6 +46,40 @@ describe('the Claude plan’s limits', () => {
     // no time to read: an hour
     expect(at('You\'ve hit your limit')).toBe(NOW + HOUR)
     expect(waitText(130 * 60_000)).toBe('2 h 10 min')
+  })
+})
+
+describe('spare limit for low-priority work', () => {
+  const MIN = 60_000
+  const seen = (used: number, reset: number, week?: [number, number], at = NOW) =>
+    limitsFrom({ status: 'allowed', unifiedWindows: { five_hour: { utilization: used, resetsAt: sec(reset) }, ...(week ? { seven_day: { utilization: week[0], resetsAt: sec(week[1]) } } : {}) } }, at)
+  const state = (...a: Parameters<typeof seen>) => spareLimit(seen(...a), '', NOW)
+
+  it('is the last hour before the reset, with room left in it', () => {
+    expect(state(0.3, NOW + 30 * MIN)).toEqual({ state: 'now', from: null })
+    expect(state(0.3, NOW + 3 * HOUR)).toEqual({ state: 'wait', from: NOW + 2 * HOUR })
+    expect(state(0.8, NOW + 30 * MIN)).toEqual({ state: 'wait', from: NOW + 30 * MIN + 30_000 })
+  })
+
+  it('asks when what was seen is too old to say', () => {
+    expect(spareLimit(null, '', NOW).state).toBe('look')
+    expect(state(0.3, NOW - MIN).state).toBe('look')
+    expect(state(0.3, NOW + 30 * MIN, undefined, NOW - 20 * MIN).state).toBe('look')
+    // not before that matters
+    expect(state(0.3, NOW + 3 * HOUR, undefined, NOW - 60 * MIN).state).toBe('wait')
+    expect(state(0.8, NOW + 30 * MIN, undefined, NOW - 20 * MIN).state).toBe('wait')
+  })
+
+  it('keeps the end of the week for you, until its last day', () => {
+    const week = NOW + 72 * HOUR
+    expect(state(0.3, NOW + 30 * MIN, [0.85, week])).toEqual({ state: 'wait', from: week - 24 * HOUR })
+    expect(state(0.3, NOW + 30 * MIN, [0.97, week])).toEqual({ state: 'wait', from: week + 30_000 })
+    expect(state(0.3, NOW + 30 * MIN, [0.85, NOW + 10 * HOUR]).state).toBe('now')
+    expect(state(0.3, NOW + 30 * MIN, [0.5, week]).state).toBe('now')
+    // another model's week says nothing about this one
+    const l = limitsFrom({ unifiedWindows: { five_hour: { utilization: 0.1, resetsAt: sec(NOW + 30 * MIN) }, seven_day_opus: { utilization: 0.9, resetsAt: sec(week) } } }, NOW)
+    expect(spareLimit(l, 'sonnet', NOW).state).toBe('now')
+    expect(spareLimit(l, 'opus', NOW).state).toBe('wait')
   })
 })
 
@@ -111,5 +145,44 @@ describe('automations at the limit', () => {
     settings.set('claudeLimits', limitsFrom({ unifiedWindows: { seven_day: { utilization: 1, resetsAt: sec(reset) } } }, Date.now()))
     expect(await a.tick()).toEqual([])
     expect(await a.tick(reset + 31_000)).toHaveLength(1)
+  })
+
+  it('low priority waits for spare limit when it’s set to; the others, Start now and your own model don’t', async () => {
+    const { a, commands, settings } = make()
+    a.readyItems = () => [{ ref: 'n1:lo', text: 'lo', low: true }]
+    const auto = a.create({ projectId: 'p1', onReady: true, lowOnSpare: true })
+    const reset = Date.now() + 3 * HOUR
+    const see = (used: number, at = Date.now()) => settings.set('claudeLimits', limitsFrom({ unifiedWindows: { five_hour: { utilization: used, resetsAt: sec(reset) } } }, at))
+    see(0.2)
+    expect(await a.tick()).toEqual([])
+    expect(commands).toHaveLength(0)
+    expect(a.jobsOf('p1').spareWait).toEqual({ count: 1, from: reset - HOUR })
+    // the last hour, but seen long ago: one small question first, not one a minute
+    const late = reset - 30 * 60_000
+    expect(await a.tick(late)).toEqual([])
+    expect(await a.tick(late + 60_000)).toEqual([])
+    await settle()
+    expect(commands).toHaveLength(1)
+    expect(commands[0]).toContain('Reply with just: ok')
+    see(0.2, late)
+    expect(await a.tick(late + 120_000)).toHaveLength(1)
+    await settle()
+    expect(commands[1]).toContain('This run is for to-do "n1:lo"')
+    // a normal one goes first, and doesn't wait
+    see(0.2)
+    a.readyItems = () => [{ ref: 'n1:t1', text: 't1' }, { ref: 'n1:lo2', text: 'lo2', low: true }]
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[2]).toContain('This run is for to-do "n1:t1"')
+    // the one left waits: no new run is promised
+    expect(a.runs()[0].output).not.toContain('a new run starts')
+    a.readyItems = () => [{ ref: 'n1:lo2', text: 'lo2', low: true }]
+    expect(await a.tick()).toEqual([])
+    expect(await a.tick(Date.now(), true)).toHaveLength(1)
+    await settle()
+    a.update(auto.id, { engine: 'ol' })
+    a.readyItems = () => [{ ref: 'n1:lo3', text: 'lo3', low: true }]
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
   })
 })

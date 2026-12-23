@@ -178,6 +178,8 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   })()
   // Claude's limit is reached: the next run starts by itself then
   const limited = here.limitUntil && here.limitUntil > Date.now() ? here.limitUntil : null
+  // low-priority ones wait for spare limit (the automation's “Low priority on spare limit”)
+  const spare = here.spareWait
   // the first pause point (where runs stop)
   const held = view.upNext.findIndex((t) => t.pause)
   return (
@@ -191,7 +193,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
               : limited
                 ? `Limit reached, continues ${time(limited)}`
               : view.upNext.length
-                ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}`
+                ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}${spare ? `, ${spare.count} low priority waiting for spare limit${spare.from && spare.from > Date.now() ? ` (from ${time(spare.from)})` : ''}` : ''}`
                 : 'Nothing waiting for AI here'}
         </span>
         <button className="text" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title="Start the automation that takes these now, instead of at its next look (once a minute)">
