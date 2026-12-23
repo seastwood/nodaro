@@ -37,21 +37,44 @@ export interface ExtractedNote {
 }
 
 /**
- * #tags: a # followed by letters/digits/-/_ (at least one letter), at the
- * start or after a space or bracket – so "C#", "#1" and URLs with #anchors
- * don't count.
+ * #tags: a # followed by a letter, then letters/digits/-/_, at the start or
+ * after a space or bracket – so "C#", "#1", "#1a" and URLs with #anchors don't
+ * count. Colour codes don't either (isColorCode). The one rule for what a tag
+ * is: use findTags / extractTags / isTag rather than a pattern of your own.
  */
-const TAG = /(^|[\s(\[{,;:])#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu
+const TAG = /(^|[\s(\[{,;:])#(\p{L}[\p{L}\p{N}_-]*)/gu
+
+/**
+ * A CSS colour (#fff, #c0ffee, #aabbcc): 3, 4, 6 or 8 hex digits. Words that
+ * happen to be all hex letters (#cafe, #decade) stay tags, unless they're a
+ * repeating pattern no word has.
+ */
+function isColorCode(tag: string): boolean {
+  if (!/^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(tag)) return false
+  return /\d/.test(tag) || /^(.)\1+$|^(..)\2\2+$|^(?:(.)\3){3,4}$/i.test(tag)
+}
+
+/** Every #tag in the text, in order: where its # is, and the tag as written (without #). */
+export function findTags(text: string): { index: number; tag: string }[] {
+  const out: { index: number; tag: string }[] = []
+  for (const m of text.matchAll(TAG)) {
+    const tag = m[2].replace(/[-_]+$/, '')
+    if (tag.length <= 40 && !isColorCode(tag)) out.push({ index: m.index + m[1].length, tag })
+  }
+  return out
+}
+
+/** Can this word (without #) be a tag? */
+export function isTag(word: string): boolean {
+  return findTags(`#${word}`)[0]?.tag === word
+}
 
 /** #tags in the text, but not those only ever written as links (to a site's tag page). */
 function tagsOutsideLinks(text: string, linked: string[]): string[] {
   if (!linked.length) return extractTags(text)
   const count = (t: string) => {
     const n = new Map<string, number>()
-    for (const m of t.matchAll(TAG)) {
-      const tag = m[2].replace(/[-_]+$/, '').toLocaleLowerCase()
-      n.set(tag, (n.get(tag) ?? 0) + 1)
-    }
+    for (const { tag } of findTags(t)) n.set(tag.toLocaleLowerCase(), (n.get(tag.toLocaleLowerCase()) ?? 0) + 1)
     return n
   }
   const inLinks = count(linked.join(' \n '))
@@ -60,13 +83,16 @@ function tagsOutsideLinks(text: string, linked: string[]): string[] {
 }
 
 export function extractTags(text: string): string[] {
-  const out = new Set<string>()
-  for (const m of text.matchAll(TAG)) {
-    const tag = m[2].replace(/[-_]+$/, '').toLocaleLowerCase()
-    if (tag && tag.length <= 40) out.add(tag)
-  }
-  return [...out].sort()
+  return [...new Set(findTags(text).map((t) => t.tag.toLocaleLowerCase()))].sort()
 }
+
+/** #tags in Markdown: not those in code blocks or inline code. */
+export function extractMarkdownTags(md: string): string[] {
+  return extractTags(md.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))/gm, '``').replace(/(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g, '``'))
+}
+
+/** Stands in for a # inside code while a note's text is gathered, so it isn't read as a tag (a character text never has). */
+const CODE_HASH = '\uFDD0'
 
 /**
  * Pull plain text out of a note document. Works on the server (no DOM) and in
@@ -88,12 +114,13 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
     cur = ''
   }
 
-  const walk = (node: Y.XmlElement | Y.XmlText | Y.XmlFragment) => {
+  const walk = (node: Y.XmlElement | Y.XmlText | Y.XmlFragment, inCode = false) => {
     if (node instanceof Y.XmlText) {
       for (const op of node.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]) {
         if (typeof op.insert !== 'string') continue
-        cur += op.insert
-        if (op.attributes?.link) linked.push(op.insert)
+        const code = inCode || Boolean(op.attributes?.code)
+        cur += code ? op.insert.replaceAll('#', CODE_HASH) : op.insert
+        if (op.attributes?.link && !code) linked.push(op.insert)
       }
       return
     }
@@ -170,14 +197,15 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
         }
       }
     }
-    node.toArray().forEach((child) => walk(child as Y.XmlElement | Y.XmlText))
+    node.toArray().forEach((child) => walk(child as Y.XmlElement | Y.XmlText, inCode || (node instanceof Y.XmlElement && node.nodeName === 'codeBlock')))
     if (node instanceof Y.XmlElement && BLOCKS.has(node.nodeName)) flush()
   }
 
   walk(getContent(doc))
   if (cur) flush()
 
-  const nonEmpty = lines.map((l) => l.trim()).filter(Boolean)
+  const tags = tagsOutsideLinks(lines.map((l) => l.trim()).join('\n'), linked)
+  const nonEmpty = lines.map((l) => l.replaceAll(CODE_HASH, '#').trim()).filter(Boolean)
   const title = (nonEmpty[0] ?? '').replace(/^\[[ x]\] /, '').slice(0, 200)
   const snippet = nonEmpty
     .slice(1)
@@ -185,7 +213,7 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
     .join(' ')
     .slice(0, 200)
   const text = nonEmpty.join('\n')
-  return { title, snippet, text, attachments, drawings, tags: tagsOutsideLinks(text, linked), links: [...links] }
+  return { title, snippet, text, attachments, drawings, tags, links: [...links] }
 }
 
 /** Spoken text (one long run) → paragraphs of a few sentences each. */

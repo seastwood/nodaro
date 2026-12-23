@@ -2,13 +2,13 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { findTags } from '@nodaro/core'
 
 /**
  * #tags in the text are shown as tag chips. Tapping one reports it (with
  * where it is on screen) so the editor can offer "show notes tagged #…".
- * Matches the rule in @nodaro/core's extractTags.
+ * What counts as a tag is @nodaro/core's findTags; code never has any.
  */
-const TAG = /(^|[\s(\[{,;:])#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu
 
 export interface HashtagOptions {
   onTagClick: (tag: string, rect: DOMRect) => void
@@ -17,11 +17,11 @@ export interface HashtagOptions {
 function decorate(doc: PMNode): DecorationSet {
   const decos: Decoration[] = []
   doc.descendants((node, pos) => {
+    if (node.type.spec.code) return false
     if (!node.isText || !node.text) return
     if (node.marks.some((m) => m.type.name === 'code')) return
-    for (const m of node.text.matchAll(TAG)) {
-      const start = pos + (m.index ?? 0) + m[1].length
-      const tag = m[2].replace(/[-_]+$/, '')
+    for (const { index, tag } of findTags(node.text)) {
+      const start = pos + index
       decos.push(Decoration.inline(start, start + 1 + tag.length, { class: 'hashtag', 'data-tag': tag.toLocaleLowerCase() }))
     }
   })

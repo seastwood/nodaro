@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { emptyTrash, getContent, getFolders, getNotes, listFolders, noteDocName, readNote, moveNote, restoreFolder, trashFolder, updateNote } from '@nodaro/core'
+import { emptyTrash, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, readNote, moveNote, restoreFolder, trashFolder, updateNote } from '@nodaro/core'
 import { workspaceDoc } from './workspace'
 import { sync } from './sync'
 import { showToast } from './toast'
@@ -108,6 +108,7 @@ export function pinNotes(ids: string[], pinned: boolean) {
 export async function tagNotes(ids: string[], tag: string) {
   const clean = tag.trim().replace(/^#+/, '').replace(/\s+/g, '-')
   if (!clean) return
+  if (!isTag(clean)) return void showToast(`#${clean} can’t be a tag: use a word that starts with a letter and isn’t a colour code`)
   for (const id of ids) {
     const meta = getNotes(workspaceDoc).get(id)
     if (meta && readNote(meta).tags.includes(clean.toLowerCase())) continue

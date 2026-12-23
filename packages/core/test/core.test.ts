@@ -225,6 +225,32 @@ describe('#tags', () => {
     expect(extractTags('Plan #Robotics and #build-log, see https://x.com/a#top. C# rocks. Issue #1 (#FRC_2026)')).toEqual(['build-log', 'frc_2026', 'robotics'])
     expect(extractTags('#start of line\n#Second line #second')).toEqual(['second', 'start'])
   })
+
+  it('leaves out colour codes and tags starting with a digit, but not words of hex letters', async () => {
+    const { extractTags, isTag } = await import('../src')
+    expect(extractTags('#0d1524 #1a #7c #2026-goals #fff #FFFFFF #c0ffee #aabbcc #fafafa #a1b2c3d4')).toEqual([])
+    expect(extractTags('#cafe #decade #bed #ai-context #v2 #team6328')).toEqual(['ai-context', 'bed', 'cafe', 'decade', 'team6328', 'v2'])
+    expect([isTag('robot'), isTag('1a'), isTag('two words'), isTag('')]).toEqual([true, false, false, false])
+  })
+
+  it('leaves out tags in code, and keeps the code’s text as written', async () => {
+    const Y = await import('yjs')
+    const { extractNote, extractMarkdownTags, getContent } = await import('../src')
+    const doc = new Y.Doc()
+    const p = new Y.XmlElement('paragraph')
+    const t = new Y.XmlText()
+    p.insert(0, [t])
+    const pre = new Y.XmlElement('codeBlock')
+    pre.insert(0, [new Y.XmlText('#include <x>\n#main { }')])
+    getContent(doc).insert(0, [p, pre])
+    t.insert(0, 'Add ')
+    t.insert(t.length, '#ai-context', { code: true })
+    t.insert(t.length, ' to it #real', { code: null })
+    const ex = extractNote(doc)
+    expect(ex.tags).toEqual(['real'])
+    expect(ex.text).toBe('Add #ai-context to it #real\n#include <x>\n#main { }')
+    expect(extractMarkdownTags('#one `#two` ``a ` #three``\n```css\n#four {}\n```\n#five\n~~~\n#six')).toEqual(['five', 'one'])
+  })
 })
 
 describe('restoreNoteContent', () => {

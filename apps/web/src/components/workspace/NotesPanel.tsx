@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import * as Y from 'yjs'
 import { Bot, Brain, FileText, ListTodo, Plus, Sparkles } from 'lucide-react'
-import { createNote, getContent, noteDocName, updateNote, type FolderData } from '@nodaro/core'
+import { createNote, extractTags, getContent, noteDocName, updateNote, type FolderData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../../lib/workspace'
 import { sync } from '../../lib/sync'
 import type { Project } from '../../lib/workspaceApi'
@@ -25,7 +25,7 @@ async function makeNote(folderId: string | null, title: string, body: string[]):
   await handle.loaded
   handle.doc.transact(() => getContent(handle.doc).insert(0, [block('heading', title, { level: 1 }), ...body.map((t) => block('paragraph', t))]))
   setTimeout(close, 3000)
-  const tags = [...new Set(body.join(' ').match(/#[\w-]+/g)?.map((t) => t.slice(1)) ?? [])]
+  const tags = extractTags(body.join('\n'))
   if (tags.length) updateNote(workspaceDoc, id, { tags })
   return id
 }

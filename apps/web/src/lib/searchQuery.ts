@@ -12,6 +12,8 @@
  * Everything else is searched for as usual.
  */
 
+import { isTag } from '@nodaro/core'
+
 export type HasKind = 'handwriting' | 'picture' | 'recording' | 'file' | 'checklist' | 'link' | 'table'
 export const HAS_KINDS: HasKind[] = ['handwriting', 'picture', 'recording', 'file', 'checklist', 'link', 'table']
 const HAS_ALIASES: Record<string, HasKind> = {
@@ -93,7 +95,7 @@ export function parseQuery(q: string, now = new Date()): ParsedQuery {
     } else if (k) free.push(`${key}:${value}`)
     else if (neg && value) (out.exclude.push(value.toLowerCase()), (out.advanced = true))
     else if (quoted !== undefined && value) (out.phrases.push(value), (out.advanced = true))
-    else if (/^#[\p{L}\p{N}_-]+$/u.test(value)) (out.tags.push(value.slice(1).toLowerCase()), (out.advanced = true))
+    else if (value.startsWith('#') && isTag(value.slice(1))) (out.tags.push(value.slice(1).toLowerCase()), (out.advanced = true))
     else if (value) free.push(value)
   }
   out.text = [...free, ...out.phrases].join(' ').trim()

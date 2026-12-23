@@ -6,7 +6,7 @@ import { extraInstructions, isRedo, jobSignal, withExtra } from './jobs'
 import type { Store } from './store'
 import { fixHeard, Vocabulary } from './vocabulary'
 import { reportProgress } from './jobs'
-import { DRAWING_WIDTH, drawingToSvg, extractTags, linesToMarkdown, segmentLines, unionBounds, type Stroke, cardsFromAi, type Flashcard } from '@nodaro/core'
+import { DRAWING_WIDTH, drawingToSvg, extractMarkdownTags, isTag, linesToMarkdown, segmentLines, unionBounds, type Stroke, cardsFromAi, type Flashcard } from '@nodaro/core'
 import type { Config } from './config'
 import { EmptyReplyError, NoTextError, describeError, freeOllamaGpu, readingMode, rememberSpeechNeedsRoom, speechNeedsRoom, speechUsed, streaming, tracing, type AgentConfig, type AgentRegistry, type AiTask, type Backend, type Part, type ToolPick, type ToolSpec } from './agents'
 import { log } from './log'
@@ -296,7 +296,7 @@ ${markdown.slice(0, 6000)}
         (/^\s*\**tags\**\s*:\s*(.+)$/im.exec(result)?.[1] ?? '')
           .split(/[,\s]+/)
           .map((t) => t.replace(/^#/, '').toLocaleLowerCase().replace(/[^\p{L}\p{N}_-]/gu, ''))
-          .filter((t) => /\p{L}/u.test(t) && t.length >= 2 && t.length <= 30),
+          .filter((t) => isTag(t) && t.length >= 2 && t.length <= 30),
       ),
     ].slice(0, 3)
     log.info(`suggested a title via "${agent.name}": "${title}" ${tags.map((t) => '#' + t).join(' ')}`)
@@ -1214,7 +1214,7 @@ export function keepCompileExtras(markdown: string, markers: string[], tags: str
   const linked = new Set([...md.matchAll(/\[\[([^\]\n]+)\]\]/g)].map((m) => m[1].trim().toLowerCase()))
   const unlinked = [...new Set(links)].filter((l) => !linked.has(l.trim().toLowerCase()))
   if (unlinked.length) md += '\n\nLinked: ' + unlinked.map((l) => `[[${l}]]`).join(' ')
-  const have = new Set(extractTags(md))
+  const have = new Set(extractMarkdownTags(md))
   const lost = tags.filter((t) => !have.has(t))
   if (lost.length) md += '\n\n' + lost.map((t) => `#${t}`).join(' ')
   return md + '\n'

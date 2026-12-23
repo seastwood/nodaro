@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as Y from 'yjs'
-import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, listFolders, openMeta, readNote, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
+import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, openMeta, readNote, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
 import { sync } from './sync'
 import { Store } from './store'
 import { folderKey, folderKeys } from './folderKeys'
@@ -60,7 +60,7 @@ function withOpened(n: NoteData): NoteData {
   const have = opened.get(n.id)
   if (have && have.d === s.d) {
     const m = have.meta
-    return { ...n, title: m.title, snippet: m.snippet, tags: m.tags ?? [], links: m.links ?? [], due: (m.due ?? []) as NoteData['due'] }
+    return { ...n, title: m.title, snippet: m.snippet, tags: (m.tags ?? []).filter(isTag), links: m.links ?? [], due: (m.due ?? []) as NoteData['due'] }
   }
   if (!opening.has(n.id)) {
     opening.add(n.id)

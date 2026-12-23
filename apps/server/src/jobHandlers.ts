@@ -28,7 +28,7 @@ import {
   speakerTurns,
   mergeMinorVoices,
   voiceCount,
-  extractTags,
+  extractMarkdownTags,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -769,7 +769,7 @@ The request again: ${request}`
     // the AI's version, as blocks, in a document of its own (to compare and copy from)
     const asBlocks = (markdown: string) => {
       const scratch = new Y.Doc()
-      const nodes = markdownToNodes(keepCompileExtras(markdown, markers, part ? extractTags(md) : note.tags, linksIn), { attach: () => null, noteFor: () => null, ...ctx })
+      const nodes = markdownToNodes(keepCompileExtras(markdown, markers, part ? extractMarkdownTags(md) : note.tags, linksIn), { attach: () => null, noteFor: () => null, ...ctx })
       // a part: the rest of the note around it, as it is
       const all = part ? [...blocks.slice(0, part.from).map((b) => b.clone()), ...nodes, ...blocks.slice(part.to).map((b) => b.clone())] : nodes
       if (all.length) scratch.getXmlFragment('content').insert(0, all)
