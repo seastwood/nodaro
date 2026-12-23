@@ -88,6 +88,15 @@ Write-Host "Fingerprint for Nodaro to show: $print"
 }`;
 }
 
+/**
+ * A command to run in a terminal (a pty) on Windows. There, sshd hands it to the shell without quoting it
+ * (`bash.exe -c bash -lc '…'`), so bash -c got only the first word: an empty prompt opened and the command never
+ * ran. This makes it one word with nothing to quote: bash decodes it and runs it, the terminal still its input.
+ */
+export function windowsPtyCommand(command: string): string {
+  return `.\${IFS}<(base64\${IFS}-d<<<${Buffer.from(command).toString("base64")})`;
+}
+
 /** `uname -s` of Git Bash (MINGW64_NT-10.0-22631), MSYS2 or Cygwin: a Windows PC. */
 export function isWindowsUname(s: string): boolean {
   return /MINGW|MSYS|CYGWIN/i.test(s);

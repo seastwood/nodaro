@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import { sshProblem } from "../src/userSsh";
 import {
   fromWindowsPath,
   isWindowsUname,
+  windowsPtyCommand,
   windowsSetup,
   windowsShellProblem,
   winSftpPath,
@@ -160,6 +162,16 @@ describe("Windows computers (windowsSetup.ts)", () => {
     expect(sshProblem("mac", new Error("connect ECONNREFUSED"))).toMatch(
       /Remote Login/,
     );
+  });
+
+  it("a command in a terminal survives Windows’ sshd, which passes it to bash -c unquoted", () => {
+    const cmd = `bash -lc 'read x; echo "got  $x $((1+1))"; exit 7'`;
+    const word = windowsPtyCommand(cmd);
+    // one word with nothing for Windows to split or strip
+    expect(word).not.toMatch(/[\s"'\\]/);
+    const r = spawnSync("bash", ["-c", word], { input: "typed\n", encoding: "utf8" });
+    expect(r.stdout).toBe("got  typed 2\n");
+    expect(r.status).toBe(7);
   });
 
   it("tmux: Git Bash has none, and says what still works", () => {

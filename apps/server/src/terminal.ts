@@ -9,6 +9,7 @@ import type { Config } from './config'
 import type { Caller } from './devices'
 import { log } from './log'
 import { sshProblem, type SshTarget } from './userSsh'
+import { windowsPtyCommand } from './windowsSetup'
 
 /**
  * A terminal on the server, in the app
@@ -397,11 +398,11 @@ export class Terminal {
           if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'ready', user }))
         }
         const pty = { term: 'xterm-256color', cols, rows }
-        if (t.command) ssh.exec(t.command, { pty }, started)
+        if (t.command) ssh.exec(t.target?.windows ? windowsPtyCommand(t.command) : t.command, { pty }, started)
         else ssh.shell(pty, started)
       })
       .on('error', (err) =>
-        end(t.target ? sshProblem(t.target.label ?? t.target.host, err) : /authentication/i.test(err.message) ? `the server couldn’t log in as ${this.config.terminalUser} – run terminal-setup again` : err.message, !/authentication|verif|handshake failed/i.test(err.message)),
+        end(t.target ? sshProblem(t.target.label ?? t.target.host, err, t.target.windows) : /authentication/i.test(err.message) ? `the server couldn’t log in as ${this.config.terminalUser} – run terminal-setup again` : err.message, !/authentication|verif|handshake failed/i.test(err.message)),
       )
       .connect({
         host: t.target?.host ?? this.config.terminalHost,

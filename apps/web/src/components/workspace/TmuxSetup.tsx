@@ -22,6 +22,11 @@ interface TmuxHere {
   error: string | null
 }
 
+interface InstallNow {
+  tmux: TmuxHere | null
+  install?: { state: 'idle' } | { state: 'installing' } | { state: 'failed'; error: string }
+}
+
 /** what's known per computer this page session (one look each, not one per project switch) */
 const known = new Map<string, TmuxHere>()
 const laterKey = (where: string) => `rn-tmux-later-${where}`
@@ -35,6 +40,7 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
   const [here, setHere] = useState<TmuxHere | null>(known.get(where) ?? null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [installing, setInstalling] = useState(false)
   const [done, setDone] = useState(false)
   const [typed, setTyped] = useState(false)
   const [open, setOpen] = useState(false)
@@ -63,16 +69,28 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [where])
 
+  const tookInstall = (r: InstallNow) => {
+    if (r.install?.state === 'installing') return setInstalling(true)
+    setInstalling(false)
+    if (r.tmux) (known.set(where, r.tmux), setHere(r.tmux))
+    if (r.tmux?.installed) setDone(true)
+    else setError(r.install?.state === 'failed' ? r.install.error : 'The installation was interrupted. Try again.')
+  }
   const install = () => {
     setBusy('install')
     setError(null)
-    wapi<{ tmux: TmuxHere }>('POST', `/api/tmux/${where}/install`)
-      .then(
-        (r) => (known.set(where, r.tmux), setHere(r.tmux), setDone(true)),
-        (e: Error) => setError(e.message),
-      )
+    wapi<InstallNow>('POST', `/api/tmux/${where}/install`)
+      .then(tookInstall, (e: Error) => setError(e.message))
       .finally(() => setBusy(null))
   }
+  // it goes on by itself on the server: ask until it ends
+  useEffect(() => {
+    if (!installing) return
+    let live = true
+    const t = setInterval(() => void wapi<InstallNow>('GET', `/api/tmux/${where}`).then((r) => live && tookInstall(r), () => {}), 2000)
+    return () => ((live = false), clearInterval(t))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [installing, where])
   const inTerminal = () => {
     if (!here?.command || !onTerminal) return
     onTerminal(here.command)
@@ -97,6 +115,9 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
     )
   if (!here || here.installed || later) return null
 
+  // Windows has none to install: nothing to warn about, just a word on it in Computers
+  if (here.os === 'windows') return banner ? null : <p className="hint">{here.error}</p>
+
   const mac = here.os === 'mac'
   const noBrew = mac && !here.canInstall
   const body = (
@@ -106,8 +127,8 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
           tmux isn’t installed on {name}, so you can’t watch Automations and Ready for AI runs live there (Watch shows only their output), and terminal tabs stop when you close the
           app.{' '}
           {here.canInstall && (
-            <button className="primary" disabled={!!busy} onClick={install}>
-              {busy === 'install' ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {busy === 'install' ? 'Installing (a minute or two)…' : 'Install tmux'}
+            <button className="primary" disabled={!!busy || installing} onClick={install}>
+              {busy === 'install' || installing ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {busy === 'install' || installing ? 'Installing (a minute or two)…' : 'Install tmux'}
             </button>
           )}
         </p>

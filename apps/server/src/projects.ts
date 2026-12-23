@@ -235,7 +235,8 @@ export function followRun(session: string): string {
   const log = runLog(session)
   return [
     `if [ -f ${log} ]; then`,
-    `  echo '(tmux isn’t installed here, so this shows the run’s output. For a full live terminal, tap Install tmux in the Workspace (or run brew install tmux on a Mac, sudo apt install tmux on Linux).)'; echo`,
+    `  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo '(This shows the run’s output as it comes.)'; echo;; *)`,
+    `  echo '(tmux isn’t installed here, so this shows the run’s output. For a full live terminal, tap Install tmux in the Workspace (or run brew install tmux on a Mac, sudo apt install tmux on Linux).)'; echo;; esac`,
     `  if [ -f ${log}.done ]; then cat ${log}; echo; echo '— Finished (it ran by itself).'`,
     `  else tail -n +1 -f ${log} & t=$!; trap 'kill $t 2>/dev/null' INT; while [ ! -f ${log}.done ] && kill -0 $t 2>/dev/null; do sleep 1; done; sleep 1; kill $t 2>/dev/null; trap - INT; echo; echo '— Finished (it ran by itself).'; fi`,
     'fi; ',

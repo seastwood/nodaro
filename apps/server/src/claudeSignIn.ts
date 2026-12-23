@@ -42,6 +42,9 @@ export type ClaudeLogin =
   | { state: 'done'; method: string | null }
   | { state: 'failed'; error: string }
 
+/** Installing Claude Code there: it can take minutes, so it goes on by itself and the app asks how it's going. */
+export type ClaudeInstall = { state: 'idle' } | { state: 'installing' } | { state: 'failed'; error: string }
+
 /** What the flow needs of a connection (UserSsh, or a stand-in in tests). */
 export interface SignInSsh {
   exec(command: string, opts?: { input?: string; timeoutMs?: number }): Promise<ExecResult>
@@ -140,6 +143,7 @@ export class ClaudeSignIn {
   private known = new Map<string, ClaudeHere>()
   private checking = new Map<string, Promise<ClaudeHere>>()
   private flows = new Map<string, Flow>()
+  private installs = new Map<string, ClaudeInstall>()
   /** where a run was refused, and when */
   private refused = new Map<string, number>()
 
@@ -195,6 +199,32 @@ export class ClaudeSignIn {
     // it said it worked, yet there's no claude: say so, rather than leave the button as it was
     if (!k.installed) throw new Error(`The installer finished, but claude still isn’t found there${lastWords(r.stdout + r.stderr) ? `: ${lastWords(r.stdout + r.stderr)}` : '.'}`)
     return k
+  }
+
+  installing(where: string): ClaudeInstall {
+    return this.installs.get(where) ?? { state: 'idle' }
+  }
+
+  /** Install in the background (one at a time per computer). The promise never rejects: a failure is in installing(). */
+  async beginInstall(where: string): Promise<void> {
+    if (this.installing(where).state === 'installing') return
+    this.installs.set(where, { state: 'installing' })
+    try {
+      await this.install(where)
+      this.installs.delete(where)
+    } catch (e) {
+      this.installs.set(where, { state: 'failed', error: (e as Error).message })
+    }
+  }
+
+  /** Start signing in, in the background. The promise never rejects: a failure is in login(). */
+  async beginLogin(where: string): Promise<void> {
+    try {
+      await this.start(where)
+    } catch (e) {
+      this.cancel(where)
+      this.flows.set(where, { s: { state: 'failed', error: (e as Error).message }, ch: null, out: '', timer: null, saving: false })
+    }
   }
 
   login(where: string): ClaudeLogin {

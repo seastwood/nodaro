@@ -155,4 +155,28 @@ describe('signing Claude in on a computer (claudeSignIn.ts)', () => {
     expect(await s.check('mac1')).toMatchObject({ error: 'Timed out' })
     expect(await s.start('mac1')).toMatchObject({ state: 'failed', error: expect.stringContaining('Timed out') })
   })
+
+  it('installs in the background, once at a time, and keeps why it failed', async () => {
+    let finish!: () => void
+    let ran = 0
+    const s = new ClaudeSignIn(() => ({
+      exec: () => (ran++, new Promise((r) => (finish = () => r({ code: 1, stdout: 'no space left', stderr: '' })))),
+      pty: async () => Promise.reject(new Error('no pty')),
+    }))
+    const going = s.beginInstall('pc')
+    expect(s.installing('pc')).toEqual({ state: 'installing' })
+    await s.beginInstall('pc')
+    expect(ran).toBe(1)
+    finish()
+    await going
+    expect(s.installing('pc')).toMatchObject({ state: 'failed', error: expect.stringContaining('no space left') })
+  })
+
+  it('a sign-in that can’t start says why in login()', async () => {
+    const s = new ClaudeSignIn(() => {
+      throw new Error('No such computer')
+    })
+    await s.beginLogin('pc')
+    expect(s.login('pc')).toEqual({ state: 'failed', error: 'No such computer' })
+  })
 })

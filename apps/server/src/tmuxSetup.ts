@@ -29,6 +29,9 @@ export interface TmuxHere {
   at: number
 }
 
+/** Installing it can take minutes: it goes on by itself and the app asks how it's going. */
+export type TmuxInstall = { state: 'idle' } | { state: 'installing' } | { state: 'failed'; error: string }
+
 export interface TmuxSsh {
   exec(command: string, opts?: { timeoutMs?: number }): Promise<ExecResult>
 }
@@ -55,7 +58,7 @@ export function readTmux(r: ExecResult): TmuxHere {
   if (out.includes('HAVE-TMUX')) return { installed: true, os, canInstall: false, command: null, error: null, at }
   // Git Bash has no tmux: tabs and Watch work without it (a run's output, then a shell)
   if (/MINGW|MSYS|CYGWIN/i.test(out))
-    return { installed: false, os: 'windows', canInstall: false, command: null, error: 'Windows (Git Bash) has no tmux. Terminal tabs still work, and Watch shows a run’s output; for tabs that keep running, put the project in WSL or on a Mac/Linux computer.', at }
+    return { installed: false, os: 'windows', canInstall: false, command: null, error: 'Windows has no tmux, and doesn’t need it: Terminal tabs still work (they end when you close the app), and Watch shows a run’s output.', at }
   if (has('brew')) return { installed: false, os, canInstall: true, command: 'brew install tmux', error: null, at }
   if (os === 'mac') return { installed: false, os, canInstall: false, command: `${BREW_INSTALL} && ${AFTER_BREW}`, error: null, at }
   const pm = Object.keys(PACKAGE).find(has)
@@ -65,6 +68,7 @@ export function readTmux(r: ExecResult): TmuxHere {
 
 export class TmuxSetup {
   private known = new Map<string, TmuxHere>()
+  private installs = new Map<string, TmuxInstall>()
 
   /** `where`: "server", or a machine's id. */
   constructor(private sshFor: (where: string) => TmuxSsh) {}
@@ -76,6 +80,27 @@ export class TmuxSetup {
     const t = readTmux(r)
     this.known.set(where, t)
     return t
+  }
+
+  /** What's known, without looking. */
+  status(where: string): TmuxHere | null {
+    return this.known.get(where) ?? null
+  }
+
+  installing(where: string): TmuxInstall {
+    return this.installs.get(where) ?? { state: 'idle' }
+  }
+
+  /** Install in the background (one at a time per computer). The promise never rejects: a failure is in installing(). */
+  async beginInstall(where: string): Promise<void> {
+    if (this.installing(where).state === 'installing') return
+    this.installs.set(where, { state: 'installing' })
+    try {
+      await this.install(where)
+      this.installs.delete(where)
+    } catch (e) {
+      this.installs.set(where, { state: 'failed', error: (e as Error).message })
+    }
   }
 
   /** Install it there, when that needs no password (else the app types `command` into a terminal there). */

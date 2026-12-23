@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { Client, type SFTPWrapper } from 'ssh2'
 import type { Config } from './config'
 import { keyBlob, terminalPaths } from './terminal'
-import { winSftpPath } from './windowsSetup'
+import { windowsPtyCommand, winSftpPath } from './windowsSetup'
 
 /**
  * The terminal's user, for the workspace
@@ -151,6 +151,7 @@ export class UserSsh {
   private prefix = ''
   /** a path as Nodaro has it (bash's) → as the SFTP server takes it */
   private fsPath = (p: string) => p
+  private windows = false
 
   private connect(): Promise<{ client: Client; sftp: SFTPWrapper }> {
     if (this.conn) return this.conn
@@ -162,6 +163,7 @@ export class UserSsh {
       return Promise.reject(e)
     }
     this.prefix = t.prefix ?? ''
+    this.windows = Boolean(t.windows)
     this.fsPath = t.windows ? winSftpPath : (p) => p
     const pinned = t.hostKey
     const where = t.label ?? 'the server'
@@ -285,8 +287,9 @@ export class UserSsh {
     let release!: () => void
     const held = new Promise<void>((r) => (release = r))
     void this.channel(() => held)
+    const line = `bash -lc ${sh(this.prefix + command)}`
     return new Promise((resolve, reject) =>
-      client.exec(`bash -lc ${sh(this.prefix + command)}`, { pty: { term: 'xterm-256color', ...size } }, (err, stream) => {
+      client.exec(this.windows ? windowsPtyCommand(line) : line, { pty: { term: 'xterm-256color', ...size } }, (err, stream) => {
         if (err) return (release(), reject(err))
         stream.on('close', () => (release(), this.touch()))
         resolve({

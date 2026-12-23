@@ -293,6 +293,7 @@ function MachineRow({ m, pub, onChanged, onAnotherUser }: { m: MachineInfo; pub:
         <p className="hint">
           {check.system} · home {check.home} ·{' '}
           {Object.entries(check.tools)
+            .filter(([t]) => !(check.windows && t === 'tmux'))
             .map(([t, ok]) => `${t} ${ok ? '✓' : '✗ missing'}`)
             .join(' · ')}
         </p>

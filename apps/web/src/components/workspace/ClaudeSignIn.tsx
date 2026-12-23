@@ -24,6 +24,14 @@ export interface ClaudeHere {
 }
 type Login = { state: 'idle' } | { state: 'starting' } | { state: 'waiting'; url: string } | { state: 'finishing' } | { state: 'done'; method: string | null } | { state: 'failed'; error: string }
 
+type Install = { state: 'idle' } | { state: 'installing' } | { state: 'failed'; error: string }
+/** What the server says of Claude there. Installing and signing in go on by themselves there: asked for until they end. */
+interface Now {
+  claude: ClaudeHere | null
+  login: Login
+  install?: Install
+}
+
 /** Claude needs something there. (With an error it couldn't be checked: that says nothing about its sign-in.) */
 export const claudeNeeds = (c: ClaudeHere | null | undefined) => Boolean(c && !c.error && (!c.installed || !c.loggedIn))
 
@@ -61,6 +69,7 @@ export function ClaudeSetup({
   const [login, setLogin] = useState<Login>({ state: 'idle' })
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [installing, setInstalling] = useState(false)
   const [code, setCode] = useState('')
   /** the last check from here said it needs something: the banner shows nothing before that */
   const [confirmed, setConfirmed] = useState(false)
@@ -71,11 +80,12 @@ export function ClaudeSetup({
   /** look now (it costs no tokens) */
   const look = useCallback(
     () =>
-      wapi<{ claude: ClaudeHere; login: Login }>('POST', `/api/claude/${where}/check`).then((r) => {
+      wapi<Now & { claude: ClaudeHere }>('POST', `/api/claude/${where}/check`).then((r) => {
         setHere(r.claude)
         setConfirmed(claudeNeeds(r.claude))
         // a sign-in under way (started before the app was closed, or on another device) goes on here
-        if (r.login.state === 'waiting' || r.login.state === 'finishing') setLogin((l) => (l.state === 'idle' ? r.login : l))
+        if (r.login.state === 'starting' || r.login.state === 'waiting' || r.login.state === 'finishing') setLogin((l) => (l.state === 'idle' ? r.login : l))
+        if (r.install?.state === 'installing') setInstalling(true)
       }),
     [where],
   )
@@ -92,22 +102,35 @@ export function ClaudeSetup({
     look().catch(() => {})
   }, [banner, here, needs, look, where])
   // while it needs something: again now and then, and when you come back to the app
-  useLive(look, 60_000, Boolean(banner && live && needs && login.state === 'idle' && !busy))
-  // waiting for you: it can also finish by itself (signed in from a browser on that computer)
+  useLive(look, 60_000, Boolean(banner && live && needs && login.state === 'idle' && !busy && !installing))
+  const took = (r: Now) => {
+    // (the server restarted meanwhile: it knows of no sign-in any more)
+    setLogin(r.login.state === 'idle' ? { state: 'failed', error: 'The sign-in was interrupted. Start again.' } : r.login)
+    if (r.claude) setHere(r.claude)
+    if (r.login.state === 'done') onChanged()
+  }
+  const tookInstall = (r: Now) => {
+    setInstalling(r.install?.state === 'installing')
+    if (r.install?.state === 'installing') return
+    if (r.install?.state === 'failed') setError(r.install.error)
+    if (r.claude) setHere(r.claude)
+    onChanged()
+  }
+  const loginGoing = login.state === 'starting' || login.state === 'waiting' || login.state === 'finishing'
+  // under way on the server: ask how it's going (a sign-in can also finish by itself, from a browser on that computer)
   useEffect(() => {
-    if (login.state !== 'waiting' && login.state !== 'finishing') return
+    if ((!loginGoing && !installing) || busy) return
+    let live = true
     const t = setInterval(() => {
-      wapi<{ claude: ClaudeHere | null; login: Login }>('GET', `/api/claude/${where}`).then((r) => {
-        if (r.login.state === 'done' || r.login.state === 'failed') {
-          setLogin(r.login)
-          if (r.claude) setHere(r.claude)
-          if (r.login.state === 'done') onChanged()
-        }
+      wapi<Now>('GET', `/api/claude/${where}`).then((r) => {
+        if (!live) return
+        if (loginGoing) took(r)
+        if (installing) tookInstall(r)
       }, () => {})
-    }, 3000)
-    return () => clearInterval(t)
+    }, 2000)
+    return () => ((live = false), clearInterval(t))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [login.state, where])
+  }, [loginGoing, installing, busy, where])
 
   // the banner's "signed in" goes away by itself
   useEffect(() => {
@@ -121,25 +144,23 @@ export function ClaudeSetup({
     setError(null)
     p.then(then, (e: Error) => setError(e.message)).finally(() => setBusy(null))
   }
-  const start = () => act('login', wapi<{ login: Login }>('POST', `/api/claude/${where}/login`), (r) => (setCode(''), setLogin(r.login)))
+  const start = () => act('login', wapi<Now>('POST', `/api/claude/${where}/login`), (r) => (setCode(''), took(r)))
   const send = (c: string) => {
     if (!c.trim()) return
-    act('code', wapi<{ login: Login; claude: ClaudeHere | null }>('POST', `/api/claude/${where}/login/code`, { code: c }), (r) => {
-      setLogin(r.login)
-      if (r.claude) setHere(r.claude)
-      if (r.login.state === 'done') onChanged()
-    })
+    act('code', wapi<Now>('POST', `/api/claude/${where}/login/code`, { code: c }), took)
   }
   const paste = () =>
     void navigator.clipboard?.readText?.().then(
       (t) => (setCode(t.trim()), send(t)),
       () => setError('The browser didn’t let Nodaro read the clipboard: long-press the box and Paste, then Finish.'),
     )
-  const install = () => act('install', wapi<{ claude: ClaudeHere }>('POST', `/api/claude/${where}/install`), (r) => (setHere(r.claude), onChanged()))
+  const install = () => act('install', wapi<Now>('POST', `/api/claude/${where}/install`), tookInstall)
+  const isInstalling = installing || busy === 'install'
+  const starting = login.state === 'starting' || busy === 'login'
 
-  const signingIn = login.state === 'waiting' || login.state === 'finishing' || login.state === 'failed' || busy === 'login'
+  const signingIn = loginGoing || login.state === 'failed' || busy === 'login'
   /** the banner's line: a sign-in under way or just done, or something confirmed that you didn't close */
-  const line = Boolean(banner) && !hiddenByYou && (signingIn || login.state === 'done' || busy === 'install' || (needs && confirmed))
+  const line = Boolean(banner) && !hiddenByYou && (signingIn || login.state === 'done' || isInstalling || (needs && confirmed))
   useEffect(() => onShown?.(line), [line, onShown])
   useEffect(() => () => onShown?.(false), [onShown])
   const closeSheet = useCallback(() => onOpen?.(false), [onOpen])
@@ -147,12 +168,12 @@ export function ClaudeSetup({
 
   const flow = (
     <>
-      {busy === 'login' && (
+      {starting && (
         <p className="hint">
           <Loader2 size={14} className="spin" /> Starting the sign-in on {name}…
         </p>
       )}
-      {login.state === 'waiting' && (
+      {login.state === 'waiting' && busy !== 'login' && (
         <ol className="ws-claude-steps">
           <li>
             <a className="button primary" href={login.url} target="_blank" rel="noreferrer">
@@ -190,7 +211,7 @@ export function ClaudeSetup({
           <Check size={14} /> Claude is signed in on {name}. Automations and Ready for AI to-dos can run there now{banner ? ' (Start now on a to-do that was waiting).' : '.'}
         </p>
       )}
-      {login.state === 'failed' && (
+      {login.state === 'failed' && busy !== 'login' && (
         <p className="status">
           ❌ {login.error}{' '}
           <button disabled={!!busy} onClick={start}>
@@ -223,15 +244,15 @@ export function ClaudeSetup({
         {here && !here.error && !here.installed && (
           <p>
             Claude Code isn’t installed on {name}, so Automations and Ready for AI to-dos can’t run there.{' '}
-            <button className="primary" disabled={!!busy} onClick={install}>
-              {busy === 'install' ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {busy === 'install' ? 'Installing (a minute or two)…' : 'Install Claude Code'}
+            <button className="primary" disabled={!!busy || installing} onClick={install}>
+              {isInstalling ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {isInstalling ? 'Installing (a minute or two)…' : 'Install Claude Code'}
             </button>
           </p>
         )}
         {here && !here.error && here.installed && !here.loggedIn && login.state === 'idle' && busy !== 'login' && (
           <p>
             Claude isn’t signed in on {name}
-            {where !== 'server' ? ' for Nodaro (a Mac keeps its sign-in in the Keychain, which Nodaro can’t open)' : ''}, so Automations and Ready for AI to-dos can’t
+            {where !== 'server' ? ' for Nodaro (it needs its own sign-in there, even if you use Claude on it yourself)' : ''}, so Automations and Ready for AI to-dos can’t
             run there.{' '}
             <button className="primary" disabled={!!busy} onClick={start}>
               <LogIn size={14} /> Sign in to Claude
@@ -274,7 +295,7 @@ export function ClaudeSetup({
         ? `Claude’s sign-in on ${name} didn’t work`
         : signingIn
           ? `Signing in to Claude on ${name}…`
-          : busy === 'install'
+          : isInstalling
             ? `Installing Claude Code on ${name}…`
             : here?.installed === false
               ? `Claude Code isn’t installed on ${name}`
@@ -297,10 +318,10 @@ export function ClaudeSetup({
               onClick={() => {
                 onOpen?.(true)
                 // one tap: the sheet opens with the sign-in already starting
-                if (!signingIn && !busy) here?.installed === false ? install() : start()
+                if (!signingIn && !busy && !installing) here?.installed === false ? install() : start()
               }}
             >
-              {signingIn || busy === 'install' ? 'Continue' : here?.installed === false ? 'Install' : 'Sign in'}
+              {signingIn || isInstalling ? 'Continue' : here?.installed === false ? 'Install' : 'Sign in'}
             </button>
           )}
         </WsWarning>

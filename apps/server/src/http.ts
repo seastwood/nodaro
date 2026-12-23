@@ -354,34 +354,43 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // --- Claude on the server ("server") or a computer: signed in? Sign it in (claude setup-token, run there) or install it (claudeSignIn.ts)
   const WHERE = '(server|[a-z0-9]{8,64})'
   const where = (w: string) => (w === 'server' ? w : machines.get(w).id)
+  // installing and signing in can take minutes, and a proxy in front gives up on a request long before (504): they go
+  // on by themselves, the answer comes when they're done or after a few seconds, and the app asks again (GET)
+  const soon = (p: Promise<unknown>) => {
+    let t: NodeJS.Timeout
+    return Promise.race([p, new Promise((r) => (t = setTimeout(r, 5_000)))]).finally(() => clearTimeout(t))
+  }
+  const claudeAt = (w: string) => ({ claude: claudeSignIn.status(w), login: claudeSignIn.login(w), install: claudeSignIn.installing(w) })
   route('GET', `/api/claude/${WHERE}`, (req, res, [w]) => {
     unlocked(req)
-    json(res, 200, { claude: claudeSignIn.status(where(w)), login: claudeSignIn.login(w) })
+    json(res, 200, claudeAt(where(w)))
   })
   route('POST', `/api/claude/${WHERE}/check`, async (req, res, [w]) => {
     unlocked(req)
-    json(res, 200, { claude: await claudeSignIn.check(where(w)), login: claudeSignIn.login(w) })
+    const claude = await claudeSignIn.check(where(w))
+    json(res, 200, { ...claudeAt(w), claude })
   })
   route('POST', `/api/claude/${WHERE}/install`, async (req, res, [w]) => {
     unlocked(req)
-    try {
-      json(res, 200, { claude: await claudeSignIn.install(where(w)) })
-    } catch (e) {
-      throw new HttpError(502, (e as Error).message)
-    }
+    await soon(claudeSignIn.beginInstall(where(w)))
+    json(res, 200, claudeAt(w))
   })
   route('POST', `/api/claude/${WHERE}/login`, async (req, res, [w]) => {
     unlocked(req)
-    json(res, 200, { login: await claudeSignIn.start(where(w)) })
+    await soon(claudeSignIn.beginLogin(where(w)))
+    json(res, 200, claudeAt(w))
   })
   route('POST', `/api/claude/${WHERE}/login/code`, async (req, res, [w]) => {
     unlocked(req)
     const b = await readJson<{ code?: string }>(req)
+    const going = claudeSignIn.code(where(w), String(b.code ?? ''))
+    going.catch(() => {})
     try {
-      json(res, 200, { login: await claudeSignIn.code(where(w), String(b.code ?? '')), claude: claudeSignIn.status(w) })
+      await soon(going)
     } catch (e) {
       throw new HttpError(409, (e as Error).message)
     }
+    json(res, 200, claudeAt(w))
   })
   route('DELETE', `/api/claude/${WHERE}/login`, (req, res, [w]) => {
     unlocked(req)
@@ -397,13 +406,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       throw new HttpError(502, (e as Error).message)
     }
   })
+  route('GET', `/api/tmux/${WHERE}`, (req, res, [w]) => {
+    unlocked(req)
+    json(res, 200, { tmux: tmuxSetup.status(where(w)), install: tmuxSetup.installing(w) })
+  })
   route('POST', `/api/tmux/${WHERE}/install`, async (req, res, [w]) => {
     unlocked(req)
-    try {
-      json(res, 200, { tmux: await tmuxSetup.install(where(w)) })
-    } catch (e) {
-      throw new HttpError(502, (e as Error).message)
-    }
+    await soon(tmuxSetup.beginInstall(where(w)))
+    json(res, 200, { tmux: tmuxSetup.status(w), install: tmuxSetup.installing(w) })
   })
   route('POST', '/api/projects', async (req, res) => {
     unlocked(req)

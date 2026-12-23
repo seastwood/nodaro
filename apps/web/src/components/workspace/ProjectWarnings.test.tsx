@@ -102,4 +102,36 @@ describe('the Workspace’s warnings about where a project runs', () => {
     await draw(mac, [machine(mac, here())])
     expect(lines()).toEqual([`tmux isn’t installed on ${mac}: runs can’t be watched live`])
   })
+
+  it('a sign-in still starting is asked about until its link is there', async () => {
+    vi.useFakeTimers()
+    try {
+      claude = { [mac]: out() }
+      const machines = [machine(mac, out())]
+      await draw(mac, machines)
+      const usual = wapi.getMockImplementation()!
+      wapi.mockImplementation(async (m: string, url: string) => {
+        if (m === 'POST' && url.endsWith('/login')) return { claude: claude[mac], login: { state: 'starting' } }
+        if (m === 'GET') return { claude: claude[mac], login: { state: 'waiting', url: 'https://claude.ai/oauth/authorize?later' } }
+        return usual(m, url)
+      })
+      await act(async () => button('Sign in').click())
+      await draw(mac, machines, true)
+      expect(host.querySelector('.ws-sheet a')).toBeNull()
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2100)))
+      expect(host.querySelector('.ws-sheet a')!.getAttribute('href')).toContain('authorize?later')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Windows has no tmux to install, so nothing warns about it', async () => {
+    claude = { [mac]: here() }
+    const usual = wapi.getMockImplementation()!
+    wapi.mockImplementation(async (m: string, url: string) =>
+      url.includes('/tmux/') ? { tmux: { installed: false, os: 'windows', canInstall: false, command: null, error: 'none' } } : usual(m, url),
+    )
+    await draw(mac, [machine(mac, here())])
+    expect(lines()).toEqual([])
+  })
 })
