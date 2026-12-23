@@ -515,28 +515,64 @@ export async function openFile(key: CryptoKey, id: string, bytes: Uint8Array): P
   }
 }
 
-/** The attachment ids a note points at (pictures, recordings, files, 3D models' files). */
-export function noteFileIds(doc: Y.Doc): string[] {
-  const ids = new Set<string>()
-  walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => {
-    for (const a of fileAttrs(el)) {
-      const v = el.getAttribute(a)
-      if (typeof v === 'string' && v) ids.add(v)
-    }
-    const versions = el.getAttribute('versions')
-    if (el.nodeName === 'model3d' && typeof versions === 'string') {
-      try {
-        for (const v of JSON.parse(versions) as { glb?: unknown; png?: unknown }[]) for (const f of [v.glb, v.png]) if (typeof f === 'string' && f) ids.add(f)
-      } catch {
-        /* no versions */
-      }
-    }
-  })
-  return [...ids]
+/** JSON kept in an attribute, or null if it isn't there or is broken. */
+const jsonAttr = (el: Y.XmlElement, name: string): unknown => {
+  const v = el.getAttribute(name) as unknown
+  if (typeof v !== 'string' || !v) return null
+  try {
+    return JSON.parse(v)
+  } catch {
+    return null
+  }
 }
 
-/** the attributes that name a file: a 3D model's picture and model, any other block's attachmentId */
-const fileAttrs = (el: Y.XmlElement) => (el.nodeName === 'model3d' ? ['attachmentId', 'png', 'glb'] : ['attachmentId'])
+/** In a list of objects kept as JSON in an attribute: pass every file id under `keys` (one id, or a list of them) through `swap`. */
+function swapInList(el: Y.XmlElement, attr: string, keys: string[], swap: (id: string) => string) {
+  const list = jsonAttr(el, attr)
+  if (!Array.isArray(list)) return
+  let changed = false
+  const one = (v: unknown) => {
+    if (typeof v !== 'string' || !v) return v
+    const to = swap(v)
+    if (to !== v) changed = true
+    return to
+  }
+  for (const o of list as (Record<string, unknown> | null)[]) {
+    if (!o || typeof o !== 'object') continue
+    for (const k of keys) if (k in o) o[k] = Array.isArray(o[k]) ? (o[k] as unknown[]).map(one) : one(o[k])
+  }
+  if (changed) el.setAttribute(attr, JSON.stringify(list))
+}
+
+/**
+ * Where each kind of block names its files: attributes holding an id, and
+ * lists kept as JSON in an attribute. Any block not here: `attachmentId`.
+ * A new block with files of its own goes here, or they stay readable in an
+ * encrypted folder.
+ */
+const BLOCK_FILES: Record<string, { attrs: string[]; lists?: Record<string, string[]> }> = {
+  model3d: { attrs: ['attachmentId', 'png', 'glb'], lists: { versions: ['glb', 'png'] } },
+  flashcards: { attrs: [], lists: { cards: ['frontImgs', 'backImgs'] } },
+}
+
+/** Pass every file id a block names through `swap`, writing back the ones it changes. */
+function swapBlockFiles(el: Y.XmlElement, swap: (id: string) => string) {
+  const { attrs, lists } = BLOCK_FILES[el.nodeName] ?? { attrs: ['attachmentId'] }
+  for (const a of attrs) {
+    const v = el.getAttribute(a) as unknown
+    if (typeof v !== 'string' || !v) continue
+    const to = swap(v)
+    if (to !== v) el.setAttribute(a, to)
+  }
+  for (const [attr, keys] of Object.entries(lists ?? {})) swapInList(el, attr, keys, swap)
+}
+
+/** The attachment ids a note points at (pictures, recordings, files, 3D models' files, flash cards' pictures). */
+export function noteFileIds(doc: Y.Doc): string[] {
+  const ids = new Set<string>()
+  walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => swapBlockFiles(el, (id) => (ids.add(id), id)))
+  return [...ids]
+}
 
 function walkElements(node: Y.XmlFragment | Y.XmlElement, fn: (el: Y.XmlElement) => void) {
   for (const child of node.toArray()) {
@@ -548,24 +584,27 @@ function walkElements(node: Y.XmlFragment | Y.XmlElement, fn: (el: Y.XmlElement)
 }
 
 /**
- * Point a note at another copy of a file: every attribute naming it, and what's
- * kept with it (its transcript, word times, speakers… keyed "…att:<id>").
+ * Point a note at other copies of its files (old id → new id): every place
+ * naming them, and what's kept with them (a transcript, word times, speakers…
+ * keyed "…att:<id>"). Several at once, so a big deck is written once and not
+ * once per picture.
  */
-export function replaceFileId(doc: Y.Doc, from: string, to: string, origin?: unknown) {
+export function replaceFileIds(doc: Y.Doc, swaps: ReadonlyMap<string, string>, origin?: unknown) {
+  if (!swaps.size) return
   doc.transact(() => {
-    walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => {
-      for (const a of fileAttrs(el)) if (el.getAttribute(a) === from) el.setAttribute(a, to)
-      const versions = el.getAttribute('versions')
-      if (el.nodeName === 'model3d' && typeof versions === 'string' && versions.includes(`"${from}"`)) el.setAttribute('versions', versions.split(`"${from}"`).join(`"${to}"`))
-    })
+    walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => swapBlockFiles(el, (id) => swaps.get(id) ?? id))
     if (!doc.share.has(TRANSCRIPTS_FIELD)) return
     const t = doc.getMap<unknown>(TRANSCRIPTS_FIELD)
-    const tail = `att:${from}`
     for (const k of [...t.keys()]) {
-      if (!k.endsWith(tail)) continue
-      const nk = k.slice(0, -from.length) + to
+      const at = k.lastIndexOf('att:')
+      const to = at < 0 ? undefined : swaps.get(k.slice(at + 4))
+      if (!to) continue
+      const nk = k.slice(0, at + 4) + to
       if (!t.has(nk)) t.set(nk, t.get(k))
       t.delete(k)
     }
   }, origin)
 }
+
+/** Point a note at another copy of one file. */
+export const replaceFileId = (doc: Y.Doc, from: string, to: string, origin?: unknown) => replaceFileIds(doc, new Map([[from, to]]), origin)

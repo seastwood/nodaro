@@ -19,7 +19,7 @@ vi.mock('./db', () => ({
 
 const { addAttachment, attachmentBlob, sealAttachment, unsealAttachment } = await import('./attachments')
 const { setFolderKey } = await import('./folderKeys')
-const { FileSealer } = await import('./sealFiles')
+const { FileSealer, unsealFiles } = await import('./sealFiles')
 
 const text = async (b: Blob | null) => (b ? new TextDecoder().decode(new Uint8Array(await b.arrayBuffer())) : null)
 
@@ -72,5 +72,49 @@ describe('encrypted folders: files', () => {
     expect(getTranscripts(doc).get(`att:${sid}`)).toBe('what was said')
     expect(await text(await attachmentBlob(sid))).toBe('a recording')
     sealer.destroy()
+  })
+
+  const deckWith = (doc: Y.Doc, pics: string[]) => {
+    const deck = new Y.XmlElement('flashcards')
+    deck.setAttribute('cards', JSON.stringify(pics.map((id, i) => ({ id: `c${i}`, front: `q${i}`, back: 'a', [i % 2 ? 'backImgs' : 'frontImgs']: [id] }))))
+    getContent(doc).push([deck])
+  }
+
+  it('seals the pictures on flash cards, and makes them readable again', async () => {
+    const key = await newFolderKey()
+    setFolderKey('f3', key)
+    const pics: string[] = []
+    for (let i = 0; i < 30; i++) pics.push(await addAttachment(new Blob([`picture ${i}`], { type: 'image/png' }), `${i}.png`))
+    const doc = new Y.Doc()
+    deckWith(doc, pics)
+    let updates = 0
+    doc.on('update', () => updates++)
+    const sealer = new FileSealer(doc, 'f3')
+    await vi.waitFor(() => expect(noteFileIds(doc).some((id) => pics.includes(id))).toBe(false))
+    const sealed = noteFileIds(doc)
+    expect(sealed).toHaveLength(30)
+    expect(sealed.every((id) => blobs.get(id)!.blob.type === SEALED_FILE_MIME)).toBe(true)
+    expect(pics.some((id) => blobs.has(id))).toBe(false)
+    expect(await text(await attachmentBlob(sealed[29]))).toBe('picture 29')
+    // the deck is written a few times, not once per picture
+    expect(updates).toBeLessThan(10)
+    sealer.destroy()
+    await unsealFiles(doc)
+    const open = noteFileIds(doc)
+    expect(open).toHaveLength(30)
+    expect(await text(blobs.get(open[29])!.blob)).toBe('picture 29')
+  })
+
+  it('points the note at the copies made so far when it closes midway', async () => {
+    const key = await newFolderKey()
+    setFolderKey('f4', key)
+    const pics: string[] = []
+    for (let i = 0; i < 10; i++) pics.push(await addAttachment(new Blob([`picture ${i}`], { type: 'image/png' }), `${i}.png`))
+    const doc = new Y.Doc()
+    deckWith(doc, pics)
+    const sealer = new FileSealer(doc, 'f4')
+    await vi.waitFor(() => expect(blobs.has(pics[2])).toBe(false), { interval: 1 })
+    sealer.destroy()
+    expect(noteFileIds(doc).slice(0, 2).some((id) => pics.includes(id))).toBe(false)
   })
 })

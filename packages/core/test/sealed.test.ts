@@ -187,7 +187,7 @@ describe('encrypted folders', () => {
 })
 
 describe('encrypted files', async () => {
-  const { sealFile, openFile, sealedFileFolder, noteFileIds, replaceFileId } = await import('../src')
+  const { sealFile, openFile, sealedFileFolder, noteFileIds, replaceFileId, replaceFileIds } = await import('../src')
 
   it('seals a file with its type and name, bound to its id and key', async () => {
     const key = await newFolderKey()
@@ -224,5 +224,33 @@ describe('encrypted files', async () => {
     expect(getTranscripts(doc).get('att:new1')).toBe('what was said')
     expect(getTranscripts(doc).get('timing:att:new1')).toBe('[]')
     expect(getTranscripts(doc).has('att:old1')).toBe(false)
+  })
+
+  it('finds and re-points the pictures on flash cards, leaving the rest of the deck alone', () => {
+    const doc = new Y.Doc()
+    const deck = new Y.XmlElement('flashcards')
+    const cards = [
+      { id: 'c1', front: 'pic00001', back: 'b', box: 2, due: 5, frontImgs: ['pic00001', 'pic00002'], extra: 'kept' },
+      { id: 'c2', front: 'q', back: '', backImgs: ['pic00001'] },
+      { id: 'c3', front: 'no', back: 'pictures' },
+    ]
+    deck.setAttribute('cards', JSON.stringify(cards))
+    const broken = new Y.XmlElement('flashcards')
+    broken.setAttribute('cards', '[{')
+    getContent(doc).push([deck, broken])
+    expect(noteFileIds(doc)).toEqual(['pic00001', 'pic00002'])
+    let updates = 0
+    doc.on('update', () => updates++)
+    replaceFileIds(doc, new Map([['pic00001', 'new00001'], ['pic00002', 'new00002']]))
+    expect(updates).toBe(1)
+    expect(JSON.parse(deck.getAttribute('cards')!)).toEqual([
+      { ...cards[0], frontImgs: ['new00001', 'new00002'] },
+      { ...cards[1], backImgs: ['new00001'] },
+      cards[2],
+    ])
+    // nothing to change: nothing written
+    replaceFileIds(doc, new Map([['pic00001', 'other001']]))
+    expect(updates).toBe(1)
+    expect(broken.getAttribute('cards')).toBe('[{')
   })
 })

@@ -7,7 +7,7 @@ import { api } from '../lib/api'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
 import { saveBlob } from '../lib/files'
 import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
-import { addAttachment, attachmentUrl } from '../lib/attachments'
+import { addAttachment, attachmentUrl, unsealAttachment } from '../lib/attachments'
 import { unlockedFolders, useWorkspace } from '../lib/workspace'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
@@ -150,7 +150,9 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   const [reverse, setReverse] = useState(() => localStorage.getItem('nodaro.flashcards.reverse') === '1')
   // progress kept here too, for a read-only note (where it isn't saved)
   const [local, setLocal] = useState<Record<string, Flashcard>>({})
-  const byId = new Map(cards.map((c) => [c.id, local[c.id] ?? c]))
+  // only how well it's known: the rest is the deck's (its pictures get new ids when they're encrypted)
+  const known = (c: Flashcard): Flashcard => (local[c.id] ? { ...c, box: local[c.id].box, due: local[c.id].due } : c)
+  const byId = new Map(cards.map((c) => [c.id, known(c)]))
   // (a card deleted or moved away while studying: skipped)
   const live = queue.filter((id) => byId.has(id))
   const card = live.length ? byId.get(live[0]) : undefined
@@ -161,7 +163,7 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
     const right = grade !== 'again'
     const next = answer(card, grade)
     setLocal((l) => ({ ...l, [card.id]: next }))
-    save?.(cards.map((c) => (c.id === card.id ? next : (local[c.id] ?? c))))
+    save?.(cards.map((c) => (c.id === card.id ? next : known(c))))
     setTally((t) => (right ? { ...t, right: t.right + 1 } : { ...t, wrong: t.wrong + 1 }))
     // missed: it comes round again a few cards later
     setQueue((q) => {
@@ -210,7 +212,7 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   })
 
   if (!card) {
-    const left = cards.filter((c) => isDue(local[c.id] ?? c)).length
+    const left = cards.filter((c) => isDue(known(c))).length
     return (
       <div className="fc-study fc-finished" onMouseDown={(e) => e.preventDefault()}>
         <p>
@@ -324,6 +326,9 @@ function CardImg({ id, onRemove }: { id: string; onRemove?: () => void }) {
 /** A side's pictures in the card list, with a button to add one (editable). */
 function SidePics({ ids, editable, side, n, set }: { ids: string[]; editable: boolean; side: 'front' | 'back'; n: number; set: (ids: string[]) => void }) {
   const file = useRef<HTMLInputElement>(null)
+  // as they are once new pictures are saved (the ones there may have been encrypted meanwhile, under new ids)
+  const now = useRef({ ids, set })
+  now.current = { ids, set }
   if (!ids.length && !editable) return null
   return (
     <div className="fc-side-pics">
@@ -347,7 +352,7 @@ function SidePics({ ids, editable, side, n, set }: { ids: string[]; editable: bo
               if (!fs.length) return
               const added: string[] = []
               for (const f of fs) added.push(await addAttachment(f, f.name))
-              set([...ids, ...added].slice(0, 8))
+              now.current.set([...now.current.ids, ...added].slice(0, 8))
             }}
           />
         </>
@@ -387,6 +392,16 @@ function CardRow({ card, n, editable, change, remove, picked }: { card: Flashcar
       )}
     </li>
   )
+}
+
+/** The card with readable copies of its encrypted pictures (one that can't be opened stays as it is). */
+async function readablePics(c: Flashcard): Promise<Flashcard> {
+  const open = async (ids: string[]) => Promise.all(ids.map(async (id) => (await unsealAttachment(id)) ?? id))
+  return {
+    ...c,
+    ...(c.frontImgs && { frontImgs: await open(c.frontImgs) }),
+    ...(c.backImgs && { backImgs: await open(c.backImgs) }),
+  }
 }
 
 /** The card with a side's pictures set (none: the list left off). */
@@ -451,8 +466,9 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
   }
   const moveTo = async (d: DeckInfo) => {
     if (!sel) return
-    const moving = picked
     try {
+      // the decks to move to are in readable notes: pictures encrypted here go along as readable copies
+      const moving = await Promise.all(picked.map(readablePics))
       // into the other deck first (on the server: it may be in a note that isn't open); out of this one once that worked
       const r = await api<{ added: number; skipped: number }>('POST', '/api/flashcards/add', { deck: { noteId: d.noteId, deckId: d.deckId }, cards: moving })
       const ids = new Set(moving.map((c) => c.id))
