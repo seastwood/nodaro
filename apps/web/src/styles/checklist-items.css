@@ -32,8 +32,9 @@
   .note-content ul[data-type='taskList'] li > div > :is(ul, ol) {
     margin-left: calc(1.15em + 10px);
   }
-  /* to-dos as bubbles: the checkbox inside the bubble, so the text can wrap under it */
-  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li {
+  /* to-dos as bubbles: the checkbox inside the bubble, so the text can wrap under it.
+     Not the AI to-dos: they're cards with their own colours (ai-cards.css) */
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card)) {
     background: color-mix(in srgb, var(--text) 5%, var(--paper));
     border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
     border-radius: var(--radius-lg);
@@ -41,25 +42,25 @@
     cursor: text;
     transition: border-color 0.15s, background-color 0.15s;
   }
-  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > div,
-  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:focus-within > div,
-  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li[data-checked='true'] > div {
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card)) > div,
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card)):focus-within > div,
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card))[data-checked='true'] > div {
     background: none;
     border: none;
     border-radius: 0;
     padding: 0;
   }
-  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:focus-within {
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card)):focus-within {
     border-color: color-mix(in srgb, var(--accent) 60%, transparent);
     background: color-mix(in srgb, var(--accent) 6%, var(--paper));
   }
-  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li[data-checked='true'] {
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card))[data-checked='true'] {
     background: transparent;
   }
-  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li > label {
+  .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card)) > label {
     margin-top: calc(0.22em - 6px);
   }
-  .checklist-bubbles .note-content.read-only > ul[data-type='taskList']:not([data-kind='list']) > li {
+  .checklist-bubbles .note-content.read-only > ul[data-type='taskList']:not([data-kind='list']) > li:where(:not(.ai-card)) {
     cursor: default;
   }
 }

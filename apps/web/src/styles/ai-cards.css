@@ -85,7 +85,8 @@
   padding: 0;
 }
 .checklist-bubbles .note-content > ul[data-type='taskList']:not([data-kind='list']) > li.ai-card > label {
-  margin-top: 0.22em;
+  /* level with the first line (the tap area reaches past the box) */
+  margin-top: calc(0.22em - 6px);
 }
 .note-content ul[data-type='taskList'] li.ai-card:focus-within {
   border-color: color-mix(in srgb, var(--card) 55%, var(--line));
