@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { Columns2, X } from 'lucide-react'
 import { getNotes, readNote } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
+import type { SplitPlace } from '../lib/noteTabs'
+import { startPaneDrag } from './PaneDrag'
 
 interface Props {
   ids: string[]
@@ -9,12 +11,14 @@ interface Props {
   onOpen: (id: string) => void
   onClose: (id: string) => void
   /** iPad / computer: show this tab's note beside the open one */
-  onBeside?: (id: string) => void
+  onBeside?: (id: string, place?: SplitPlace) => void
 }
 
 /**
  * The notes open in tabs, above the open note (lib/noteTabs). Shown once there are two: tap one to
- * flip to it, × to close it. A middle click closes it too, like a browser's.
+ * flip to it, × to close it. A middle click closes it too, like a browser's. It sits under the
+ * note's toolbar, so the toolbars line up when a second note is open. On iPad / computer a tab can
+ * be dragged (mouse, trackpad or pencil) to an edge of the note area to open it there.
  */
 export function NoteTabs({ ids, current, onOpen, onClose, onBeside }: Props) {
   useWorkspace() // titles change as they're typed
@@ -41,6 +45,11 @@ export function NoteTabs({ ids, current, onOpen, onClose, onBeside }: Props) {
               title={t}
               onClick={() => !on && onOpen(id)}
               onAuxClick={(e) => e.button === 1 && (e.preventDefault(), onClose(id))}
+              onPointerDown={(e) => {
+                // (a finger scrolls the tabs sideways instead)
+                if (!onBeside || on || e.pointerType === 'touch') return
+                startPaneDrag(e, t, (p) => onBeside(id, p))
+              }}
             >
               {t}
             </button>

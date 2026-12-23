@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_TABS, nextTab, onlyThese, shownIn, withTab, withoutTab } from './noteTabs'
+import { MAX_TABS, SPLIT_MAX, SPLIT_MIN, clampSplit, nearestPlace, nextTab, onlyThese, readSplit, shownIn, withTab, withoutTab } from './noteTabs'
 
 describe('note tabs', () => {
   it('shows a note opened the usual way in the tab you are on', () => {
@@ -42,5 +42,28 @@ describe('note tabs', () => {
   })
   it('forgets deleted notes', () => {
     expect(onlyThese({ ids: ['a', 'x', 'b'], side: 'x' }, (id) => id !== 'x')).toEqual({ ids: ['a', 'b'], side: null })
+  })
+})
+
+describe('split layout', () => {
+  it('keeps the size inside the limits', () => {
+    expect(clampSplit(0.05)).toBe(SPLIT_MIN)
+    expect(clampSplit(0.95)).toBe(SPLIT_MAX)
+    expect(clampSplit(0.4)).toBe(0.4)
+    expect(clampSplit(Number.NaN)).toBe(0.5)
+    // a small room: each pane keeps its least pixels
+    expect(clampSplit(0.2, 1000, 300)).toBe(0.3)
+    expect(clampSplit(0.9, 400, 300)).toBe(0.5)
+  })
+  it('reads what was saved, or the usual layout', () => {
+    expect(readSplit({ place: 'below', size: 0.3 })).toEqual({ place: 'below', size: 0.3 })
+    expect(readSplit({ place: 'sideways', size: 'big' })).toEqual({ place: 'right', size: 0.5 })
+    expect(readSplit(null)).toEqual({ place: 'right', size: 0.5 })
+  })
+  it('drops on the nearest edge', () => {
+    expect(nearestPlace(0.1, 0.5)).toBe('left')
+    expect(nearestPlace(0.9, 0.4)).toBe('right')
+    expect(nearestPlace(0.5, 0.05)).toBe('above')
+    expect(nearestPlace(0.45, 0.95)).toBe('below')
   })
 })

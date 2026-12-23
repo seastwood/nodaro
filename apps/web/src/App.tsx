@@ -43,9 +43,11 @@ import { ImageViewerHost } from './components/ImageViewer'
 import { CommandPalette } from './components/CommandPalette'
 import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
-import { addTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setTabOpener, tabs as tabsStore, useTabs } from './lib/noteTabs'
+import { addTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setSplit, setTabOpener, tabs as tabsStore, useSplit, useTabs, type SplitPlace } from './lib/noteTabs'
 import { NoteTabs } from './components/NoteTabs'
 import { SideNote } from './components/SideNote'
+import { SplitResizer } from './components/SplitResizer'
+import { PaneDropLayer } from './components/PaneDrag'
 import { registerCommands, type Command } from './lib/commands'
 import { createFolder, createNote, listNotes } from '@nodaro/core'
 import { pinNotes, trashNotes } from './lib/noteActions'
@@ -252,6 +254,7 @@ export function App() {
   useEffect(() => noteOpened(nav.noteId), [nav.noteId])
   // tabs (lib/noteTabs): the note shows in the tab you're on; deleted notes leave theirs
   const openTabs = useTabs()
+  const splitLayout = useSplit()
   const shownBefore = useRef<string | null>(null)
   useEffect(() => {
     tabShows(shownBefore.current, nav.noteId)
@@ -327,8 +330,9 @@ export function App() {
     openNote(id)
   }
   /** a note beside the open one (iPad / computer) */
-  const openBesideNote = (id: string) => {
+  const openBesideNote = (id: string, place?: SplitPlace) => {
     if (narrow) return openInTab(id)
+    if (place) setSplit({ place })
     if (!nav.noteId) return openNote(id)
     if (id === nav.noteId) return
     // (a tab of its own moves beside)
@@ -359,7 +363,7 @@ export function App() {
   const restoreScroll = useRef<number | null>(null)
   const followFromNote = (id: string, find?: string) => {
     if (nav.noteId) {
-      const scroll = document.querySelector('.editor-col .editor-scroll')?.scrollTop ?? 0
+      const scroll = document.querySelector('.note-main .editor-scroll')?.scrollTop ?? 0
       setBackTo((b) => [...b, { noteId: nav.noteId!, scroll }].slice(-30))
       // to another note: that change of note isn't one that forgets the way back
       viaLink.current = id !== nav.noteId
@@ -384,7 +388,7 @@ export function App() {
     if (to === null) return
     let tries = 0
     const go = () => {
-      const el = document.querySelector('.editor-col .editor-scroll')
+      const el = document.querySelector('.note-main .editor-scroll')
       if (el && (el.scrollHeight - el.clientHeight >= to || tries > 40)) {
         el.scrollTop = to
         restoreScroll.current = null
@@ -698,11 +702,14 @@ export function App() {
       const side = openTabs.side
       cmds.push(
         { id: 'side-swap', label: 'Swap the two notes side by side', section: T, keywords: 'split switch', run: () => appRef.current.openNote(side) },
-        { id: 'side-close', label: 'Close the note beside', section: T, keywords: 'split side by side', run: () => setSide(null) },
+        { id: 'side-close', label: 'Close the second note', section: T, keywords: 'split side by side beside', run: () => setSide(null) },
+        ...(['right', 'left', 'below', 'above'] as SplitPlace[])
+          .filter((p) => p !== splitLayout.place)
+          .map((p) => ({ id: `side-${p}`, label: `Put the second note ${p === 'right' || p === 'left' ? `on the ${p}` : p}`, section: T, keywords: 'split layout stack side by side', run: () => setSplit({ place: p }) })),
       )
     }
     return registerCommands('tabs', cmds)
-  }, [openTabs, nav.noteId, narrow])
+  }, [openTabs, nav.noteId, narrow, splitLayout.place])
   useEffect(() => setJobNavigator({ openNote: (id) => appRef.current.openNote(id), showJobs: () => appRef.current.showView({ kind: 'jobs' }) }), [])
   const templatesKey = ws.notes.filter((n) => n.template && !n.trashedAt).map((n) => `${n.id}:${n.title}`).join('|')
   const openNoteMeta = note && !note.trashedAt ? note : null
@@ -922,15 +929,18 @@ export function App() {
     />
   )
 
+  // more than one note open (lib/noteTabs): the tabs under the toolbar, a second note beside or under
+  const sideShown = Boolean(!narrow && openTabs.side && nav.noteId && openTabs.side !== nav.noteId && editorVisible)
+  const noteTabsBar =
+    openTabs.ids.length > 1 ? <NoteTabs ids={openTabs.ids} current={nav.noteId} onOpen={(id) => openNote(id)} onClose={closeNoteTab} onBeside={narrow ? undefined : openBesideNote} /> : null
   return (
     <div className={`app${narrow ? ' narrow' : ''}${wide ? ' wide' : ''}${wsDocked ? ` ws-docked ws-at-${wsPlace}` : ''}${!narrow && listExpanded && listVisible ? ' list-expanded' : ''}${!narrow && hasStacks(colLayout) ? ' stacked-cols' : ''}`} style={narrow ? undefined : columnWidths}>
       {leftColumns}
       {askLeft && askHost}
       <Panel show={editorVisible || peek === 'note'} mode={narrow ? 'push' : 'none'} dir={navDir.current} className="panel-editor" instant={narrow && (instant || peek !== null)} style={peekStyle('note')}>
-        <main className="editor-col">
-          {openTabs.ids.length > 1 && (
-            <NoteTabs ids={openTabs.ids} current={nav.noteId} onOpen={(id) => openNote(id)} onClose={closeNoteTab} onBeside={narrow ? undefined : openBesideNote} />
-          )}
+        <div className={`note-split split-${splitLayout.place}${sideShown ? ' split-on' : ''}`} style={{ '--side-size': splitLayout.size } as React.CSSProperties}>
+        <main className="editor-col note-main">
+          {noteTabsBar && !(noteDoc?.ready && nav.noteId && Editor && !noteLockedBy) && noteTabsBar}
           {noteLockedBy ? (
             <LockedScreen folderId={noteLockedBy} what="note" />
           ) : noteDoc?.ready && nav.noteId ? (
@@ -941,6 +951,7 @@ export function App() {
               key={nav.noteId}
               noteId={nav.noteId}
               doc={noteDoc.doc}
+              header={noteTabsBar}
               folderId={note?.folderId ?? null}
               onOpenNote={openNote}
               onFollowLink={followFromNote}
@@ -975,11 +986,11 @@ export function App() {
             </div>
           )}
         </main>
-      </Panel>
-      {/* a second note beside the open one (lib/noteTabs) */}
-      {!narrow && openTabs.side && nav.noteId && openTabs.side !== nav.noteId && editorVisible && Editor && (
+        {/* a second note beside or under the open one (lib/noteTabs) */}
+        {sideShown && Editor && <SplitResizer />}
+        {sideShown && Editor && (
         <SideNote
-          noteId={openTabs.side}
+          noteId={openTabs.side!}
           Editor={Editor.NoteEditor}
           onFollow={(id) => (id === nav.noteId ? undefined : setSide(id))}
           onOpenNote={openNote}
@@ -991,7 +1002,10 @@ export function App() {
           }}
           onClose={() => setSide(null)}
         />
-      )}
+        )}
+        </div>
+      </Panel>
+      <PaneDropLayer />
       {!askLeft && askHost}
       <Suspense fallback={null}>
         {wsOn && workspace !== 'never' && (

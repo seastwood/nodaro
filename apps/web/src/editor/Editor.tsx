@@ -87,9 +87,11 @@ interface Props {
   onShowFolder?: (view: View) => void
   /** the note beside the open one (lib/noteTabs): ⌘F only while you're in it, its commands not in ⌘K */
   secondary?: boolean
+  /** a row under the toolbar, above the path (the tabs; the second note's own bar) */
+  header?: React.ReactNode
 }
 
-export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = onOpenNote, onBack, onTogglePanels, fullScreen, initialFind, onOpenTag, onShowFolder, secondary }: Props) {
+export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = onOpenNote, onBack, onTogglePanels, fullScreen, initialFind, onOpenTag, onShowFolder, secondary, header }: Props) {
   const undoManager = useMemo(() => createUndoManager(doc), [doc])
   const [historyOpen, setHistoryOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -513,6 +515,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
             onPrint={() => printNote(editor, doc, noteId)}
             readOnly={ro}
           />
+          {header}
           {find && <FindBar key={find.n} editor={editor} initial={find.text} focus={find.focus} onClose={() => setFind(null)} canReplace={!readOnly} />}
           {onShowFolder && <NotePath noteId={noteId} folderId={folderId} onShow={onShowFolder} />}
           <div className="editor-scroll" ref={scrollRef} onPointerDownCapture={onPointerDownCapture}>

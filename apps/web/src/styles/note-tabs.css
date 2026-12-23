@@ -68,8 +68,14 @@
     opacity: 1;
   }
 }
-/* the note under the tabs takes the rest of the height */
-.note-tabs + .editor {
+/* under the toolbar (in the editor): the path bar below it sits flush, not tucked under */
+.note-tabs ~ .crumb-bar-hang .crumb-bar {
+  top: 0;
+  height: var(--crumb-bar-h);
+  padding-top: 0;
+}
+/* (no note open, or it's locked: the tabs above the screen in its place) */
+.note-main > .note-tabs + .editor {
   height: auto;
   flex: 1;
   min-height: 0;
@@ -88,45 +94,139 @@
   height: 30px;
 }
 
-/* a second note beside the open one */
-.side-note {
+/* the note area: the open note, and a second one beside or under it */
+.note-split {
   flex: 1;
-  min-width: 320px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  --side-size: 0.5;
+}
+.note-split.split-below,
+.note-split.split-above {
+  flex-direction: column;
+}
+.note-split > .note-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+/* the open note keeps its place in the page (App finds it by .note-main); the order only moves it on screen */
+.note-split.split-left > .side-note,
+.note-split.split-above > .side-note {
+  order: -2;
+}
+.note-split.split-left > .split-resizer,
+.note-split.split-above > .split-resizer {
+  order: -1;
+}
+.note-split > .side-note {
+  flex: 0 0 calc(var(--side-size) * 100%);
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--line);
   background: var(--paper);
+  overflow: hidden;
 }
+.side-note > .editor {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+/* the line between them: thin to see, wide to grab */
+.split-resizer {
+  position: relative;
+  flex: 0 0 1px;
+  background: var(--line);
+  z-index: 8;
+  touch-action: none;
+}
+.split-resizer::before {
+  content: '';
+  position: absolute;
+  inset: 0 -5px;
+  cursor: col-resize;
+}
+.split-below > .split-resizer::before,
+.split-above > .split-resizer::before {
+  inset: -5px 0;
+  cursor: row-resize;
+}
+.split-resizer:hover,
+.split-resizer:focus-visible,
+body.split-resizing .split-resizer,
+body.split-resizing-rows .split-resizer {
+  background: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+body.split-resizing,
+body.split-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+body.split-resizing-rows,
+body.split-resizing-rows * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+body.split-resizing iframe,
+body.split-resizing-rows iframe {
+  pointer-events: none;
+}
+/* while a note is dragged to an edge */
+body.pane-dragging,
+body.pane-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.pane-drop-edge::before {
+  inset: 4px;
+}
+
+
+/* its bar: under its toolbar, in the row where the open note shows its path (the same height) */
 .side-note-bar {
   display: flex;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
-  padding: 4px 6px 4px 12px;
-  background: var(--panel);
+  box-sizing: border-box;
+  height: var(--crumb-bar-h, 38px);
+  padding: 0 4px 0 4px;
+  background: var(--paper);
   border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
 }
 .side-note-bar .icon {
   width: 30px;
   height: 30px;
+  cursor: pointer;
+}
+.side-note-grip {
+  flex: none;
+  opacity: 0.5;
+}
+.side-note-bar:hover .side-note-grip {
+  opacity: 0.9;
 }
 .side-note-title {
   flex: 1;
   min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-size: 13px;
-  font-weight: 600;
+  color: var(--text);
+}
+.side-note-title > span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.side-note-body {
-  flex: 1;
-  min-height: 0;
-}
-.side-note-body > .editor {
-  height: auto;
-  flex: 1;
-  min-height: 0;
 }
 .app.list-expanded .side-note {
   display: none;

@@ -130,3 +130,69 @@ export const openInNewTab = (id: string) => opener.inTab(id)
 export const openBeside = (id: string) => opener.beside(id)
 /** side by side needs room: not on a phone */
 export const canOpenBeside = () => opener.canBeside()
+
+/* ---------------------------------------------------------------- how the two notes share the space */
+
+/**
+ * Where the second note sits, next to the open one: right, left, below or above it, and how much
+ * of the room it takes (0.2–0.8). Drag its bar to an edge of the note area to move it, and the line
+ * between the two to resize them; kept on this device. A layout-neutral "what's in the pane" (a
+ * note id now) so a book or another view can sit there later.
+ */
+export type SplitPlace = 'right' | 'left' | 'below' | 'above'
+export interface SplitLayout {
+  place: SplitPlace
+  /** the second note's share of the room */
+  size: number
+}
+const SPLIT_KEY = 'nodaro.split'
+const PLACES: SplitPlace[] = ['right', 'left', 'below', 'above']
+export const SPLIT_MIN = 0.2
+export const SPLIT_MAX = 0.8
+export const DEFAULT_SPLIT: SplitLayout = { place: 'right', size: 0.5 }
+
+/** a size kept inside the limits (and the panes' least room in pixels, when the room is known) */
+export function clampSplit(size: number, room?: number, minPx = 260): number {
+  let lo = SPLIT_MIN
+  let hi = SPLIT_MAX
+  if (room && room > 0) {
+    const m = Math.min(0.5, minPx / room)
+    lo = Math.max(lo, m)
+    hi = Math.min(hi, 1 - m)
+  }
+  if (!Number.isFinite(size)) return DEFAULT_SPLIT.size
+  return Math.min(hi, Math.max(lo, size))
+}
+
+/** what was saved, made sound */
+export function readSplit(v: unknown): SplitLayout {
+  const s = (v && typeof v === 'object' ? v : {}) as Partial<SplitLayout>
+  return {
+    place: PLACES.includes(s.place as SplitPlace) ? (s.place as SplitPlace) : DEFAULT_SPLIT.place,
+    size: typeof s.size === 'number' ? clampSplit(s.size) : DEFAULT_SPLIT.size,
+  }
+}
+
+/** the panes are one above the other */
+export const stackedSplit = (p: SplitPlace) => p === 'below' || p === 'above'
+
+/** the edge of the note area nearest a point (x, y as 0–1 across it): where a dropped note goes */
+export function nearestPlace(x: number, y: number): SplitPlace {
+  const d: [SplitPlace, number][] = [
+    ['left', x],
+    ['right', 1 - x],
+    ['above', y],
+    ['below', 1 - y],
+  ]
+  return d.reduce((a, b) => (b[1] < a[1] ? b : a))[0]
+}
+
+export const split = new Store<SplitLayout>(readSplit(safeLocalGet<unknown>(SPLIT_KEY, {})))
+export const useSplit = () => useStore(split, (s) => s)
+export function setSplit(patch: Partial<SplitLayout>) {
+  const now = split.get()
+  const next = readSplit({ ...now, ...patch })
+  if (next.place === now.place && next.size === now.size) return
+  split.set(next)
+  safeLocalSet(SPLIT_KEY, next)
+}
