@@ -40,4 +40,21 @@ describe('UserSsh', () => {
     await vi.advanceTimersByTimeAsync(6 * 60_000)
     expect(client.ended).toBe(true)
   })
+
+  it('tells a dropped connection from a command that ended or was killed', async () => {
+    const { client, streams } = fakeClient()
+    const u = new UserSsh(() => ({ host: 'x', port: 22, username: 'u' }) as never)
+    const conn = Promise.resolve({ client, sftp: null })
+    Object.assign(u, { conn, connect: () => conn })
+    const go = async (...close: unknown[]) => {
+      const r = u.exec('x')
+      await new Promise((f) => setTimeout(f, 0))
+      streams.at(-1)!.emit('close', ...close)
+      return r
+    }
+    expect(await go(3)).toEqual({ code: 3, stdout: '', stderr: '' })
+    expect((await go(null, 'SIGTERM')).lost).toBeUndefined()
+    expect(await go(undefined)).toEqual({ code: 1, stdout: '', stderr: '', lost: true })
+    u.close()
+  })
 })

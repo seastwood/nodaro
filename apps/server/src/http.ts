@@ -271,7 +271,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('POST', '/api/terminal/open', async (req, res) => {
     const b = (await readJson(req)) as { password?: string; unlock?: string; project?: string; session?: string }
     const unlock = String(req.headers['x-terminal-unlock'] ?? b.unlock ?? '')
-    const tab = b.project ? projects.terminalCommand(String(b.project), b.session) : null
+    const tab = b.project ? projects.terminalCommand(String(b.project), b.session, automations.runningNow().some((r) => r.projectId === b.project && r.session === b.session)) : null
     const target = tab?.machineId ? () => machines.targetFor(tab.machineId!) : null
     json(res, 200, { ticket: terminal.open(req, callers.get(req), unlock ? { unlock } : { password: String(b.password ?? '') }, tab?.command ?? null, tab?.name ?? null, target), session: tab?.name ?? null })
   })

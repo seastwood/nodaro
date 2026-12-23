@@ -9,7 +9,7 @@ import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { viewFor } from './mcp'
 import { PULL, runLog } from './projects'
-import { sh, type UserSsh } from './userSsh'
+import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
 import { writeOutcome } from './aiTaskWrite'
 import { loadSnapshot, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
@@ -247,6 +247,8 @@ const RUNS = 'automationRuns'
 const PENDING = 'automationPending'
 interface PendingRun {
   at: number
+  /** the run's id, also in its folder on its computer (none: started before ids were kept) */
+  id?: string
   tasks: { ref: string; text: string }[]
   /** null: none could be taken (its project's commits are off, or git couldn't be read) */
   before: SavedSnapshot | null
@@ -262,6 +264,12 @@ const STATE_MARK = '@@state '
 export const ADOPTED = '↻ This run was still going from before Nodaro restarted: picked up where it was.'
 /** looking for such a run (Automations.pickUp) found none */
 const NOTHING_TO_ADOPT = '@@nothing-to-pick-up'
+/** in a run's output: the connection to its computer dropped meanwhile */
+export const REJOINED = '↻ The connection dropped while this ran: Nodaro reconnected and followed it to its end.'
+/** a run whose computer can't be reached: looked for again after these waits, then every minute… */
+const REJOIN_WAITS = [2_000, 5_000, 10_000, 20_000, 40_000, 60_000]
+/** …for this long; then it's given up on (while it's waited for, it holds back a server update) */
+const REJOIN_FOR = 24 * 60 * 60_000
 const MAX_RUNS = 60
 const MAX_OUTPUT = 12_000
 const RUN_TIMEOUT = 30 * 60_000
@@ -433,8 +441,10 @@ rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usag
  * (killed and made afresh each run; it stays open afterwards to read), waiting for it to end. Claude
  * Code's steps are shown as they happen where node is there to format them. Without tmux: just run.
  * Prints what it showed; exits as Claude did.
+ * Its folder (output, exit code, id) stays until the next run, so one that ended while the connection was down can still
+ * be read: with adoptOnly, a run whose id is in `wanted` is picked up also when it has ended ('' is one without an id).
  */
-export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string }; adoptOnly?: boolean }): string {
+export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string }; adoptOnly?: boolean; id?: string; wanted?: string[] }): string {
   const pre = o.preload
   const inner = [
     'd="$1"',
@@ -479,6 +489,11 @@ export function runScript(o: { dir: string; command: string; session: string; pu
     `cd ${sh(o.dir)} || { echo ${sh(`${o.dir} doesn’t exist any more.`)} >&2; exit 3; }`,
     `command -v claude >/dev/null || { echo 'Claude Code isn’t installed for this user.' >&2; exit 127; }`,
     'd=$(mktemp -d) || exit 1',
+    ...(o.id ? [`echo ${sh(o.id)} > "$d/id"`] : []),
+    `log=${runLog(o.session)}; mkdir -p "$(dirname "$log")"`,
+    ...(o.adoptOnly && o.wanted?.length
+      ? [`mine() { [ -n "$old" ] && [ -f "$old/run.sh" ] && case "$(cat "$old/id" 2>/dev/null)" in ${o.wanted.map(sh).join('|')}) true;; *) false;; esac; }`]
+      : ['mine() { false; }']),
     'last=',
     `printf '%s' ${sh(inner)} > "$d/run.sh"`,
     `printf '%s' ${sh(FORMATTER)} > "$d/fmt.js"`,
@@ -486,37 +501,41 @@ export function runScript(o: { dir: string; command: string; session: string; pu
     // followed to its end, never killed and started over. With adoptOnly, nothing new is started when there's none.
     'if command -v tmux >/dev/null 2>&1; then',
     `  old=$(tmux show-environment -t ${exact} RN_RUN 2>/dev/null | sed -n 's/^RN_RUN=//p')`,
-    `  if [ -n "$old" ] && [ -f "$old/run.sh" ] && [ ! -f "$old/code" ] && tmux has-session -t ${exact} 2>/dev/null; then`,
+    '  [ -n "$old" ] || old=$(cat "$log.run" 2>/dev/null)',
+    `  if mine || { [ -n "$old" ] && [ -f "$old/run.sh" ] && [ ! -f "$old/code" ] && tmux has-session -t ${exact} 2>/dev/null; }; then`,
     `    rm -rf "$d"; d=$old; echo ${sh(ADOPTED)}`,
     ...(o.adoptOnly
       ? [`  else rm -rf "$d"; echo ${sh(NOTHING_TO_ADOPT)}; exit 0`]
       : [
           '  else',
           `    tmux kill-session -t ${exact} 2>/dev/null`,
+          '    [ -n "$old" ] && [ -f "$old/run.sh" ] && rm -rf "$old"',
+          '    echo "$d" > "$log.run"',
           `    tmux new-session -d -s ${s} -c ${sh(o.dir)} -x 200 -y 50 "bash $d/run.sh $d tmux"`,
           `    tmux set-environment -t ${exact} RN_RUN "$d" 2>/dev/null`,
           // scrolling scrolls its history (see Projects.terminalCommand)
           `    tmux set-option -q -t ${exact} mouse on 2>/dev/null`,
         ]),
     '  fi',
-    `  while [ ! -f "$d/code" ] && tmux has-session -t ${exact} 2>/dev/null; do ${report}; sleep 2; done`,
+    `  while [ -d "$d" ] && [ ! -f "$d/code" ] && tmux has-session -t ${exact} 2>/dev/null; do ${report}; sleep 2; done`,
     'else',
     // no tmux (a Mac has none until `brew install tmux`): what it shows goes to a log its terminal tab follows (see Projects.terminalCommand)
-    `  log=${runLog(o.session)}; mkdir -p "$(dirname "$log")"`,
     '  old=$(cat "$log.run" 2>/dev/null); pid=$(cat "$log.pid" 2>/dev/null)',
-    '  if [ -n "$old" ] && [ -f "$old/run.sh" ] && [ ! -f "$log.done" ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then',
+    '  if mine || { [ -n "$old" ] && [ -f "$old/run.sh" ] && [ ! -f "$old/code" ] && [ ! -f "$log.done" ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }; then',
     `    rm -rf "$d"; d=$old; echo ${sh(ADOPTED)}`,
     ...(o.adoptOnly
       ? [`  else rm -rf "$d"; echo ${sh(NOTHING_TO_ADOPT)}; exit 0`]
-      : ['  else', '    rm -f "$log.done"; : > "$log"', '    bash "$d/run.sh" "$d" >"$log" 2>&1 & pid=$!', '    echo "$d" > "$log.run"; echo "$pid" > "$log.pid"']),
+      : ['  else', '    [ -n "$old" ] && [ -f "$old/run.sh" ] && rm -rf "$old"', '    rm -f "$log.done"; : > "$log"', '    bash "$d/run.sh" "$d" >"$log" 2>&1 & pid=$!', '    echo "$d" > "$log.run"; echo "$pid" > "$log.pid"']),
     '  fi',
-    `  while kill -0 "$pid" 2>/dev/null; do ${report}; sleep 2; done`,
+    `  while [ -d "$d" ] && [ ! -f "$d/code" ] && kill -0 "$pid" 2>/dev/null; do ${report}; sleep 2; done`,
     '  touch "$log.done"',
     'fi',
+    // (followed twice for a moment, by a Nodaro from before folders were kept: the other one took it away)
+    `[ -d "$d" ] || { echo ${sh(NOTHING_TO_ADOPT)}; exit 0; }`,
     'cat "$d/out" 2>/dev/null',
     `[ -f "$d/usage.json" ] && printf '\\n${USAGE_MARK}%s\\n' "$(tr -d '\\n' < "$d/usage.json")"`,
     `[ -f "$d/code" ] || echo 'It was stopped before it finished (its terminal was closed).'`,
-    'c=$(cat "$d/code" 2>/dev/null || echo 1); rm -rf "$d"; exit "$c"',
+    'c=$(cat "$d/code" 2>/dev/null || echo 1); exit "$c"',
   ].join('\n')
 }
 
@@ -561,6 +580,10 @@ export class Automations {
   /** to-dos each project's automations were already started for */
   private seen = new Map<string, Set<string>>()
   private timer: NodeJS.Timeout | null = null
+  /** runs whose computer can't be reached now, by automation: call it to look again at once */
+  private rejoining = new Map<string, () => void>()
+  /** Nodaro is closing: runs cut off by that aren't over (the next start picks them up) */
+  private stopped = false
 
   constructor(
     private ctx: {
@@ -586,6 +609,8 @@ export class Automations {
       held?: () => boolean
       /** makes a plan's note (aiPlans.ts; tests replace it) */
       makePlan?: typeof makePlanNote
+      /** how long to wait before looking for a lost run again, by try (tests make it short) */
+      rejoinWait?: (tries: number) => number
     },
   ) {}
 
@@ -601,8 +626,10 @@ export class Automations {
   }
 
   stop() {
+    this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    for (const wake of this.rejoining.values()) wake()
   }
 
   list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null; limitUntil: number | null })[] {
@@ -836,7 +863,8 @@ export class Automations {
         fresh = []
       }
       // busy: it waits for a later look (its to-dos aren't marked seen, so they still start it)
-      if (why && this.running.size >= MAX_RUNNING) continue
+      // (one waiting for its computer to answer takes no place)
+      if (why && this.running.size - this.rejoining.size >= MAX_RUNNING) continue
       if (why && plan) {
         void this.run(a.id, why, [], { plan }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
         started.push(a.name)
@@ -1150,6 +1178,11 @@ export class Automations {
    */
   runByHand(id: string): void {
     const a = this.get(id)
+    const look = this.rejoining.get(id)
+    if (look) {
+      look()
+      throw new AutomationError(409, 'Its last run may still be going on a computer that can’t be reached just now. Nodaro is looking for it again.')
+    }
     if (this.running.has(id)) throw new AutomationError(409, 'It’s running already.')
     if (this.agentGone(a)) throw new AutomationError(409, 'Its AI agent is gone or switched off: choose another in the automation.')
     let tasks: RunTask[] = []
@@ -1180,6 +1213,60 @@ export class Automations {
       .filter((a) => !a.running && !this.agentGone(a))
       .map((a) => this.run(a.id, 'still going from before Nodaro restarted', [], { adoptOnly: true }).catch(() => {}))
     await Promise.all(looks)
+  }
+
+  /** Wait before looking for a lost run again (cut short by "Run now", or by Nodaro closing). */
+  private rejoinPause(id: string, tries: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t)
+        resolve()
+      }
+      const t = setTimeout(done, this.ctx.rejoinWait?.(tries) ?? REJOIN_WAITS[Math.min(tries, REJOIN_WAITS.length - 1)])
+      t.unref?.()
+      this.rejoining.set(id, done)
+    })
+  }
+
+  /**
+   * The connection to a run's computer went away, or it can't be reached to look for the run: keep looking until it
+   * answers, then follow the run to its end. Meanwhile it counts as running, so no second one starts beside it.
+   * Null: Nodaro is closing, or the automation was removed (nothing more to do here).
+   */
+  private async rejoin(id: string, run: AutomationRun, where: string, look: () => Promise<ExecResult>, first?: Error): Promise<ExecResult | null> {
+    let since = Date.now()
+    const lost = (e?: Error) => {
+      const step = `Reconnecting to ${where}`
+      const detail = e?.message
+      if (run.step === step && run.detail === detail) return
+      if (run.step !== step) run.stepAt = Date.now()
+      run.step = step
+      run.detail = detail
+      this.ctx.onChange?.()
+    }
+    lost(first)
+    for (let tries = 0; ; tries++) {
+      await this.rejoinPause(id, tries)
+      if (this.stopped || !this.list().some((a) => a.id === id)) return (this.rejoining.delete(id), null)
+      let failed: Error | undefined
+      try {
+        // in reach again: it's followed to its end here (which can take long)
+        const r = await look()
+        if (!r.lost) return (this.rejoining.delete(id), r)
+        // dropped again: the waits and the day start over
+        tries = -1
+        since = Date.now()
+      } catch (e) {
+        if (e instanceof ExecTimeout) throw (this.rejoining.delete(id), e)
+        failed = e as Error
+      }
+      if (this.stopped) return (this.rejoining.delete(id), null)
+      if (Date.now() - since > REJOIN_FOR) {
+        this.rejoining.delete(id)
+        throw new Error(`${where} couldn’t be reached for a day, so Nodaro stopped looking for this run. It may have finished there: see the project’s files.`)
+      }
+      lost(failed)
+    }
   }
 
   async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean; plan?: RunTask[] } = {}): Promise<AutomationRun> {
@@ -1222,10 +1309,17 @@ export class Automations {
     const commits = Boolean(this.ctx.commits) && a.permission !== 'notes' && p.commitMode !== 'off'
     // what an earlier run of it (going when Nodaro restarted) was for, in case this one turns out to be picking it up
     const earlier = this.pending(id)
+    if (opts.adoptOnly && earlier) {
+      // shown as what it is from the start: its computer may not answer for a while
+      run.at = earlier.at
+      if (earlier.id) run.id = earlier.id
+      if (earlier.tasks.length) run.tasks = earlier.tasks.map((t) => ({ ...t }))
+      this.ctx.onChange?.()
+    }
     if (commits && !opts.adoptOnly && tasks.length) before = await this.ctx.commits!.snapshot(this.sshOf(p), p.dir)
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
     let noBefore = commits && !opts.adoptOnly && tasks.length && !before ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
-    if (!opts.adoptOnly && tasks.length) this.setPending(id, { at: run.at, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), before: before && saveSnapshot(before) })
+    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), before: before && saveSnapshot(before) })
     // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
     let prompt = a.prompt
     const covering = a.planFirst && !opts.plan ? this.plan(id) : null
@@ -1238,7 +1332,7 @@ export class Automations {
       }
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
-      const r = await this.sshOf(p).exec(
+      const script = (adoptOnly: boolean, wanted: string[]) =>
         runScript({
           dir: p.dir,
           command: claudeCommand(opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote, a.permission, engine, a.model ?? ''),
@@ -1246,18 +1340,55 @@ export class Automations {
           pull: a.pull,
           title: `${a.name} – ${why}${engine ? ` · on ${engine.model}` : ''}`,
           ...(engine ? { preload: { url: engine.baseUrl, model: engine.model } } : {}),
-          ...(opts.adoptOnly ? { adoptOnly: true } : {}),
-        }),
-        {
+          id: run.id,
+          ...(adoptOnly ? { adoptOnly, wanted } : {}),
+        })
+      const exec = (adoptOnly: boolean, wanted: string[] = []) => {
+        buf = ''
+        return this.sshOf(p).exec(script(adoptOnly, wanted), {
           timeoutMs: RUN_TIMEOUT,
           onStderr: (chunk) => {
             buf += chunk
             const lines = buf.split('\n')
             buf = lines.pop() ?? ''
-            for (const l of lines) if (l.startsWith(STATE_MARK)) this.stepOf(run, l.slice(STATE_MARK.length))
+            for (const l of lines) {
+              if (!l.startsWith(STATE_MARK)) continue
+              // it answers (again)
+              this.rejoining.delete(id)
+              this.stepOf(run, l.slice(STATE_MARK.length))
+            }
           },
-        },
-      )
+        })
+      }
+      const where = this.ctx.projects.machineName?.(p) ?? 'the server'
+      const wanted = opts.adoptOnly ? (earlier ? [earlier.id ?? ''] : []) : [run.id]
+      let r: ExecResult
+      let lost: Error | undefined
+      try {
+        r = await exec(Boolean(opts.adoptOnly), wanted)
+      } catch (e) {
+        // offline when Nodaro looked for a run it knows of: it's looked for until its computer answers.
+        // (offline when starting one: it never started)
+        if (!opts.adoptOnly || !earlier || e instanceof ExecTimeout) throw e
+        lost = e as Error
+        r = { code: 1, stdout: '', stderr: '', lost: true }
+      }
+      if (r.lost) {
+        // the connection dropped, not the run: Claude goes on there
+        if (this.stopped) return run
+        const adopted = r.stdout.includes(ADOPTED)
+        if (opts.adoptOnly && !earlier && !adopted) return nothing()
+        log.info(`automation “${a.name}” (${p.name}): lost the connection to ${where}; looking for its run until it answers`)
+        const found = await this.rejoin(id, run, where, () => exec(true, adopted && earlier ? [earlier.id ?? ''] : wanted), lost)
+        if (!found) return this.stopped ? run : (this.setPending(id, null), nothing())
+        r = found
+        if (!opts.adoptOnly && !adopted) {
+          if (r.stdout.includes(NOTHING_TO_ADOPT)) {
+            const all = (run.tasks ?? []).length > 0 && (run.tasks ?? []).every((t) => this.taskState(t.ref).status === 'done')
+            r = { code: all ? 0 : 1, stderr: '', stdout: `The connection to ${where} dropped while this ran. When it answered again, the run was gone (restarted, or its terminal was closed), so what it said is lost.` }
+          } else r = { ...r, stdout: r.stdout.replace(ADOPTED, REJOINED) }
+        } else if (adopted && !r.stdout.includes(ADOPTED)) r = { ...r, stdout: `${ADOPTED}\n${r.stdout.replace(NOTHING_TO_ADOPT, '')}` }
+      }
       if (r.stdout.includes(NOTHING_TO_ADOPT)) {
         // it ended while Nodaro was down: what it finished is committed now
         if (earlier?.tasks.length) await this.commitLate(p, earlier, commits)
@@ -1296,11 +1427,11 @@ export class Automations {
       }
     } catch (e) {
       // (the computer is offline, say: nothing was there to pick up, as far as we know)
-      if (opts.adoptOnly) return nothing()
+      if (opts.adoptOnly && !earlier) return nothing()
       run.ok = false
       run.output = (e as Error).message
-      // (timed out: it stops too)
-      await this.sshOf(p).exec(`tmux kill-session -t ${sh(`=${session}`)} 2>/dev/null; true`).catch(() => {})
+      // timed out: it stops too. Any other error says nothing about the run, so it's left alone
+      if (e instanceof ExecTimeout) await this.sshOf(p).exec(`tmux kill-session -t ${sh(`=${session}`)} 2>/dev/null; true`).catch(() => {})
     }
     run.ended = Date.now()
     delete run.step

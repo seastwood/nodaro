@@ -54,7 +54,12 @@ export interface ExecResult {
   code: number
   stdout: string
   stderr: string
+  /** the connection went away under it: how it ended isn't known, and it may still be going there */
+  lost?: true
 }
+
+/** A command took longer than it may (it was given up on; what it started may still be going). */
+export class ExecTimeout extends Error {}
 
 /** A command running in a terminal of its own (UserSsh.pty). */
 export interface PtyChannel {
@@ -238,13 +243,15 @@ export class UserSsh {
     this.touch()
     return this.channel(() => new Promise<ExecResult>((resolve, reject) => {
       client.exec(`bash -lc ${sh(this.prefix + command)}`, (err, stream) => {
+        // the connection closed before the server answered: it may have started
+        if (err && /No response from server/.test(err.message)) return resolve({ code: 1, stdout: '', stderr: '', lost: true })
         if (err) return reject(err)
         const out: Buffer[] = []
         const errs: Buffer[] = []
         let size = 0
         const timer = setTimeout(() => {
           stream.close()
-          reject(new Error(`took longer than ${Math.round((opts.timeoutMs ?? EXEC_MS) / 1000)} seconds`))
+          reject(new ExecTimeout(`took longer than ${Math.round((opts.timeoutMs ?? EXEC_MS) / 1000)} seconds`))
         }, opts.timeoutMs ?? EXEC_MS)
         stream.on('data', (d: Buffer) => {
           size += d.length
@@ -257,10 +264,10 @@ export class UserSsh {
           errSize += d.length
           if (errSize <= MAX_OUTPUT) errs.push(d)
         })
-        // killed by a signal: no exit code – that's a failure, not a success
-        stream.on('close', (code: number | null) => {
+        // killed by a signal: no exit code – that's a failure, not a success. Neither code nor signal: the connection dropped
+        stream.on('close', (code?: number | null, signal?: string) => {
           clearTimeout(timer)
-          resolve({ code: typeof code === 'number' ? code : 1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(errs).toString('utf8') })
+          resolve({ code: typeof code === 'number' ? code : 1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(errs).toString('utf8'), ...(typeof code !== 'number' && !signal ? { lost: true as const } : {}) })
         })
         if (opts.input !== undefined) stream.end(opts.input)
         else stream.end()

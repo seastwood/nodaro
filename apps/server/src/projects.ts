@@ -237,6 +237,23 @@ export function followRun(session: string): string {
   ].join('\n')
 }
 
+/**
+ * An automation's tab where there's tmux: attached to its run's session, never to a new empty one (which looked like
+ * the run, dead). Not made yet (wait: the run is just starting): waits for it a little. Gone: what the run showed,
+ * and the tab ends.
+ */
+export function attachRun(session: string, wait: boolean): string {
+  const exact = sh(`=${session}`)
+  return [
+    `n=0; while ! tmux has-session -t ${exact} 2>/dev/null; do [ "$n" -lt ${wait ? 60 : 0} ] || break; [ "$n" = 0 ] && echo 'Waiting for the run’s terminal…'; n=$((n+1)); sleep 1; done`,
+    `tmux has-session -t ${exact} 2>/dev/null && exec tmux attach-session -t ${exact} \\; set-option -q mouse on`,
+    `old=$(cat ${runLog(session)}.run 2>/dev/null)`,
+    `if [ -n "$old" ] && [ -f "$old/out" ]; then cat "$old/out"; echo; fi`,
+    `echo '— This run has ended and its terminal is closed. Past runs are under Auto.'`,
+    'exit 0',
+  ].join('\n')
+}
+
 export class Projects {
   constructor(private ctx: Ctx) {}
 
@@ -909,12 +926,13 @@ export class Projects {
    * The command a terminal tab runs: the project's tmux session (made if new), or a shell in its folder without tmux.
    * tmux's mouse mode is on so scrolling scrolls its history (without it, tmux's screen has no scrollback and the
    * terminal turns a scroll into arrow keys, typed into the shell).
+   * An automation's tab (auto-…) only ever shows its run (see attachRun); running: it's going now.
    */
-  terminalCommand(id: string, label: unknown): { command: string; name: string; machineId: string | null } {
+  terminalCommand(id: string, label: unknown, running = false): { command: string; name: string; machineId: string | null } {
     const p = this.get(id)
     const l = slug(String(label ?? '')) || '1'
     const name = this.prefix(p) + l
-    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)} \\; set-option -q mouse on; else ${followRun(name)}exec "\${SHELL:-bash}" -l; fi`)}`
+    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then ${l.startsWith('auto-') ? attachRun(name, running) : `exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)} \\; set-option -q mouse on`}; else ${followRun(name)}exec "\${SHELL:-bash}" -l; fi`)}`
     return { command, name, machineId: p.machineId ?? null }
   }
 

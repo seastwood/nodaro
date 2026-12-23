@@ -15,7 +15,7 @@ import path from 'node:path'
 import { ADOPTED, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import { limitsFrom } from '../src/claudeLimits'
 import { OTHER_MACHINE } from '../src/userSsh'
-import { recentMemory } from '../src/projects'
+import { attachRun, recentMemory } from '../src/projects'
 import { planDue, planTitle } from '../src/aiPlans'
 
 function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>, held?: () => boolean) {
@@ -453,6 +453,24 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
         const look = spawnSync('bash', ['-c', script(true)], { env, encoding: 'utf8' })
         expect(look.stdout).not.toContain(ADOPTED)
         expect(started()).toBe(1)
+        // one that ended while the connection was down: what it said is still there, for the run that's looked for by its id
+        const ended = runScript({ dir, command: claudeCommand('go', 'notes'), session: 'rn-site-auto-x', pull: false, title: 'Work', id: 'run2' })
+        spawnSync('bash', ['-c', ended], { env, encoding: 'utf8' })
+        expect(started()).toBe(2)
+        const find = (id: string) => spawnSync('bash', ['-c', runScript({ dir, command: 'false', session: 'rn-site-auto-x', pull: false, title: 'Work', adoptOnly: true, wanted: [id] })], { env, encoding: 'utf8' })
+        expect(find('other').stdout).not.toContain('Done: 1 to-do.')
+        const got = find('run2')
+        expect(got.stdout).toContain('✓ Done: 1 to-do.')
+        expect(got.status).toBe(0)
+        expect(started()).toBe(2)
+        if (withTmux) {
+          // its tab, once its terminal is gone: what it showed, never a new empty shell
+          spawnSync('tmux', ['kill-server'], { env })
+          const tab = spawnSync('bash', ['-c', attachRun('rn-site-auto-x', false)], { env, encoding: 'utf8' })
+          expect(tab.stdout).toContain('✓ Done: 1 to-do.')
+          expect(tab.stdout).toContain('This run has ended')
+          expect(spawnSync('tmux', ['has-session'], { env }).status).not.toBe(0)
+        }
       } finally {
         if (withTmux) spawnSync('tmux', ['kill-server'], { env })
         fs.rmSync(dir, { recursive: true, force: true })

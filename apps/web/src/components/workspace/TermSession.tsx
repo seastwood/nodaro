@@ -128,12 +128,14 @@ export function TermSession({
           if (closed) return
           let exited = false
           let opened = false
+          // the computer can't be reached just now (asleep, restarting): keep trying
+          let away = false
           socket = new WebSocket(wsUrl(`/terminal?ticket=${encodeURIComponent(ticket)}&cols=${t.cols || 80}&rows=${t.rows || 24}`))
           socket.binaryType = 'arraybuffer'
           ws.current = socket
           socket.onmessage = (m) => {
             if (typeof m.data !== 'string') return t.write(new Uint8Array(m.data as ArrayBuffer))
-            const msg = JSON.parse(m.data) as { t: string; message?: string }
+            const msg = JSON.parse(m.data) as { t: string; message?: string; retry?: boolean }
             if (msg.t === 'ready') {
               opened = true
               tries = 0
@@ -143,12 +145,15 @@ export function TermSession({
               onReady?.()
             }
             if (msg.t === 'exit') exited = true
-            if (msg.t === 'error') setError(msg.message ?? null)
+            if (msg.t === 'error') {
+              setError(msg.message ?? null)
+              away = msg.retry === true
+            }
           }
           socket.onclose = () => {
             if (closed) return
             // the session ended (exit), or it never got going: the tab ends; otherwise the connection dropped: back to it
-            if (exited || (!opened && tries >= 4)) return finish(null)
+            if (exited || (!opened && !away && tries >= 4)) return finish(null)
             setState('reconnecting')
             again()
           }
@@ -253,7 +258,7 @@ export function TermSession({
     <div className="ws-term" style={{ display: visible ? undefined : 'none' }}>
       <div className="ws-term-box" ref={box} onClick={() => term.current?.focus()} />
       {state === 'connecting' && <div className="ws-term-note">Connecting…</div>}
-      {state === 'reconnecting' && <div className="ws-term-note">Reconnecting to the session…</div>}
+      {state === 'reconnecting' && <div className="ws-term-note">Reconnecting to the session…{error ? ` ${error}` : ''}</div>}
       {state === 'ended' && <div className="ws-term-note">{error ? `❌ ${error}` : 'This session ended. Close the tab, or start another from +.'}</div>}
       {touch && state === 'open' && (
         <div className="terminal-keys">

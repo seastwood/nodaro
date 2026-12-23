@@ -367,14 +367,15 @@ export class Terminal {
     let size = { cols, rows }
     let nudge: ReturnType<typeof setTimeout> | null = null
     let ended = false
-    const end = (error: string | null) => {
+    // retry: it can't be reached just now (asleep, restarting): the app keeps trying
+    const end = (error: string | null, retry = false) => {
       if (ended) return
       ended = true
       if (nudge) clearTimeout(nudge)
       this.sessions.delete(ws)
       this.update(entry.at, { ended: Date.now(), error })
       log.info(`terminal: closed (${t.device})${error ? `: ${error}` : ''}`)
-      if (error && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'error', message: error }))
+      if (error && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'error', message: error, ...(retry ? { retry } : {}) }))
       ws.close()
       ssh.end()
     }
@@ -387,7 +388,9 @@ export class Terminal {
           stream.on('data', (d: Buffer) => ws.readyState === ws.OPEN && ws.send(d))
           stream.stderr.on('data', (d: Buffer) => ws.readyState === ws.OPEN && ws.send(d))
           // the shell (or tmux session) itself ended: the app shouldn't reconnect
-          stream.on('close', () => {
+          // (neither an exit code nor a signal: the connection to that computer dropped, and the app comes back to it)
+          stream.on('close', (code?: number | null, signal?: string) => {
+            if (typeof code !== 'number' && !signal) return end(null)
             if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'exit' }))
             end(null)
           })
@@ -398,7 +401,7 @@ export class Terminal {
         else ssh.shell(pty, started)
       })
       .on('error', (err) =>
-        end(t.target ? sshProblem(t.target.label ?? t.target.host, err) : /authentication/i.test(err.message) ? `the server couldn’t log in as ${this.config.terminalUser} – run terminal-setup again` : err.message),
+        end(t.target ? sshProblem(t.target.label ?? t.target.host, err) : /authentication/i.test(err.message) ? `the server couldn’t log in as ${this.config.terminalUser} – run terminal-setup again` : err.message, !/authentication|verif|handshake failed/i.test(err.message)),
       )
       .connect({
         host: t.target?.host ?? this.config.terminalHost,
