@@ -7,7 +7,11 @@
   flex-shrink: 0;
   padding: 6px 8px 0;
   background: var(--panel);
-  border-bottom: 1px solid var(--line);
+  /* the line under them is painted inside: the open tab covers it, and nothing overflows downwards */
+  box-shadow: inset 0 -1px var(--line);
+  /* over the path bar, which is tucked under them and slides away behind them */
+  position: relative;
+  z-index: 6;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -23,7 +27,6 @@
   border-bottom: 0;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   color: var(--muted);
-  margin-bottom: -1px;
 }
 .note-tab:hover {
   background: var(--hover);
@@ -67,12 +70,6 @@
   .note-tab-side:focus-visible {
     opacity: 1;
   }
-}
-/* under the toolbar (in the editor): the path bar below it sits flush, not tucked under */
-.note-tabs ~ .crumb-bar-hang .crumb-bar {
-  top: 0;
-  height: var(--crumb-bar-h);
-  padding-top: 0;
 }
 /* (no note open, or it's locked: the tabs above the screen in its place) */
 .note-main > .note-tabs + .editor {

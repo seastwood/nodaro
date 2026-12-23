@@ -183,7 +183,7 @@
 /* where the note is (its folders): a bar under the note's buttons, folding to a tab */
 .crumb-bar {
   position: absolute;
-  /* tucked a little under the buttons: no seam for the note to show through (iPhone's fractional pixels) */
+  /* tucked a little under the buttons (or the tabs): no seam for the note to show through (iPhone's fractional pixels) */
   top: -6px;
   left: 0;
   right: 0;
