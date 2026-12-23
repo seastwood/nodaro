@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Eye, GripVertical, Pause, Play } from 'lucide-react'
+import { Check, Eye, GripVertical, Pause, Play } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
+import { JobMenu, JobRow } from './JobRow'
 import { dropFromQueue, refreshAiQueue, useAiQueue, type QueueItem, type QueueRun } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
 import { apiUrl, authHeaders } from '../../lib/settings'
@@ -13,9 +14,9 @@ import { unlockedFolders } from '../../lib/workspace'
  *  - Waiting on you: an AI asked something, or finished and left you something to do.
  *  - Running now: the automation at work and its to-do, with its terminal.
  *  - Up next: the to-dos Ready for AI, numbered in the order its runs take them (priority, then where you put them,
- *    then oldest first: core's compareQueue), then those waiting for other to-dos. Drag one by its grip (mouse or
- *    touch), or use ↑ / ↓ (or the arrow keys on the grip), to move it; it takes on its new neighbours' priority.
- *    ⏸ sets a pause point before one: runs stop there (one going finishes) until you tap Continue.
+ *    then oldest first: core's compareQueue), then those waiting for other to-dos. Drag one by its number (mouse
+ *    or touch), use the arrow keys there, or its ⋯ menu, to move it; it takes on its new neighbours' priority.
+ *    ⋯ also sets a pause point before one: runs stop there (one going finishes) until you tap Continue.
  *  - Finished: newest first – each to-do with what the AI wrote, when, how long it took, and where its changes went
  *    (pushed, committed but not pushed, or no commit). Runs that had no to-do (timed ones) are listed too.
  * Kept by the server (GET /api/ai-queue, see lib/aiQueue.ts).
@@ -166,7 +167,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   if (!q) return <p className="ws-empty">Looking at the queue…</p>
   if (!here || !view) return <p className="ws-empty">Your server is older than this app: update it to see this project’s jobs.</p>
 
-  const where = (t: QueueItem) => <span className="job-where">{t.title}</span>
+  const where = (t: QueueItem) => <span className="wjob-where">{t.title}</span>
   const runNow = running.length > 0
   // Up next as shown: while dragging, the moved one where it would land
   const list = (() => {
@@ -182,21 +183,21 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const spare = here.spareWait
   // the first pause point (where runs stop)
   const held = view.upNext.findIndex((t) => t.pause)
+  const status = runNow
+    ? `Running: ${running.map((r) => r.name).join(', ')}`
+    : held === 0
+      ? 'Paused: nothing starts until you continue'
+      : limited
+        ? `Limit reached, continues ${time(limited)}`
+        : view.upNext.length
+          ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}${spare ? `, ${spare.count} low priority waiting for spare limit${spare.from && spare.from > Date.now() ? ` (from ${time(spare.from)})` : ''}` : ''}`
+          : 'Nothing waiting for AI here'
+  const queued = view.upNext.length + view.waiting.length
   return (
     <div className="ws-jobs">
       <div className="ws-jobs-bar">
-        <span>
-          {runNow
-            ? `Running: ${running.map((r) => r.name).join(', ')}`
-            : held === 0
-              ? 'Paused: nothing starts until you continue'
-              : limited
-                ? `Limit reached, continues ${time(limited)}`
-              : view.upNext.length
-                ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}${spare ? `, ${spare.count} low priority waiting for spare limit${spare.from && spare.from > Date.now() ? ` (from ${time(spare.from)})` : ''}` : ''}`
-                : 'Nothing waiting for AI here'}
-        </span>
-        <button className="text" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title="Start the automation that takes these now, instead of at its next look (once a minute)">
+        <span>{status}</span>
+        <button className="ws-jobs-start" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title="Start the automation that takes these now, instead of at its next look (once a minute)">
           <Play size={13} /> Start now
         </button>
       </div>
@@ -206,22 +207,27 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
           <h3>Waiting on you · {view.you.length}</h3>
           <ul>
             {view.you.map((t) => (
-              <li key={`${t.noteId}:${t.aiId}`} className="job-row" onClick={() => open(t)}>
-                <span className={`ai-pill ${t.state === 'question' ? 'question' : 'needs'}`}>{t.state === 'question' ? 'Asks you' : 'For you'}</span>
-                <div className="job-main">
-                  <div className="job-text">{t.text || '(empty to-do)'}</div>
-                  {t.note && <div className="job-sub strong">{t.note}</div>}
-                  <div className="job-sub">
+              <JobRow
+                key={refOf(t)}
+                text={t.text}
+                note={t.note}
+                strongNote
+                onOpen={() => open(t)}
+                pill={<span className={`ai-pill ${t.state === 'question' ? 'question' : 'needs'}`}>{t.state === 'question' ? 'Asks you' : 'For you'}</span>}
+                meta={
+                  <>
                     {where(t)}
                     <CommitBadge t={t} mode={here.commitMode} />
-                  </div>
-                </div>
-                {t.state === 'needs' && (
-                  <button className="icon" title="Mark it handled: you’ve done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
-                    <Check size={15} />
-                  </button>
-                )}
-              </li>
+                  </>
+                }
+                action={
+                  t.state === 'needs' && (
+                    <button className="icon" title="Mark it handled: you’ve done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
+                      <Check size={16} />
+                    </button>
+                  )
+                }
+              />
             ))}
           </ul>
         </section>
@@ -232,39 +238,47 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
           <h3>Running now</h3>
           <ul>
             {running.map((r) => (
-              <li key={r.id} className="job-row running" onClick={() => onWatch(r.session)} title="Watch its terminal">
-                <span className="ai-pill working">Working</span>
-                <div className="job-main">
-                  <div className="job-text">{r.tasks?.[0] ?? r.why ?? r.name}</div>
-                  <div className="job-sub">
+              <JobRow
+                key={r.id}
+                text={r.tasks?.[0] ?? r.why ?? r.name}
+                title="Watch its terminal"
+                onOpen={() => onWatch(r.session)}
+                pill={<span className="ai-pill working">Working</span>}
+                meta={
+                  <span>
                     {r.name} · {r.agent ?? 'Claude'} · {r.step ?? 'Working'} · since {time(r.since)}
-                  </div>
-                </div>
-                <button className="icon" aria-label="Watch it work" title="Watch it work">
-                  <Eye size={15} />
-                </button>
-              </li>
+                  </span>
+                }
+                action={
+                  <button className="icon" aria-label="Watch it work" title="Watch it work">
+                    <Eye size={16} />
+                  </button>
+                }
+              />
             ))}
             {view.working
-              .filter((t) => !running.some((r) => r.refs?.includes(`${t.noteId}:${t.aiId}`)))
+              .filter((t) => !running.some((r) => r.refs?.includes(refOf(t))))
               .map((t) => (
-                <li key={`${t.noteId}:${t.aiId}`} className="job-row running" onClick={() => open(t)}>
-                  <span className="ai-pill working">Working</span>
-                  <div className="job-main">
-                    <div className="job-text">{t.text}</div>
-                    <div className="job-sub">
-                      {[t.by, t.note].filter(Boolean).join(' · ')} · {where(t)}
-                    </div>
-                  </div>
-                </li>
+                <JobRow
+                  key={refOf(t)}
+                  text={t.text}
+                  onOpen={() => open(t)}
+                  pill={<span className="ai-pill working">Working</span>}
+                  meta={
+                    <>
+                      {(t.by || t.note) && <span>{[t.by, t.note].filter(Boolean).join(' · ')}</span>}
+                      {where(t)}
+                    </>
+                  }
+                />
               ))}
           </ul>
         </section>
       )}
 
       <section className="ws-jobs-group">
-        <h3 title="In the order the next runs take them: priority first, then where you put them, then oldest first. Drag one by its grip to move it.">Up next{view.upNext.length + view.waiting.length ? ` · ${view.upNext.length + view.waiting.length}` : ''}</h3>
-        {!view.upNext.length && !view.waiting.length ? (
+        <h3 title="In the order the next runs take them: priority first, then where you put them, then oldest first. Drag one by its number to move it.">Up next{queued ? ` · ${queued}` : ''}</h3>
+        {!queued ? (
           <p className="ws-jobs-empty">Nothing queued. Mark a to-do in this project’s notes Ready for AI and it shows up here.</p>
         ) : (
           <ol>
@@ -272,76 +286,75 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
               const r = refOf(t)
               return [
                 t.pause && (
-                  <li key={`pause:${r}`} className="job-pause">
-                    <Pause size={13} />
-                    <span>{held >= 0 && refOf(view.upNext[held]) === r ? 'Paused here: runs stop before this one' : 'Pause point'}</span>
-                    <button className="text" onClick={() => void pause(t, false)} title="Remove the pause point and start the next run now">
+                  <li key={`pause:${r}`} className="wjob-pause">
+                    <span>
+                      <Pause size={12} /> {held >= 0 && refOf(view.upNext[held]) === r ? 'Runs stop here' : 'Pause point'}
+                    </span>
+                    <button onClick={() => void pause(t, false)} title="Remove the pause point and start the next run now">
                       <Play size={12} /> Continue
                     </button>
                   </li>
                 ),
-                <li
+                <JobRow
                   key={r}
-                  ref={(el) => void (el ? rows.current.set(r, el) : rows.current.delete(r))}
-                  className={`job-row${drag?.ref === r ? ' dragging' : ''}`}
-                  onClick={() => open(t)}
-                >
-                  <button
-                    className="job-grip"
-                    aria-label="Drag to move it in the queue (or use the arrow keys)"
-                    title="Drag to move it in the queue"
-                    onClick={(e) => e.stopPropagation()}
-                    onPointerDown={(e) => dragStart(e, t)}
-                    onPointerMove={dragMove}
-                    onPointerUp={dragEnd}
-                    onPointerCancel={() => setDrag(null)}
-                    onKeyDown={(e) => gripKey(e, t, i)}
-                  >
-                    <GripVertical size={14} />
-                  </button>
-                  <span className="job-n">{i + 1}</span>
-                  <div className="job-main">
-                    <div className="job-text">{t.text || '(empty to-do)'}</div>
-                    <div className="job-sub">
-                      {t.priority && <span className={`job-pri ${t.priority}`}>{t.priority === 'force' ? 'right away' : `${t.priority} priority`}</span>}
-                      {t.ask && <span className="job-pri">question only</span>}
+                  rowRef={(el) => void (el ? rows.current.set(r, el) : rows.current.delete(r))}
+                  className={drag?.ref === r ? 'dragging' : ''}
+                  text={t.text}
+                  onOpen={() => open(t)}
+                  lead={
+                    <button
+                      className={`wjob-handle${i === 0 ? ' first' : ''}`}
+                      aria-label={`Number ${i + 1}: drag to move it in the queue (or use the arrow keys)`}
+                      title="Drag to move it in the queue"
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => dragStart(e, t)}
+                      onPointerMove={dragMove}
+                      onPointerUp={dragEnd}
+                      onPointerCancel={() => setDrag(null)}
+                      onKeyDown={(e) => gripKey(e, t, i)}
+                    >
+                      <GripVertical size={14} />
+                      <span className="wjob-n">{i + 1}</span>
+                    </button>
+                  }
+                  meta={
+                    <>
+                      {t.priority && <span className={`wjob-pri ${t.priority}`}>{t.priority === 'force' ? 'Right away' : t.priority === 'high' ? 'High priority' : 'Low priority'}</span>}
+                      {t.ask && <span className="wjob-pri">Question only</span>}
                       {where(t)}
-                    </div>
-                  </div>
-                  <span className="job-move" onClick={(e) => e.stopPropagation()}>
-                    {!t.pause && (
-                      <button className="icon" title="Pause before this one: runs stop here until you continue" aria-label="Pause before this one" onClick={() => void pause(t, true)}>
-                        <Pause size={14} />
-                      </button>
-                    )}
-                    <button className="icon" disabled={i === 0} title="Move it up one" aria-label="Move it up" onClick={() => void move(t, i - 1)}>
-                      <ArrowUp size={14} />
-                    </button>
-                    <button className="icon" disabled={i === list.length - 1} title="Move it down one" aria-label="Move it down" onClick={() => void move(t, i + 1)}>
-                      <ArrowDown size={14} />
-                    </button>
-                  </span>
-                </li>,
+                    </>
+                  }
+                  action={<JobMenu first={i === 0} last={i === list.length - 1} paused={Boolean(t.pause)} onPause={(on) => void pause(t, on)} onMove={(by) => void move(t, i + by)} />}
+                />,
               ]
             })}
             {view.waiting.map((t) => (
-              <li key={`${t.noteId}:${t.aiId}`} className="job-row waits" onClick={() => open(t)}>
-                <span className="job-n">{view.number.get(`${t.noteId}:${t.aiId}`)}</span>
-                <div className="job-main">
-                  <div className="job-text">{t.text || '(empty to-do)'}</div>
-                  <div className="job-sub">
-                    After{' '}
-                    {t.after
-                      .map((a) => {
-                        const x = [...view.upNext, ...view.waiting].find((y) => y.noteId === a.noteId && y.text === a.text)
-                        const n = x && view.number.get(`${x.noteId}:${x.aiId}`)
-                        return n ? `#${n}` : `“${a.text || 'a to-do'}”`
-                      })
-                      .join(', ')}{' '}
-                    · {where(t)}
-                  </div>
-                </div>
-              </li>
+              <JobRow
+                key={refOf(t)}
+                className="waits"
+                text={t.text}
+                onOpen={() => open(t)}
+                lead={
+                  <span className="wjob-handle">
+                    <span className="wjob-n">{view.number.get(refOf(t))}</span>
+                  </span>
+                }
+                meta={
+                  <>
+                    <span>
+                      After{' '}
+                      {t.after
+                        .map((a) => {
+                          const x = [...view.upNext, ...view.waiting].find((y) => y.noteId === a.noteId && y.text === a.text)
+                          const n = x && view.number.get(refOf(x))
+                          return n ? `#${n}` : `“${a.text || 'a to-do'}”`
+                        })
+                        .join(', ')}
+                    </span>
+                    {where(t)}
+                  </>
+                }
+              />
             ))}
           </ol>
         )}
@@ -355,33 +368,37 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
           <ul>
             {view.finished.map((f) =>
               f.kind === 'task' ? (
-                <li key={`t:${f.t.noteId}:${f.t.aiId}`} className="job-row" onClick={() => open(f.t)}>
-                  <span className={`ai-pill ${f.t.state === 'dropped' ? 'dropped' : f.t.state === 'needs' ? 'needs' : 'done'}`}>{f.t.state === 'dropped' ? 'Dropped' : f.t.state === 'needs' ? 'For you' : 'Done'}</span>
-                  <div className="job-main">
-                    <div className="job-text">{f.t.text || '(empty to-do)'}</div>
-                    {f.t.summary && <div className="job-summary">{f.t.summary}</div>}
-                    <div className="job-sub">
+                <JobRow
+                  key={`t:${refOf(f.t)}`}
+                  text={f.t.text}
+                  note={f.t.summary}
+                  onOpen={() => open(f.t)}
+                  pill={<span className={`ai-pill ${f.t.state === 'dropped' ? 'dropped' : f.t.state === 'needs' ? 'needs' : 'done'}`}>{f.t.state === 'dropped' ? 'Dropped' : f.t.state === 'needs' ? 'For you' : 'Done'}</span>}
+                  meta={
+                    <>
                       <span>
                         {time(f.at)}
                         {f.run?.ended ? ` · took ${took(f.run.at, f.run.ended)}` : ''}
                         {f.t.by ? ` · ${f.t.by}` : ''}
                       </span>
                       <CommitBadge t={f.t} mode={here.commitMode} />
-                    </div>
-                  </div>
-                </li>
+                    </>
+                  }
+                />
               ) : (
-                <li key={`r:${f.run.id}`} className="job-row" onClick={() => f.run.tasks[0] && openRef(f.run.tasks[0].ref)}>
-                  <span className={`ai-pill ${f.run.ok ? 'done' : f.run.limitUntil ? 'waiting' : 'dropped'}`}>{f.run.ok ? 'Run' : f.run.limitUntil ? 'Limit' : 'Failed'}</span>
-                  <div className="job-main">
-                    <div className="job-text">{f.run.tasks[0]?.text ?? `${f.run.automation}: ${f.run.why}`}</div>
-                    {f.run.outcome && <div className="job-summary">{f.run.outcome}</div>}
-                    <div className="job-sub">
+                <JobRow
+                  key={`r:${f.run.id}`}
+                  text={f.run.tasks[0]?.text ?? `${f.run.automation}: ${f.run.why}`}
+                  note={f.run.outcome}
+                  onOpen={f.run.tasks[0] && (() => openRef(f.run.tasks[0].ref))}
+                  pill={<span className={`ai-pill ${f.run.ok ? 'done' : f.run.limitUntil ? 'waiting' : 'dropped'}`}>{f.run.ok ? 'Run' : f.run.limitUntil ? 'Limit' : 'Failed'}</span>}
+                  meta={
+                    <span>
                       {time(f.at)} · took {took(f.run.at, f.at)} · {f.run.automation}
                       {f.run.agent ? ` · ${f.run.agent}` : ''}
-                    </div>
-                  </div>
-                </li>
+                    </span>
+                  }
+                />
               ),
             )}
           </ul>

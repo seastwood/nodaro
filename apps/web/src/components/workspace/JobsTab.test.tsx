@@ -82,20 +82,20 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
 
   it('lists what waits on you, what runs next in order, and what finished newest first', () => {
     render(q)
-    expect(texts('.ws-jobs-group.you .job-text')).toEqual(['Pick a name'])
+    expect(texts('.ws-jobs-group.you .wjob-text')).toEqual(['Pick a name'])
     const next = group('Up next')!
-    expect([...next.querySelectorAll('.job-row')].map((r) => [r.querySelector('.job-n')?.textContent, r.querySelector('.job-text')?.textContent])).toEqual([
+    expect([...next.querySelectorAll('.wjob')].map((r) => [r.querySelector('.wjob-n')?.textContent, r.querySelector('.wjob-text')?.textContent])).toEqual([
       ['1', 'Paint it'],
       ['2', 'Wire it'],
       ['3', 'Test it'],
     ])
     // what it waits for, by its number
-    expect(next.querySelector('.waits .job-sub')?.textContent).toContain('After #2')
+    expect(next.querySelector('.waits .wjob-meta')?.textContent).toContain('After #2')
     // another project's to-do isn't here
     expect(host.textContent).not.toContain('Elsewhere')
     const done = group('Finished')!
-    expect([...done.querySelectorAll('.job-text')].map((e) => e.textContent)).toEqual(['New fix', 'Explained', 'Old fix', 'Nightly: every 60 min'])
-    expect(texts('.job-summary')).toContain('Fixed the new thing.')
+    expect([...done.querySelectorAll('.wjob-text')].map((e) => e.textContent)).toEqual(['New fix', 'Explained', 'Old fix', 'Nightly: every 60 min'])
+    expect(texts('.wjob-note')).toContain('Fixed the new thing.')
     // where the changes went
     expect(texts('.job-commit').map((t) => t?.trim())).toEqual(['Committed, not pushed · def5678', 'No commit', 'Pushed · abc1234'])
     expect(done.querySelector('a.job-commit')?.getAttribute('href')).toBe('https://x/commit/abc1234')
@@ -105,7 +105,41 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
 
   it('opens a to-do in its note', () => {
     const open = render(q)
-    act(() => group('Up next')!.querySelector<HTMLElement>('.job-row')!.click())
+    act(() => group('Up next')!.querySelector<HTMLElement>('.wjob')!.click())
     expect(openItem).toHaveBeenCalledWith('note1', expect.any(String), { open })
+  })
+
+  it('pauses before a job and moves it from its ⋯ menu', async () => {
+    const calls: [string, unknown][] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') calls.push([String(url).replace(/^.*(\/api[^?]*).*$/, '$1'), JSON.parse(String(init.body))])
+      return new Response(JSON.stringify(q))
+    })
+    try {
+      openItem.mockClear()
+      render(q)
+      const pick = async (row: number, label: string) => {
+        await act(async () => group('Up next')!.querySelectorAll<HTMLElement>('.wjob-menu button')[row].click())
+        const b = [...document.querySelectorAll<HTMLButtonElement>('.menu button')].find((x) => x.textContent?.includes(label))!
+        await act(async () => b.click())
+        expect(document.querySelector('.menu')).toBeNull()
+      }
+      await pick(1, 'Pause before this')
+      await pick(1, 'Move up')
+      expect(calls).toEqual([
+        ['/api/ai-queue/pause', { noteId: 'note1', aiId: 'a2', pause: true }],
+        ['/api/ai-queue/reorder', { refs: ['note1:a3', 'note1:a2'], ref: 'note1:a2', to: 0 }],
+      ])
+      // using the menu doesn't open the note
+      expect(openItem).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shows a pause point with Continue', () => {
+    render({ ...q, items: q.items.map((t) => (t.aiId === 'a2' ? { ...t, pause: true } : t)) })
+    expect(host.querySelector('.wjob-pause')?.textContent).toContain('Continue')
+    expect(host.querySelector('.ws-jobs-bar')?.textContent).toContain('paused after #1')
   })
 })

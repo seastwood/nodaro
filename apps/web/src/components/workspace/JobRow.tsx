@@ -1,0 +1,79 @@
+import { useRef, useState, type ReactNode, type Ref } from 'react'
+import { ArrowDown, ArrowUp, MoreHorizontal, Pause, Play } from 'lucide-react'
+import { Popover } from '../Popover'
+
+/**
+ * One job in a list: what it is gets the width (up to two lines), with one quiet line of details under it.
+ * `lead` is a narrow column on the left (the number in the queue), `action` one button on the right.
+ */
+export function JobRow({
+  text,
+  note,
+  strongNote = false,
+  pill,
+  meta,
+  lead,
+  action,
+  className = '',
+  title,
+  onOpen,
+  rowRef,
+}: {
+  text: string
+  /** what the AI wrote or asks */
+  note?: string | null
+  /** the note is for you to act on: not faded */
+  strongNote?: boolean
+  /** its state, at the start of the details line */
+  pill?: ReactNode
+  meta?: ReactNode
+  lead?: ReactNode
+  action?: ReactNode
+  className?: string
+  title?: string
+  onOpen?: () => void
+  rowRef?: Ref<HTMLLIElement>
+}) {
+  return (
+    <li ref={rowRef} className={`wjob${onOpen ? ' opens' : ''} ${className}`.trimEnd()} title={title} onClick={onOpen}>
+      {lead}
+      <div className="wjob-main">
+        <div className="wjob-text">{text || '(empty to-do)'}</div>
+        {note && <div className={`wjob-note${strongNote ? ' strong' : ''}`}>{note}</div>}
+        <div className="wjob-meta">
+          {pill}
+          {meta}
+        </div>
+      </div>
+      {action}
+    </li>
+  )
+}
+
+/** The ⋯ of a job in Up next: pause before it, move it. */
+export function JobMenu({ first, last, paused, onPause, onMove }: { first: boolean; last: boolean; paused: boolean; onPause: (on: boolean) => void; onMove: (by: -1 | 1) => void }) {
+  const btn = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  return (
+    // the menu is a portal, but React passes its clicks up to the row
+    <span className="wjob-menu" onClick={(e) => e.stopPropagation()}>
+      <button ref={btn} className="icon" aria-label="Pause or move this job" title="Pause or move" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <MoreHorizontal size={17} />
+      </button>
+      {open && (
+        <Popover anchorRef={btn} align="right" className="ws-pop" onClose={() => setOpen(false)}>
+          <button role="menuitem" onClick={() => onPause(!paused)}>
+            {paused ? <Play size={15} /> : <Pause size={15} />} {paused ? 'Remove the pause and continue' : 'Pause before this'}
+          </button>
+          <div className="menu-sep" />
+          <button role="menuitem" disabled={first} onClick={() => onMove(-1)}>
+            <ArrowUp size={15} /> Move up
+          </button>
+          <button role="menuitem" disabled={last} onClick={() => onMove(1)}>
+            <ArrowDown size={15} /> Move down
+          </button>
+        </Popover>
+      )}
+    </span>
+  )
+}

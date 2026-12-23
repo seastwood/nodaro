@@ -24,6 +24,7 @@ export function Popover({
   onClose,
   align = 'left',
   keepFocus = false,
+  className = '',
   children,
 }: {
   anchorRef: RefObject<HTMLElement | null>
@@ -31,6 +32,8 @@ export function Popover({
   align?: 'left' | 'right'
   /** don't steal focus from the editor when tapping menu items */
   keepFocus?: boolean
+  /** e.g. "ws-pop": the Workspace's dark look */
+  className?: string
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -112,7 +115,7 @@ export function Popover({
   return createPortal(
     <div
       ref={ref}
-      className="menu floating"
+      className={`menu floating ${className}`.trimEnd()}
       role="menu"
       style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.maxHeight } : { top: -9999, left: -9999 }}
       onPointerDown={(e) => {
