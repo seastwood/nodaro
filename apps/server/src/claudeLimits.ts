@@ -1,0 +1,110 @@
+/**
+ * Your Claude plan's limits (5 hours, a week, …), as Claude Code tells them, and until when they hold automations back.
+ * One sign-in, one plan: they're kept per computer (automations.ts), as another one may be signed in to another account.
+ */
+
+/** How much of your Claude plan is used (Claude Code's rate_limit_event), as last seen. */
+export interface ClaudeLimits {
+  at: number
+  status: string | null
+  /** resetsAt: in seconds */
+  windows: LimitWindow[]
+  /** paid extra usage carries on past the limits: nothing is cut off */
+  extra?: true
+}
+export interface LimitWindow {
+  name: string
+  utilization: number | null
+  resetsAt: number | null
+  status: string | null
+}
+
+/** Claude Code's rate_limit_info, kept short: each window (5-hour, 7-day, …) with how much is used and when it resets. */
+export function limitsFrom(info: unknown, at: number): ClaudeLimits | null {
+  if (!info || typeof info !== 'object') return null
+  const i = info as {
+    status?: string
+    rateLimitType?: string
+    resetsAt?: number
+    utilization?: number
+    overageStatus?: string
+    unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number; status?: string }>
+  }
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  const windows: LimitWindow[] = Object.entries(i.unifiedWindows ?? {}).map(([name, w]) => ({ name, utilization: num(w?.utilization), resetsAt: num(w?.resetsAt), status: w?.status ?? null }))
+  // the one the event is about: when a request is refused, only this part is new (the windows are from the answer before it)
+  if (i.rateLimitType && (!i.unifiedWindows || i.status === 'rejected')) {
+    const old = windows.find((w) => w.name === i.rateLimitType)
+    const w = { name: i.rateLimitType, utilization: num(i.utilization) ?? old?.utilization ?? null, resetsAt: num(i.resetsAt) ?? old?.resetsAt ?? null, status: i.status ?? null }
+    if (old) Object.assign(old, w)
+    else windows.push(w)
+  }
+  const extra = i.status !== 'rejected' && /^allowed/.test(i.overageStatus ?? '')
+  return { at, status: i.status ?? null, windows, ...(extra ? { extra: true as const } : {}) }
+}
+
+/** started this long after a reset, so a clock a little off doesn't start a run that's refused again */
+const AFTER_RESET = 30_000
+
+/**
+ * Until when (ms) a run on this model would be refused: the latest reset still ahead of a window that's used up.
+ * Null: nothing holds it back, as far as was seen (a window whose reset has passed says nothing any more).
+ */
+export function blockedUntil(l: ClaudeLimits | null, model = '', now = Date.now()): number | null {
+  if (!l || l.extra) return null
+  let until: number | null = null
+  for (const w of l.windows) {
+    if (w.resetsAt === null) continue
+    const t = w.resetsAt * 1000 + AFTER_RESET
+    if (t <= now) continue
+    const refused = w.status === 'rejected'
+    const full = refused || (w.utilization ?? 0) >= 1
+    const only = /^seven_day_(opus|sonnet|haiku)$/.exec(w.name)?.[1]
+    // one model's own limit holds back only that model (Claude Code's default: only once it was refused);
+    // any other kind only counts once it refused something
+    const holds = only ? (model ? only === model && full : refused) : w.name === 'five_hour' || w.name === 'seven_day' ? full : refused
+    if (holds && (until === null || t > until)) until = t
+  }
+  return until
+}
+
+/** The line Claude Code ends with when it's cut off: "You've hit your 5-hour limit · resets 10:10pm (UTC) · …". Not a monthly spending limit: that has no reset to wait for. */
+export function limitLine(output: string): string | null {
+  const all = [...output.matchAll(/^(?:✗ )?(You['’]ve hit your (?:(?!monthly|spend)[\w-]+ ){0,3}limit\b.*)$/gm)]
+  return all.at(-1)?.[1] ?? null
+}
+
+/** The window such a line is about, used up until the time it names (none that can be read: an hour from now). */
+export function windowFromLine(line: string, now = Date.now()): LimitWindow {
+  const model = /hit your (?:weekly )?(opus|sonnet|haiku)/i.exec(line)?.[1]?.toLowerCase()
+  const name = model ? `seven_day_${model}` : /weekly/i.test(line) ? 'seven_day' : 'five_hour'
+  return { name, utilization: 1, resetsAt: Math.round((resetTime(line, now) ?? now + 3_600_000) / 1000), status: 'rejected' }
+}
+
+/** "resets Dec 24, 3am (UTC)" or "resets 10:10pm (Europe/Paris)": the next time (ms) that clock shows it. */
+function resetTime(line: string, now: number): number | null {
+  const m = /resets (?:at )?(?:([a-z]{3}) (\d{1,2}),? (?:at )?)?(\d{1,2})(?::(\d\d))?\s*(am|pm)(?: \(([^)]+)\))?/i.exec(line)
+  if (!m) return null
+  const [, month, day, h, min, half, zone] = m
+  const hour = (Number(h) % 12) + (half.toLowerCase() === 'pm' ? 12 : 0)
+  try {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    // minute by minute over the coming 8 days (a week's limit is the longest): right in any time zone, also when its clocks change
+    const from = Math.ceil(now / 60_000)
+    for (let i = from; i < from + 8 * 1440; i++) {
+      const p = Object.fromEntries(f.formatToParts(i * 60_000).map((x) => [x.type, x.value]))
+      if (Number(p.hour) === hour && Number(p.minute) === Number(min ?? 0) && (!month || (p.month.toLowerCase() === month.toLowerCase() && Number(p.day) === Number(day)))) return i * 60_000
+    }
+  } catch {
+    // a time zone this server doesn't know
+  }
+  return null
+}
+
+/** "about 2 h 10 min", for a notification (the server doesn't know your time zone). */
+export function waitText(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60_000))
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60)
+  return h < 48 ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${Math.round(h / 24)} days`
+}

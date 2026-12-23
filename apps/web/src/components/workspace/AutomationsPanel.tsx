@@ -39,6 +39,8 @@ export interface Automation {
   planFirst?: boolean
   /** it starts on Ready for AI, but another of the project's automations takes the to-dos (its name): this one stands in while that one is off */
   todosGoTo?: string | null
+  /** the Claude plan's limit holds it back until then (ms) */
+  limitUntil?: number | null
 }
 export type ClaudeModel = '' | 'opus' | 'sonnet' | 'haiku'
 export const MODELS: Record<ClaudeModel, string> = {
@@ -69,6 +71,8 @@ export interface AutomationRun {
   why: string
   ok: boolean | null
   output: string
+  /** cut off by the Claude plan's limit: when it goes on by itself (ms) */
+  limitUntil?: number
   usage?: RunUsage
   /** the to-dos it was started for, and what became of each once it ended */
   tasks?: { ref: string; text: string; status?: string | null; by?: string | null }[]
@@ -96,7 +100,7 @@ export interface AutomationList {
   automations: Automation[]
   runs: AutomationRun[]
   limits?: ClaudeLimits | null
-  projects: { id: string; name: string }[]
+  projects: { id: string; name: string; limits?: ClaudeLimits | null }[]
   engines?: { id: string; name: string; model: string }[]
   defaultPrompt: string
 }
@@ -127,7 +131,7 @@ const resets = (t: number) => {
 }
 
 /** How much of the Claude plan is used (seen at each run, or looked at now), and what the automations used this week. */
-function Limits({ limits, runs, onChecked }: { limits: ClaudeLimits | null | undefined; runs: AutomationRun[]; onChecked: () => void }) {
+function Limits({ project, limits, runs, onChecked }: { project: string; limits: ClaudeLimits | null | undefined; runs: AutomationRun[]; onChecked: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const week = runs.filter((r) => r.usage && r.at > Date.now() - 7 * 86_400_000)
@@ -143,7 +147,7 @@ function Limits({ limits, runs, onChecked }: { limits: ClaudeLimits | null | und
           onClick={() => {
             setBusy(true)
             setError(null)
-            wapi('POST', '/api/automations/limits')
+            wapi('POST', `/api/automations/limits?project=${encodeURIComponent(project)}`)
               .then(onChecked, (e: Error) => setError(e.message))
               .finally(() => setBusy(false))
           }}
@@ -217,6 +221,9 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
       return n ? [[id, n.title || 'New Note'] as const] : []
     })
   const mine = data?.automations.filter((a) => a.projectId === project) ?? []
+  // of the computer this project runs on (older servers: the server's)
+  const own = data?.projects.find((p) => p.id === project)
+  const limits = own?.limits === undefined ? data?.limits : own.limits
   const act = (p: Promise<unknown>) => p.then(load, (e: Error) => setError(e.message))
 
   if (editing) return <Editor value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
@@ -234,7 +241,7 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
       <div className="ws-side-body">
         <p className="ws-tree-note">Claude, run on the server by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
         {error && <p className="ws-tree-note">❌ {error}</p>}
-        {data && <Limits limits={data.limits} runs={data.runs} onChecked={() => void load()} />}
+        {data && <Limits project={project} limits={limits} runs={data.runs} onChecked={() => void load()} />}
         {mine.map((a) => {
           const runs = data!.runs.filter((r) => r.automationId === a.id).slice(0, 5)
           const now = runs.find((r) => r.ok === null)
@@ -256,9 +263,10 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
               {!open && !a.running && (
                 <p className="ws-auto-brief">
                   {a.lastRun ? `Last ran ${ago(a.lastRun)}` : 'Hasn’t run yet'}
-                  {runs[0] && runs[0].ok !== null ? (runs[0].ok ? ' · ✓' : ' · ✗ failed') : ''}
+                  {runs[0] && runs[0].ok !== null ? (runs[0].ok ? ' · ✓' : runs[0].limitUntil ? '' : ' · ✗ failed') : ''}
                 </p>
               )}
+              {a.enabled && !a.running && a.limitUntil && a.limitUntil > Date.now() ? <p className="ws-auto-brief">⏸ Limit reached, continues {resets(a.limitUntil / 1000)}</p> : null}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
               {open && (
               <p>
@@ -317,7 +325,7 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
                   {runs.map((r) => (
                     <li key={r.id}>
                       <button className="text" onClick={() => setOpenRun(openRun === r.id ? null : r.id)}>
-                        {r.ok === null ? '⏳' : r.ok ? '✓' : '✗'} {ago(r.at)} – {r.why}
+                        {r.ok === null ? '⏳' : r.ok ? '✓' : r.limitUntil ? '⏸' : '✗'} {ago(r.at)} – {r.why}
                       </button>
                       {r.tasks?.map((t) => (
                         <small key={t.ref} className="ws-run-usage">

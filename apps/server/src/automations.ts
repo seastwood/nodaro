@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { blockedUntil, limitLine, limitsFrom, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
 import { beforePause, findAiTasks, noteDocName, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
@@ -200,6 +201,8 @@ export interface AutomationRun {
   output: string
   /** what it used, as Claude Code reported it (none for runs from before, or without node) */
   usage?: RunUsage
+  /** cut off by your Claude plan's limit: when it goes on by itself (ms) */
+  limitUntil?: number
   /** the to-dos it was started for, and (once it ended) what became of each */
   tasks?: RunTask[]
   /** the AI doing the work: your own model's name (an Ollama agent), or Claude's */
@@ -232,13 +235,6 @@ export interface RunUsage {
   costUsd: number | null
 }
 
-/** How much of your Claude plan is used (Claude Code's rate_limit_event), as last seen. */
-export interface ClaudeLimits {
-  at: number
-  status: string | null
-  windows: { name: string; utilization: number | null; resetsAt: number | null; status: string | null }[]
-}
-
 export type ClaudeModel = '' | 'opus' | 'sonnet' | 'haiku'
 export const CLAUDE_MODELS: ClaudeModel[] = ['', 'opus', 'sonnet', 'haiku']
 
@@ -255,7 +251,9 @@ interface PendingRun {
   /** null: none could be taken (its project's commits are off, or git couldn't be read) */
   before: SavedSnapshot | null
 }
+/** the server's limits, and those of the project's other computers by machine id */
 const LIMITS = 'claudeLimits'
+const MACHINE_LIMITS = 'claudeLimitsOn'
 /** the line the run script ends with: what the run used, for the server (not shown) */
 const USAGE_MARK = '@@usage '
 /** the run script's stderr lines saying where it is ("step|detail"), for the server (not shown) */
@@ -535,6 +533,8 @@ export interface JobRun {
   agent: string | null
   tasks: { ref: string; text: string; status: string | null }[]
   outcome: string | null
+  /** cut off by the plan's limit: when it goes on by itself */
+  limitUntil?: number
 }
 
 /** The lines Nodaro adds at the end of a run's output that say what came of it (🔀 commit, ⚠ problems), or its last line. */
@@ -605,7 +605,7 @@ export class Automations {
     this.timer = null
   }
 
-  list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null })[] {
+  list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null; limitUntil: number | null })[] {
     const all = (this.ctx.store.getSetting<Automation[]>(SETTING) ?? []).map((a) => ({ ...a, pull: a.pull ?? false, prompt: upgradePrompt(a.prompt) }))
     const takers = new Map<string, Automation>()
     for (const a of all) if (!takers.has(a.projectId) && this.takesTodos(a)) takers.set(a.projectId, a)
@@ -614,7 +614,7 @@ export class Automations {
       .filter((a) => !projectId || a.projectId === projectId)
       .map((a) => {
         const taker = takers.get(a.projectId)
-        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null }
+        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null, limitUntil: this.limitUntil(a) }
       })
   }
 
@@ -630,7 +630,7 @@ export class Automations {
   private save(list: Automation[]) {
     this.ctx.store.setSetting(
       SETTING,
-      list.map(({ running: _r, session: _s, todosGoTo: _t, ...a }: Automation & { running?: boolean; session?: string; todosGoTo?: string | null }) => a),
+      list.map(({ running: _r, session: _s, todosGoTo: _t, limitUntil: _l, ...a }: Automation & { running?: boolean; session?: string; todosGoTo?: string | null; limitUntil?: number | null }) => a),
     )
   }
 
@@ -786,7 +786,7 @@ export class Automations {
   /**
    * Every minute (or now, when asked from a to-do's menu): start what's due. Returns the names of the automations started.
    * again: you asked for it (Start now): to-dos still Ready for AI start a run even if one was started for them already
-   * (that run failed, hit a limit, or ended without getting to them; else they'd never start again).
+   * (that run failed, or ended without getting to them; else they'd never start again), also while Claude's limit is reached.
    */
   async tick(now = Date.now(), again = false): Promise<string[]> {
     const started: string[] = []
@@ -799,6 +799,12 @@ export class Automations {
     const handled = new Set<string>()
     for (const a of all) {
       if (!a.enabled || this.agentGone(a)) continue
+      // Claude's limit is reached: it (and its project's to-dos) wait for the reset, then start by themselves. Nothing is
+      // sent to Claude to find out; you can still start it yourself
+      if (!again && this.limitUntil(a, now) !== null) {
+        if (a.onReady) handled.add(a.projectId)
+        continue
+      }
       let why: string | null = null
       let fresh: RunTask[] = []
       let plan: RunTask[] | null = null
@@ -956,7 +962,7 @@ export class Automations {
    * A project's AI work, for the Workspace's Jobs tab: the notes its to-dos come from (its key's view), how it commits,
    * and its automations' runs, newest first (the running ones too), each with its to-dos and what it said at the end.
    */
-  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; commitMode: string | null; runs: JobRun[] } {
+  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; limitUntil: number | null; commitMode: string | null; runs: JobRun[] } {
     const p = this.ctx.projects.get(projectId)
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     const notes: string[] = []
@@ -984,6 +990,7 @@ export class Automations {
         agent: r.agent ?? null,
         tasks: (r.tasks ?? []).map((t) => ({ ref: t.ref, text: t.text, status: t.status ?? null })),
         outcome: outcomeOf(r.output),
+        ...(r.limitUntil ? { limitUntil: r.limitUntil } : {}),
       }))
     let next: string[] = []
     let pausedAt: string | null = null
@@ -995,7 +1002,9 @@ export class Automations {
     } catch {
       next = []
     }
-    return { notes, next, pausedAt, commitMode: p.commitMode ?? null, runs }
+    // the automation that takes its to-dos waits for Claude's limit to reset
+    const limitUntil = this.list(projectId).find((a) => this.takesTodos(a) && !a.todosGoTo)?.limitUntil ?? null
+    return { notes, next, pausedAt, limitUntil, commitMode: p.commitMode ?? null, runs }
   }
 
   /** What became of a to-do: its status and who has it (null: it's gone). */
@@ -1006,22 +1015,47 @@ export class Automations {
     return t ? { status: t.stale ? 'ready' : t.status, by: t.by } : { status: null, by: null }
   }
 
-  /** How much of your Claude plan is used, as last seen (by a run, or by checkLimits). */
-  limits(): ClaudeLimits | null {
-    return this.ctx.store.getSetting<ClaudeLimits>(LIMITS) ?? null
+  /** How much of your Claude plan is used, as last seen (by a run, or by checkLimits) on the server or another computer. */
+  limits(machineId: string | null = null): ClaudeLimits | null {
+    if (!machineId) return this.ctx.store.getSetting<ClaudeLimits>(LIMITS) ?? null
+    return this.ctx.store.getSetting<Record<string, ClaudeLimits>>(MACHINE_LIMITS)?.[machineId] ?? null
   }
 
-  private saveLimits(info: unknown, at: number) {
-    const l = limitsFrom(info, at)
-    if (l) this.ctx.store.setSetting(LIMITS, l)
+  private saveLimits(l: ClaudeLimits | null, machineId: string | null) {
+    if (!l) return
+    if (!machineId) this.ctx.store.setSetting(LIMITS, l)
+    else this.ctx.store.setSetting(MACHINE_LIMITS, { ...(this.ctx.store.getSetting<Record<string, ClaudeLimits>>(MACHINE_LIMITS) ?? {}), [machineId]: l })
+  }
+
+  /** Until when your Claude plan's limit holds an automation back (ms); null: it can run. Your own model has no limit. */
+  limitUntil(a: Pick<Automation, 'projectId' | 'engine' | 'model'>, now = Date.now()): number | null {
+    if (a.engine && a.engine !== 'claude') return null
+    try {
+      return blockedUntil(this.limits(this.ctx.projects.get(a.projectId).machineId ?? null), a.model ?? '', now)
+    } catch {
+      return null
+    }
+  }
+
+  /** A run that failed: was it cut off by the limit? Then until when (what its last line says is kept, if Claude Code's data didn't). */
+  private cutOff(a: Automation, output: string, machineId: string | null, now: number): number | null {
+    const known = this.limitUntil(a, now)
+    const line = limitLine(output)
+    if (known !== null || !line) return known
+    const w = windowFromLine(line, now)
+    const l = this.limits(machineId)
+    this.saveLimits({ at: now, status: 'rejected', windows: [...(l?.windows ?? []).filter((x) => x.name !== w.name), w] }, machineId)
+    return this.limitUntil(a, now)
   }
 
   /**
    * Look at the plan's limits now: the smallest Claude Code call there is (Haiku, one word, no tools),
    * since Claude Code tells them only along with an answer. Uses a sliver of the 5-hour limit.
    */
-  async checkLimits(): Promise<ClaudeLimits | null> {
-    const r = await this.ctx.ssh.exec(
+  async checkLimits(projectId?: string): Promise<ClaudeLimits | null> {
+    const p = projectId ? this.ctx.projects.get(projectId) : null
+    const machineId = p?.machineId ?? null
+    const r = await (p ? this.sshOf(p) : this.ctx.ssh).exec(
       `cd && command -v claude >/dev/null || { echo 'Claude Code isn’t installed for this user.' >&2; exit 127; }; claude --model haiku -p 'Reply with just: ok' --max-turns 1 --tools '' --output-format stream-json --verbose </dev/null 2>&1 | grep '"rate_limit_event"' | tail -n 1`,
       { timeoutMs: 90_000 },
     )
@@ -1033,8 +1067,8 @@ export class Automations {
     } catch {
       throw new AutomationError(502, 'Claude Code’s answer couldn’t be read.')
     }
-    this.saveLimits(m.rate_limit_info, Date.now())
-    return this.limits()
+    this.saveLimits(limitsFrom(m.rate_limit_info, Date.now()), machineId)
+    return this.limits(machineId)
   }
 
   /** What's running now, for the app's "AI at work" signs (Workspace in the sidebar, Auto). */
@@ -1276,38 +1310,43 @@ export class Automations {
     run.output = used.output
     if (used.usage) run.usage = used.usage
     // your own model (Ollama) says nothing about your Claude plan
-    if (used.limits && !engine) this.saveLimits(used.limits, run.ended)
+    if (used.limits && !engine) this.saveLimits(limitsFrom(used.limits, run.ended), p.machineId ?? null)
+    const signedOut = !engine && signInProblem(run.output)
+    const limited = !run.ok && !chosen && !signedOut ? this.cutOff(a, run.output, p.machineId ?? null, run.ended) : null
+    if (limited) run.limitUntil = limited
     if (run.output.length > MAX_OUTPUT) run.output = '…' + run.output.slice(-MAX_OUTPUT)
     for (const t of run.tasks ?? []) Object.assign(t, this.taskState(t.ref))
     if (engine && run.ok) await this.finishForIt(a, run, chosen?.model ?? engine.model)
     else {
       // Claude never took them (couldn't start, couldn't reach the notes, or stopped early): say so instead of leaving them silently ready
       const left = (run.tasks ?? []).filter((t) => t.status === 'ready')
-      if (left.length) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
+      if (left.length && !limited) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
     }
     if (before && this.ctx.commits) await this.commitRun(p, run, before)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
     this.setPending(id, null)
-    if (!engine && signInProblem(run.output)) {
+    if (signedOut) {
       run.ok = false
       run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
       this.ctx.signedOut?.(p.machineId ?? 'server')
     }
-    // failed (limit hit, signed out, offline): the project's other ready to-dos don't each start a run that fails the
+    // cut off by the limit: its to-dos aren't marked as started for, so they start by themselves after the reset (see tick).
+    // failed (signed out, offline): the project's other ready to-dos don't each start a run that fails the
     // same way; "Start now" starts them again
     let more = 0
     if (a.onReady) {
       try {
         const ready = this.readyItems(a.projectId)
         const seen = this.seen.get(a.projectId) ?? new Set<string>()
-        if (!run.ok) for (const t of ready) seen.add(t.ref)
+        if (limited) for (const t of run.tasks ?? []) seen.delete(t.ref)
+        else if (!run.ok) for (const t of ready) seen.add(t.ref)
         this.seen.set(a.projectId, seen)
         more = ready.filter((t) => !seen.has(t.ref)).length
       } catch {
         // its project is gone
       }
     }
-    if (run.ok && more) run.output += `\n\n${more} more to-do${more > 1 ? 's are' : ' is'} Ready for AI: a new run starts for the next one.`
+    if (run.ok && more) run.output += `\n\n${more} more to-do${more > 1 ? 's are' : ' is'} Ready for AI: a new run starts for the next one${this.limitUntil(a) ? ' when Claude’s limit resets' : ''}.`
     else if (a.onReady) {
       try {
         const held = this.queued(a.projectId).find((t) => t.pause)
@@ -1321,11 +1360,17 @@ export class Automations {
       if (run.ok) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
       else if (this.plan(id)?.at === run.at) this.setPlan(id, null)
     }
+    if (limited) run.output += `\n\n⏸ Claude’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
     this.running.delete(id)
     this.ctx.onChange?.()
     this.ctx.store.setSetting(RUNS, [run, ...(this.ctx.store.getSetting<AutomationRun[]>(RUNS) ?? [])].slice(0, MAX_RUNS))
     // one notification per batch: the last run of it (or one that failed)
     if (run.ok && more && a.enabled) return run
+    if (limited) {
+      const wait = `resets in about ${waitText(limited - run.ended)}`
+      this.ctx.notifier.alert({ title: `Claude’s limit is reached: ${a.name}`, message: `${p.name}: ${wait}${a.enabled ? ', then this goes on by itself' : ''}.`, link: null, failed: false })
+      return run
+    }
     this.ctx.notifier.alert({
       title: run.ok ? `Claude finished: ${a.name}` : `Claude couldn’t finish: ${a.name}`,
       message: `${p.name}: ${run.output.split('\n').filter(Boolean).pop()?.slice(0, 200) ?? (run.ok ? 'done' : 'failed')}`,
@@ -1350,17 +1395,4 @@ export function takeUsage(out: string): { output: string; usage?: RunUsage; limi
   } catch {
     return { output }
   }
-}
-
-/** Claude Code's rate_limit_info, kept short: each window (5-hour, 7-day, …) with how much is used and when it resets. */
-export function limitsFrom(info: unknown, at: number): ClaudeLimits | null {
-  if (!info || typeof info !== 'object') return null
-  const i = info as { status?: string; rateLimitType?: string; resetsAt?: number; utilization?: number; unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number; status?: string }> }
-  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-  const windows = i.unifiedWindows
-    ? Object.entries(i.unifiedWindows).map(([name, w]) => ({ name, utilization: num(w?.utilization), resetsAt: num(w?.resetsAt), status: w?.status ?? null }))
-    : i.rateLimitType
-      ? [{ name: i.rateLimitType, utilization: num(i.utilization), resetsAt: num(i.resetsAt), status: i.status ?? null }]
-      : []
-  return { at, status: i.status ?? null, windows }
 }

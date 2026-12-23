@@ -176,6 +176,8 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
     const rest = view.upNext.filter((t) => t !== moved)
     return [...rest.slice(0, drag.to), moved, ...rest.slice(drag.to)]
   })()
+  // Claude's limit is reached: the next run starts by itself then
+  const limited = here.limitUntil && here.limitUntil > Date.now() ? here.limitUntil : null
   // the first pause point (where runs stop)
   const held = view.upNext.findIndex((t) => t.pause)
   return (
@@ -186,6 +188,8 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
             ? `Running: ${running.map((r) => r.name).join(', ')}`
             : held === 0
               ? 'Paused: nothing starts until you continue'
+              : limited
+                ? `Limit reached, continues ${time(limited)}`
               : view.upNext.length
                 ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}`
                 : 'Nothing waiting for AI here'}
@@ -366,7 +370,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                 </li>
               ) : (
                 <li key={`r:${f.run.id}`} className="job-row" onClick={() => f.run.tasks[0] && openRef(f.run.tasks[0].ref, f.run.tasks[0].text)}>
-                  <span className={`ai-pill ${f.run.ok ? 'done' : 'dropped'}`}>{f.run.ok ? 'Run' : 'Failed'}</span>
+                  <span className={`ai-pill ${f.run.ok ? 'done' : f.run.limitUntil ? 'waiting' : 'dropped'}`}>{f.run.ok ? 'Run' : f.run.limitUntil ? 'Limit' : 'Failed'}</span>
                   <div className="job-main">
                     <div className="job-text">{f.run.tasks[0]?.text ?? `${f.run.automation}: ${f.run.why}`}</div>
                     {f.run.outcome && <div className="job-summary">{f.run.outcome}</div>}

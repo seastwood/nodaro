@@ -62,13 +62,15 @@ export interface QueueRun {
   tasks: { ref: string; text: string; status: string | null }[]
   /** its last lines that say what it did (commits, warnings) */
   outcome: string | null
+  /** cut off by the Claude plan's limit: when it goes on by itself */
+  limitUntil?: number
 }
 
 export interface Queue {
   items: QueueItem[]
   automations: { onReady: string[]; running: string[] }
   /** per workspace project: the notes its AI work can come from, the order its runs take their to-dos ("noteId:aiId"), and its runs (newest first) */
-  projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; runs: QueueRun[]; commitMode: string | null }[]
+  projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; limitUntil?: number | null; runs: QueueRun[]; commitMode: string | null }[]
 }
 
 interface State {
