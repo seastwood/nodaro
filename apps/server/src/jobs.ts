@@ -179,6 +179,8 @@ export const RETRY_AFTER = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000]
 
 export class Jobs {
   private handlers = new Map<string, JobHandler>()
+  /** kinds never tried again by themselves: each try may be paid for */
+  private onceOnly = new Set<string>()
   /** closures for jobs that only exist while the server runs (no handler) */
   private closures = new Map<string, () => Promise<JobOutcome>>()
   private settle = new Map<string, { resolve: (j: Job) => void }[]>()
@@ -244,8 +246,9 @@ export class Jobs {
   queuePaused: boolean
 
   /** How to run (and re-run) a kind of job. */
-  register(kind: string, handler: JobHandler) {
+  register(kind: string, handler: JobHandler, opts: { autoRetry?: boolean } = {}) {
     this.handlers.set(kind, handler)
+    if (opts.autoRetry === false) this.onceOnly.add(kind)
   }
 
   /** Start handling jobs (after the handlers are registered). */
@@ -622,7 +625,7 @@ export class Jobs {
         this.errors.set(job.id, e)
         setTimeout(() => this.errors.delete(job.id), 60_000)
         const attempts = job.attempts ?? 0
-        if (UNREACHABLE.test(e.message) && this.handlers.has(job.kind) && !this.closures.has(job.id) && attempts < RETRY_AFTER.length) {
+        if (UNREACHABLE.test(e.message) && this.handlers.has(job.kind) && !this.onceOnly.has(job.kind) && !this.closures.has(job.id) && attempts < RETRY_AFTER.length) {
           // the AI server is off or asleep: wait and try again by itself
           const at = Date.now() + RETRY_AFTER[attempts]
           log.warn(`job ${job.kind} "${job.title}": ${e.message} – trying again at ${new Date(at).toLocaleTimeString()}`)

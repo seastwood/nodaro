@@ -149,6 +149,12 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
         const alt = (node.getAttribute('alt') as string | undefined) ?? (node.getAttribute('name') as string | undefined)
         if (alt) cur += (cur ? ' ' : '') + alt
       }
+      if (name === 'picture') {
+        // a picture still to be made: found by its description
+        const asked = node.getAttribute('asked') as string | undefined
+        if (asked) cur += (cur ? ' ' : '') + asked
+        return
+      }
       if (name === 'model3d') {
         // a 3D model: found by its name; its picture and model files (every version) go along offline and in exports
         const files = [node.getAttribute('png'), node.getAttribute('glb')]

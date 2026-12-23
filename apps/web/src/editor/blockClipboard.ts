@@ -271,6 +271,8 @@ function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
         n.attrs = { ...n.attrs, drawingId: ids.get(d) }
       }
       if (n.type === 'dueDate' && n.attrs.id) n.attrs = { ...n.attrs, id: newId() }
+      // a picture still to be made: one of its own, not the job of the one it was copied from
+      if (n.type === 'picture') n.attrs = { ...n.attrs, pictureId: newId(), status: '', job: '', error: '' }
       if (n.type === 'flashcards' && n.attrs.deckId) n.attrs = { ...n.attrs, deckId: newId() }
     }
     ;(n.content as (typeof n)[] | undefined)?.forEach(remap)

@@ -30,6 +30,7 @@ import { PencilPalette, PencilToolsButton } from '../drawing/PencilPalette'
 import { inkUi, useInkUi } from '../drawing/toolState'
 import { AudioNode, FileNode, ImageNode, insertFiles } from './nodes'
 import { Model3dNode, insertModel3d } from './model3d'
+import { PictureNode, insertPicture } from './picture'
 import { FlashcardsNode, insertFlashcards } from './flashcards'
 import { TrackerNode, insertTracker } from './tracker'
 import { VideoNode } from './video'
@@ -186,6 +187,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         AudioNode,
         FileNode,
         Model3dNode,
+        PictureNode,
         FlashcardsNode,
         TrackerNode,
         VideoNode,
@@ -346,6 +348,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   }, [secondary])
 
   // ⌘K: what can be done to this note
+  const encrypted = Boolean(ws.notes.find((n) => n.id === noteId)?.sealedMeta)
   const folderRef = useRef(folderId)
   folderRef.current = folderId
   useEffect(() => {
@@ -383,6 +386,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       ...(scannerAvailable() ? [{ id: 'scan', label: 'Scan a document', section: S, keywords: 'camera paper pages', run: () => void scanIntoNote(editor, noteId) }] : []),
       { id: 'table', label: 'Insert table', section: S, keywords: 'grid rows columns', run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
       { id: 'model3d', feature: 'model3d' as const, label: 'Add 3D model', section: S, keywords: '3d print stl cad sculta object design', run: () => insertModel3d(editor) },
+      // (the server can't read an encrypted note, or put a picture in it)
+      ...(encrypted ? [] : [{ id: 'make-picture', feature: 'pictures' as const, label: 'Make a picture with AI', section: S, keywords: 'image generate draw illustration gemini nano banana openai', run: () => insertPicture(editor) }]),
       { id: 'flashcards', feature: 'flashcards' as const, label: 'Add flash cards', section: S, keywords: 'deck study quiz anki quizlet learn memorize revise', run: () => insertFlashcards(editor) },
       { id: 'tracker', feature: 'trackers' as const, label: 'Add tracker', section: S, keywords: 'track log workout gym sets reps weight exercise habit sleep reading progress graph chart stats', run: () => insertTracker(editor) },
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
@@ -399,7 +404,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId) },
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, noteId, doc, readOnly, ro.folderId, secondary])
+  }, [editor, noteId, doc, readOnly, ro.folderId, secondary, encrypted])
 
   // opened by "Scan" in the widget / Siri: scan straight away
   useEffect(() => {

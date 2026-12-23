@@ -12,7 +12,7 @@ import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
 import { askNotes, citeFinds } from './ask'
-import { EmptyDrawingError, SyncEngine, safeEqual } from './sync'
+import { EmptyDrawingError, EncryptedNoteError, SyncEngine, safeEqual } from './sync'
 import { Ai, compileMarker, plainCommitMessage, isAiImage, keepCompileExtras, renderDrawingPng, sampleHandwritingPng, type CompilePart } from './ai'
 import {
   AI_TASKS,
@@ -53,6 +53,7 @@ import { checkWorkspace } from './workspaceCheck'
 import { AutoCommit } from './autoCommit'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
+import { PictureBusyError, Pictures } from './pictures'
 import { changeTask, refreshMeta } from './aiTaskWrite'
 import { ITEM_REF, markdownToNodes } from './importNotes'
 import { FORMATS, type Format } from './sculta'
@@ -214,6 +215,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     },
   })
   models3d.register()
+  // pictures in notes (pictures.ts): an image model draws what you describe
+  const pictures = new Pictures({ store, sync, ai, jobs, yourAi })
+  pictures.register()
   // a to-do for your AI that asks for a 3D model: built in its note (from the notes it names, found by search)
   if (yourAi) yourAi.makeModel = (noteId, request, fromNotes) =>
     models3d.add(noteId, { request, about: fromNotes ? { notes: [], unlocked: [], search: { folders: [] } } : { notes: [noteId], unlocked: [] } })
@@ -651,6 +655,26 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (!meta) throw new HttpError(404, 'No such note.')
     if (noteReadOnly(meta, folderRules(listFolders(sync.getDoc(WORKSPACE_DOC)!))).readOnly) throw new HttpError(409, 'This note is read only.')
     json(res, 202, { jobId: models3d.change(noteId, modelId, { request: b.request, script: b.script, title: b.title, maker, refs: b.refs }, { device: deviceName(req) }) })
+  })
+  // pictures: a block in the note describes one, and a job turns it into the picture (or says there what went wrong)
+  route('GET', '/api/pictures/makers', async (_req, res) => json(res, 200, { makers: await pictures.makers() }))
+  route('POST', '/api/pictures/make', async (req, res) => {
+    const b = await readJson<{ noteId?: string; pictureId?: string; request?: string; shape?: string; refs?: string[] }>(req)
+    const noteId = String(b.noteId ?? '')
+    const pictureId = String(b.pictureId ?? '')
+    const request = String(b.request ?? '').trim()
+    if (!/^[a-z0-9]{8,64}$/.test(noteId) || !/^[a-z0-9]{8,64}$/.test(pictureId)) throw new HttpError(400, 'Say which note and picture.')
+    if (!request) throw new HttpError(400, 'Say what the picture should show.')
+    const meta = sync.noteMeta().get(noteId)
+    if (!meta) throw new HttpError(404, 'No such note.')
+    if (noteReadOnly(meta, folderRules(listFolders(sync.getDoc(WORKSPACE_DOC)!))).readOnly) throw new HttpError(409, 'This note is read only.')
+    if (!ai.agents.available('picture')) throw new HttpError(409, 'No AI agent makes pictures yet: add one in Settings › AI agents.')
+    try {
+      json(res, 202, { jobId: await pictures.make(noteId, pictureId, { request, shape: b.shape, refs: b.refs }, { device: deviceName(req) }) })
+    } catch (e) {
+      if (e instanceof PictureBusyError || e instanceof EncryptedNoteError) throw new HttpError(409, e.message)
+      throw e
+    }
   })
   route('POST', '/api/models3d/export', async (req, res) => {
     const b = await readJson<{ script?: string; format?: string; name?: string }>(req)
@@ -2167,7 +2191,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         return res.end(req.method === 'HEAD' ? undefined : tasks.ics(noteFilter(sync), origin(req)))
       }
       // AI apps (MCP), with keys of their own
-      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
+      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url)
       for (const [method, re, handler] of routes) {
         const m = re.exec(url.pathname)

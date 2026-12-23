@@ -16,6 +16,10 @@ function looksLike(mime: string, b: Buffer): boolean {
   return b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP'
 }
 
+/** What kind of picture these bytes are, going by how they start (null: none of the four kept in notes). */
+export const pictureMime = (b: Buffer): string | null => Object.keys(EXT).find((mime) => looksLike(mime, b)) ?? null
+export const pictureExt = (mime: string): string => EXT[mime] ?? 'png'
+
 /**
  * Is the whole picture there? A data: picture cut off partway (an AI's long base64 clipped) still starts right,
  * but shows a grey band where its end should be. Each format has a known end: PNG's IEND chunk, JPEG's

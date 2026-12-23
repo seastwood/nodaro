@@ -19,6 +19,7 @@ import {
   getStrokes,
   listFolders,
   noteDocName,
+  noteFileIds,
   noteReadOnly,
   noteToMarkdown,
   plainOf,
@@ -41,6 +42,7 @@ import {
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
 import { findModel, readModel, type Models3d } from './models3d'
+import { MAX_PICTURE_REFS, type Pictures } from './pictures'
 import type { Store } from './store'
 import { clipText, inlineImageAttacher, leftPictures } from './inlineImages'
 import type { SyncEngine } from './sync'
@@ -103,6 +105,8 @@ interface Ctx {
   projectContext?: (key: AgentKeyRow) => string | null
   /** 3D models in notes (models3d.ts) */
   models3d?: Models3d
+  /** pictures made in notes (pictures.ts) */
+  pictures?: Pictures
   jobs?: Jobs
   /** who a project's key really is while one of its automations runs on your own model (automations.ts agentName) */
   agentName?: (keyId: string, ref: string) => string | null
@@ -601,6 +605,25 @@ const MODEL_TOOLS = [
   },
 ]
 
+const MAKE_PICTURE = {
+  name: 'make_picture',
+  title: 'Make a picture',
+  description:
+    'Make a picture with an image model (Google Gemini or OpenAI, as the user set up) and put it at the end of a note: an illustration, a diagram, a logo, or a change to pictures already in that note. It costs the user a few cents each time, so make one only when they asked for a picture, and get the description right first. Waits up to 4 minutes and returns the picture.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      note: { type: 'string', description: 'The note’s id or title.' },
+      describe: { type: 'string', description: 'What it should show, in full: subject, setting, style, colours, any words in it. The image model sees only this (and `pictures`), not the note.' },
+      shape: { type: 'string', enum: ['square', 'landscape', 'portrait', 'wide'], description: 'square unless given.' },
+      pictures: { type: 'array', items: { type: 'string' }, maxItems: MAX_PICTURE_REFS, description: 'Pictures in this note to change or go by: their ids (read_note shows them as attachment:<id>).' },
+    },
+    required: ['note', 'describe'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+}
+
 const WRITE_TOOLS = [
   {
     name: 'create_note',
@@ -670,6 +693,7 @@ const toolsFor = async (ctx: Ctx, key: AgentKeyRow) => [
   ...(key.tasks ? TASK_TOOLS : []),
   ...(key.write ? WRITE_TOOLS : []),
   ...(key.write && ctx.models3d ? MODEL_TOOLS : []),
+  ...(key.write && key.aiWork && (await ctx.pictures?.makers())?.length ? [MAKE_PICTURE] : []),
   ...(await homeAiTools(ctx, key)),
   ...(hasComputers(ctx, key) ? [RUN_ON_COMPUTER] : []),
 ]
@@ -1352,6 +1376,54 @@ async function callModelTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
   return out
 }
 
+/** make_picture (pictures.ts): paid for by the user, so only with their leave, on the agents apps may use, so many an hour. */
+async function callPictureTool(ctx: Ctx, v: View, key: AgentKeyRow, args: Json): Promise<Content[]> {
+  if (!key.write || !ctx.pictures || !ctx.jobs) throw new ToolError('The user lets this app read only. They can allow it to write in Settings › AI agents › AI apps.')
+  if (!ctx.yourAi || !key.aiWork) throw new ToolError('This app may not give the user’s AI work (Settings › AI agents › AI apps).')
+  const n = findNote(v, args.note)
+  const title = n.title || 'Untitled'
+  if (noteReadOnly(n, v.rules).readOnly) throw new ToolError(`“${title}” is read only.`)
+  const request = String(args.describe ?? '').trim()
+  if (!request) throw new ToolError('Describe the picture (describe).')
+  // only pictures in this very note: any other id could be from a note this app may not see
+  const doc = ctx.sync.getDoc(noteDocName(n.id))
+  const here = new Set(doc ? noteFileIds(doc) : [])
+  const refs = (Array.isArray(args.pictures) ? args.pictures : []).map((x) => String(x).replace(/^attachment:/, ''))
+  if (refs.length > MAX_PICTURE_REFS) throw new ToolError(`At most ${MAX_PICTURE_REFS} pictures to go by.`)
+  for (const id of refs) if (!here.has(id)) throw new ToolError(`There’s no picture ${id} in “${title}”: read_note shows its pictures as attachment:<id>.`)
+  const no = await ctx.yourAi.picturesRefused()
+  if (no) throw new ToolError(no)
+  try {
+    ctx.yourAi.checkApp(key.id)
+  } catch (e) {
+    throw new ToolError((e as Error).message)
+  }
+  const { jobId } = await ctx.pictures.add(n.id, { request, shape: args.shape, refs }, { device: key.name, keyId: key.id })
+  const job = await waitForJob(ctx.jobs, jobId)
+  if (!job || job.status === 'failed' || job.status === 'cancelled') return [{ type: 'text', text: `The picture wasn’t made: ${job?.error ?? 'it was cancelled'}. Its description is in “${title}”, where the user can try again.` }]
+  if (job.status !== 'done') return [{ type: 'text', text: `The picture is still being made in “${title}” (it waits its turn behind other AI work). Don’t ask for it again: look with read_note later.` }]
+  await refreshMeta(ctx, n.id, true)
+  const id = String(job.result?.attachmentId ?? '')
+  const out: Content[] = [{ type: 'text', text: `Made the picture (attachment:${id}) at the end of “${title}”, with ${job.agent ?? 'the user’s AI'}, for about $${Number(job.result?.usd ?? 0).toFixed(2)}.` }]
+  const att = ctx.store.getAttachment(id)
+  if (att && ctx.store.hasBlob(id)) {
+    const pic = fitForAi(fs.readFileSync(ctx.store.blobPath(id)), att.mime, 1568)
+    out.push({ type: 'image', data: pic.data.toString('base64'), mimeType: pic.mime })
+  }
+  return out
+}
+
+/** Wait for a job (it may queue behind other AI work), up to 4 minutes; as it is then. */
+async function waitForJob(jobs: Jobs, id: string) {
+  const until = Date.now() + 4 * 60_000
+  let job = jobs.get(id)
+  while (job && !['done', 'failed', 'cancelled'].includes(job.status) && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 1000))
+    job = jobs.get(id)
+  }
+  return job
+}
+
 async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, args: Json): Promise<Content[]> {
   if (!key.write) throw new ToolError('The user lets this app read only. They can allow it to write in Settings › AI agents › AI apps.')
   const md = clipText(String(args.markdown ?? ''), MAX_TEXT).trim()
@@ -1411,6 +1483,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
   if (ctx.yourAi && (HOME_AI_TOOLS.some((t) => t.name === name) || name === HAND_TO_HOME_AI.name)) return callHomeAi(ctx, ctx.yourAi, v, key, name, args)
   if (WRITE_TOOLS.some((t) => t.name === name)) return callWriteTool(ctx, v, key, name, args)
   if (MODEL_TOOLS.some((t) => t.name === name)) return callModelTool(ctx, v, key, name, args)
+  if (name === MAKE_PICTURE.name) return callPictureTool(ctx, v, key, args)
   if (name === RUN_ON_COMPUTER.name && ctx.computers) return runOnComputer(ctx, key, args)
   const num = (x: unknown, d: number, max: number) => Math.max(0, Math.min(max, Number.isFinite(Number(x)) ? Math.floor(Number(x)) : d))
   switch (name) {

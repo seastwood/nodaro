@@ -11,6 +11,7 @@ import { AudioNode, FileNode, ImageNode } from '../editor/nodes'
 import { DueDate } from '../editor/dueDate'
 import { NoteLink } from '../editor/noteLink'
 import { Model3dNode } from '../editor/model3d'
+import { PictureNode } from '../editor/picture'
 import { FlashcardsNode } from '../editor/flashcards'
 import { TrackerNode } from '../editor/tracker'
 import { markdownToHtml } from './ai'
@@ -38,6 +39,7 @@ const makeExtensions = () => [
   AudioNode,
   FileNode,
   Model3dNode,
+  PictureNode,
   FlashcardsNode,
   TrackerNode,
 ]

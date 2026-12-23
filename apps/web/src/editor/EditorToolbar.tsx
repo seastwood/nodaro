@@ -9,13 +9,14 @@ import { canIndentAt } from './indent'
 import { jumpFrom, jumpTo } from './noteJump'
 import { Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
 import { insertModel3d } from './model3d'
+import { insertPicture } from './picture'
 import { insertFlashcards } from './flashcards'
 import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Archive, Layers, TrendingUp, SquareKanban } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -186,6 +187,8 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
   // Settings › General › Features: what's turned off leaves the toolbar and menus (notes that use it still show it)
   const recipesOn = useFeature('recipes')
   const model3dOn = useFeature('model3d')
+  // (not in an encrypted note: the server can't read it, or put a picture in it)
+  const picturesOn = useFeature('pictures') && !meta?.get('sealedMeta')
   const flashcardsOn = useFeature('flashcards')
   const trackersOn = useFeature('trackers')
   const chatOn = useFeature('chat')
@@ -419,6 +422,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Redo', icon: Redo2, disabled: !canRedo, run: () => um?.redo() },
               { label: 'Camera', icon: Camera, run: () => cameraRef.current?.click() },
               ...(model3dOn ? [{ label: '3D model', icon: Box, run: () => insertModel3d(editor) }] : []),
+              ...(picturesOn ? [{ label: 'Make picture', icon: Brush, run: () => insertPicture(editor) }] : []),
               ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => insertFlashcards(editor) }] : []),
               ...(trackersOn ? [{ label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) }] : []),
             ].map((b: { label: string; icon: typeof Box; on?: boolean; disabled?: boolean; run: () => void }) => (
@@ -538,6 +542,11 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       {model3dOn && (
         <button className="tb hide-sm" onClick={() => insertModel3d(editor)} aria-label="3D model" title="3D model (describe it and your AI designs it)">
           <Box size={20} />
+        </button>
+      )}
+      {picturesOn && (
+        <button className="tb hide-sm" onClick={() => insertPicture(editor)} aria-label="Make a picture" title="Make a picture (describe it and an AI makes it)">
+          <Brush size={20} />
         </button>
       )}
       <AudioRecorder editor={editor} noteId={noteId} onError={setError} />

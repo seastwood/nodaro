@@ -30,6 +30,7 @@ An app whose key has **May add to notes and make new ones** ticked (off unless y
 - **append_to_note**: adds to the end of a note, or to the end of one of its sections (under a heading). Nothing already there changes.
 - **move_note**: moves a note to another folder it may see.
 - **make_3d_model** and **change_3d_model**: add a 3D model to a note or change one. The app writes the Sculta script itself, or describes the model and your AI writes it. It gets a picture of the result back. **get_3d_language** describes the script language. See [[3D models]].
+- **make_picture**: makes a picture with Google Gemini or OpenAI and adds it to a note. It costs you money, so it also needs the permission to give your AI jobs, and an agent for pictures. See [[Pictures]].
 
 Your devices get a notification when a task is done, dropped or has a question. Before an app writes in a note, Nodaro saves a version, so *Versions* can always take it back. An app can't change or delete your text, delete notes, write in a read-only folder, or touch anything it wasn't given. A key with neither *May work on tasks* nor *May add to notes* is read only.
 

@@ -2,8 +2,8 @@ import { apiUrl, authHeaders } from './settings'
 
 /** Client for the server's AI agent management API (see apps/server/src/agents.ts). */
 
-export type AgentKind = 'anthropic' | 'ollama' | 'openai' | 'wyoming'
-export type AiTask = 'handwriting' | 'format' | 'images' | 'pdf' | 'compile' | 'ask' | 'model3d' | 'audio' | 'embed'
+export type AgentKind = 'anthropic' | 'ollama' | 'openai' | 'wyoming' | 'gemini'
+export type AiTask = 'handwriting' | 'format' | 'images' | 'pdf' | 'compile' | 'ask' | 'model3d' | 'picture' | 'audio' | 'embed'
 export type ReadingMode = 'auto' | 'page' | 'lines'
 
 export interface Agent {
@@ -20,7 +20,9 @@ export interface Agent {
   /** Ollama thinking models: let it reason before answering */
   think?: boolean
   reading: ReadingMode
-  /** Claude: stop using it once it has cost this much this month (US$); 0 = no limit */
+  /** it makes pictures, and does nothing else (Gemini always; OpenAI with an image model) */
+  pictures?: boolean
+  /** Claude and picture agents: stop using it once it has cost this much this month (US$); 0 = no limit */
   monthlyLimitUsd?: number
   spentThisMonthUsd?: number
   hasApiKey: boolean
@@ -98,13 +100,18 @@ export const DEFAULT_URLS: Record<AgentKind, string> = {
   ollama: '',
   openai: 'http://localhost:1234/v1',
   wyoming: '',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta',
 }
+
+/** OpenAI's own address, for its image models. */
+export const OPENAI_URL = 'https://api.openai.com/v1'
 
 export const KIND_LABELS: Record<AgentKind, string> = {
   anthropic: 'Claude (Anthropic API)',
   ollama: 'Ollama (local model)',
   openai: 'OpenAI-compatible (LM Studio, vLLM, OpenRouter, Whisper servers…)',
   wyoming: 'Wyoming speech-to-text (Home Assistant Whisper)',
+  gemini: 'Google Gemini – makes pictures (Nano Banana)',
 }
 
 export const TASK_HELP: Record<AiTask, string> = {
@@ -117,6 +124,8 @@ export const TASK_HELP: Record<AiTask, string> = {
   ask: 'Answers questions about your notes (“Ask about this note”, “Ask your notes”). The bigger the model, the better it sticks to what the notes say – Claude is best for rules and manuals. Leave empty to use the “Compile notes” agents.',
   model3d:
     'Writes the scripts for 3D models (“Add 3D model”, “Make it taller”): Sculta builds what it writes, and tells it what to fix. Coding models do best (e.g. qwen2.5-coder, or Claude). Leave empty to use the “Ask your notes” agents.',
+  picture:
+    'Makes a picture from a description (“Make a picture” in a note). Only agents that make pictures: Google Gemini, or OpenAI. Descriptions, and pictures you add to them, are sent to that service, and each picture costs a few cents.',
   audio:
     '“Transcribe” on recordings and audio files, and background transcripts for search. Needs a speech-to-text server: a Home Assistant Wyoming Whisper server (e.g. wyoming-faster-whisper, port 10300), an OpenAI-compatible one (Speaches, whisper.cpp) or OpenAI (model whisper-1). Ollama and Claude can’t transcribe audio. The iPad app uses Apple’s recognition first.',
   embed:

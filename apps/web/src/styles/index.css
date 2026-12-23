@@ -46,6 +46,7 @@
 @import './workspace-setup.css';
 @import './automations.css';
 @import './model3d.css';
+@import './picture.css';
 @import './ai-answer-dialog.css';
 @import './git-panel.css';
 @import './checklist-items.css';

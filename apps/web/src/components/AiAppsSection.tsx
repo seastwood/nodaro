@@ -292,7 +292,7 @@ export function AiAppsSection() {
               </label>
               <label className="check">
                 <input type="checkbox" checked={editing.aiWork} onChange={(e) => setEditing({ ...editing, aiWork: e.target.checked })} />
-                Give your AI text jobs: summarise, pull out names and dates, translate, a first draft
+                Give your AI text jobs: summarise, pull out names and dates, translate, a first draft. With writing allowed too: make 3D models, and pictures (these can cost money)
               </label>
               <label className={`check${editing.tasks ? '' : ' muted'}`}>
                 <input type="checkbox" disabled={!editing.tasks} checked={editing.aiTasks && editing.tasks} onChange={(e) => setEditing({ ...editing, aiTasks: e.target.checked })} />

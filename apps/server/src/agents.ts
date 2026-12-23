@@ -23,9 +23,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
  * (unreachable, timeout, bad model name, refusal, …).
  */
 
-export type AgentKind = 'anthropic' | 'ollama' | 'openai' | 'wyoming'
-export type AiTask = 'handwriting' | 'format' | 'images' | 'pdf' | 'compile' | 'ask' | 'model3d' | 'audio' | 'embed'
-export const AI_TASKS: AiTask[] = ['handwriting', 'format', 'images', 'pdf', 'compile', 'ask', 'model3d', 'audio', 'embed']
+export type AgentKind = 'anthropic' | 'ollama' | 'openai' | 'wyoming' | 'gemini'
+export type AiTask = 'handwriting' | 'format' | 'images' | 'pdf' | 'compile' | 'ask' | 'model3d' | 'picture' | 'audio' | 'embed'
+export const AI_TASKS: AiTask[] = ['handwriting', 'format', 'images', 'pdf', 'compile', 'ask', 'model3d', 'picture', 'audio', 'embed']
 
 /** How an agent reads handwritten drawings. */
 export type ReadingMode = 'auto' | 'page' | 'lines'
@@ -50,8 +50,13 @@ export interface AgentConfig {
    * line at a time (OCR models, which are poor at page layout).
    */
   reading: ReadingMode
-  /** Claude only: stop using this agent once it has cost this much (US$) this month; 0 = no limit */
+  /** Claude and picture agents: stop using this agent once it has cost this much (US$) this month; 0 = no limit */
   monthlyLimitUsd?: number
+  /**
+   * It makes pictures, and does nothing else (pictureApi.ts): always so for Gemini, and for an
+   * OpenAI-compatible agent set up with an image model. Kept out of every other task.
+   */
+  pictures?: boolean
   /** Ollama thinking models: let it reason before answering (better answers, slower) */
   think?: boolean
 }
@@ -76,7 +81,7 @@ export interface AgentStatus {
 /** What the app sees: never the API key itself. */
 export type AgentView = Omit<AgentConfig, 'apiKey'> & { hasApiKey: boolean; apiKeyHint: string; status: AgentStatus; spentThisMonthUsd: number }
 
-// --- Claude spending ------------------------------------------------------------
+// --- Spending (Claude, and agents that make pictures) ---------------------------
 
 /** US$ per million tokens [input, output] (Anthropic's API prices); unknown models count as Opus-priced. */
 const PRICES: [RegExp, number, number][] = [
@@ -105,13 +110,23 @@ export function spentThisMonth(agentId: string): number {
   const s = spendStore?.getSetting<{ month: string; byAgent: Record<string, number> }>(SPEND_KEY)
   return s && s.month === month() ? (s.byAgent[agentId] ?? 0) : 0
 }
-function recordSpend(agentId: string, usd: number) {
+export function recordSpend(agentId: string, usd: number) {
   if (!spendStore || !usd) return
   const s = spendStore.getSetting<{ month: string; byAgent: Record<string, number> }>(SPEND_KEY)
   const cur = s && s.month === month() ? s : { month: month(), byAgent: {} as Record<string, number> }
   cur.byAgent[agentId] = (cur.byAgent[agentId] ?? 0) + usd
   spendStore.setSetting(SPEND_KEY, cur)
 }
+/** Has this agent cost what it may this month? */
+export const overLimit = (a: AgentConfig) => Boolean(a.monthlyLimitUsd && spentThisMonth(a.id) >= a.monthlyLimitUsd)
+/** Stop before a paid request when the agent's monthly limit is reached. */
+export function checkSpendLimit(a: AgentConfig) {
+  if (overLimit(a)) throw new Error(`reached its monthly spending limit ($${a.monthlyLimitUsd!.toFixed(2)}) – raise it in Settings › AI agents, or wait for next month`)
+}
+/** Agents whose spending is known, and can be limited. */
+export const countsSpending = (a: AgentConfig) => a.kind === 'anthropic' || Boolean(a.pictures)
+/** a new picture agent's monthly limit (US$), unless another is chosen */
+export const PICTURE_LIMIT_USD = 10
 
 export interface AiSettings {
   routing: Record<AiTask, string[]>
@@ -220,6 +235,9 @@ export function toolPickOf(name: unknown, args: unknown, tools: ToolSpec[]): Too
 /** Model names that are embedding models (search by meaning) rather than chat models. */
 export const EMBED_MODEL = /embed|bge-|e5-|minilm|gte-|arctic-embed|mxbai/i
 
+/** Model names that are OpenAI's image models: an agent set up with one makes pictures. */
+export const PICTURE_MODEL = /^(gpt-image|chatgpt-image|dall-e)/i
+
 /** Model names that are speech-to-text models rather than chat models. */
 export const SPEECH_MODEL = /whisper|speech|stt|parakeet|canary|voxtral|transcri/i
 
@@ -228,6 +246,7 @@ export const DEFAULT_URLS: Record<AgentKind, string> = {
   ollama: 'http://localhost:11434',
   openai: 'http://localhost:1234/v1',
   wyoming: 'tcp://localhost:10300',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta',
 }
 
 // ---------------------------------------------------------------------------
@@ -260,9 +279,7 @@ class AnthropicBackend implements Backend {
       return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: p.pdf.toString('base64') } }
     })
     const model = this.agent.model
-    const limit = this.agent.monthlyLimitUsd ?? 0
-    if (limit > 0 && spentThisMonth(this.agent.id) >= limit)
-      throw new Error(`reached its monthly spending limit ($${limit.toFixed(2)}) – raise it in Settings › AI agents, or wait for next month`)
+    checkSpendLimit(this.agent)
     const stream = this.client.beta.messages.stream({
       model,
       max_tokens: maxTokens,
@@ -286,8 +303,7 @@ class AnthropicBackend implements Backend {
   }
 
   async pickTool(prompt: string, tools: ToolSpec[]): Promise<ToolPick | null> {
-    const limit = this.agent.monthlyLimitUsd ?? 0
-    if (limit > 0 && spentThisMonth(this.agent.id) >= limit) return null
+    if (overLimit(this.agent)) return null
     const msg = await this.client.messages.create(
       {
         model: this.agent.model,
@@ -1147,7 +1163,16 @@ export function makeBackend(agent: AgentConfig): Backend {
       return new OllamaBackend(agent)
     case 'openai':
       return new OpenAiBackend(agent)
+    case 'gemini':
+      return PICTURES_ONLY
   }
+}
+
+/** Gemini agents make pictures (pictureApi.ts); they're never asked for text. */
+const PICTURES_ONLY: Backend = {
+  generate: async () => {
+    throw new Error('This agent only makes pictures')
+  },
 }
 
 /** Is ffmpeg installed (needed to send recordings to Wyoming servers)? */
@@ -1174,10 +1199,10 @@ export function stripThinking(s: string): string {
     .trim()
 }
 
-const trimSlash = (u: string) => u.replace(/\/+$/, '')
+export const trimSlash = (u: string) => u.replace(/\/+$/, '')
 
 /** fetch() whose network errors explain what to check instead of just "fetch failed". */
-async function fetchWithHints(url: string, init: RequestInit): Promise<Response> {
+export async function fetchWithHints(url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init)
   } catch (err) {
@@ -1223,6 +1248,20 @@ export interface ModelInfo {
   detail: string
   /** can it read images? null = unknown */
   vision: boolean | null
+}
+
+/** The image models a Gemini API key can use. */
+async function geminiModels(agent: AgentConfig, signal: AbortSignal): Promise<ModelInfo[]> {
+  const res = await fetchWithHints(trimSlash(agent.baseUrl) + '/models?pageSize=1000', { signal, headers: { 'x-goog-api-key': agent.apiKey } })
+  if (!res.ok) {
+    const said = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message
+    if (res.status === 401 || res.status === 403 || /api key/i.test(said ?? '')) throw new Error('Google rejected the API key.')
+    throw new Error(`Google answered ${res.status}${said ? `: ${said.slice(0, 200)}` : ''}`)
+  }
+  const body = (await res.json()) as { models?: { name: string; displayName?: string }[] }
+  return (body.models ?? [])
+    .map((m) => ({ id: m.name.replace(/^models\//, ''), detail: m.displayName ?? '', vision: null }))
+    .filter((m) => /image|nano-banana/i.test(m.id) && !/^imagen/i.test(m.id))
 }
 
 /** List the models an agent's server offers, for the model picker. */
@@ -1279,9 +1318,13 @@ export async function listModels(agent: AgentConfig): Promise<{ models: ModelInf
       if (res.status === 401 || res.status === 403) return { models: [], error: 'The server rejected the API key.' }
       if (!res.ok) return { models: [], error: `The server answered ${res.status}. The base URL usually ends in /v1.` }
       const body = (await res.json()) as { data?: { id: string }[] }
-      return { models: (body.data ?? []).map((m) => ({ id: m.id, detail: '', vision: null })), error: null }
+      const ids = (body.data ?? []).map((m) => m.id)
+      // for pictures: OpenAI's image models out of its hundred others (another server's names say less: all of them)
+      const forPictures = agent.pictures ? ids.filter((id) => PICTURE_MODEL.test(id)) : []
+      return { models: (forPictures.length ? forPictures : ids).map((id) => ({ id, detail: '', vision: null })), error: null }
     }
     if (!agent.apiKey) return { models: [], error: 'Enter an API key to list models.' }
+    if (agent.kind === 'gemini') return { models: await geminiModels(agent, AbortSignal.timeout(10_000)), error: null }
     const client = new Anthropic({
       apiKey: agent.apiKey,
       baseURL: agent.baseUrl && agent.baseUrl !== DEFAULT_URLS.anthropic ? agent.baseUrl : undefined,
@@ -1357,6 +1400,14 @@ export async function probeAgent(agent: AgentConfig): Promise<ProbeResult> {
       return { ok: true, message: agent.model ? `Connected. Model "${agent.model}" is available.` : `Connected. Pick a model.`, models, warnings }
     }
 
+    if (agent.kind === 'gemini') {
+      if (!agent.apiKey) return { ok: false, message: 'Enter a Gemini API key (aistudio.google.com/apikey).', models: [], warnings }
+      const models = (await geminiModels(agent, timeout)).map((m) => m.id)
+      if (agent.model && !models.includes(agent.model)) return { ok: false, message: `The API key works, but "${agent.model}" isn't one of its picture models.`, models, warnings }
+      warnings.push('Google has no free pictures in its API: the key’s project needs billing switched on. Making a picture is the only way to be sure.')
+      return { ok: true, message: `Connected to Google. Model "${agent.model}" is available.`, models, warnings }
+    }
+
     // Claude
     if (!agent.apiKey) return { ok: false, message: 'Enter an Anthropic API key.', models: [], warnings }
     const client = new Anthropic({
@@ -1401,12 +1452,14 @@ export const TASK_LABELS: Record<AiTask, string> = {
   compile: 'Compile notes',
   ask: 'Ask your notes',
   model3d: '3D models',
+  picture: 'Making pictures',
   audio: 'Audio to text',
   embed: 'Search by meaning',
 }
 
 /** Tasks a new agent of this kind can do (where it is added by default). */
 function defaultTasks(a: AgentConfig): AiTask[] {
+  if (a.pictures) return ['picture']
   // a speech-to-text server (e.g. Whisper) does only that
   if (a.kind === 'wyoming' || (a.kind === 'openai' && SPEECH_MODEL.test(a.model))) return ['audio']
   // an embedding model only does search by meaning
@@ -1462,7 +1515,7 @@ export class AgentRegistry {
 
   settings(): AiSettings {
     const s = this.store.getSetting<Partial<AiSettings>>(SETTINGS_KEY) ?? {}
-    const routing = { handwriting: [], format: [], images: [], pdf: [], compile: [], ask: [], model3d: [], audio: [], embed: [], ...(s.routing ?? {}) } as Record<AiTask, string[]>
+    const routing = { handwriting: [], format: [], images: [], pdf: [], compile: [], ask: [], model3d: [], picture: [], audio: [], embed: [], ...(s.routing ?? {}) } as Record<AiTask, string[]>
     return { routing, autoHandwriting: s.autoHandwriting ?? true, autoImageText: s.autoImageText ?? true, autoAudio: s.autoAudio ?? true, speechLanguage: s.speechLanguage ?? '', meetingPartMinutes: s.meetingPartMinutes ?? 8, meetingThink: s.meetingThink ?? true, speakerThreshold: s.speakerThreshold ?? SPEAKER_THRESHOLD }
   }
 
@@ -1485,11 +1538,16 @@ export class AgentRegistry {
     const existing = input.id ? all.find((a) => a.id === input.id) : undefined
     const merged = validateAgent({ ...(existing ?? {}), ...stripUndefined(input), id: existing?.id ?? newId() })
     if (input.apiKey === undefined && existing) merged.apiKey = existing.apiKey
+    // one that makes pictures costs money each time: limited from the start, unless you chose a limit (or none)
+    if (merged.pictures && !existing?.pictures && input.monthlyLimitUsd === undefined) merged.monthlyLimitUsd = PICTURE_LIMIT_USD
     const next = existing ? all.map((a) => (a.id === merged.id ? merged : a)) : [...all, merged]
     this.store.setSetting(AGENTS_KEY, next)
-    if (!existing) {
-      // New agents go to the end of the queue for the tasks they can do.
+    const turned = Boolean(existing) && Boolean(existing!.pictures) !== Boolean(merged.pictures)
+    if (!existing || turned) {
+      // New agents go to the end of the queue for the tasks they can do (one turned into a
+      // picture agent, or back, leaves the lists it was in).
       const s = this.settings()
+      if (turned) for (const t of AI_TASKS) s.routing[t] = s.routing[t].filter((x) => x !== merged.id)
       for (const t of defaultTasks(merged)) s.routing[t] = [...s.routing[t], merged.id]
       this.store.setSetting(SETTINGS_KEY, s)
     }
@@ -1533,6 +1591,8 @@ export class AgentRegistry {
     return this.settings()
       .routing[task].map((id) => byId.get(id))
       .filter((a): a is AgentConfig => Boolean(a?.enabled))
+      // agents that make pictures do only that, and nothing else makes them
+      .filter((a) => Boolean(a.pictures) === (task === 'picture'))
   }
 
   available(task: AiTask): boolean {
@@ -1576,7 +1636,7 @@ export class AgentRegistry {
 
   /** Agents that write text (not speech-to-text or embedding only): ones you can pick for a job ("Made by" on a 3D model). */
   writers(): AgentConfig[] {
-    return this.agents().filter((a) => a.enabled && a.kind !== 'wyoming' && !(a.kind === 'openai' && SPEECH_MODEL.test(a.model)) && !EMBED_MODEL.test(a.model))
+    return this.agents().filter((a) => a.enabled && !a.pictures && a.kind !== 'wyoming' && !(a.kind === 'openai' && SPEECH_MODEL.test(a.model)) && !EMBED_MODEL.test(a.model))
   }
 
   /** One agent you picked (no failover: you asked for that one). */
@@ -1633,6 +1693,7 @@ export class AgentRegistry {
       compile: order(c.compileProvider, [claude, ollamaText ?? ollama]),
       ask: [],
       model3d: [],
+      picture: [],
       audio: [],
       embed: [],
     }
@@ -1647,22 +1708,25 @@ function effortOf(e: string): AgentConfig['effort'] {
 }
 
 function withDefaults(a: Partial<AgentConfig>): AgentConfig {
-  const kind: AgentKind = a.kind === 'ollama' || a.kind === 'openai' || a.kind === 'wyoming' ? a.kind : 'anthropic'
+  const kind: AgentKind = a.kind === 'ollama' || a.kind === 'openai' || a.kind === 'wyoming' || a.kind === 'gemini' ? a.kind : 'anthropic'
+  const model = a.model ?? (kind === 'anthropic' ? 'claude-opus-5-5' : kind === 'gemini' ? 'gemini-nano-banana-3' : '')
+  const pictures = kind === 'gemini' || (kind === 'openai' && (a.pictures === true || PICTURE_MODEL.test(model)))
   return {
     id: a.id ?? newId(),
-    name: a.name || (kind === 'anthropic' ? 'Claude' : kind === 'ollama' ? 'Ollama' : kind === 'wyoming' ? 'Whisper (Wyoming)' : 'OpenAI-compatible'),
+    name: a.name || (kind === 'anthropic' ? 'Claude' : kind === 'ollama' ? 'Ollama' : kind === 'wyoming' ? 'Whisper (Wyoming)' : kind === 'gemini' ? 'Google Gemini' : 'OpenAI-compatible'),
     kind,
     baseUrl: a.baseUrl || DEFAULT_URLS[kind],
     apiKey: a.apiKey ?? '',
-    model: a.model ?? (kind === 'anthropic' ? 'claude-opus-5-5' : ''),
+    model,
     enabled: a.enabled ?? true,
-    vision: a.vision ?? kind !== 'wyoming',
+    vision: pictures ? false : (a.vision ?? kind !== 'wyoming'),
     timeoutSec: a.timeoutSec ?? (kind === 'anthropic' ? 300 : 300),
     prompt: a.prompt ?? '',
     effort: effortOf(a.effort ?? 'medium'),
     reading: a.reading === 'page' || a.reading === 'lines' ? a.reading : 'auto',
     monthlyLimitUsd: Number(a.monthlyLimitUsd) > 0 ? Number(a.monthlyLimitUsd) : 0,
     think: kind === 'ollama' && a.think === true,
+    pictures,
   }
 }
 
@@ -1674,7 +1738,7 @@ export class AgentValidationError extends Error {}
 
 export function validateAgent(input: Partial<AgentConfig>): AgentConfig {
   const a = withDefaults(input)
-  if (!['anthropic', 'ollama', 'openai', 'wyoming'].includes(String(input.kind ?? a.kind))) throw new AgentValidationError('unknown agent type')
+  if (!['anthropic', 'ollama', 'openai', 'wyoming', 'gemini'].includes(String(input.kind ?? a.kind))) throw new AgentValidationError('unknown agent type')
   a.name = String(a.name).trim().slice(0, 80) || 'Agent'
   a.model = String(a.model).trim().slice(0, 200)
   a.baseUrl = String(a.baseUrl).trim()
@@ -1710,7 +1774,7 @@ function toView(a: AgentConfig, status?: AgentStatus): AgentView {
     hasApiKey: apiKey.length > 0,
     apiKeyHint: apiKey.length > 8 ? `…${apiKey.slice(-4)}` : apiKey ? '…' : '',
     status: status ?? { lastOkAt: null, lastError: null, lastErrorAt: null },
-    spentThisMonthUsd: a.kind === 'anthropic' ? Math.round(spentThisMonth(a.id) * 100) / 100 : 0,
+    spentThisMonthUsd: countsSpending(a) ? Math.round(spentThisMonth(a.id) * 100) / 100 : 0,
   }
 }
 

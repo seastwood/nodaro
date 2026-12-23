@@ -1,5 +1,5 @@
 import type { AgentConfig, AgentRegistry } from './agents'
-import { observeOllama, speechLoaded, spentThisMonth } from './agents'
+import { observeOllama, overLimit, speechLoaded, spentThisMonth } from './agents'
 import { wyomingDescribe } from './wyoming'
 import { gpuAt, hostOf, speechEstimateMb } from './gpu'
 import type { Jobs } from './jobs'
@@ -26,7 +26,7 @@ export interface AgentHealth {
   ms: number | null
   /** Ollama: this agent's model is loaded in memory now */
   loaded?: boolean
-  /** Claude: spent this month (US$) */
+  /** Claude and picture agents: spent this month (US$) */
   spentUsd?: number
 }
 
@@ -139,7 +139,7 @@ export async function aiHealth(agents: AgentRegistry, jobs: Jobs, fresh = false)
         const loaded = Boolean(o?.loaded.some((m) => m.name === a.model || m.name === `${a.model}:latest` || m.name.split(':')[0] === a.model))
         return { ...base, ok: Boolean(o?.ok), error: o?.ok ? null : `can't reach Ollama at ${a.baseUrl}`, ms: null, loaded }
       }
-      if (a.kind === 'openai') {
+      if (a.kind === 'openai' && !a.pictures) {
         const r = await timed(async () => {
           const res = await fetch(`${trim(a.baseUrl)}/models`, { headers: a.apiKey ? { Authorization: `Bearer ${a.apiKey}` } : {}, signal: signal() })
           if (res.status >= 500) throw new Error(`answered ${res.status}`)
@@ -150,9 +150,9 @@ export async function aiHealth(agents: AgentRegistry, jobs: Jobs, fresh = false)
         const r = await timed(() => wyomingDescribe(a.baseUrl, 3000))
         return { ...base, ok: r.error === undefined, error: r.error ?? null, ms: r.ms }
       }
-      // Claude: not pinged; its limit is what can stop it
+      // Claude, and agents that make pictures: not pinged; its limit is what can stop it
       const spent = spentThisMonth(a.id)
-      const over = Boolean(a.monthlyLimitUsd && spent >= a.monthlyLimitUsd)
+      const over = overLimit(a)
       return { ...base, ok: over ? false : null, error: over ? 'monthly spending limit reached' : null, ms: null, spentUsd: Math.round(spent * 100) / 100 }
     }),
   )

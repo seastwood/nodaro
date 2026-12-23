@@ -1,0 +1,53 @@
+/* a picture to make, in a note (editor/picture.tsx); its card is the 3D model's (model3d.css) */
+.picture-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink, inherit);
+}
+.picture-text {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 16px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  resize: vertical;
+}
+.picture-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.picture-row select,
+.picture-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.picture-row select {
+  font-size: 16px;
+}
+.picture-row .picture-go {
+  margin-left: auto;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-strong);
+}
+.picture-row button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -15,7 +15,7 @@ export function noteToMarkdown(
     /** replaces the whole image line (used to splice real images into AI input) */
     imagePlaceholder?: (id: string) => string
     /** replaces the whole recording / file line (keeps them through AI compile) */
-    attachmentPlaceholder?: (kind: 'audio' | 'file' | 'model3d' | 'flashcards' | 'tracker', id: string, name: string) => string
+    attachmentPlaceholder?: (kind: 'audio' | 'file' | 'model3d' | 'picture' | 'flashcards' | 'tracker', id: string, name: string) => string
     /** a tracker's history as lines (trackers live in the workspace, not the note) */
     trackerLines?: (trackerId: string) => string[] | null
     /** add the text recognised in pictures and recordings (for AI input) */
@@ -154,6 +154,17 @@ export function noteToMarkdown(
         }
         out.push(`[${label}](${opts.attachmentUrl ? opts.attachmentUrl(id) : `attachment:${id}`})`)
         attText(id, name === 'audio' ? '🎙️ Transcript of this recording:' : '📄 Text of this file:')
+        break
+      }
+      case 'picture': {
+        // a picture still to be made (or being made): what it should show
+        const asked = ((el.getAttribute('asked') as string) || '').replace(/\s+/g, ' ').trim()
+        // AI edits and compiling: a marker that becomes this very block again
+        if (opts.attachmentPlaceholder && el.getAttribute('pictureId')) {
+          out.push(opts.attachmentPlaceholder('picture', el.getAttribute('pictureId') as string, asked))
+          break
+        }
+        if (asked) out.push(`${indent}🎨 *Picture to make: ${asked}*`)
         break
       }
       case 'model3d': {

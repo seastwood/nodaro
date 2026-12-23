@@ -175,7 +175,7 @@ Output only that text, with no preamble.`
 const COMPILE_RULES = `- Use ONLY what is in the note. Never add meetings, tasks, to-dos, dates, names, numbers or ideas that are not in it – if the note is short, the document is short.
 - Keep all of its information: every fact, number, name, task and idea.
 - Organise it with headings, bullet lists, checklists ("- [ ]" / "- [x]") and tables only where the note's own content fits them; only things written as tasks in the note become checklist items. Fix spelling and obvious grammar slips.
-- Lines like ⟦DRAWING:…⟧ and ⟦IMAGE:…⟧ are the original handwritten sections and pictures, ⟦AUDIO:…⟧ / ⟦FILE:…⟧ are recordings and files, ⟦MODEL3D:…⟧ are 3D models, ⟦FLASHCARDS:…⟧ are flash card decks and ⟦TRACKER:…⟧ are trackers. Copy each of these lines exactly, on its own line, where it belongs (a drawing or picture just before the text that came from it). Don't write links or image tags for them yourself.
+- Lines like ⟦DRAWING:…⟧ and ⟦IMAGE:…⟧ are the original handwritten sections and pictures, ⟦AUDIO:…⟧ / ⟦FILE:…⟧ are recordings and files, ⟦MODEL3D:…⟧ are 3D models, ⟦PICTURE:…⟧ are pictures still to be made, ⟦FLASHCARDS:…⟧ are flash card decks and ⟦TRACKER:…⟧ are trackers. Copy each of these lines exactly, on its own line, where it belongs (a drawing or picture just before the text that came from it). Don't write links or image tags for them yourself.
 - Keep every #tag (such as #work), every link to another note (such as [[Shopping list]]) and every due date (such as !2026-10-14) exactly as written, next to the text they belong to.
 - Do not add commentary, a preamble or a closing remark. Output only the Markdown document.`
 
@@ -1185,10 +1185,10 @@ export function dropInvented(markdown: string, source: string): { markdown: stri
   return { markdown: out.join('\n'), dropped }
 }
 
-const MARKER = /[ \t]*⟦(?:AUDIO|FILE|IMAGE|DRAWING|MODEL3D|FLASHCARDS|TRACKER):[a-z0-9]+⟧[ \t]*/g
+const MARKER = /[ \t]*⟦(?:AUDIO|FILE|IMAGE|DRAWING|MODEL3D|PICTURE|FLASHCARDS|TRACKER):[a-z0-9]+⟧[ \t]*/g
 
 /** The line that stands for a recording or file in compile input and output. */
-export const compileMarker = (kind: 'audio' | 'file' | 'image' | 'drawing' | 'model3d' | 'flashcards' | 'tracker', id: string) => `⟦${kind.toUpperCase()}:${id}⟧`
+export const compileMarker = (kind: 'audio' | 'file' | 'image' | 'drawing' | 'model3d' | 'picture' | 'flashcards' | 'tracker', id: string) => `⟦${kind.toUpperCase()}:${id}⟧`
 
 /**
  * Make sure a compiled document still has the note's recordings, files and

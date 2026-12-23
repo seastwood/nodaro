@@ -158,7 +158,7 @@ export class YourAi {
   private hostOwn = new Map<string, { own: boolean; at: number }>()
   /** Does this agent run on your own network (not a cloud or paid API)? */
   async isOwn(a: AgentConfig): Promise<boolean> {
-    if (a.kind === 'anthropic') return false
+    if (a.kind === 'anthropic' || a.kind === 'gemini') return false
     let host = ''
     try {
       host = new URL(a.baseUrl || DEFAULT_URLS[a.kind]).hostname
@@ -191,12 +191,21 @@ export class YourAi {
     return (await this.agentsForApps()).some((a) => a.own)
   }
 
+  /** Why AI apps can't have pictures made now (null: they can). They cost money, so it's said plainly. */
+  async picturesRefused(): Promise<string | null> {
+    const chain = this.ai.agents.chain('picture')
+    if (!chain.length) return 'No AI agent for making pictures is set up. The user can add one (Google Gemini or OpenAI) in Settings › AI agents.'
+    if (!this.appsSettings().ownOnly) return null
+    for (const a of chain) if (await this.isOwn(a)) return null
+    return `The user lets AI apps use only agents on their own network, and ${chain.map((a) => a.name).join(' and ')} ${chain.length > 1 ? 'aren’t' : 'isn’t'}. They can change that in Settings › AI agents › AI apps.`
+  }
+
   /** Run work for an AI app on the agents it may use (also 3D models an app asked your AI for: models3d.ts). */
   async asApp<T>(fn: () => Promise<T>): Promise<T> {
     if (!this.appsSettings().ownOnly) return fn()
     const own = new Set((await this.agentsForApps()).filter((a) => a.own).map((a) => a.id))
-    // embedding models (search by meaning) too
-    for (const a of this.ai.agents.chain('embed')) if (await this.isOwn(a)) own.add(a.id)
+    // embedding models (search by meaning) and the ones that make pictures too
+    for (const a of [...this.ai.agents.chain('embed'), ...this.ai.agents.chain('picture')]) if (await this.isOwn(a)) own.add(a.id)
     try {
       return await withAgentLimit((a) => own.has(a.id), fn)
     } catch (e) {
@@ -209,7 +218,7 @@ export class YourAi {
   /** May this app start another request now? (throws why not) */
   checkApp(keyId: string) {
     const { perHour } = this.appsSettings()
-    const mine = "kind IN ('mcp-ai', 'ai-task', 'model3d') AND json_extract(input, '$.keyId') = ?"
+    const mine = "kind IN ('mcp-ai', 'ai-task', 'model3d', 'picture') AND json_extract(input, '$.keyId') = ?"
     const hour = this.store.db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${mine} AND created_at > ?`).get(keyId, Date.now() - 3600_000) as { n: number }
     if (hour.n >= perHour)
       throw new AppLimitError(

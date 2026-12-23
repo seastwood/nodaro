@@ -18,6 +18,7 @@ import {
   Users,
   X,
   type LucideIcon,
+  Brush,
 } from 'lucide-react'
 import { runCommand, useCommands } from '../lib/commands'
 import { FEATURES, featuresOff, type Feature } from '../lib/features'
@@ -102,6 +103,7 @@ const MORE: Card[] = [
   { id: 'web', icon: Globe, title: 'Save a web page', text: 'A page, guide or article becomes a note you can search and mark up.', command: 'web-import', action: 'Import a page' },
   { id: 'recipes', icon: ChefHat, title: 'Recipes', text: 'Photos of a recipe card become a recipe note: scale it, make the shopping list, cook step by step.', command: 'recipe-photos', action: 'Recipe from photos', feature: 'recipes' },
   { id: 'model3d', icon: Box, title: '3D models', text: 'Describe an object in a note and your AI designs it, ready for a 3D printer.', feature: 'model3d' },
+  { id: 'pictures', icon: Brush, title: 'Make pictures', text: 'Describe a picture in a note and Google Gemini or OpenAI makes it.', settings: 'ai', action: 'Choose who makes them', feature: 'pictures' },
   { id: 'flashcards', icon: Layers, title: 'Flash cards', text: 'Decks of cards to study, right in a note.', feature: 'flashcards', local: true },
   { id: 'trackers', icon: TrendingUp, title: 'Trackers', text: 'Log workouts, habits or anything else, with a graph.', feature: 'trackers', local: true },
   { id: 'digest', icon: CalendarDays, title: 'Calendar & weekly digest', text: 'Due items in your calendar app, and a summary of your week.', settings: 'notifications', action: 'Set it up' },

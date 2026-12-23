@@ -160,6 +160,9 @@ It's built for one person's daily notes, and anyone can run it.
   by describing the change, go back to any version of, and download as STL/3MF (printing) or STEP
   (CAD). Sculta installs and updates itself safely: *Settings › Add-ons*. See
   [`docs/setup/3D models.md`](setup/3D%20models.md).
+- **Pictures.** Describe a picture in a note and Google Gemini ("Nano Banana") or OpenAI makes it, with
+  your own key and a monthly spending limit. Add your own pictures to change or go by. See
+  [`docs/setup/Pictures.md`](setup/Pictures.md).
 - **A key per device.** *Settings › Devices*: give each device its own key and switch a lost one
   off on its own. Setup links connect a new device in one tap.
 - **Quick and versatile.** ⌘K runs any command or opens any note. In long notes, ⋯ has *Go to

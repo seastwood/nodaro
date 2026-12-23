@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, CircleAlert, Circle, Loader2, Pencil,
 import {
   ApiError,
   DEFAULT_URLS,
+  OPENAI_URL,
   KIND_LABELS,
   TASK_HELP,
   rereadAll,
@@ -158,12 +159,13 @@ export function AiAgentsSection({ part = 'agents' }: { part?: 'agents' | 'recogn
               <StatusDot agent={a} />
               <div className="agent-main">
                 <div className="agent-name">
-                  {a.name} <span className="agent-kind">{a.kind === 'anthropic' ? 'Claude' : a.kind === 'ollama' ? 'Ollama' : a.kind === 'wyoming' ? 'Wyoming' : 'OpenAI-compatible'}</span>
+                  {a.name} <span className="agent-kind">{a.kind === 'anthropic' ? 'Claude' : a.kind === 'ollama' ? 'Ollama' : a.kind === 'wyoming' ? 'Wyoming' : a.kind === 'gemini' ? 'Gemini' : 'OpenAI-compatible'}</span>
                 </div>
                 <div className="agent-sub">
                   {a.model || 'no model chosen'}
-                  {a.kind !== 'anthropic' && <> · {a.baseUrl}</>}
-                  {!a.vision && a.kind !== 'wyoming' && <> · text only</>}
+                  {a.kind !== 'anthropic' && a.kind !== 'gemini' && <> · {a.baseUrl}</>}
+                  {!a.vision && a.kind !== 'wyoming' && !a.pictures && <> · text only</>}
+                  {a.pictures && <> · makes pictures</>}
                   {a.kind === 'wyoming' && <> · speech to text</>}
                 </div>
                 {a.status.lastError && (a.status.lastErrorAt ?? 0) >= (a.status.lastOkAt ?? 0) && (
@@ -202,7 +204,7 @@ export function AiAgentsSection({ part = 'agents' }: { part?: 'agents' | 'recogn
           </button>
         )}
         {!state.agents.length && editing !== 'new' && (
-          <p className="hint">No AI agents yet. Add your Ollama server, a Claude API key, or any OpenAI-compatible server.</p>
+          <p className="hint">No AI agents yet. Add your Ollama server, a Claude API key, or any OpenAI-compatible server. For making pictures: Google Gemini or OpenAI.</p>
         )}
       </div>
 
@@ -212,7 +214,7 @@ export function AiAgentsSection({ part = 'agents' }: { part?: 'agents' | 'recogn
           <p className="hint">Agents are tried from the top. If one fails or is unreachable, the next one takes over.</p>
           {state.tasks.map((t) => {
             const list = state.settings.routing[t.id]
-            const unused = state.agents.filter((a) => !list.includes(a.id))
+            const unused = state.agents.filter((a) => !list.includes(a.id) && Boolean(a.pictures) === (t.id === 'picture'))
             return (
               <div key={t.id} className="task-route">
                 <div className="task-head">
@@ -427,17 +429,25 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
   const kind = form.kind as AgentKind
   const payload = (): AgentInput => ({ ...form, ...(apiKey ? { apiKey } : {}), id: agent?.id })
 
-  const changeKind = (k: AgentKind) =>
+  /** it makes pictures: Gemini, or OpenAI's image models ("OpenAI pictures" in the list of types) */
+  const pictures = kind === 'gemini' || (kind === 'openai' && Boolean(form.pictures))
+  const changeKind = (choice: AgentKind | typeof OPENAI_PICTURES) => {
+    const forPictures = choice === OPENAI_PICTURES || choice === 'gemini'
+    const k: AgentKind = choice === OPENAI_PICTURES ? 'openai' : choice
     set({
       kind: k,
-      baseUrl: DEFAULT_URLS[k],
-      model: k === 'anthropic' ? 'claude-opus-5-5' : '',
+      baseUrl: choice === OPENAI_PICTURES ? OPENAI_URL : DEFAULT_URLS[k],
+      model: k === 'anthropic' ? 'claude-opus-5-5' : k === 'gemini' ? 'gemini-nano-banana-3' : choice === OPENAI_PICTURES ? 'gpt-image-2.6-sunburst' : '',
       name: form.name,
       // a speech-to-text server doesn't read images
-      vision: k !== 'wyoming',
+      vision: k !== 'wyoming' && !forPictures,
+      pictures: forPictures,
+      // each picture costs money: a limit from the start
+      ...(forPictures && !pictures ? { monthlyLimitUsd: 10 } : {}),
     })
+  }
 
-  const canList = kind === 'anthropic' ? Boolean(apiKey || agent?.hasApiKey) : Boolean(form.baseUrl)
+  const canList = kind === 'anthropic' || kind === 'gemini' ? Boolean(apiKey || agent?.hasApiKey) : Boolean(form.baseUrl)
   const loadModels = async () => {
     if (!canList) {
       setModels(null)
@@ -462,7 +472,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
     const t = setTimeout(() => void loadModels(), 500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, form.baseUrl, apiKey])
+  }, [kind, pictures, form.baseUrl, apiKey])
 
   const test = async () => {
     setBusy('test')
@@ -505,25 +515,26 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
     }
   }
 
-  const needsKey = kind === 'anthropic'
+  const needsKey = kind === 'anthropic' || pictures
 
   return (
     <div className="agent-form">
       <label>
         Type
-        <select value={kind} onChange={(e) => changeKind(e.target.value as AgentKind)}>
+        <select value={kind === 'openai' && pictures ? OPENAI_PICTURES : kind} onChange={(e) => changeKind(e.target.value as AgentKind | typeof OPENAI_PICTURES)}>
           {(Object.keys(KIND_LABELS) as AgentKind[]).map((k) => (
             <option key={k} value={k}>
               {KIND_LABELS[k]}
             </option>
           ))}
+          <option value={OPENAI_PICTURES}>OpenAI – makes pictures (GPT Image)</option>
         </select>
       </label>
       <label>
         Name
         <input value={form.name ?? ''} placeholder={defaultName(kind, form.model ?? '')} onChange={(e) => set({ name: e.target.value })} />
       </label>
-      {kind !== 'anthropic' && (
+      {kind !== 'anthropic' && kind !== 'gemini' && (
         <label>
           Address
           <input
@@ -544,14 +555,22 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
       )}
       {(needsKey || kind === 'openai') && (
         <label>
-          API key{kind === 'openai' && ' (if the server needs one)'}
+          API key{kind === 'openai' && !pictures && ' (if the server needs one)'}
           <input
             type="password"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value.trim())}
-            placeholder={agent?.hasApiKey ? `Saved (${agent.apiKeyHint}) – leave blank to keep` : needsKey ? 'sk-ant-…' : 'optional'}
+            placeholder={agent?.hasApiKey ? `Saved (${agent.apiKeyHint}) – leave blank to keep` : kind === 'gemini' ? 'from aistudio.google.com/apikey' : pictures ? 'sk-…' : needsKey ? 'sk-ant-…' : 'optional'}
             autoComplete="off"
           />
+          {pictures && (
+            <span className="hint">
+              {kind === 'gemini'
+                ? 'Make one at aistudio.google.com/apikey, in a project with billing switched on: Google has no free pictures in its API.'
+                : 'Make one at platform.openai.com/api-keys. OpenAI may ask you to verify your organization there before it makes pictures.'}{' '}
+              The key stays on your server.
+            </span>
+          )}
         </label>
       )}
       <label>
@@ -604,7 +623,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
                   : kind === 'ollama'
                     ? 'No models installed yet. On the Ollama machine run e.g. “ollama pull qwen3-vl:4b”, then refresh.'
                     : 'The server lists no models.'
-                : kind === 'anthropic'
+                : kind === 'anthropic' || kind === 'gemini'
                   ? 'Enter your API key to see the available models.'
                   : 'Enter the address to see the available models.'}
           {typing && models && models.length > 0 && (
@@ -615,13 +634,13 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
           )}
         </span>
       </label>
-      {kind !== 'wyoming' && (
+      {kind !== 'wyoming' && !pictures && (
         <label className="check">
           <input type="checkbox" checked={form.vision ?? true} onChange={(e) => set({ vision: e.target.checked })} />
           Reads images (needed for handwriting and image text)
         </label>
       )}
-      {kind !== 'wyoming' && (form.vision ?? true) && (
+      {kind !== 'wyoming' && !pictures && (form.vision ?? true) && (
         <label>
           Reading style for drawings
           <select value={form.reading ?? 'auto'} onChange={(e) => set({ reading: e.target.value as ReadingMode })}>
@@ -655,7 +674,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
           </select>
         </label>
       )}
-      {kind === 'anthropic' && (
+      {(kind === 'anthropic' || pictures) && (
         <label>
           Monthly spending limit (US$)
           <input
@@ -667,8 +686,9 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
           />
           <span className="hint">
             {agent?.spentThisMonthUsd !== undefined ? `Spent this month: about $${agent.spentThisMonthUsd.toFixed(2)}. ` : ''}
-            Once it reaches the limit, Claude isn’t used until next month and the next agent in each list takes over – put Claude last to use it only
-            when your own models fail. 0 = no limit.
+            {pictures
+              ? 'Counted from the service’s prices, about 3 to 13¢ a picture depending on the model (a model Nodaro has no price for counts as 30¢, one on your own network as free). At the limit, it makes no more until next month. 0 = no limit.'
+              : 'Once it reaches the limit, Claude isn’t used until next month and the next agent in each list takes over – put Claude last to use it only when your own models fail. 0 = no limit.'}
           </span>
         </label>
       )}
@@ -688,7 +708,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
             />
             <span className="hint">Large local models can take a while to load the first time.</span>
           </label>
-          {kind !== 'wyoming' && (
+          {kind !== 'wyoming' && !pictures && (
           <label>
             Handwriting prompt (optional)
             <textarea
@@ -740,7 +760,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
         <button onClick={test} disabled={busy !== null}>
           {busy === 'test' ? <Loader2 size={14} className="spin" /> : null} Test connection
         </button>
-        {kind !== 'wyoming' && (form.vision ?? true) && (
+        {kind !== 'wyoming' && !pictures && (form.vision ?? true) && (
           <button onClick={tryHandwriting} disabled={busy !== null || !form.model} title="Send a sample handwritten word and see what comes back">
             {busy === 'try' ? <Loader2 size={14} className="spin" /> : null} Test reading handwriting
           </button>
@@ -756,11 +776,15 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
   )
 }
 
+/** in the form's list of types: an OpenAI-compatible agent that makes pictures */
+const OPENAI_PICTURES = 'openai-pictures'
+
 function defaultName(kind: AgentKind, model: string) {
   const short = model.split('/').pop()?.split(':')[0]
   if (kind === 'anthropic') return 'Claude'
   if (kind === 'ollama') return short ? `Ollama · ${short}` : 'Ollama'
   if (kind === 'wyoming') return 'Whisper (Wyoming)'
+  if (kind === 'gemini') return 'Google Gemini'
   return short || 'OpenAI-compatible'
 }
 
