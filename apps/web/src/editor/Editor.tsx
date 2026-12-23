@@ -46,6 +46,7 @@ import { noteHasContent } from '../lib/workspace'
 import { useInputDebugLog } from './debugInput'
 import { FindInNote } from './find'
 import { FindBar } from './FindBar'
+import { NoteJump, jumpInUse, jumpKey, setNoteInUse } from './NoteJump'
 import { Hashtags } from './hashtags'
 import { CodeCopy } from './codeCopy'
 import { MeetingSetup } from './MeetingSetup'
@@ -311,6 +312,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   const openFindRef = useRef(openFind)
   openFindRef.current = openFind
   const rootRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const secondaryRef = useRef(secondary)
   secondaryRef.current = secondary
   useEffect(() => {
@@ -327,6 +329,20 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // ⌘↓ / ⌘↑ when you're not typing: the bottom and top of the note (side by side: the one last used).
+  // The open note listens for both.
+  useEffect(() => {
+    if (secondary) return
+    const onKey = (e: KeyboardEvent) => {
+      const end = jumpKey(e)
+      if (!end) return
+      e.preventDefault()
+      jumpInUse(scrollRef.current, end)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [secondary])
+
   // ⌘K: what can be done to this note
   const folderRef = useRef(folderId)
   folderRef.current = folderId
@@ -341,11 +357,16 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       keywords: 'lock protect edit readonly view',
       run: () => setNoteReadOnly(noteId, ro, !readOnly),
     }
+    const jumps = [
+      { id: 'to-bottom', label: 'Go to the bottom of the note', section: S, shortcut: '⌘↓', keywords: 'end last scroll down jump', run: () => jumpInUse(scrollRef.current, 'bottom') },
+      { id: 'to-top', label: 'Go to the top of the note', section: S, shortcut: '⌘↑', keywords: 'start beginning first scroll up jump', run: () => jumpInUse(scrollRef.current, 'top') },
+    ]
     // read only: only what leaves the note as it is
     if (readOnly)
       return registerCommands('editor', [
         toggleRo,
         { id: 'find', label: 'Find in note', section: S, shortcut: '⌘F', keywords: 'search', run: () => openFindRef.current() },
+        ...jumps,
         { id: 'history', label: 'Version history', section: S, keywords: 'restore earlier undo', run: () => setHistoryOpen(true) },
         { id: 'share', label: 'Share a read-only link', section: S, keywords: 'public url send', run: () => setShareOpen(true) },
         { id: 'print', label: 'Print or save as PDF', section: S, keywords: 'share pdf export', run: () => void printNote(editor, doc, noteId) },
@@ -355,6 +376,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     return registerCommands('editor', [
       toggleRo,
       { id: 'find', label: 'Find in note', section: S, shortcut: '⌘F', keywords: 'search replace', run: () => openFindRef.current() },
+      ...jumps,
       { id: 'drawing', label: 'Add drawing', section: S, keywords: 'pen handwriting sketch ink', run: () => c().insertDrawing().run() },
       ...(scannerAvailable() ? [{ id: 'scan', label: 'Scan a document', section: S, keywords: 'camera paper pages', run: () => void scanIntoNote(editor, noteId) }] : []),
       { id: 'table', label: 'Insert table', section: S, keywords: 'grid rows columns', run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
@@ -404,7 +426,6 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
    * it was opened at something to find (a search result, a passage). A long note draws over a few
    * frames, so it waits until the note is tall enough; a scroll of your own meanwhile wins.
    */
-  const scrollRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -511,7 +532,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   return (
     <NoteContext.Provider value={ctx}>
       <UndoContext.Provider value={undoManager}>
-        <div className={`editor${titleColor ? ' has-title-color' : ''}`} style={titleColor ? ({ '--note-title-color': titleColor } as React.CSSProperties) : undefined} ref={rootRef}>
+        <div className={`editor${titleColor ? ' has-title-color' : ''}`} style={titleColor ? ({ '--note-title-color': titleColor } as React.CSSProperties) : undefined} ref={rootRef} onPointerDownCapture={() => setNoteInUse(scrollRef.current)} onFocusCapture={() => setNoteInUse(scrollRef.current)}>
           <EditorToolbar
             editor={editor}
             noteId={noteId}
@@ -550,6 +571,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
               <RelatedNotes noteId={noteId} onOpen={onFollowLink} />
             </div>
           </div>
+          {/* (not while drawing: a writing hand rests there) */}
+          {!drawingHere && <NoteJump scroller={scrollRef} />}
           <ItemCopyButton editor={editor} doc={doc} noteId={noteId} />
           <AiPillMenu editor={editor} noteId={noteId} />
           {tagChip && onOpenTag && (

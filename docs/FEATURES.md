@@ -144,7 +144,8 @@ It's built for one person's daily notes, and anyone can run it.
   [`docs/setup/3D models.md`](setup/3D%20models.md).
 - **A key per device.** *Settings › Devices*: give each device its own key and switch a lost one
   off on its own. Setup links connect a new device in one tap.
-- **Quick and versatile.** ⌘K runs any command or opens any note. You can select several notes, or
+- **Quick and versatile.** ⌘K runs any command or opens any note. A round button in long notes goes
+  to the bottom, or back to the top once you're there (also ⌘↓ and ⌘↑ when you aren't typing). You can select several notes, or
   swipe a note for Move, Pin or Delete, and Undo is offered after each. Notes can have tables,
   due dates with a time for the reminder (`!friday 3pm`), repeating ones (`!every monday`) and a
   calendar. Folders can be *kept offline*, and a single
