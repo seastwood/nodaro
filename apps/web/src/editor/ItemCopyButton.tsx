@@ -77,14 +77,24 @@ export function ItemCopyButton({
   // the note losing focus hides it – but not under a tap already on its way (iOS can blur first):
   // the item it was at is kept a moment. While you're typing it's always where the text is now
   // (never a frame behind, where the text was before a backspace), and gone at once out of an item.
-  const [kept, setKept] = useState(at);
+  // A ref, not state: `at` changes with every letter typed in an item, and setting state for each in an
+  // effect left React an update still waiting after every key. Typed fast enough, 50 in a row made it stop
+  // with "Maximum update depth exceeded" (#185), in whichever component happened to update next.
+  const kept = useRef(at);
+  const [, dropKept] = useState(0);
   useEffect(() => {
-    if (at) return setKept(at);
-    if (focused) return setKept(null);
-    const t = setTimeout(() => setKept(null), 600);
+    if (at || focused) {
+      kept.current = at;
+      return;
+    }
+    if (!kept.current) return;
+    const t = setTimeout(() => {
+      kept.current = null;
+      dropKept((n) => n + 1);
+    }, 600);
     return () => clearTimeout(t);
   }, [at, focused]);
-  const shown = at ?? (focused ? null : kept);
+  const shown = at ?? (focused ? null : kept.current);
   // a tick for a moment once it's copied
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -103,7 +113,10 @@ export function ItemCopyButton({
     copiedTimer.current = setTimeout(() => setCopied(false), 1400);
   };
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
-  useEffect(() => setCopied(false), [shown?.item]);
+  // (only when it's showing: setting it at every item passed is the same trap as `kept` above)
+  useEffect(() => {
+    if (copied) setCopied(false);
+  }, [shown?.item]);
   const copy = (item: number) =>
     copyChecklistItem(editor.view, item, doc, onCopied);
   // the item's menu: kept open for the item it was opened on, even when the note loses focus

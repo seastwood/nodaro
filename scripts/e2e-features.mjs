@@ -170,6 +170,20 @@ try {
   await p.waitForTimeout(500)
   check((await folder.count()) === 1, 'Undo brings the folder back')
 
+  // ---- typing in a checklist, and moving through it, with no pause between keys: every key used to leave
+  // React an update waiting, and it gave up after 50 ("Maximum update depth exceeded", #185)
+  await newNote()
+  const errorsBefore = errors.length
+  await p.keyboard.type('[ ] ')
+  for (let i = 0; i < 60; i++) {
+    await p.keyboard.type('x')
+    await p.keyboard.press('Enter')
+  }
+  await p.keyboard.type('Typed very fast '.repeat(20))
+  for (let i = 0; i < 120; i++) await p.keyboard.press(i < 60 ? 'ArrowUp' : 'ArrowDown')
+  await p.waitForTimeout(300)
+  check(errors.length === errorsBefore, 'typing and moving very fast in a checklist gives no errors')
+
   // ---- the sync button counts changes made while the server is away
   server.kill()
   await p.waitForSelector('.sync-offline', { timeout: 10000 })
