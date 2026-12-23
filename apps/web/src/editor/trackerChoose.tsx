@@ -1,9 +1,11 @@
 // Trackers (tracker.tsx): a new tracker, or one you already have.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, TrendingUp, X } from 'lucide-react'
-import { PRESETS, createTracker, listTrackers, sessionDayLabel, sessionSummary, withIds, type TrackerData } from '@nodaro/core'
+import { PRESETS, createTracker, listTrackers, sessionDayLabel, sessionSummary, trackerCategories, trackerMatches, updateTracker, withIds, type TrackerData } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 import { tap } from './nodes'
+import { calm } from './tracker'
+import { CategorySelect } from './trackerEdit'
 import { useTrackersVersion, type Live, readLive, openState, PAGE, nearEnd } from './trackerState'
 
 // --- new or existing ---------------------------------------------------------------
@@ -18,7 +20,7 @@ export const SORTS: Record<ChooseSort, { label: string; by: (a: Mine, b: Mine) =
 }
 const SORT_KEY = 'rn-tracker-sort'
 
-/** A new tracker (name and kind of fields) or one you already have (searched by name). */
+/** A new tracker (name and kind of fields) or one you already have (searched by name or category). */
 export function Choose({ pick, cancel }: { pick: (id: string, name: string, byKey?: boolean) => void; cancel: () => void }) {
   const ver = useTrackersVersion()
   const [q, setQ] = useState('')
@@ -46,13 +48,23 @@ export function Choose({ pick, cancel }: { pick: (id: string, name: string, byKe
       .map((t) => ({ t, live: readLive(t.id)! }))
     return out.sort(SORTS[sort].by)
   }, [ver, sort])
-  const found = q.trim() ? mine.filter(({ t }) => t.name.toLowerCase().includes(q.trim().toLowerCase())) : mine
+  const categories = useMemo(() => trackerCategories(mine.map((m) => m.t)), [mine])
+  // null: all of them; '': the ones without a category
+  const [only, setOnlyState] = useState<string | null>(null)
+  const setOnly = (c: string | null) => (setOnlyState(c), setShown(PAGE))
+  // the last tracker of the chosen category was moved to another: back to all
+  const cat = only === null || mine.some(({ t }) => t.category.toLowerCase() === only.toLowerCase()) ? only : null
+  const [sorting, setSorting] = useState(false)
+  // typing looks through every category, so nothing is missed because of a filter left on
+  const found = q.trim() ? mine.filter(({ t }) => trackerMatches(t, q.trim())) : cat === null ? mine : mine.filter(({ t }) => t.category.toLowerCase() === cat.toLowerCase())
+  const [newCat, setNewCat] = useState<string | null>(null)
+  const newCategory = newCat ?? cat ?? ''
   const exact = mine.find(({ t }) => t.name.trim().toLowerCase() === q.trim().toLowerCase())
   const make = (byKey = false) => {
     const name = q.trim()
     if (!name) return
     const fields = withIds(PRESETS.find((p) => p.key === preset)!.fields)
-    const id = createTracker(workspaceDoc, { name, fields })
+    const id = createTracker(workspaceDoc, { name, fields, category: newCategory })
     openState.set(id, true)
     pick(id, name, byKey)
   }
@@ -96,7 +108,8 @@ export function Choose({ pick, cancel }: { pick: (id: string, name: string, byKe
           </div>
           <span className="tk-muted">You can change the fields any time.</span>
           <div className="tk-tools">
-            <button className="tk-primary" {...tap(() => make())}>
+            <CategorySelect value={newCategory} onChange={setNewCat} />
+            <button className="tk-primary" {...calm(() => make())}>
               <Plus size={14} /> Make “{q.trim()}”
             </button>
           </div>
@@ -116,14 +129,39 @@ export function Choose({ pick, cancel }: { pick: (id: string, name: string, byKe
               </select>
             )}
           </div>
+          {!q.trim() && mine.length > 1 && (
+            <div className="tk-chips" role="group" aria-label="Categories">
+              {categories.length > 0 &&
+                [{ key: null, label: 'All', n: mine.length }, ...categories.map((c) => ({ key: c.name, label: c.name, n: c.count })), { key: '', label: 'No category', n: mine.filter(({ t }) => !t.category).length }]
+                  .filter((c) => c.n > 0)
+                  .map((c) => (
+                    <button key={c.key ?? '*'} aria-pressed={cat === c.key} className={`tk-add${cat === c.key ? ' on' : ''}`} {...tap(() => setOnly(c.key))}>
+                      {c.label} <span className="tk-muted">{c.n}</span>
+                    </button>
+                  ))}
+              <button className={`tk-add tk-sort${sorting ? ' on' : ''}`} aria-pressed={sorting} {...calm(() => setSorting((v) => !v))}>
+                {sorting ? 'Done' : categories.length ? 'Set categories' : 'Sort into categories'}
+              </button>
+            </div>
+          )}
           {/* a scrolling area that shows more as it nears its end, so a long list isn't all drawn at once */}
           <div className="tk-scroll tk-picks" onScroll={(e) => nearEnd(e.currentTarget) && shown < found.length && setShown((n) => n + PAGE)}>
             {found.slice(0, shown).map(({ t, live }) => {
               const last = live.all[0]
+              if (sorting && !q.trim())
+                return (
+                  <div key={t.id} className="tk-sort-row">
+                    <span className="tk-name">{t.name || 'Untitled'}</span>
+                    <CategorySelect label={`Category of ${t.name || 'Untitled'}`} value={t.category} onChange={(category) => updateTracker(workspaceDoc, t.id, { category })} />
+                  </div>
+                )
               return (
-                <button key={t.id} className="tk-pick" {...tap(() => pick(t.id, t.name))}>
+                <button key={t.id} className="tk-pick" {...calm(() => pick(t.id, t.name))}>
                   <span className="tk-name">{t.name || 'Untitled'}</span>
-                  <span className="tk-muted">{last ? `${sessionDayLabel(last.day)} · ${sessionSummary(last, t.fields, t.graph.field) || 'done'}` : 'not logged yet'}</span>
+                  <span className="tk-muted">
+                    {t.category && `${t.category} · `}
+                    {last ? `${sessionDayLabel(last.day)} · ${sessionSummary(last, t.fields, t.graph.field) || 'done'}` : 'not logged yet'}
+                  </span>
                 </button>
               )
             })}

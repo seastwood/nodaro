@@ -161,6 +161,13 @@ a.button {
   color: var(--text);
   box-shadow: var(--shadow);
 }
+.hide-keyboard.keyboard-next {
+  right: 74px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
 .app:has(.ink-toolbar) .hide-keyboard {
   bottom: 72px;
 }

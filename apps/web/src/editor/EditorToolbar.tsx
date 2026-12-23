@@ -37,6 +37,7 @@ import { openRefs, useRefs } from '../lib/refs'
 import { Capacitor } from '@capacitor/core'
 import { AudioRecorder } from './AudioRecorder'
 import { STYLES, applyStyle, indent } from './editorStyles'
+import { deleteColumnOrTable, deleteRowOrTable } from './removeBlock'
 
 const isNativeApp = Capacitor.isNativePlatform()
 
@@ -74,8 +75,8 @@ const TABLE_ACTIONS: ('-' | { label: string; run: (c: Chain) => Chain; danger?: 
   { label: 'Header row on/off', run: (c) => c.toggleHeaderRow() },
   { label: 'Merge or split cells', run: (c) => c.mergeOrSplit() },
   '-',
-  { label: 'Delete row', run: (c) => c.deleteRow(), danger: true },
-  { label: 'Delete column', run: (c) => c.deleteColumn(), danger: true },
+  { label: 'Delete row', run: (c) => c.command(({ state, dispatch }) => deleteRowOrTable(state, dispatch)), danger: true },
+  { label: 'Delete column', run: (c) => c.command(({ state, dispatch }) => deleteColumnOrTable(state, dispatch)), danger: true },
   { label: 'Delete table', run: (c) => c.deleteTable(), danger: true, close: true },
 ]
 

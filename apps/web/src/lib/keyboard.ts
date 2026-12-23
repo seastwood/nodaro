@@ -4,6 +4,9 @@ import { Store, useStore } from './store'
 export const keyboard = new Store<{ open: boolean }>({ open: false })
 export const useKeyboardOpen = () => useStore(keyboard, (s) => s.open)
 
+/** The box being typed in, when it has a next one to go to (a tracker's numbers): the number pad has no Enter. */
+export const keyboardNext = new Store<{ from: HTMLElement | null; next: (() => void) | null }>({ from: null, next: null })
+
 /** Close the on-screen keyboard: take focus away from whatever is being typed in. */
 export function hideKeyboard() {
   const el = document.activeElement as HTMLElement | null

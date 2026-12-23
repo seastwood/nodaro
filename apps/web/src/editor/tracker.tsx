@@ -2,13 +2,15 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { CalendarDays, Check, ChevronDown, ChevronRight, MoreHorizontal, Pencil, Plus, RotateCcw, TrendingUp, X } from 'lucide-react'
-import { addSet, deleteSet, formatValue, graphPoints, parseValue, sessionDayLabel, sessionSummary, setDone, setText, updateSet, updateTracker, type FieldKind, type Session, type TrackerField, type TrackerSet, type TrackerValue } from '@nodaro/core'
+import { addSet, deleteSet, trackerSets, formatValue, graphPoints, parseValue, sessionDayLabel, sessionSummary, setDone, setText, updateSet, updateTracker, type FieldKind, type Session, type TrackerField, type TrackerSet, type TrackerValue } from '@nodaro/core'
 import { workspaceDoc, useWorkspace } from '../lib/workspace'
 import { showToast } from '../lib/toast'
+import { keyboard, keyboardNext } from '../lib/keyboard'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
 import { DragGrip, useDragFromHandle } from './nodeCommon'
 import { copyBlock } from './blockClipboard'
+import { deleteBlockAt, moveBelowTable, tableAt } from './removeBlock'
 import { Choose } from './trackerChoose'
 import { Menu, Fields, About } from './trackerEdit'
 import { Spark, Graph } from './trackerGraph'
@@ -123,9 +125,43 @@ export function calm(action: () => void) {
   }
 }
 
+/**
+ * Taps on an open tracker that miss its buttons and boxes. Left alone, they reach the note, which
+ * puts its cursor there and brings up the letters keyboard. A near miss of a box goes to that box;
+ * anywhere else puts the keyboard away. (Scrolls and long presses, to select text, are left alone.)
+ */
+const NEAR = 10
+function useStrayTaps() {
+  const start = useRef<{ x: number; y: number; at: number } | null>(null)
+  return {
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.touches[0]
+      start.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const s = start.current
+      const t = e.changedTouches[0]
+      start.current = null
+      if (!s || !t || !e.cancelable || e.defaultPrevented || Date.now() - s.at > 450 || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10) return
+      if (e.target instanceof Element && e.target.closest('button, input, textarea, select, label, a')) return
+      e.preventDefault()
+      let near: HTMLInputElement | null = null
+      let best = NEAR
+      for (const el of e.currentTarget.querySelectorAll<HTMLInputElement>('input.tk-cell')) {
+        const r = el.getBoundingClientRect()
+        const d = Math.hypot(Math.max(r.left - t.clientX, 0, t.clientX - r.right), Math.max(r.top - t.clientY, 0, t.clientY - r.bottom))
+        if (d <= best) (near = el), (best = d)
+      }
+      if (near) return near.focus({ preventScroll: true })
+      const a = document.activeElement
+      if (a instanceof HTMLElement && (a.isContentEditable || a.closest('.tk-card'))) a.blur()
+    },
+  }
+}
+
 // --- the block -----------------------------------------------------------------
 
-function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: ReactNodeViewProps) {
+function TrackerView({ node, updateAttributes, editor, getPos }: ReactNodeViewProps) {
   const ctx = useContext(NoteContext)
   const a = node.attrs as { trackerId: string | null; name: string }
   const editable = editor.isEditable
@@ -134,6 +170,17 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
   const live = useMemo(() => (a.trackerId ? readLive(a.trackerId) : null), [a.trackerId, ver])
   const today = useToday()
   const wrapRef = useDragFromHandle<HTMLDivElement>()
+
+  /** out of this note; its history stays (deleteNode does nothing when it's alone in a table cell) */
+  const remove = () => {
+    const pos = getPos()
+    if (typeof pos === 'number') editor.view.dispatch(deleteBlockAt(editor.state.tr, pos))
+  }
+  const removeAndSay = () => {
+    remove()
+    showToast(`Removed “${live?.t.name || 'tracker'}” from this note – its history is kept. Add it again with Insert › Tracker.`)
+  }
+  const inTable = editable && tableAt(editor.state, getPos()) !== null
 
   // the name in the note follows the tracker's (for search and Markdown)
   useEffect(() => {
@@ -151,7 +198,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
                 // Enter in the name box: keep typing on the line below the tracker (a tap leaves the keyboard down)
                 if (byKey) cursorBelow(editor, getPos())
               }}
-              cancel={() => deleteNode()}
+              cancel={remove}
             />
           ) : (
             <p className="tk-muted">An empty tracker.</p>
@@ -169,7 +216,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
             {loaded ? `Tracker “${a.name || 'Untitled'}” isn’t on this device yet – it shows once your notes have synced.` : 'Loading tracker…'}
           </span>
           {editable && loaded && (
-            <button className="tk-icon" title="Remove from this note" aria-label="Remove from this note" {...tap(() => deleteNode())}>
+            <button className="tk-icon" title="Remove from this note" aria-label="Remove from this note" {...calm(remove)}>
               <X size={14} />
             </button>
           )}
@@ -187,7 +234,7 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
             <RotateCcw size={14} /> Restore
           </button>
           {editable && (
-            <button className="tk-icon" title="Remove from this note" aria-label="Remove from this note" {...tap(() => deleteNode())}>
+            <button className="tk-icon" title="Remove from this note" aria-label="Remove from this note" {...calm(remove)}>
               <X size={14} />
             </button>
           )}
@@ -228,10 +275,13 @@ function TrackerView({ node, updateAttributes, editor, getPos, deleteNode }: Rea
                 down: () => move(1),
                 copy: ctx ? () => void copyBlock(editor, getPos(), ctx.doc) : null,
                 cut: ctx ? () => void copyBlock(editor, getPos(), ctx.doc, true) : null,
-                remove: () => {
-                  deleteNode()
-                  showToast(`Removed “${live.t.name || 'tracker'}” from this note – its history is kept. Add it again with Insert › Tracker.`)
-                },
+                remove: removeAndSay,
+                outOfTable: inTable
+                  ? () => {
+                      const tr = moveBelowTable(editor.state, getPos()!)
+                      if (tr) editor.view.dispatch(tr.scrollIntoView())
+                    }
+                  : null,
               }
             : null
         }
@@ -259,9 +309,10 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
   const points = graphField ? graphPoints(all, t.fields, t.graph) : []
   const head = todays && (todays.sets.length || todays.done) ? todays : latest
   const cardRef = useRef<HTMLDivElement>(null)
+  const strayTaps = useStrayTaps()
 
-  if (!open)
-    return (
+  if (!open) {
+    const card = (
       <button className="tk-card tk-closed" {...calm(() => setOpen(true))} aria-expanded={false}>
         <ChevronRight size={16} className="tk-chev" />
         <span className="tk-closed-text">
@@ -275,6 +326,19 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
         {points.length > 1 && <Spark points={points} />}
       </button>
     )
+    if (!noteTools?.outOfTable) return card
+    // in a table cell there's little room for the menu: it can be taken out without opening it
+    return (
+      <div className="tk-in-cell">
+        {card}
+        <span className="tk-card tk-cell-remove">
+          <button className="tk-icon" aria-label={`Remove ${t.name || 'tracker'} from this note`} title="Remove from this note (its history is kept)" {...calm(noteTools.remove)}>
+            <X size={14} />
+          </button>
+        </span>
+      </div>
+    )
+  }
 
   // an earlier day: logged in the top section (with + Set), which is scrolled into view
   const pickDay = (d: string | null) => {
@@ -283,6 +347,9 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
   }
 
   const newSet = () => {
+    // read afresh: a box being typed in was saved just now, by leaving it
+    const all = readLive(t.id)?.all ?? []
+    const current = all.find((s) => s.day === day) ?? null
     // a copy of the last set today, or of the matching set last time (so only what changed needs typing)
     const from = current?.sets.at(-1) ?? last?.sets[current?.sets.length ?? 0] ?? last?.sets.at(-1)
     const v: Record<string, TrackerValue> = {}
@@ -300,14 +367,14 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
 
   return (
     // open, it's dragged by its grip only, so its goal and other text can be selected
-    <div className="tk-card tk-open no-drag" ref={cardRef}>
+    <div className="tk-card tk-open no-drag" ref={cardRef} {...strayTaps}>
       <div className="tk-head">
         {noteTools && <DragGrip what="tracker" />}
         <button className="tk-icon" aria-label="Fold" title="Fold" {...calm(() => setOpen(false))}>
           <ChevronDown size={16} />
         </button>
         <NameInput value={t.name} onSave={(name) => updateTracker(ws, t.id, { name })} />
-        <button className={`tk-icon${panel ? ' on' : ''}`} aria-label="Tracker menu" title="Fields, graph, move…" {...tap(() => setPanel((p) => (p ? null : 'menu')))}>
+        <button className={`tk-icon${panel ? ' on' : ''}`} aria-label="Tracker menu" title="Fields, graph, move…" {...calm(() => setPanel((p) => (p ? null : 'menu')))}>
           <MoreHorizontal size={16} />
         </button>
       </div>
@@ -346,7 +413,7 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
             )}
             {current && current.sets.length > 0 && <SetGrid fields={t.fields} sets={current.sets} hints={last?.sets ?? []} trackerId={t.id} />}
             <div className="tk-tools">
-              <button className="tk-primary" {...tap(newSet)}>
+              <button className="tk-primary" {...calm(newSet)}>
                 <Plus size={15} /> Set
               </button>
               {current && current.sets.length > 0 && !current.done && (
@@ -412,7 +479,8 @@ function SetGrid({ fields, sets, hints, trackerId }: { fields: TrackerField[]; s
 
 function SetRow({ n, set, hint, fields, trackerId, next }: { n: number; set: TrackerSet; hint?: TrackerSet; fields: TrackerField[]; trackerId: string; next: (el: HTMLElement) => void }) {
   const save = (fid: string, value: TrackerValue | null) => {
-    const v = { ...set.v }
+    // read afresh: leaving another box of this set may have saved it just now
+    const v = { ...(trackerSets(workspaceDoc, trackerId).find((s) => s.id === set.id) ?? set).v }
     if (value === null || value === false) delete v[fid]
     else v[fid] = value
     updateSet(workspaceDoc, trackerId, set.id, v)
@@ -422,7 +490,7 @@ function SetRow({ n, set, hint, fields, trackerId, next }: { n: number; set: Tra
       <span className="tk-n">{n}</span>
       {fields.map((f) =>
         f.kind === 'check' ? (
-          <button key={f.id} className={`tk-check${set.v[f.id] === true ? ' on' : ''}`} aria-label={`${f.name}, set ${n}`} aria-pressed={set.v[f.id] === true} {...tap(() => save(f.id, set.v[f.id] !== true))}>
+          <button key={f.id} className={`tk-check${set.v[f.id] === true ? ' on' : ''}`} aria-label={`${f.name}, set ${n}`} aria-pressed={set.v[f.id] === true} {...calm(() => save(f.id, set.v[f.id] !== true))}>
             <Check size={16} />
           </button>
         ) : (
@@ -433,9 +501,10 @@ function SetRow({ n, set, hint, fields, trackerId, next }: { n: number; set: Tra
         className="tk-icon"
         aria-label={`Delete set ${n}`}
         title="Delete set"
-        {...tap(() => {
+        {...calm(() => {
+          const was = trackerSets(workspaceDoc, trackerId).find((s) => s.id === set.id) ?? set
           deleteSet(workspaceDoc, trackerId, set.id)
-          showToast(`Set ${n} deleted`, () => addSet(workspaceDoc, trackerId, set.v, { day: set.day, now: set.t }))
+          showToast(`Set ${n} deleted`, () => addSet(workspaceDoc, trackerId, was.v, { day: set.day, now: set.t }))
         })}
       >
         <X size={14} />
@@ -455,17 +524,42 @@ function Cell({ kind, value, hint, label, save, next }: { kind: FieldKind; value
     if (parsed === null && v.trim()) return setV(shown) // not a value: back to what it was
     save(parsed)
   }
+  const ref = useRef<HTMLInputElement>(null)
+  const down = useRef<{ x: number; y: number } | null>(null)
+  // gone while typed in (its set deleted): no Next button left behind
+  useEffect(() => () => (keyboardNext.get().from === ref.current ? keyboardNext.set({ from: null, next: null }) : undefined), [])
   return (
     <input
+      ref={ref}
       className="tk-cell"
       value={v}
       inputMode={kind === 'number' ? 'decimal' : 'text'}
       enterKeyHint="next"
       placeholder={hint !== undefined ? formatValue(kind, hint) : kind === 'time' ? 'm:ss' : ''}
       aria-label={label}
-      onFocus={(e) => e.currentTarget.select()}
+      // a tap opens the keyboard as the finger lifts: inside a note, iOS doesn't always do it by itself
+      onTouchStart={(e) => (down.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null)}
+      onTouchEnd={(e) => {
+        const [s, t, el] = [down.current, e.changedTouches[0], e.currentTarget]
+        down.current = null
+        if (!s || !t || !e.cancelable || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10) return // a scroll
+        const focused = document.activeElement === el
+        if (focused && keyboard.get().open) return // already typing: the tap places the cursor
+        e.preventDefault()
+        if (focused) el.blur() // the keyboard was put away but the box kept the focus: focusing it again brings it back
+        el.focus({ preventScroll: true })
+      }}
+      onFocus={(e) => {
+        const el = e.currentTarget
+        el.select()
+        // the number pad has no Enter: a Next button shows above it (HideKeyboardButton)
+        keyboardNext.set({ from: el, next: () => next(el) })
+      }}
       onChange={(e) => setV(e.target.value)}
-      onBlur={commit}
+      onBlur={(e) => {
+        if (keyboardNext.get().from === e.currentTarget) keyboardNext.set({ from: null, next: null })
+        commit()
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.preventDefault(), commit(), next(e.currentTarget))
         if (e.key === 'Escape') (setV(shown), e.currentTarget.blur())

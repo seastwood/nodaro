@@ -257,6 +257,10 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+/* rows keep their height and the area scrolls: shrunk to fit, a tracker's name had none left */
+.tk-scroll > * {
+  flex: none;
+}
 .tk-card button.tk-session {
   display: flex;
   flex-direction: column;
@@ -462,6 +466,49 @@
   text-align: left;
   padding: 8px 10px;
 }
+.tk-pick .tk-name,
+.tk-pick .tk-muted {
+  max-width: 100%;
+}
+.tk-sort-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.tk-sort-row .tk-name {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tk-card button.tk-sort {
+  border-style: dashed;
+}
+.tk-card select.tk-category {
+  max-width: 11em;
+}
+.tk-menu-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+/* folded in a table cell: the card, and a × to take it out */
+.tk-in-cell {
+  display: flex;
+  align-items: center;
+}
+.tk-in-cell > .tk-closed {
+  flex: 1;
+  min-width: 0;
+}
+.tk-card.tk-cell-remove {
+  flex: none;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
 .tk-card.tk-gone {
   flex-direction: row;
   align-items: center;
@@ -497,4 +544,55 @@
 .tk-card input {
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* in a narrow table cell: what's needed to read it, log a set and reach its menu */
+.tk-block {
+  container-type: inline-size;
+}
+@container (max-width: 230px) {
+  .tk-closed .tk-chev,
+  .tk-closed .tk-spark,
+  .tk-open .tk-graph,
+  .tk-open .tk-n,
+  .tk-open .block-grip {
+    display: none;
+  }
+  .tk-closed .tk-name,
+  .tk-closed .tk-last {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .tk-in-cell {
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .tk-in-cell > .tk-closed {
+    width: 100%;
+  }
+  .tk-card.tk-open {
+    padding: 6px;
+  }
+  .tk-open .tk-head,
+  .tk-open .tk-day {
+    flex-wrap: wrap;
+  }
+  .tk-card input.tk-title {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .tk-open .tk-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .tk-open .tk-grid > span {
+    display: none;
+  }
+  .tk-menu > * {
+    width: 100%;
+  }
+  .tk-card select.tk-category {
+    max-width: 100%;
+    flex: 1;
+  }
 }

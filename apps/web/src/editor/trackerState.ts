@@ -54,6 +54,8 @@ export interface NoteTools {
   copy: (() => void) | null
   cut: (() => void) | null
   remove: () => void
+  /** in a table: to just below it (null: not in one) */
+  outOfTable: (() => void) | null
 }
 
 // open or not, per tracker on this device for this visit (so a note re-rendering doesn't fold it)

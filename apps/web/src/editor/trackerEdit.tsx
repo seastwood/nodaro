@@ -1,10 +1,46 @@
 // Trackers (tracker.tsx): its menu, what it's for, and its fields.
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Copy, NotebookPen, Pencil, Plus, Scissors, Trash2, X } from 'lucide-react'
-import { FIELD_CHOICES, MAX_DESCRIPTION, newId, updateTracker, type FieldKind, type TrackerData, type TrackerField } from '@nodaro/core'
+import { ArrowDown, ArrowDownToLine, ArrowUp, Check, Copy, NotebookPen, Pencil, Plus, Scissors, Tag, Trash2, X } from 'lucide-react'
+import { CATEGORY_IDEAS, FIELD_CHOICES, MAX_DESCRIPTION, listTrackers, newId, trackerCategories, updateTracker, type FieldKind, type TrackerData, type TrackerField } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 import { tap } from './nodes'
+import { calm } from './tracker'
 import { type NoteTools } from './trackerState'
+
+const NEW_CATEGORY = '\u0000new'
+
+/** Which category a tracker is in: none, one of yours (or a few ideas until you have some), or a new one. */
+export function CategorySelect({ value, onChange, label = 'Category' }: { value: string; onChange: (c: string) => void; label?: string }) {
+  const mine = trackerCategories(listTrackers(workspaceDoc).filter((t) => !t.trashedAt)).map((c) => c.name)
+  const has = (c: string) => mine.some((m) => m.toLowerCase() === c.toLowerCase())
+  if (value && !has(value)) mine.push(value)
+  const ideas = CATEGORY_IDEAS.filter((c) => !has(c))
+  return (
+    <select
+      className="tk-category"
+      value={mine.find((m) => m.toLowerCase() === value.toLowerCase()) ?? ''}
+      aria-label={label}
+      onChange={(e) => {
+        if (e.target.value !== NEW_CATEGORY) return onChange(e.target.value)
+        const name = window.prompt('Name of the new category')?.trim()
+        if (name) onChange(mine.find((m) => m.toLowerCase() === name.toLowerCase()) ?? name)
+      }}
+    >
+      <option value="">No category</option>
+      {mine.map((c) => (
+        <option key={c}>{c}</option>
+      ))}
+      {ideas.length > 0 && (
+        <optgroup label="Ideas">
+          {ideas.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </optgroup>
+      )}
+      <option value={NEW_CATEGORY}>New category…</option>
+    </select>
+  )
+}
 
 // --- menu and fields -----------------------------------------------------------------
 
@@ -18,6 +54,10 @@ export function Menu({ t, noteTools, editFields, editAbout, close }: { t: Tracke
       <button title="What it's for: the goal (3 sets of 8–10 reps), how to do it…" {...tap(editAbout)}>
         <NotebookPen size={14} /> {t.description.trim() ? 'Goal / notes' : 'Add goal / notes'}
       </button>
+      <label className="tk-menu-category" title="To find it among your other trackers">
+        <Tag size={14} aria-hidden />
+        <CategorySelect value={t.category} onChange={(category) => updateTracker(workspaceDoc, t.id, { category })} />
+      </label>
       {noteTools && (
         <>
           <button title="Move up in the note" {...tap(noteTools.up)}>
@@ -36,7 +76,12 @@ export function Menu({ t, noteTools, editFields, editAbout, close }: { t: Tracke
               <Scissors size={14} /> Cut
             </button>
           )}
-          <button title="Take it out of this note (its history is kept)" {...tap(noteTools.remove)}>
+          {noteTools.outOfTable && (
+            <button title="Move it out of the table, to just below it" {...calm(noteTools.outOfTable)}>
+              <ArrowDownToLine size={14} /> Out of the table
+            </button>
+          )}
+          <button title="Take it out of this note (its history is kept)" {...calm(noteTools.remove)}>
             <X size={14} /> Remove from note
           </button>
         </>

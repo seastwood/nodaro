@@ -98,7 +98,7 @@
   display: none;
 }
 
-/* "+ Row  + Column  − Delete row  − Delete column" under each table (tableTools.ts) */
+/* "+ Row  + Column  − Delete row  − Delete column  − Delete table" under each table (tableTools.ts) */
 .note-content .table-tools {
   display: flex;
   flex-wrap: wrap;

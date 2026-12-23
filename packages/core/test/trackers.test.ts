@@ -28,6 +28,8 @@ import {
   graphPoints,
   readTracker,
   getTrackers,
+  trackerCategories,
+  trackerMatches,
 } from '../src'
 
 const lift = () => withIds(PRESETS.find((p) => p.key === 'lift')!.fields)
@@ -204,5 +206,28 @@ describe('trackers in a backup', () => {
     const back = new Y.Doc()
     importTrackers(back, JSON.parse(JSON.stringify(exportTrackers(ws))))
     expect(readTracker(getTrackers(back).get(id)!).description).toBe('3 sets of 8–10 reps\nseat at 4')
+  })
+
+  it('has a category, to find it among many', () => {
+    const ws = new Y.Doc()
+    const make = (name: string, category?: string) => createTracker(ws, { name, fields: lift(), category })
+    const squat = make('Barbell Squats', ' Legs ')
+    make('Leg curls', 'legs')
+    const bench = make('Bench press')
+    updateTracker(ws, bench, { category: 'Chest' })
+    const get = (id: string) => readTracker(getTrackers(ws).get(id)!)
+    expect(get(squat).category).toBe('Legs')
+    expect(trackerCategories(listTrackers(ws))).toEqual([
+      { name: 'Chest', count: 1 },
+      { name: 'Legs', count: 2 },
+    ])
+    expect(trackerMatches(get(bench), 'press chest')).toBe(true)
+    expect(trackerMatches(get(squat), 'chest')).toBe(false)
+    expect(trackerMarkdown(get(squat), [])).toContain('- Category: Legs')
+    const back = new Y.Doc()
+    importTrackers(back, JSON.parse(JSON.stringify(exportTrackers(ws))))
+    expect(readTracker(getTrackers(back).get(squat)!).category).toBe('Legs')
+    updateTracker(ws, bench, { category: '' })
+    expect(get(bench).category).toBe('')
   })
 })

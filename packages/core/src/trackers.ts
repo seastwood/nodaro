@@ -60,6 +60,8 @@ export interface TrackerData {
   name: string
   /** what it's for, the goal ("3 sets of 8–10 reps"), how to do it… */
   description: string
+  /** what sort it is (Legs, Cardio, Habits…), to find it among many; '' for none */
+  category: string
   fields: TrackerField[]
   graph: TrackerGraph
   createdAt: number
@@ -76,6 +78,8 @@ export interface Session {
 export const MAX_FIELDS = 8
 const MAX_TEXT = 500
 export const MAX_DESCRIPTION = 2000
+const MAX_CATEGORY = 40
+const cleanCategory = (c: string) => c.replace(/\s+/g, ' ').trim().slice(0, MAX_CATEGORY).trim()
 
 export function getTrackers(ws: Y.Doc): Y.Map<Y.Map<unknown>> {
   return ws.getMap<Y.Map<unknown>>('trackers')
@@ -100,10 +104,12 @@ export function readFields(raw: unknown): TrackerField[] {
 export function readTracker(m: Y.Map<unknown>): TrackerData {
   const fields = readFields(m.get('fields'))
   const d = m.get('description')
+  const c = m.get('category')
   return {
     id: m.get('id') as string,
     name: (m.get('name') as string) ?? '',
     description: typeof d === 'string' ? d : '',
+    category: typeof c === 'string' ? c : '',
     fields,
     graph: readGraph(m.get('graph'), fields),
     createdAt: (m.get('createdAt') as number) ?? 0,
@@ -142,6 +148,27 @@ export function listTrackers(ws: Y.Doc): TrackerData[] {
   return out
 }
 
+/** The categories in use, A–Z, with how many trackers each has ("legs" and "Legs" are one). */
+export function trackerCategories(list: TrackerData[]): { name: string; count: number }[] {
+  const by = new Map<string, { name: string; count: number }>()
+  for (const { category } of list) {
+    if (!category) continue
+    const c = by.get(category.toLowerCase())
+    if (c) c.count++
+    else by.set(category.toLowerCase(), { name: category, count: 1 })
+  }
+  return [...by.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+}
+
+/** Offered besides your own, until you have some. */
+export const CATEGORY_IDEAS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Cardio', 'Habits']
+
+/** Does a tracker match what was typed? Every word has to be in its name or category, in any order. */
+export function trackerMatches(t: Pick<TrackerData, 'name' | 'category'>, q: string): boolean {
+  const text = `${t.name} ${t.category}`.toLowerCase()
+  return q.toLowerCase().split(/\s+/).every((w) => text.includes(w))
+}
+
 /** Ready-made sets of fields to start a tracker with. */
 export const PRESETS: { key: string; label: string; fields: Omit<TrackerField, 'id'>[] }[] = [
   { key: 'lift', label: 'Weight × reps', fields: [{ name: 'Weight', unit: 'lb', kind: 'number' }, { name: 'Reps', kind: 'number' }] },
@@ -165,13 +192,14 @@ export const FIELD_CHOICES: Omit<TrackerField, 'id'>[] = [
 
 export const withIds = (fields: Omit<TrackerField, 'id'>[]): TrackerField[] => fields.map((f) => ({ ...f, id: newId() }))
 
-export function createTracker(ws: Y.Doc, opts: { name: string; fields: TrackerField[]; description?: string; id?: string; now?: number }): string {
+export function createTracker(ws: Y.Doc, opts: { name: string; fields: TrackerField[]; description?: string; category?: string; id?: string; now?: number }): string {
   const id = opts.id ?? newId()
   ws.transact(() => {
     const m = new Y.Map<unknown>()
     m.set('id', id)
     m.set('name', opts.name.trim().slice(0, 120))
     if (opts.description?.trim()) m.set('description', opts.description.trim().slice(0, MAX_DESCRIPTION))
+    if (cleanCategory(opts.category ?? '')) m.set('category', cleanCategory(opts.category!))
     m.set('fields', opts.fields.slice(0, MAX_FIELDS))
     m.set('graph', { field: defaultGraphField(opts.fields), how: 'top' })
     m.set('createdAt', opts.now ?? Date.now())
@@ -183,12 +211,13 @@ export function createTracker(ws: Y.Doc, opts: { name: string; fields: TrackerFi
   return id
 }
 
-export function updateTracker(ws: Y.Doc, id: string, patch: Partial<Pick<TrackerData, 'name' | 'description' | 'fields' | 'graph' | 'trashedAt'>>) {
+export function updateTracker(ws: Y.Doc, id: string, patch: Partial<Pick<TrackerData, 'name' | 'description' | 'category' | 'fields' | 'graph' | 'trashedAt'>>) {
   const m = getTrackers(ws).get(id)
   if (!m) return
   ws.transact(() => {
     if (patch.name !== undefined) m.set('name', patch.name.slice(0, 120))
     if (patch.description !== undefined) m.set('description', patch.description.trim().slice(0, MAX_DESCRIPTION))
+    if (patch.category !== undefined) m.set('category', cleanCategory(patch.category))
     if (patch.fields !== undefined) m.set('fields', patch.fields.slice(0, MAX_FIELDS))
     if (patch.graph !== undefined) m.set('graph', graphToStore(patch.graph))
     if (patch.trashedAt !== undefined) m.set('trashedAt', patch.trashedAt)
@@ -424,6 +453,7 @@ export function sessionDayLabel(day: string, today = dayKey(Date.now())): string
 /** A tracker as Markdown lines (for search, AI and exports): its newest sessions first. */
 export function trackerMarkdown(t: TrackerData, all: Session[], maxSessions = 20): string[] {
   const out = [`📈 **Tracker: ${t.name || 'Untitled'}** (${t.fields.map((f) => f.name + (f.unit ? ` (${f.unit})` : '')).join(', ')})`]
+  if (t.category) out.push(`- Category: ${t.category}`)
   if (t.description.trim()) out.push(`- Goal / notes: ${t.description.trim().replace(/\s*\n\s*/g, ' / ')}`)
   for (const s of all.slice(0, maxSessions)) {
     const sets = s.sets.map((x) => setText(x, t.fields)).filter(Boolean)
@@ -482,6 +512,7 @@ export function importTrackers(ws: Y.Doc, raw: unknown): number {
           id: o.id,
           name: typeof o.name === 'string' ? o.name : 'Tracker',
           description: typeof o.description === 'string' ? o.description : '',
+          category: typeof o.category === 'string' ? o.category : '',
           fields,
           now: typeof o.createdAt === 'number' ? o.createdAt : Date.now(),
         })

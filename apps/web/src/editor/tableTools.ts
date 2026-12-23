@@ -1,14 +1,16 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import { TableMap, addColumnAfter, addRowAfter, deleteColumn, deleteRow } from '@tiptap/pm/tables'
+import { TableMap, addColumnAfter, addRowAfter } from '@tiptap/pm/tables'
+import { deleteBlockAt, deleteColumnOrTable, deleteRowOrTable, withUndoToast } from './removeBlock'
 
 const key = new PluginKey('tableTools')
 
 type Cmd = (state: EditorState, dispatch?: EditorView['dispatch']) => boolean
 
 /**
- * Buttons under each table: "+ Row" and "+ Column" (at the end of the table), and
+ * Buttons under each table: "+ Row" and "+ Column" (at the end of the table), "Delete table"
+ * (always there: a table holding only trackers or pictures has nowhere to put a cursor), and
  * "Delete row" / "Delete column" (the one the cursor is in) while the cursor is in
  * that table. Before, the only way was the toolbar's table menu, which on a phone
  * is under More formatting and only there while the cursor is in a table, so
@@ -87,8 +89,10 @@ function tools(view: EditorView, getPos: () => number | undefined, inside: boole
       if (!view.editable) return
       const end = getPos()
       if (end == null) return
+      const was = view.hasFocus()
       run(end)
-      view.focus()
+      // deleting doesn't bring up a phone's keyboard that wasn't there
+      if (!danger || was) view.focus()
     })
     row.append(b)
   }
@@ -103,9 +107,19 @@ function tools(view: EditorView, getPos: () => number | undefined, inside: boole
   })
   button('Column', 'Add a column at the right of this table', ICON_PLUS, (end) => inCell(view, end, (m) => m.width - 1, addColumnAfter))
   if (inside) {
-    button('Delete row', 'Delete the row the cursor is in', ICON_MINUS, () => (deleteRow as Cmd)(view.state, view.dispatch), true)
-    button('Delete column', 'Delete the column the cursor is in', ICON_MINUS, () => (deleteColumn as Cmd)(view.state, view.dispatch), true)
+    button('Delete row', 'Delete the row the cursor is in', ICON_MINUS, () => deleteRowOrTable(view.state, view.dispatch), true)
+    button('Delete column', 'Delete the column the cursor is in', ICON_MINUS, () => deleteColumnOrTable(view.state, view.dispatch), true)
   }
+  button(
+    'Delete table',
+    'Delete this whole table',
+    ICON_MINUS,
+    (end) => {
+      const t = tableBefore(view.state, end)
+      if (t) withUndoToast(view, 'Table deleted', () => view.dispatch(deleteBlockAt(view.state.tr, t.start)))
+    },
+    true,
+  )
   return row
 }
 
