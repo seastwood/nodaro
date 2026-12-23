@@ -521,6 +521,10 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   )
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // A finger or the Pencil on a drawing puts the on-screen keyboard away,
+    // even when the finger only scrolls: typed text above or below that
+    // caught the cursor by mistake shouldn't keep the keyboard up.
+    if (e.pointerType !== 'mouse') hideKeyboardWhileDrawing()
     if (replay.get().attachmentId) return // replaying: taps play, they don't write
     if (e.pointerType === 'pen' && !inkUi.get().pencilSeen) inkUi.set({ pencilSeen: true })
     if (!canDraw(e)) return
@@ -538,8 +542,6 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     activePointer.current = e.pointerId
     activeType.current = e.pointerType
     if (e.pointerType === 'pen') penDown()
-    // writing or drawing by hand: the on-screen keyboard has no business being up
-    if (e.pointerType !== 'mouse') hideKeyboardWhileDrawing()
     inputRef.current!.setPointerCapture(e.pointerId)
     const { x, y } = toLocal(e)
     const t = toolState.get()
