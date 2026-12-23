@@ -39,6 +39,7 @@ import {
 } from 'lucide-react'
 import {
   buildTree,
+  panelFolder,
   createFolder,
   getSettings,
   moveFolder,
@@ -167,7 +168,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
   const scope = useSearchScope()
   const scopeName = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
   const scopeLabel = scope.length === 1 ? `Search in ${scopeName(scope[0])}` : scope.length ? `Search in ${scope.length} folders` : 'Search everything'
-  const tree = useMemo(() => buildTree(ws.folders, ws.rootSort, ws.rootSortReverse), [ws.folders, ws.rootSort, ws.rootSortReverse])
+  const tree = useMemo(() => buildTree(ws.folders, ws.rootSort, ws.rootSortReverse, false), [ws.folders, ws.rootSort, ws.rootSortReverse])
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => safeLocalGet('nodaro.collapsed', {}))
   const searchBox = useRef<HTMLTextAreaElement>(null)
   /** the search box has the cursor: show saved and recent searches under it */
@@ -232,9 +233,13 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
-    for (const n of ws.notes) if (!n.trashedAt && n.folderId) c[n.folderId] = (c[n.folderId] ?? 0) + 1
+    // a binder's notes count for the folder it's in (binders aren't in this panel)
+    for (const n of ws.notes) {
+      const f = !n.trashedAt && n.folderId ? panelFolder(ws.folders, n.folderId) : null
+      if (f) c[f] = (c[f] ?? 0) + 1
+    }
     return c
-  }, [ws.notes])
+  }, [ws.notes, ws.folders])
   const liveCount = ws.notes.filter((n) => !n.trashedAt && !n.template).length
   const liveFolderIds = new Set(ws.folders.filter((f) => !f.trashedAt).map((f) => f.id))
   const unfiledCount = ws.notes.filter((n) => !n.trashedAt && !n.template && !effectiveFolderId(n, liveFolderIds)).length
@@ -326,7 +331,8 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
       const owner = access.lockOwner(f.id)
       // a locked folder shows no subfolders until it's unlocked
       const open = !collapsed[f.id] && !locked
-      const active = view.kind === 'folder' && view.folderId === f.id
+      // a binder open in the notes list: the folder it's in
+      const active = view.kind === 'folder' && panelFolder(ws.folders, view.folderId) === f.id
       const hint = dropHint?.id === f.id ? dropHint.where : null
       return (
         <li key={f.id}>
@@ -445,8 +451,26 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 ) : (
                   <>
                 <button onClick={() => newFolder(f.id)}>New subfolder</button>
+                <button
+                  title="A binder keeps notes together in the notes list, without adding to the folders here"
+                  onClick={() => {
+                    setMenuFor(null)
+                    const name = window.prompt('Name the binder', 'New Binder')?.trim()
+                    if (name) onView({ kind: 'folder', folderId: createFolder(workspaceDoc, { name, parentId: f.id, kind: 'binder' }) })
+                  }}
+                >
+                  New binder
+                </button>
                 <button onClick={() => setRenaming(f.id)}>Rename</button>
                 <button onClick={() => onMoveFolder(f.id)}>Move to…</button>
+                {f.parentId && (
+                  <button
+                    title="Keep it in its folder’s notes list instead of here: one row that opens in place"
+                    onClick={() => (setMenuFor(null), updateFolder(workspaceDoc, f.id, { kind: 'binder' }))}
+                  >
+                    Make it a binder
+                  </button>
+                )}
                 {isKeptOffline(f.id) !== 'parent' && (
                   <button
                     className={offlineFolders.includes(f.id) ? 'checked' : ''}

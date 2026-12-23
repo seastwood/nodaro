@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, updateFolder, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, dayLabel, getContent, listFolders, moveNote, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { AgentKeys } from '../src/agentKeys'
@@ -291,9 +291,12 @@ describe('tasks for AI', () => {
     expect(it.text).toMatch(/✅ <italic>[^<]+:<\/italic> Added the click handler\./)
     expect(it.text).toContain('<notelink noteId=')
     const resultNote = [...app.sync.noteMeta().values()].find((n) => n.title.startsWith('Result: Fix the login button'))!
-    // in an "AI results" folder inside the task's folder, so results don't crowd the notes
-    const results = listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === resultNote.folderId)!
-    expect(results).toMatchObject({ name: 'AI results', parentId: F.site })
+    // in today's binder in an "AI results" folder inside the task's folder, so results don't crowd the notes
+    const folders = listFolders(app.sync.getDoc(WORKSPACE_DOC)!)
+    const day = folders.find((f) => f.id === resultNote.folderId)!
+    expect(day).toMatchObject({ kind: 'binder', name: dayLabel(Date.now()) })
+    const results = folders.find((f) => f.id === day.parentId)!
+    expect(results).toMatchObject({ name: 'AI results', parentId: F.site, kind: 'folder', sort: 'created' })
     expect(text(await tool(worker, 'read_note', { note: resultNote.id }))).toContain('login.ts')
     // it leads straight back to the to-do it came from, not only to its note
     const footer = getContent(app.sync.getDoc(noteDocName(resultNote.id))!).toArray().at(-1)!.toString()
@@ -661,6 +664,42 @@ describe('result notes', () => {
   })
 })
 
+describe('day binders for results', () => {
+  it('one binder per day; loose results go into the day each was written, once', async () => {
+    const { dayBinder, binOldResults, resultsBinder } = await import('../src/aiTaskWrite')
+    const RES = 'foldermcpbinres1'
+    const dec1 = new Date(2026, 11, 1, 9).getTime()
+    const dec2 = new Date(2026, 11, 2, 18).getTime()
+    let a = ''
+    let b = ''
+    let c = ''
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      createFolder(ws, { id: RES, name: 'AI results', parentId: F.home })
+      a = dayBinder(ws, RES, dec1)
+      b = dayBinder(ws, RES, dec1 + 3600_000)
+      c = dayBinder(ws, RES, dec2)
+    })
+    expect(a).toBe(b)
+    expect(c).not.toBe(a)
+    const fa = listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === a)!
+    expect(fa).toMatchObject({ kind: 'binder', parentId: RES, name: dayLabel(dec1), createdAt: new Date(2026, 11, 1).getTime() })
+    // a to-do in a result note (inside a day binder): its results go to today's binder in the same "AI results"
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      const today = resultsBinder(ws, a)!
+      expect(listFolders(ws).find((f) => f.id === today)!.parentId).toBe(RES)
+    })
+    await addNote('notemcpbinold001', RES, 'Result: old one')
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, 'notemcpbinold001', { createdAt: dec2 }))
+    app.store.setSetting('resultsBinned', null)
+    expect(await binOldResults(app)).toBeGreaterThanOrEqual(1)
+    expect(app.sync.noteMeta().get('notemcpbinold001')!.folderId).toBe(c)
+    // only once: a note put back stays loose
+    await app.sync.change(WORKSPACE_DOC, (ws) => moveNote(ws, 'notemcpbinold001', RES))
+    expect(await binOldResults(app)).toBe(0)
+    expect(app.sync.noteMeta().get('notemcpbinold001')!.folderId).toBe(RES)
+  })
+})
+
 describe('moving notes, and tidying results into their folder', () => {
   it('a key allowed to write moves notes between the folders it sees', async () => {
     const writer = (await api('POST', '/api/agent-keys', { name: 'Mover', folders: [F.work], write: true })).body.token
@@ -701,9 +740,10 @@ describe('moving notes, and tidying results into their folder', () => {
     await tool(worker, 'complete_task', { task: 'notemcptidylist1:aitasknew00001', summary: 'Done.', details: 'All of it.' })
     const results = listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.parentId === tidyFolder && f.name === 'AI results')!
     const meta = app.sync.noteMeta()
-    expect(meta.get('notemcpoldres001')!.folderId).toBe(results.id)
+    const inResults = (id: string) => listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === id)?.parentId === results.id
+    expect(inResults(meta.get('notemcpoldres001')!.folderId!)).toBe(true)
     expect(meta.get('notemcpnotres001')!.folderId).toBe(tidyFolder)
-    expect([...meta.values()].find((n) => n.title.startsWith('Result: aitasknew00001'))!.folderId).toBe(results.id)
+    expect(inResults([...meta.values()].find((n) => n.title.startsWith('Result: aitasknew00001'))!.folderId!)).toBe(true)
   })
 })
 

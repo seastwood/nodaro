@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import {
   buildTree,
+  panelFolder,
   createFolder,
   createNote,
   eraseFromStroke,
@@ -348,5 +349,22 @@ describe('read-only notes and folders', () => {
     expect(readNote(getNotes(doc).get(id)!).readOnly).toBeNull()
     updateNote(doc, id, { readOnly: true })
     expect(readNote(getNotes(doc).get(id)!).readOnly).toBe(true)
+  })
+})
+
+describe('binders', () => {
+  it('stay out of the folder panel’s tree, which shows the folder they are in', () => {
+    const doc = new Y.Doc()
+    const top = createFolder(doc, { name: 'Project' })
+    const results = createFolder(doc, { name: 'AI results', parentId: top })
+    const day = createFolder(doc, { name: 'Wed 23 Dec 2026', parentId: results, kind: 'binder' })
+    const inner = createFolder(doc, { name: 'Part 1', parentId: day, kind: 'binder' })
+    const names = (nodes: ReturnType<typeof buildTree>): string[] => nodes.flatMap((n) => [n.folder.name, ...names(n.children)])
+    expect(names(buildTree(listFolders(doc)))).toContain('Wed 23 Dec 2026')
+    expect(names(buildTree(listFolders(doc), 'manual', false, false))).toEqual(['Project', 'AI results'])
+    expect(listFolders(doc).find((f) => f.id === day)!.kind).toBe('binder')
+    expect(listFolders(doc).find((f) => f.id === top)!.kind).toBe('folder')
+    expect(panelFolder(listFolders(doc), inner)).toBe(results)
+    expect(panelFolder(listFolders(doc), top)).toBe(top)
   })
 })

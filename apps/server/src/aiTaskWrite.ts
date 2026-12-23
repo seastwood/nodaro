@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ANSWER_MARK, NEEDS_YOU_MARK, WORKSPACE_DOC, needsYouIn, createFolder, createNote, extractNote, listFolders, moveNote, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
+import { ANSWER_MARK, NEEDS_YOU_MARK, WORKSPACE_DOC, needsYouIn, createFolder, createNote, dayLabel, extractNote, listFolders, listNotes, moveNote, updateFolder, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -7,6 +7,7 @@ import { markdownToNodes, type Ctx as MdCtx } from './importNotes'
 import { clipText, inlineImageAttacher } from './inlineImages'
 import { snapshotNow } from './versions'
 import { forgetNote } from './taskGraph'
+import { log } from './log'
 
 /**
  * Writing an AI task's outcome into its note
@@ -62,8 +63,65 @@ export function resultsFolder(ws: Y.Doc, folderId: string | null): string | null
   const here = folderId ? folders.find((f) => f.id === folderId) : null
   if (folderId && !here) return folderId // a folder that's gone: beside the note, as it is
   if (here?.name === RESULTS_FOLDER) return here.id
+  // a day's binder in "AI results" (a to-do in a result note): that "AI results"
+  const up = here?.kind === 'binder' && here.parentId ? folders.find((f) => f.id === here.parentId) : null
+  if (up?.name === RESULTS_FOLDER) return up.id
   const found = folders.find((f) => (f.parentId ?? null) === folderId && f.name === RESULTS_FOLDER)
-  return found ? found.id : createFolder(ws, { name: RESULTS_FOLDER, parentId: folderId })
+  if (found) return found.id
+  const id = createFolder(ws, { name: RESULTS_FOLDER, parentId: folderId })
+  // its day binders, newest first
+  updateFolder(ws, id, { sort: 'created' })
+  return id
+}
+
+const startOfDay = (at: number) => {
+  const d = new Date(at)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+/** The binder for the day of `at` in this folder ("Wed, Dec 23, 2026"), made the first time. */
+export function dayBinder(ws: Y.Doc, parentId: string, at: number): string {
+  const name = dayLabel(at)
+  const found = listFolders(ws).find((f) => !f.trashedAt && f.parentId === parentId && f.kind === 'binder' && f.name === name)
+  return found ? found.id : createFolder(ws, { name, parentId, kind: 'binder', createdAt: startOfDay(at) })
+}
+
+/** Where a result note written now goes: today's binder in the task's folder's "AI results". */
+export function resultsBinder(ws: Y.Doc, folderId: string | null, at = Date.now()): string | null {
+  const results = resultsFolder(ws, folderId)
+  // a folder that's gone: beside the note, as it is
+  const isResults = results && listFolders(ws).some((f) => f.id === results && !f.trashedAt && f.name === RESULTS_FOLDER)
+  return isResults ? dayBinder(ws, results, at) : results
+}
+
+/** The notes lying loose in an "AI results" folder: into a binder for the day each was written. */
+export function binResults(ws: Y.Doc, resultsId: string): number {
+  const loose = listNotes(ws).filter((n) => !n.trashedAt && n.folderId === resultsId)
+  for (const n of loose) moveNote(ws, n.id, dayBinder(ws, resultsId, n.createdAt || Date.now()))
+  return loose.length
+}
+
+const BINNED = 'resultsBinned'
+
+/**
+ * Once per server: the result notes written before day binders, into them – in every
+ * "AI results" folder. Only once, so a note you put back loose stays there.
+ */
+export async function binOldResults(ctx: Pick<Ctx, 'sync' | 'store'>): Promise<number> {
+  if (ctx.store.getSetting(BINNED)) return 0
+  let moved = 0
+  await ctx.sync.change(WORKSPACE_DOC, (ws) => {
+    for (const f of listFolders(ws)) {
+      if (f.trashedAt || f.kind === 'binder' || f.name !== RESULTS_FOLDER) continue
+      const n = binResults(ws, f.id)
+      if (n && f.sort === 'manual') updateFolder(ws, f.id, { sort: 'created' })
+      moved += n
+    }
+  })
+  ctx.store.setSetting(BINNED, { at: Date.now(), moved })
+  if (moved) log.info(`put ${moved} AI result note${moved === 1 ? '' : 's'} into day binders`)
+  return moved
 }
 
 /**
@@ -85,7 +143,11 @@ export async function tidyResults(ctx: Pick<Ctx, 'sync'>, folderId: string | nul
     if (!doc) continue
     for (const t of findAiTasks(doc)) for (const id of links(t.el)) if (here(meta.get(id)) && meta.get(id)!.title.startsWith('Result: ')) move.add(id)
   }
-  if (move.size) await ctx.sync.change(WORKSPACE_DOC, (ws) => move.forEach((id) => moveNote(ws, id, resultsId)))
+  if (move.size)
+    await ctx.sync.change(WORKSPACE_DOC, (ws) => {
+      move.forEach((id) => moveNote(ws, id, resultsId))
+      binResults(ws, resultsId)
+    })
   return move.size
 }
 
@@ -221,7 +283,7 @@ export async function writeOutcome(
       const before = listFolders(ws).length
       results = resultsFolder(ws, note.folderId)
       made = listFolders(ws).length > before
-      id = createNote(ws, { title, folderId: results })
+      id = createNote(ws, { title, folderId: resultsBinder(ws, note.folderId) })
     })
     // the folder's first: the results written before it go in with it
     if (made && results) await tidyResults(ctx, note.folderId ?? null, results)

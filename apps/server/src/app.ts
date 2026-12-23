@@ -13,6 +13,7 @@ import { scheduleBackups } from './backup'
 import { startDigestSchedule } from './digest'
 import { GUIDES_FOLDER, seedSetupGuides } from './setupGuides'
 import { log } from './log'
+import { binOldResults } from './aiTaskWrite'
 import { Devices } from './devices'
 import { Jobs } from './jobs'
 import { JOB_KINDS, registerJobHandlers } from './jobHandlers'
@@ -62,6 +63,8 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   resumePendingAttachments(config, store, ai, sync)
   sync.embedMissing()
   sync.overviewMissing()
+  // result notes from before day binders: into them, once
+  void binOldResults({ store, sync }).catch((err) => log.warn(`old AI results not put in binders: ${(err as Error).message}`))
   const stopBackups = opts.backups === false ? () => {} : scheduleBackups(config, store, sync)
   const stopDigest = startDigestSchedule(store, jobs)
   // the setup guides, as notes in a "Nodaro Setup" folder (each added once)

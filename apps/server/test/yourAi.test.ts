@@ -165,7 +165,10 @@ describe('to-dos for your AI', () => {
     // the result, as a note in the "AI results" folder inside the to-do's folder
     const notes = [...getNotes(app.sync.getDoc(WORKSPACE_DOC)!).entries()].map(([id, m]) => ({ ...readNote(m), id }))
     const result = notes.find((n) => n.title.startsWith('Result: Make a packing list'))!
-    expect(listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === result.folderId)).toMatchObject({ name: 'AI results', parentId: F.trip })
+    // in today's binder, in the folder's "AI results"
+    const day = listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === result.folderId)!
+    expect(day.kind).toBe('binder')
+    expect(listFolders(app.sync.getDoc(WORKSPACE_DOC)!).find((f) => f.id === day.parentId)).toMatchObject({ name: 'AI results', parentId: F.trip })
     expect(getContent(app.sync.getDoc(noteDocName(result.id))!).toString()).toContain('Sleeping bags')
     // what it was given: the to-do and its note
     expect(prompts.find((p) => /packing list/.test(p))).toContain('“Camping”')

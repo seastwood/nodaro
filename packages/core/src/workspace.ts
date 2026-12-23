@@ -75,7 +75,13 @@ export function sortNotes(notes: NoteData[], mode: SortMode, reverse = false): N
  * anything whose parent chain is broken or cyclic is shown at the top level,
  * so nothing ever becomes unreachable.
  */
-export function buildTree(folders: FolderData[], rootSort: SortMode = 'manual', rootReverse = false): TreeNode[] {
+export function buildTree(
+  folders: FolderData[],
+  rootSort: SortMode = 'manual',
+  rootReverse = false,
+  /** false: leave binders (and what's in them) out, as the folder panel does */
+  binders = true,
+): TreeNode[] {
   const live = folders.filter((f) => !f.trashedAt)
   const byId = new Map(live.map((f) => [f.id, f]))
 
@@ -92,7 +98,7 @@ export function buildTree(folders: FolderData[], rootSort: SortMode = 'manual', 
   }
 
   const build = (parentId: string | null, mode: SortMode, reverse = false): TreeNode[] =>
-    sortFolders(childrenOf.get(parentId) ?? [], mode, reverse).map((folder) => ({
+    sortFolders((childrenOf.get(parentId) ?? []).filter((f) => binders || f.kind !== 'binder'), mode, reverse).map((folder) => ({
       folder,
       children: build(folder.id, folder.sort, folder.sortReverse),
     }))
@@ -120,6 +126,21 @@ function resolveParent(f: FolderData, byId: Map<string, FolderData>): string | n
     cur = byId.get(cur.parentId)
   }
   return f.parentId
+}
+
+/**
+ * The folder the folder panel shows for `folderId`: itself, or for a binder the nearest folder
+ * it's in that isn't one (null: at the top level).
+ */
+export function panelFolder(folders: FolderData[], folderId: string | null): string | null {
+  const byId = new Map(folders.map((f) => [f.id, f]))
+  let id = folderId
+  for (let n = 0; id && n < 50; n++) {
+    const f = byId.get(id)
+    if (!f || f.kind !== 'binder') return id
+    id = f.parentId
+  }
+  return id
 }
 
 /** Ids of a folder and all its (live) descendants. */
@@ -186,7 +207,7 @@ export function orderAtIndex(siblings: { order: string; id: string }[], index: n
 
 export function createFolder(
   doc: Y.Doc,
-  opts: { name: string; parentId?: string | null; id?: string },
+  opts: { name: string; parentId?: string | null; id?: string; kind?: FolderData['kind']; createdAt?: number },
 ): string {
   const id = opts.id ?? newId()
   doc.transact(() => {
@@ -201,9 +222,10 @@ export function createFolder(
     m.set('name', opts.name)
     m.set('parentId', opts.parentId ?? null)
     m.set('order', orderAtEnd(siblings))
-    m.set('createdAt', Date.now())
+    m.set('createdAt', opts.createdAt ?? Date.now())
     m.set('sort', 'manual')
     m.set('trashedAt', null)
+    if (opts.kind === 'binder') m.set('kind', 'binder')
     folders.set(id, m)
   })
   return id

@@ -56,7 +56,20 @@ export interface FolderData {
   noSearch: boolean
   /** its notes (and its subfolders') can't be edited by accident – see noteReadOnly */
   readOnly: boolean
+  /**
+   * 'binder': a compact folder for notes that pile up (a day's AI results, a sequence). It shows
+   * in the notes list only, not the folder panel, and opens in place with a way back.
+   */
+  kind: FolderKind
+  /** a colour for its icon and name (CSS colour), or null */
+  color: string | null
+  /** an icon name in place of the folder or binder icon, or null */
+  icon: string | null
+  /** its notes are meant to be read in order (manual order, numbered) */
+  ordered: boolean
 }
+
+export type FolderKind = 'folder' | 'binder'
 
 /** A folder password, stored only as a salted PBKDF2-SHA-256 hash (hex). */
 export interface FolderLock {
@@ -125,6 +138,10 @@ export function readFolder(m: FolderMap): FolderData {
     lock: (m.get('lock') as FolderLock | null | undefined) ?? null,
     noSearch: Boolean(m.get('noSearch')),
     readOnly: Boolean(m.get('readOnly')),
+    kind: m.get('kind') === 'binder' ? 'binder' : 'folder',
+    color: (m.get('color') as string | null | undefined) ?? null,
+    icon: (m.get('icon') as string | null | undefined) ?? null,
+    ordered: Boolean(m.get('ordered')),
   }
 }
 

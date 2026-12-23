@@ -4,8 +4,9 @@ import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
-import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo } from 'lucide-react'
+import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil } from 'lucide-react'
 import {
+  createFolder,
   createNote,
   effectiveFolderId,
   getNotes,
@@ -34,7 +35,7 @@ import { SORT_LABELS, SortChoices, sortDirection } from './SortChoices'
 import { NoteRow } from './NoteRow'
 import { type NoteWork, noteWork, useProjectWork, useRunningAutomations } from '../lib/jobs'
 import { watchAutomation } from '../lib/terminal'
-import { deleteNotesForever, emptyTrashUndoable, moveNotes, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
+import { deleteNotesForever, emptyTrashUndoable, moveNotes, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
 import { duplicateNote, saveAsTemplate } from '../lib/templates'
 import { openAskChat } from '../lib/askChat'
 import { useStore } from '../lib/store'
@@ -103,6 +104,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const [selecting, setSelecting] = useState(false)
   // the ••• menu of a note in the list
   const [menuFor, setMenuFor] = useState<{ id: string; anchor: { current: HTMLElement | null } } | null>(null)
+  // the ••• menu of a binder in the list
+  const [binderMenu, setBinderMenu] = useState<{ id: string; anchor: { current: HTMLElement | null } } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const lastPicked = useRef<string | null>(null)
   const stopSelecting = () => {
@@ -190,6 +193,18 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const setSort = (m: SortMode, turned: boolean) => {
     if (folder) updateFolder(workspaceDoc, folder.id, { sort: m, sortReverse: turned })
     else workspaceDoc.transact(() => (getSettings(workspaceDoc).set('allSort', m), getSettings(workspaceDoc).set('allSortReverse', turned)))
+  }
+
+  /** A binder in this folder: notes kept together, out of the folder panel. */
+  const newBinder = () => {
+    if (view.kind !== 'folder') return
+    const name = window.prompt('Name the binder', 'New Binder')?.trim()
+    if (!name) return
+    onOpenFolder?.(createFolder(workspaceDoc, { name, parentId: view.folderId, kind: 'binder' }))
+  }
+  const renameFolder = (id: string, now: string) => {
+    const name = window.prompt('Rename', now)?.trim()
+    if (name && name !== now) updateFolder(workspaceDoc, id, { name })
   }
 
   const newNote = () => {
@@ -397,6 +412,16 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                         <Paperclip size={16} /> Add files
                       </button>
                     )}
+                    {view.kind === 'folder' && !lockedBy && (
+                      <button onClick={newBinder} title="A binder keeps notes together in this list, without adding to the folders on the left">
+                        <NotebookTabs size={16} /> New binder
+                      </button>
+                    )}
+                    {folder?.kind === 'binder' && (
+                      <button onClick={() => renameFolder(folder.id, folder.name)}>
+                        <Pencil size={16} /> Rename binder
+                      </button>
+                    )}
                     {view.kind !== 'templates' && (
                       <button onClick={() => setWebImport(true)}>
                         <Import size={16} /> Import
@@ -446,7 +471,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         </button>
       )}
       {/* the folder's name on a line of its own, under the buttons – not squeezed between them */}
-      <h2 className="list-title">{selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}</h2>
+      <h2 className="list-title">
+        {!selecting && folder?.kind === 'binder' && <NotebookTabs size={18} className="binder-mark" aria-label="Binder" />}
+        {selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}
+      </h2>
 
       {lockedBy && <LockedScreen folderId={lockedBy} what="folder" />}
       <ul className="notes" hidden={Boolean(lockedBy)}>
@@ -472,7 +500,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             return (
               <li
                 key={f.id}
-                className={`note-row subfolder-row${dropOn === f.id ? ' drop-into' : ''}`}
+                className={`note-row subfolder-row${f.kind === 'binder' ? ' binder-row' : ''}${dropOn === f.id ? ' drop-into' : ''}`}
                 onClick={() => onOpenFolder?.(f.id)}
                 onDragOver={(e) => (e.preventDefault(), setDropOn(f.id))}
                 onDragLeave={() => setDropOn(null)}
@@ -484,7 +512,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 }}
               >
                 <div className="note-title">
-                  <Folder size={15} className="file-mark" /> {f.name}
+                  {f.kind === 'binder' ? <NotebookTabs size={15} className="file-mark binder-mark" aria-label="Binder" /> : <Folder size={15} className="file-mark" />} {f.name}
                   {locked && <Lock size={12} className="pin" aria-label="Locked" />}
                 </div>
                 <div className="note-meta">
@@ -494,6 +522,19 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                       : [foldersIn ? `${foldersIn} folder${foldersIn === 1 ? '' : 's'}` : '', `${notesIn} note${notesIn === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
                   </span>
                 </div>
+                {f.kind === 'binder' && !locked && (
+                  <button
+                    className={`row-more${binderMenu?.id === f.id ? ' open' : ''}`}
+                    aria-label="Binder actions"
+                    title="More"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setBinderMenu(binderMenu?.id === f.id ? null : { id: f.id, anchor: { current: e.currentTarget } })
+                    }}
+                  >
+                    <MoreHorizontal size={18} />
+                  </button>
+                )}
                 <ChevronRight size={16} className="subfolder-go" />
               </li>
             )
@@ -585,6 +626,29 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           <li className="drop-end" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropNote(e, notes[notes.length - 1], -1)} />
         )}
       </ul>
+      {binderMenu &&
+        (() => {
+          const b = subfolders.find((x) => x.id === binderMenu.id)
+          if (!b) return null
+          const act = (f: () => unknown) => () => (setBinderMenu(null), f())
+          return (
+            <Popover anchorRef={binderMenu.anchor} align="right" onClose={() => setBinderMenu(null)}>
+              <div className="menu-label">{b.name}</div>
+              <button onClick={act(() => renameFolder(b.id, b.name))}>
+                <Pencil size={14} /> Rename
+              </button>
+              <button
+                onClick={act(() => updateFolder(workspaceDoc, b.id, { kind: 'folder' }))}
+                title="Make it a plain folder, shown with the folders on the left"
+              >
+                <Folder size={14} /> Make it a folder
+              </button>
+              <button className="danger" onClick={act(() => trashFolderUndoable(b.id))}>
+                <Trash2 size={14} /> Delete binder
+              </button>
+            </Popover>
+          )
+        })()}
       {menuFor &&
         (() => {
           const n = notes.find((x) => x.id === menuFor.id)
