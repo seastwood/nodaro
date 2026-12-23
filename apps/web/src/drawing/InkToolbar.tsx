@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Eraser, Highlighter, Lasso, PenLine, Pencil, Redo2, Trash2, Undo2, X, Brush, Copy, Scissors, ClipboardPaste, CopyPlus, Type, Square, Circle, Triangle, Minus, MoveUpRight, Shapes } from 'lucide-react'
 import { useInkClipboard } from './inkClipboard'
 import type { DrawnShape, Tool } from '@nodaro/core'
+import { PenArt } from './PenArt'
 import {
   HIGHLIGHT_PALETTE,
   INK_TOOLS,
@@ -51,7 +52,7 @@ export function ShapeRow() {
   )
 }
 
-const TOOL_LABELS: Record<DrawTool, string> = {
+export const TOOL_LABELS: Record<DrawTool, string> = {
   pen: 'Pen',
   pencil: 'Pencil',
   marker: 'Marker',
@@ -61,7 +62,8 @@ const TOOL_LABELS: Record<DrawTool, string> = {
   shape: 'Shapes – pick one, then drag',
 }
 
-export function ToolButtons({ compact = false }: { compact?: boolean }) {
+/** The tools; `drawn` shows them as pens standing in a tray (the Pencil palette) instead of icons. */
+export function ToolButtons({ drawn = false }: { drawn?: boolean }) {
   const tool = useTools((s) => s.tool)
   const colors = useTools((s) => s.colors)
   const eraserMode = useTools((s) => s.eraserMode)
@@ -77,14 +79,19 @@ export function ToolButtons({ compact = false }: { compact?: boolean }) {
             className={`ink-tool${tool === t ? ' on' : ''}`}
             title={t === 'eraser' ? `Eraser (${eraserMode === 'object' ? 'whole strokes' : 'pixels'}) – tap again to switch` : TOOL_LABELS[t]}
             aria-label={TOOL_LABELS[t]}
+            aria-pressed={tool === t}
             onClick={() => {
               if (t === 'eraser' && tool === 'eraser')
                 toolState.set({ eraserMode: eraserMode === 'object' ? 'pixel' : 'object' })
               else selectTool(t)
             }}
           >
-            <Icon size={compact ? 18 : 20} color={color && color !== '#000000' ? color : undefined} />
-            {t === 'eraser' && tool === 'eraser' && <span className="badge">{eraserMode === 'object' ? 'obj' : 'px'}</span>}
+            {drawn && t !== 'shape' ? (
+              <PenArt tool={t} color={color} />
+            ) : (
+              <Icon size={drawn ? 22 : 20} color={color && color !== '#000000' ? color : undefined} />
+            )}
+            {!drawn && t === 'eraser' && tool === 'eraser' && <span className="badge">{eraserMode === 'object' ? 'obj' : 'px'}</span>}
           </button>
         )
       })}
