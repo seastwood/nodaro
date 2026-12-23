@@ -3,6 +3,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
+import { onTap } from './noteButton'
 
 /**
  * The lines under an AI's to-do (its ✅ result, ❓ question, 🚫 reason, your 💬 answers) can run long: each shows two
@@ -53,10 +54,7 @@ function replyButton(): HTMLElement {
   b.contentEditable = 'false'
   b.textContent = 'Reply ↓'
   b.title = 'Reply in the box at the bottom of this to-do: it goes back to the AI with your reply'
-  b.addEventListener('mousedown', (e) => e.preventDefault())
-  b.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
+  onTap(b, () => {
     const li = b.closest('li')
     // this to-do's own box, not one of a to-do nested in it
     const box = li && [...li.querySelectorAll<HTMLElement>('.ai-chat')].find((c) => c.closest('li') === li)

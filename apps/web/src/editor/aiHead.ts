@@ -2,13 +2,15 @@
 import { Decoration, type EditorView } from "@tiptap/pm/view";
 import { jobsStore, type RunningAutomation } from "../lib/jobs";
 import { aiQueueStore, queuePlace } from "../lib/aiQueue";
+import { onTap } from "./noteButton";
 import { priorityName, prioritySvg, type PriorityLevel } from "../lib/priority";
 
 /**
  * The header is one slim row beside the checkbox, and the item's text starts under it at the card's full width:
  *
- *   ☐  ● Working · Bash   ⬆   #3                ⋯
+ *   ☐  [● Ready ⌄]  [⬆ High #3 ⌄]              ⋯
  *
+ * A long item has the status and priority again at its end (cardFoot), so there is no scrolling back up to them.
  * Its buttons only say what was tapped (events on the editor's DOM): AiPillMenu.tsx opens the status and priority
  * menus, ItemCopyButton.tsx the ⋯ menu, dragging by it, and Ready for AI. What changes outside the note (the
  * number, a run's live step) is written into the header in place: drawing the card again could disturb the cursor.
@@ -39,6 +41,19 @@ const ICON_BOT = icon(
   '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
 );
 
+const ICON_DOWN = icon('<path d="m6 9 6 6 6-6"/>').replace("<svg", '<svg class="ai-down"');
+const ICON_CHECK = icon('<path d="M20 6 9 17l-5-5"/>');
+const ICON_ARCHIVE = icon(
+  '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+);
+
+/** A foot's own button, done in one tap (AiPillMenu.tsx does it). */
+export type QuickAct = "handled" | "putaway";
+export interface QuickTap {
+  aiId: string;
+  act: QuickAct;
+}
+
 type Head = HTMLElement & { stopFollowing?: () => void };
 
 /** The header at the start of an item (`at`: just inside it); `h` null: not handed to AI yet. */
@@ -58,24 +73,20 @@ export function cardHead(at: number, h: HeadInfo | null): Decoration {
   );
 }
 
-function button(cls: string, onTap: (b: HTMLButtonElement) => void) {
+function button(cls: string, act: (b: HTMLButtonElement) => void) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = cls;
-  // the note keeps its cursor (and the keyboard)
-  b.addEventListener("mousedown", (e) => e.preventDefault());
-  b.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    onTap(b);
-  });
+  onTap(b, () => act(b));
   return b;
 }
 
-function row(): Head {
+function row(cls = "ai-head"): Head {
   const el = document.createElement("div");
-  el.className = "ai-head";
+  el.className = cls;
   el.contentEditable = "false";
+  // a tap beside its buttons does nothing: it isn't text to put the cursor in
+  onTap(el, () => {});
   return el;
 }
 
@@ -113,6 +124,46 @@ function draftHead(_view: EditorView, getPos: () => number | undefined): Head {
 
 function head(h: HeadInfo, _view: EditorView, getPos: () => number | undefined): Head {
   const el = row();
+  el.append(...controls(h, el), more(getPos));
+  return el;
+}
+
+/** The foot at the end of a long item (`at`: just inside its end): its status and priority again, where you finish reading. */
+export function cardFoot(at: number, h: HeadInfo): Decoration {
+  return Decoration.widget(
+    at,
+    () => {
+      const el = row("ai-head ai-foot");
+      el.append(...controls(h, el));
+      const quick: [QuickAct, string, string] | null =
+        h.cls === "needs"
+          ? ["handled", "Mark handled", "You’ve done what it needed: it no longer shows as For you"]
+          : h.cls === "done" || h.cls === "dropped"
+            ? ["putaway", "Put away", "Move it to today’s finished to-dos; a link stays here"]
+            : null;
+      if (quick) {
+        const b = button("ai-foot-act", () =>
+          tell(b, "ai-quick", { aiId: h.aiId, act: quick[0] } satisfies QuickTap),
+        );
+        b.innerHTML = `${quick[0] === "handled" ? ICON_CHECK : ICON_ARCHIVE}<span>${quick[1]}</span>`;
+        b.title = quick[2];
+        el.append(b);
+      }
+      return el;
+    },
+    {
+      // after the box to write in (-1), before Collapse (1)
+      side: 0,
+      ignoreSelection: true,
+      stopEvent: () => true,
+      key: `ai-foot:${h.aiId}:${h.cls}:${h.text}:${h.title}:${h.priority}`,
+      destroy: (n) => (n as Head).stopFollowing?.(),
+    },
+  );
+}
+
+/** The status and priority buttons, kept up to date for as long as `el` (the row they go in) is drawn. */
+function controls(h: HeadInfo, el: Head): HTMLElement[] {
   const status = button(`ai-status ${h.cls}`, (b) =>
     tell(b, "ai-pill", { aiId: h.aiId }),
   );
@@ -123,20 +174,24 @@ function head(h: HeadInfo, _view: EditorView, getPos: () => number | undefined):
   const word = document.createElement("span");
   word.className = "ai-status-text";
   status.append(dot, word);
-  el.append(status);
-  if (h.priority) {
-    const pri = button("ai-head-pri", (b) =>
-      tell(b, "ai-pill", { aiId: h.aiId, order: true }),
-    );
-    pri.innerHTML = prioritySvg(h.priority);
-    pri.title = `${priorityName(h.priority)} priority – tap to change it`;
-    pri.setAttribute("aria-label", pri.title);
-    pri.setAttribute("aria-haspopup", "menu");
-    el.append(pri);
-  }
+  status.insertAdjacentHTML("beforeend", ICON_DOWN);
+  const out: HTMLElement[] = [status];
+
+  // the priority and the number in the queue are one button: both are about when it's done
   const place = document.createElement("span");
   place.className = "ai-place";
-  el.append(place, more(getPos));
+  const pri = h.priority
+    ? button("ai-head-pri", (b) =>
+        tell(b, "ai-pill", { aiId: h.aiId, order: true }),
+      )
+    : null;
+  if (pri) {
+    pri.innerHTML = `${prioritySvg(h.priority!)}<span class="ai-pri-word">${priorityName(h.priority)}</span>`;
+    pri.append(place);
+    pri.insertAdjacentHTML("beforeend", ICON_DOWN);
+    pri.setAttribute("aria-haspopup", "menu");
+    out.push(pri);
+  }
 
   const live = h.cls === "working" || h.cls === "ready";
   const find = (): RunningAutomation | undefined =>
@@ -161,7 +216,10 @@ function head(h: HeadInfo, _view: EditorView, getPos: () => number | undefined):
     const n = !r && (h.cls === "ready" || h.cls === "waiting") ? queuePlace(h.aiId) : null;
     place.hidden = n === null;
     place.textContent = n === null ? "" : `#${n}`;
-    place.title = n === null ? "" : n === 1 ? "Next in the queue" : `Number ${n} in the queue`;
+    if (pri) {
+      pri.title = `${priorityName(h.priority)} priority${n === null ? "" : n === 1 ? ", next in the queue" : `, number ${n} in the queue`} – tap to change`;
+      pri.setAttribute("aria-label", pri.title);
+    }
   };
   draw();
   const offs = [jobsStore.subscribe(draw), aiQueueStore.subscribe(draw)];
@@ -172,7 +230,7 @@ function head(h: HeadInfo, _view: EditorView, getPos: () => number | undefined):
     offs.forEach((off) => off());
     clearInterval(timer);
   };
-  return el;
+  return out;
 }
 
 /** "Loading qwen3:8b into memory" → "loading the model": short enough for the pill */

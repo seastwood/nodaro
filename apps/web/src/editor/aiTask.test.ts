@@ -274,6 +274,39 @@ describe('the header of an AI card', () => {
     expect(place.hidden).toBe(true)
   })
 
+  it('comes again at the end of a long item, where you finish reading, with the next step in one tap', () => {
+    const NEEDS = { ...DONE, aiId: 'aih2', aiNeeds: 'try it' }
+    make([{ type: 'taskList', content: [aiItem('Fix it', READY), aiItem('Long '.repeat(80), NEEDS)] }])
+    const feet = dom().querySelectorAll<HTMLElement>('.ai-foot')
+    // a short one's header is right there
+    expect(feet.length).toBe(1)
+    expect(feet[0].querySelector('.ai-status')?.textContent).toBe('For you')
+    const got: unknown[] = []
+    dom().addEventListener('ai-quick', (e) => got.push((e as CustomEvent).detail))
+    feet[0].querySelector<HTMLElement>('.ai-foot-act')!.click()
+    expect(got).toEqual([{ aiId: 'aih2', act: 'handled' }])
+  })
+
+  it('a finger’s tap acts once and is kept from the note (no cursor, no keyboard); a scroll is not a tap', () => {
+    make([{ type: 'taskList', content: [aiItem('Fix it', READY)] }])
+    let opened = 0
+    dom().addEventListener('ai-pill', () => opened++)
+    const b = head().querySelector<HTMLElement>('.ai-head-pri')!
+    const touch = (type: string, y: number) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      const at = [{ clientX: 5, clientY: y }]
+      Object.assign(e, type === 'touchend' ? { touches: [], changedTouches: at } : { touches: at, changedTouches: at })
+      b.dispatchEvent(e)
+      return e
+    }
+    touch('touchstart', 5)
+    expect(touch('touchend', 6).defaultPrevented).toBe(true)
+    expect(opened).toBe(1)
+    touch('touchstart', 5)
+    touch('touchend', 60)
+    expect(opened).toBe(1)
+  })
+
   it('its buttons say which to-do was tapped', () => {
     make([{ type: 'taskList', attrs: { kind: 'ai' }, content: [aiItem('Fix it', READY)] }])
     const got: [string, unknown][] = []

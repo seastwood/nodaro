@@ -4,7 +4,9 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { MESSAGE_PREFIX, isGoAhead } from "@nodaro/core";
 import { levelOf } from "../lib/priority";
-import { cardHead } from "./aiHead";
+import { cardFoot, cardHead, type HeadInfo } from "./aiHead";
+import { isLongItem } from "./itemFold";
+import { onTap } from "./noteButton";
 import {
   by,
   clip,
@@ -39,17 +41,14 @@ function waitedMark(
       b.contentEditable = "false";
       b.textContent = text;
       b.title = title;
-      b.addEventListener("mousedown", (e) => e.preventDefault());
-      b.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+      onTap(b, () =>
         b.dispatchEvent(
           new CustomEvent("ai-goto", {
             bubbles: true,
             detail: { aiId: waiters[0].id },
           }),
-        );
-      });
+        ),
+      );
       return b;
     },
     { side: 1, ignoreSelection: true, key: `ai-waited:${a.aiId}:${text}` },
@@ -77,18 +76,19 @@ export function pills(doc: PMNode): DecorationSet {
         }),
       );
       const waits = waitsOf(a, known);
-      decos.push(
-        cardHead(pos + 1, {
-          aiId: a.aiId as string,
-          cls: l.cls,
-          text: shortLabel(a, l.cls, waits),
-          title: l.title,
-          priority:
-            a.aiStatus === "done" || a.aiStatus === "dropped"
-              ? null
-              : levelOf(a.aiPri),
-        }),
-      );
+      const info: HeadInfo = {
+        aiId: a.aiId as string,
+        cls: l.cls,
+        text: shortLabel(a, l.cls, waits),
+        title: l.title,
+        priority:
+          a.aiStatus === "done" || a.aiStatus === "dropped"
+            ? null
+            : levelOf(a.aiPri),
+      };
+      decos.push(cardHead(pos + 1, info));
+      // long: its header is off the screen by the time you've read it
+      if (isLongItem(node)) decos.push(cardFoot(pos + node.nodeSize - 1, info));
       // your messages to it: has it read each one yet? (aiSeen counts those it has been shown: in its brief
       // when it claimed it, or at update_task / complete_task since)
       const seen = Number(a.aiSeen ?? 0) || 0;
@@ -306,8 +306,7 @@ function chatBox(
     doIt.textContent = "Do it";
     doIt.title =
       "Hand it to AI to do – Ready for AI, with what you wrote as instructions";
-    doIt.addEventListener("mousedown", (e) => e.preventDefault());
-    doIt.addEventListener("click", (e) => (e.preventDefault(), submit(true)));
+    onTap(doIt, () => submit(true));
   }
   // pictures waiting to go: small previews above the line, each with an ×
   const thumbs = document.createElement("div");
@@ -331,9 +330,7 @@ function chatBox(
       x.title = "Remove this picture";
       x.setAttribute("aria-label", x.title);
       x.textContent = "×";
-      x.addEventListener("mousedown", (e) => e.preventDefault());
-      x.addEventListener("click", (e) => {
-        e.preventDefault();
+      onTap(x, () => {
         const left = (draftPics.get(aiId) ?? []).filter((_, j) => j !== i);
         if (left.length) draftPics.set(aiId, left);
         else draftPics.delete(aiId);
@@ -412,8 +409,6 @@ function chatBox(
       input.setRangeText(t, input.selectionStart, input.selectionEnd, "end");
     addPics(files);
   });
-  for (const b of [pic, go])
-    b.addEventListener("mousedown", (e) => e.preventDefault());
   // pick pictures in the tap itself (iOS only opens the picker from a tap), then on to the dialog with them
   const picker = document.createElement("input");
   picker.type = "file";
@@ -425,8 +420,10 @@ function chatBox(
     picker.value = "";
     addPics(files);
   });
+  // (a real click, not onTap: that is what opens the picker everywhere)
+  pic.addEventListener("mousedown", (e) => e.preventDefault());
   pic.addEventListener("click", (e) => (e.preventDefault(), picker.click()));
-  go.addEventListener("click", (e) => (e.preventDefault(), submit()));
+  onTap(go, () => go.disabled || submit());
   box.append(input, pic, go, picker);
   if (doIt) box.append(doIt);
 
@@ -442,9 +439,7 @@ function chatBox(
       mode === "ask"
         ? "Ask an AI about this before you decide: it answers under it, and the to-do stays yours (not handed to AI)"
         : `Reply to ${who}: your follow-up becomes a new to-do under this one`;
-    open.addEventListener("mousedown", (e) => e.preventDefault());
-    open.addEventListener("click", (e) => {
-      e.preventDefault();
+    onTap(open, () => {
       chatOpened.add(aiId);
       row.classList.add("opened");
       sync();
@@ -456,11 +451,7 @@ function chatBox(
     doNow.innerHTML = `${ICON_PLAY}<span>Do it</span>`;
     doNow.title =
       "Hand it to AI to do it now (Ready for AI) – no need to ask first";
-    doNow.addEventListener("mousedown", (e) => e.preventDefault());
-    doNow.addEventListener(
-      "click",
-      (e) => (e.preventDefault(), send({ text: "", go: true })),
-    );
+    onTap(doNow, () => send({ text: "", go: true }));
     row.append(doNow, open);
     if (chatOpened.has(aiId) || input.value || draftPics.get(aiId)?.length)
       row.classList.add("opened");

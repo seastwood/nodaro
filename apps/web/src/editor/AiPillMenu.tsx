@@ -5,7 +5,10 @@ import type { Editor } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import {
   Archive,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  ArrowUpToLine,
   Bot,
   Check,
   CheckSquare,
@@ -32,7 +35,10 @@ import {
 } from "@nodaro/core";
 import { Popover } from "../components/Popover";
 import { refreshAiApps, useYourAi } from "../lib/aiApps";
-import { PRIORITIES } from "../lib/priority";
+import { PRIORITIES, levelOf, priorityName } from "../lib/priority";
+import { aiQueueStore, moveInQueue, queueRowOf } from "../lib/aiQueue";
+import { useStore } from "../lib/store";
+import type { QuickTap } from "./aiHead";
 import { PriorityMark } from "../components/PriorityMark";
 import { showActionToast, showToast } from "../lib/toast";
 import { watchAiWork } from "../lib/terminal";
@@ -106,11 +112,24 @@ export function AiPillMenu({
   const [moving, setMoving] = useState<string | null>(null);
   const [, redraw] = useState(0);
   const yourAi = useYourAi();
+  // its number in the queue, on the priority page
+  useStore(aiQueueStore, (s) => s.q);
+  const [shifting, setShifting] = useState(false);
+  const puttingAway = useRef(new Set<string>());
+  // a tap on the button whose menu is open closes it (the menu already closed itself as the finger went down)
+  // (known by what it is: a card drawn again meanwhile has a new button there)
+  const shut = useRef({ button: "", at: 0 });
+  const opener = useRef("");
   const anchor = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const dom = editor.view.dom;
     const on = (e: Event) => {
       const t = e.target as HTMLElement;
+      const { aiId, order } = (e as CustomEvent).detail;
+      const which = `${aiId}:${order ? "order" : ""}:${t.closest(".ai-foot") ? "foot" : ""}`;
+      if (shut.current.button === which && Date.now() - shut.current.at < 500)
+        return;
+      opener.current = which;
       setOpen({
         aiId: (e as CustomEvent).detail.aiId,
         rect: t.getBoundingClientRect(),
@@ -165,16 +184,35 @@ export function AiPillMenu({
     };
     // "🔗 … waits for this" tapped: to the one waiting
     const onGoto = (e: Event) =>
-      goToItem(editor, (e as CustomEvent<{ aiId: string }>).detail.aiId);
+      goToItem(editor, (e as CustomEvent<{ aiId: string }>).detail.aiId, false);
+    // a card's foot: done in one tap
+    let quickAt = 0;
+    const onQuick = (e: Event) => {
+      if (!editor.isEditable) return;
+      const { aiId, act } = (e as CustomEvent<QuickTap>).detail;
+      // a double tap is one tap: Put away takes Mark handled's place, and a second Put away would file it twice
+      const since = Date.now() - quickAt;
+      quickAt = Date.now();
+      if (since < 800 || puttingAway.current.has(aiId)) return;
+      if (act === "handled") patchItem(editor, aiId, { aiNeeds: null });
+      else {
+        puttingAway.current.add(aiId);
+        void putAwayFinished(noteId, [aiId]).finally(() =>
+          puttingAway.current.delete(aiId),
+        );
+      }
+    };
     dom.addEventListener("ai-pill", on);
     dom.addEventListener("ai-chat", onChat);
     dom.addEventListener("ai-goto", onGoto);
+    dom.addEventListener("ai-quick", onQuick);
     return () => {
       dom.removeEventListener("ai-pill", on);
       dom.removeEventListener("ai-chat", onChat);
       dom.removeEventListener("ai-goto", onGoto);
+      dom.removeEventListener("ai-quick", onQuick);
     };
-  }, [editor]);
+  }, [editor, noteId]);
   const moveDialog = moving && (
     <MoveToNoteDialog
       fromId={noteId}
@@ -233,7 +271,10 @@ export function AiPillMenu({
       : null;
   const status = a.aiStatus as AiStatus;
   const model = readAiModel(a.aiModel);
-  const close = () => setOpen(null);
+  const close = () => {
+    shut.current = { button: opener.current, at: Date.now() };
+    setOpen(null);
+  };
   const editable = editor.isEditable;
   let finished = 0;
   let needsYou = 0; // of those, still flagged For you
@@ -245,6 +286,22 @@ export function AiPillMenu({
     if (n.attrs.aiNeeds) needsYou++;
     return false; // what's inside it goes with it
   });
+  // its place in the queue, when it's free to start: moved from the priority page
+  const row = l.cls === "ready" ? queueRowOf(open.aiId) : null;
+  const shift = async (to: number) => {
+    setShifting(true);
+    try {
+      const p = await moveInQueue(open.aiId, to);
+      if (p !== undefined && levelOf(p) !== levelOf(pri))
+        showToast(
+          `Moved – now ${priorityName(p).toLowerCase()} priority, like the ones around it`,
+        );
+    } catch (e) {
+      showToast(`Couldn’t move it: ${(e as Error).message}`);
+    } finally {
+      setShifting(false);
+    }
+  };
   const act = (patch: Record<string, unknown>) => {
     patchItem(editor, open.aiId, patch);
     close();
@@ -310,8 +367,12 @@ export function AiPillMenu({
                   aria-checked={pri === v}
                   className={pri === v ? "on" : ""}
                   title={hint}
+                  disabled={!editable}
                   onClick={() => {
                     patchItem(editor, open.aiId, { aiPri: v });
+                    // the queue takes a moment to have it (useCardNumbers): no moving by the old order meanwhile
+                    setShifting(true);
+                    setTimeout(() => setShifting(false), 2200);
                     redraw((x) => x + 1);
                     // forced: start an automation for it now (your AI's server puts it first in its queue itself)
                     if (
@@ -328,6 +389,33 @@ export function AiPillMenu({
                 </button>
               ))}
             </div>
+            {editable && row && row.refs.length > 1 && (
+              <>
+                <div className="menu-label">
+                  Number {row.at + 1} of {row.refs.length} in the queue
+                </div>
+                <div className="ai-order-pri" role="group" aria-label="Move it in the queue">
+                  {(
+                    [
+                      ["Do next", ArrowUpToLine, row.first, row.first ? "To the front, after the Force ones" : "Do it next: to the front of the queue"],
+                      ["Earlier", ArrowUp, row.at - 1, "One place earlier"],
+                      ["Later", ArrowDown, row.at + 1, "One place later"],
+                    ] as const
+                  ).map(([name, Icon, to, hint]) => (
+                    <button
+                      key={name}
+                      data-keep-open
+                      title={hint}
+                      disabled={shifting || to === row.at || to < row.first || to >= row.refs.length}
+                      onClick={() => void shift(to)}
+                    >
+                      <Icon size={16} />
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {pri === "force" && waits.open.length > 0 && (
               <div className="menu-label">
                 It still waits for the to-dos it comes after below.
@@ -350,7 +438,7 @@ export function AiPillMenu({
                   data-keep-open
                   role="menuitemcheckbox"
                   aria-checked={c.chosen}
-                  disabled={c.loops && !c.chosen}
+                  disabled={!editable || (c.loops && !c.chosen)}
                   title={
                     c.loops && !c.chosen
                       ? "That one already comes after this one"
@@ -390,7 +478,7 @@ export function AiPillMenu({
                 {waits.openIds.map((id, i) => (
                   <button
                     key={id}
-                    onClick={() => (close(), goToItem(editor, id))}
+                    onClick={() => (close(), goToItem(editor, id, false))}
                   >
                     <LocateFixed size={16} />{" "}
                     <span className="ai-order-text">

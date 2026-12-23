@@ -132,6 +132,32 @@ export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reord
   return (await r.json()) as T
 }
 
+/**
+ * Where a to-do can be moved: the ones free to start in its queue, in order (null: it isn't one of them).
+ * `first`: the earliest place it can take (only a Force one goes before Force).
+ */
+export function queueRowOf(aiId: string): { refs: string[]; at: number; first: number } | null {
+  const { q } = aiQueueStore.get()
+  for (const g of q ? queueGroups(q) : []) {
+    const at = g.upNext.findIndex((t) => t.aiId === aiId)
+    if (at < 0) continue
+    const forced = g.upNext[at].priority === 'force' ? -1 : g.upNext.map((t) => t.priority).lastIndexOf('force')
+    return { refs: g.upNext.map(refOf), at, first: Math.min(at, forced + 1) }
+  }
+  return null
+}
+
+/** Move a to-do to a place in its queue (0 = next). Returns the priority it took on from its new neighbours. */
+export async function moveInQueue(aiId: string, to: number): Promise<string | null | undefined> {
+  const row = queueRowOf(aiId)
+  if (!row || to < 0 || to >= row.refs.length || to === row.at) return undefined
+  const r = await postQueue<{ priority?: string | null }>('reorder', { refs: row.refs, ref: row.refs[row.at], to })
+  // (a fetch already on its way may have left before the move)
+  if (inflight) await inflight
+  await refreshAiQueue()
+  return r.priority
+}
+
 interface State {
   q: Queue | null
   /** the folders unlocked when it was fetched (another set: fetched again) */

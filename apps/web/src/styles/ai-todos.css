@@ -71,14 +71,14 @@
   border-bottom: 6px solid var(--bubble);
 }
 /* a long to-do folded to its first lines, and its Collapse / Show all button (itemFold.ts) */
-.item-folded > div > :is(:first-child:not(.ai-head), .ai-head + *) {
+.item-folded > div > :is(:first-child:not(.ai-head), .ai-head:not(.ai-foot) + *) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
   overflow: hidden;
 }
-.item-folded > div > :not(:first-child):not(.ai-head + *):not(.item-fold):not(.ai-chat) {
+.item-folded > div > :not(:first-child):not(.ai-head:not(.ai-foot) + *):not(.item-fold):not(.ai-chat) {
   display: none;
 }
 .item-fold {
