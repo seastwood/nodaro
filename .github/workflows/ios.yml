@@ -1,0 +1,73 @@
+name: iOS
+
+# A build of the iOS app (with its extensions) for the simulator, so Swift
+# mistakes show up here, not on the Mac.
+#
+# Kept apart from CI (ci.yml) because it needs a macOS runner, and GitHub
+# sometimes has none free for a long while ("not acquired … capacity"). So it
+# runs only when iOS-related files change, once a week, and by hand; it has its
+# own concurrency group, so a run waiting for a Mac never holds up or cancels
+# the CI runs. The server's auto-update ignores this check
+# (apps/server/src/autoUpdate.ts, ciState), as it doesn't install the iOS app.
+
+on:
+  push:
+    paths:
+      - apps/web/ios/**
+      - apps/web/capacitor.config.ts
+      - apps/web/package.json
+      - package-lock.json
+      - .github/workflows/ios.yml
+  pull_request:
+    paths:
+      - apps/web/ios/**
+      - apps/web/capacitor.config.ts
+      - apps/web/package.json
+      - package-lock.json
+      - .github/workflows/ios.yml
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iOS app builds
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build web app and copy it into the iOS project
+        run: npm run ios:sync -w @nodaro/web
+      - name: Add the app extensions (as the Mac setup scripts do)
+        run: |
+          gem install --user-install xcodeproj
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          npm run ios:add-extensions -w @nodaro/web
+      - name: Build for the simulator (no signing)
+        working-directory: apps/web/ios/App
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee xcodebuild.log | grep -E '(error|warning: unused|BUILD (SUCCEEDED|FAILED))' || true
+          grep -q 'BUILD SUCCEEDED' xcodebuild.log
+      - name: Keep the build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: xcodebuild-log
+          path: apps/web/ios/App/xcodebuild.log

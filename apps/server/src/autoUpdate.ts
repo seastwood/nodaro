@@ -343,14 +343,20 @@ function codeDir(): string {
 }
 
 interface CheckRun {
+  name?: string
   status: string
   conclusion: string | null
 }
 
+/** Checks that say nothing about what the server installs: the iOS build (.github/workflows/ios.yml)
+ * waits on GitHub's scarce macOS runners and can fail for want of one. */
+const ignoredCheck = (r: CheckRun) => /^iOS\b/.test(r.name ?? '')
+
 const settled = (s: CiState) => s === 'green' || s === 'failed' || s === 'cancelled'
 
-/** All check runs finished and none failed: green. Stopped (cancelled) without a failure: cancelled. */
-export function ciState(runs: CheckRun[]): CiState {
+/** All check runs (but the iOS build) finished and none failed: green. Stopped (cancelled) without a failure: cancelled. */
+export function ciState(all: CheckRun[]): CiState {
+  const runs = all.filter((r) => !ignoredCheck(r))
   if (!runs.length) return 'none'
   const done = runs.filter((r) => r.status === 'completed')
   if (done.some((r) => !['success', 'skipped', 'neutral', 'cancelled'].includes(r.conclusion ?? ''))) return 'failed'

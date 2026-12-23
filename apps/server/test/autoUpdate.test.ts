@@ -36,6 +36,13 @@ describe('CI state from check runs', () => {
     expect(ciState([{ status: 'in_progress', conclusion: null }, { status: 'completed', conclusion: 'failure' }])).toBe('failed')
     expect(ciState([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'cancelled' }])).toBe('cancelled')
   })
+
+  it('ignores the iOS build, which can wait or fail for want of a Mac runner', () => {
+    const tests = { name: 'Tests, web build, end-to-end', status: 'completed', conclusion: 'success' }
+    expect(ciState([tests, { name: 'iOS app builds', status: 'queued', conclusion: null }])).toBe('green')
+    expect(ciState([tests, { name: 'iOS app builds', status: 'completed', conclusion: 'failure' }])).toBe('green')
+    expect(ciState([{ name: 'iOS app builds', status: 'completed', conclusion: 'success' }])).toBe('none')
+  })
 })
 
 describe('the server updates itself', () => {
