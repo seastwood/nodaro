@@ -5,7 +5,8 @@ import { showActionToast, showToast } from '../lib/toast'
 import { copyNoteLink } from '../lib/copyNoteLink'
 import { apiUrl, authHeaders } from '../lib/settings'
 import { canIndentAt } from './indent'
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { jumpFrom, jumpTo } from './noteJump'
+import { Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
 import { insertModel3d } from './model3d'
 import { insertFlashcards } from './flashcards'
 import { insertTracker } from './tracker'
@@ -13,7 +14,7 @@ import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Archive, Layers, TrendingUp } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Archive, Layers, TrendingUp } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -63,6 +64,8 @@ interface Props {
   onPrint?: () => Promise<void>
   /** read only (the note, or a folder it's in): no editing buttons, only what leaves it as it is */
   readOnly?: ReadOnlyState
+  /** what the note scrolls in: ⋯ goes to its bottom, or back to the top */
+  scroller?: RefObject<HTMLElement | null>
 }
 
 type Chain = ReturnType<Editor['chain']>
@@ -102,7 +105,7 @@ function hasFinishedAi(doc: PMNode): boolean {
   return found
 }
 
-export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, onTogglePanels, fullScreen, onFind, onLinkNote: linkNote, onHistory, onShareLink, onShareWith, onPrint, readOnly: ro }: Props) {
+export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, onTogglePanels, fullScreen, onFind, onLinkNote: linkNote, onHistory, onShareLink, onShareWith, onPrint, readOnly: ro, scroller }: Props) {
   const readOnly = Boolean(ro?.readOnly)
   // read only: nothing offered that would change the note
   const onLinkNote = readOnly ? undefined : linkNote
@@ -112,6 +115,8 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
   const [menu, setMenu] = useState<'style' | 'more' | 'table' | 'lists' | 'format' | 'color' | null>(null)
   // the ⋯ menu's open submenu (one at a time); closed again whenever the menu closes
   const [sub, setSub] = useState<string | null>(null)
+  // long notes only: the way to go from where you are
+  const jump = menu === 'more' && scroller?.current ? jumpFrom(scroller.current) : null
   const toggleSub = (g: string) => setSub((s) => (s === g ? null : g))
   useEffect(() => setSub(null), [menu])
   // the chat open on this note (the button shows it's on, and closes it)
@@ -561,6 +566,15 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       </button>
       {menu === 'more' && (
         <Popover anchorRef={moreBtn} align="right" onClose={() => setMenu(null)}>
+            {jump && (
+              <>
+                <button onClick={() => (setMenu(null), scroller?.current && jumpTo(scroller.current, jump))}>
+                  {jump === 'top' ? <ArrowUpToLine size={16} /> : <ArrowDownToLine size={16} />} {jump === 'top' ? 'Back to the top' : 'Go to the bottom'}{' '}
+                  <span className="menu-shortcut">{jump === 'top' ? '⌘↑' : '⌘↓'}</span>
+                </button>
+                <div className="menu-sep" />
+              </>
+            )}
             {ro && (
               <>
                 <button

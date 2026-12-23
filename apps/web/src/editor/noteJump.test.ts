@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { jumpFrom, jumpInUse, jumpKey, setNoteInUse } from './NoteJump'
+import { jumpFrom, jumpInUse, jumpKey, setNoteInUse } from './noteJump'
 
 function note(scrollHeight: number, scrollTop = 0) {
   const el = document.createElement('div')
@@ -14,7 +14,7 @@ const key = (k: string, init: KeyboardEventInit = { metaKey: true }) => jumpKey(
 beforeEach(() => setNoteInUse(null))
 afterEach(() => document.body.replaceChildren())
 
-describe('the jump button', () => {
+describe('the jump in the ⋯ menu', () => {
   it('goes down, and back up once at the bottom', () => {
     expect(jumpFrom(note(3000))).toBe('bottom')
     expect(jumpFrom(note(3000, 1200))).toBe('bottom')

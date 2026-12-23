@@ -180,49 +180,6 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
-/* to the bottom of a long note, or back to the top (NoteJump): bottom right, across from the drawing tools */
-.note-jump {
-  --jump-b: calc(16px + env(safe-area-inset-bottom));
-  position: absolute;
-  right: calc(16px + env(safe-area-inset-right));
-  bottom: var(--jump-b);
-  z-index: 20;
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--paper);
-  color: var(--muted);
-  box-shadow: var(--shadow);
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .note-jump:hover {
-    color: var(--text);
-  }
-}
-/* phones: above the bar along the bottom… */
-.app.narrow .note-jump {
-  --jump-b: calc(var(--nav-b, 0px) + var(--nav-h, 0px) + 12px);
-}
-/* …and above the pills that sit there */
-body:has(:is(.ask-chat-pill, .link-back, .recording-pill)) .app.narrow .note-jump {
-  bottom: calc(var(--jump-b) + 52px);
-}
-body:has(.link-back.above-chat) .app.narrow .note-jump {
-  bottom: calc(var(--jump-b) + 104px);
-}
-/* the Workspace pill has this corner */
-body:has(.ws-back-pill) .note-jump {
-  bottom: calc(var(--jump-b) + 56px);
-}
-/* the drawing toolbar runs along the bottom */
-.editor:has(.ink-toolbar) .note-jump {
-  display: none;
-}
 /* where the note is (its folders): a bar under the note's buttons, folding to a tab */
 .crumb-bar {
   position: absolute;

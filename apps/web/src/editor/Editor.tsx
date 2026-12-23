@@ -46,7 +46,7 @@ import { noteHasContent } from '../lib/workspace'
 import { useInputDebugLog } from './debugInput'
 import { FindInNote } from './find'
 import { FindBar } from './FindBar'
-import { NoteJump, jumpInUse, jumpKey, setNoteInUse } from './NoteJump'
+import { jumpInUse, jumpKey, setNoteInUse } from './noteJump'
 import { Hashtags } from './hashtags'
 import { CodeCopy } from './codeCopy'
 import { MeetingSetup } from './MeetingSetup'
@@ -548,6 +548,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
             onShareWith={isSyncConfigured() ? () => setShareWithOpen(true) : undefined}
             onPrint={() => printNote(editor, doc, noteId)}
             readOnly={ro}
+            scroller={scrollRef}
           />
           {header}
           {find && <FindBar key={find.n} editor={editor} initial={find.text} focus={find.focus} onClose={() => setFind(null)} canReplace={!readOnly} />}
@@ -571,8 +572,6 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
               <RelatedNotes noteId={noteId} onOpen={onFollowLink} />
             </div>
           </div>
-          {/* (not while drawing: a writing hand rests there) */}
-          {!drawingHere && <NoteJump scroller={scrollRef} />}
           <ItemCopyButton editor={editor} doc={doc} noteId={noteId} />
           <AiPillMenu editor={editor} noteId={noteId} />
           {tagChip && onOpenTag && (

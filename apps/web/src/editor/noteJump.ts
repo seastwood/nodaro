@@ -1,14 +1,10 @@
-import { useEffect, useState, type RefObject } from 'react'
-import { ArrowDown, ArrowUp } from 'lucide-react'
-import { useKeyboardOpen } from '../lib/keyboard'
-
 export type End = 'top' | 'bottom'
 
 /** This close to the bottom counts as being there. */
 const NEAR = 40
 
 const room = (el: HTMLElement) => el.scrollHeight - el.clientHeight
-/** Where the button goes from here: down, or back up once you're at the bottom. None in a note under two screens long. */
+/** Where the ⋯ menu's jump goes from here: down, or back up once you're at the bottom. None in a note under two screens long. */
 export function jumpFrom(el: HTMLElement): End | null {
   if (!el.clientHeight || room(el) < el.clientHeight) return null
   return el.scrollTop >= room(el) - NEAR ? 'top' : 'bottom'
@@ -70,41 +66,4 @@ function keysTaken() {
 export function jumpKey(e: KeyboardEvent): End | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.defaultPrevented || keysTaken()) return null
   return e.key === 'ArrowDown' ? 'bottom' : e.key === 'ArrowUp' ? 'top' : null
-}
-
-/** A long note's round button: to the bottom, or back to the top when you're there. */
-export function NoteJump({ scroller }: { scroller: RefObject<HTMLElement | null> }) {
-  const [to, setTo] = useState<End | null>(null)
-  const typing = useKeyboardOpen()
-  useEffect(() => {
-    const el = scroller.current
-    if (!el) return
-    const update = () => setTo(jumpFrom(el))
-    update()
-    el.addEventListener('scroll', update, { passive: true })
-    // the note grows and shrinks as it's written, and with the window
-    const sizes = new ResizeObserver(update)
-    sizes.observe(el)
-    for (const c of el.children) sizes.observe(c)
-    return () => {
-      el.removeEventListener('scroll', update)
-      sizes.disconnect()
-    }
-  }, [scroller])
-  if (!to || typing) return null
-  const label = to === 'top' ? 'Back to the top' : 'Go to the bottom'
-  const Icon = to === 'top' ? ArrowUp : ArrowDown
-  return (
-    <button
-      className="note-jump"
-      // keep the cursor where it is
-      onPointerDown={(e) => e.preventDefault()}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => scroller.current && jumpTo(scroller.current, to)}
-      title={`${label} (${to === 'top' ? '⌘↑' : '⌘↓'})`}
-      aria-label={label}
-    >
-      <Icon size={20} />
-    </button>
-  )
 }
