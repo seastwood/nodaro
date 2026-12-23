@@ -13,3 +13,9 @@ export function hideKeyboard() {
   el?.blur()
   window.getSelection()?.removeAllRanges()
 }
+
+/** Close it only when something is being typed in, so a selection elsewhere is left alone. */
+export function hideKeyboardIfTyping() {
+  const el = document.activeElement as HTMLElement | null
+  if (el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) hideKeyboard()
+}

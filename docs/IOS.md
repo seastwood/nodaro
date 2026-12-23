@@ -87,5 +87,6 @@ Apple developer account; with a free Apple ID, use *Open in Nodaro* instead.
 
 **No Mac?** Serve the web app from your server, open it in Safari on the iPad, and use
 *Share › Add to Home Screen*. It works offline and supports Apple Pencil pressure, but Pencil
-double-tap and squeeze need the native app. Serve it over HTTPS (e.g. Tailscale); browsers only
+double-tap and squeeze need the native app (Safari doesn't pass them to web pages; a round Tools
+button at the bottom left stands in for them). Serve it over HTTPS (e.g. Tailscale); browsers only
 allow offline app caching on secure origins.

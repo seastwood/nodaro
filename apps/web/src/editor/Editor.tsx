@@ -26,7 +26,7 @@ import type * as Y from 'yjs'
 import { CONTENT_FIELD, getTranscripts, newId } from '@nodaro/core'
 import { DrawingNode, NoteContext } from '../drawing/DrawingNode'
 import { InkToolbar } from '../drawing/InkToolbar'
-import { PencilPalette } from '../drawing/PencilPalette'
+import { PencilPalette, PencilToolsButton } from '../drawing/PencilPalette'
 import { inkUi, useInkUi } from '../drawing/toolState'
 import { AudioNode, FileNode, ImageNode, insertFiles } from './nodes'
 import { Model3dNode, insertModel3d } from './model3d'
@@ -580,6 +580,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           {shareWithOpen && <ShareWithDialog item={{ kind: 'note', id: noteId }} name={editor.state.doc.firstChild?.textContent || 'this note'} onClose={() => setShareWithOpen(false)} />}
           {inkHere && <InkToolbar hideForPencil />}
           {inkHere && <PencilPalette />}
+          {!readOnly && <PencilToolsButton drawingHere={drawingHere} hasDrawing={(id) => hasDrawing(editor, id)} />}
         </div>
       </UndoContext.Provider>
     </NoteContext.Provider>

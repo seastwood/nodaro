@@ -29,7 +29,7 @@ import { inkUi, selectTool, toolState, useInkUi, useTools } from './toolState'
 import { inkClipboard } from './inkClipboard'
 import { settings, useSettings } from '../lib/settings'
 import { backgroundBehind, readableOn, type RGB } from '../lib/contrast'
-import { hideKeyboard } from '../lib/keyboard'
+import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { WordHighlights } from '../editor/findHighlights'
 import { inRecording, playFrom, replay, strokeAt, useReplay } from '../lib/replay'
 
@@ -524,7 +524,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     // A finger or the Pencil on a drawing puts the on-screen keyboard away,
     // even when the finger only scrolls: typed text above or below that
     // caught the cursor by mistake shouldn't keep the keyboard up.
-    if (e.pointerType !== 'mouse') hideKeyboardWhileDrawing()
+    if (e.pointerType !== 'mouse') hideKeyboardIfTyping()
     if (replay.get().attachmentId) return // replaying: taps play, they don't write
     if (e.pointerType === 'pen' && !inkUi.get().pencilSeen) inkUi.set({ pencilSeen: true })
     if (!canDraw(e)) return
@@ -917,12 +917,6 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
 
 /** Spacing of the paper's dots, lines or squares, in drawing units: it scales with the ink, so writing stays on its lines on every screen. */
 const PAPER_STEP = 32
-
-/** Put the keyboard away if something typed has focus (a note's text, a field). */
-function hideKeyboardWhileDrawing() {
-  const el = document.activeElement as HTMLElement | null
-  if (el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) hideKeyboard()
-}
 
 /** A stroke that barely moved (under ~6 screen pixels across): a tap, not writing. */
 function isTap(s: Stroke, scale: number): boolean {

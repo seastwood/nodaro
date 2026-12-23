@@ -440,7 +440,7 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
             </label>
             <label className="check">
               <input type="checkbox" checked={s.inkToolbar === 'always'} onChange={(e) => settings.set({ inkToolbar: e.target.checked ? 'always' : 'pencil-hidden' })} />
-              Always show the drawing toolbar at the bottom. Otherwise it hides once you use Apple Pencil: squeeze or double-tap the Pencil, or tap Tools above the drawing, for pens, colours and sizes
+              Always show the drawing toolbar at the bottom. Otherwise it hides once you use Apple Pencil: tap Tools by the drawing for pens, colours and sizes, or in the iPad app squeeze or double-tap the Pencil
             </label>
             <label>
               Drawing background

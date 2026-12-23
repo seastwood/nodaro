@@ -1,4 +1,5 @@
 import { errorText } from '../lib/jobs'
+import { Capacitor } from '@capacitor/core'
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { createContext, useContext, useEffect, useState } from 'react'
@@ -12,6 +13,7 @@ import { inkUi, useInkUi } from './toolState'
 import { convertHandwriting, drawingImageUrl, recognizeDrawingLocally } from '../lib/ai'
 import { preferServerOcr, useDeviceOcr } from '../lib/deviceOcr'
 import { settings } from '../lib/settings'
+import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFindInNode, useInkMatches } from '../editor/findHighlights'
 
 export interface NoteContextValue {
@@ -274,6 +276,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
   /** The Pencil's tool palette, under this button (for when the bottom toolbar is hidden). */
   const openTools = (e: React.MouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
+    hideKeyboardIfTyping()
     inkUi.set({ palette: inkUi.get().palette ? null : { x: r.left + r.width / 2, y: r.bottom - 16 } })
   }
 
@@ -288,7 +291,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       <button onClick={() => move(1)} title="Move down" aria-label="Move drawing down">
         <ArrowDown size={16} />
       </button>
-      <button onClick={openTools} title="Pens, colours and sizes (or squeeze / double-tap the Pencil)" aria-label="Drawing tools">
+      <button onClick={openTools} title={`Pens, colours and sizes${Capacitor.isNativePlatform() ? ' (or squeeze / double-tap the Pencil)' : ''}`} aria-label="Drawing tools">
         <Palette size={16} /> Tools
       </button>
       <span className="spacer" />

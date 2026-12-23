@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { hideKeyboard } from '../lib/keyboard'
+import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { inkUi, switchToPrevious, toggleEraser } from './toolState'
 
 /** Where the Pencil was last seen (hovering or touching), so the palette opens next to it. */
@@ -13,8 +13,7 @@ export function usePencilInteractions() {
         d.x !== undefined && d.y !== undefined ? { x: d.x, y: d.y } : (lastPencil ?? { x: innerWidth / 2, y: innerHeight / 2 })
       const openPalette = () => inkUi.set({ palette: inkUi.get().palette ? null : pos })
       // the Pencil's side button (double-tap or squeeze) means drawing, not typing: put the keyboard away
-      const el = document.activeElement as HTMLElement | null
-      if (el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) hideKeyboard()
+      hideKeyboardIfTyping()
       if (d.kind === 'squeeze') return openPalette()
       switch (d.action ?? 'switchEraser') {
         case 'switchEraser':
