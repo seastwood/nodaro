@@ -7,6 +7,7 @@ import type { Notifier } from './notify'
 import type { Ai } from './ai'
 import { RETRY_AFTER, UNREACHABLE, type Job, type Jobs } from './jobs'
 import { askGeneral, askNotes } from './ask'
+import { noteTrackerLines } from './trackers'
 import { DEFAULT_URLS, NoAgentError, stripThinking, withAgentLimit, type AgentConfig } from './agents'
 import { isPrivateHost } from './netGuard'
 import { TaskError, changeTask, writeOutcome } from './aiTaskWrite'
@@ -352,7 +353,7 @@ export class YourAi {
     const meta = this.sync.noteMeta()
     const note = meta.get(noteId)!
     const doc = this.sync.getDoc(noteDocName(noteId))
-    let md = doc ? noteToMarkdown(doc, { attachmentText: true }) : ''
+    let md = doc ? noteToMarkdown(doc, { attachmentText: true, trackerLines: noteTrackerLines(this.sync) }) : ''
     if (md.length > NOTE_CHARS) md = md.slice(0, NOTE_CHARS) + '\n…'
     const item = [`- [ ] ${task.text}`, ...task.details.map((d) => `  ${d}`)].join('\n')
     // the same frame of reference an agent gets when it claims a to-do (taskBrief.ts), smaller

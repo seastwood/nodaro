@@ -30,6 +30,8 @@ import {
   getTrackers,
   trackerCategories,
   trackerMatches,
+  trackerSummary,
+  oneRepMax,
 } from '../src'
 
 const lift = () => withIds(PRESETS.find((p) => p.key === 'lift')!.fields)
@@ -229,5 +231,50 @@ describe('trackers in a backup', () => {
     expect(readTracker(getTrackers(back).get(squat)!).category).toBe('Legs')
     updateTracker(ws, bench, { category: '' })
     expect(get(bench).category).toBe('')
+  })
+})
+
+describe('a tracker in one line, for AI', () => {
+  const make = (preset: string, name: string, description = '') => {
+    const ws = new Y.Doc()
+    const fields = withIds(PRESETS.find((p) => p.key === preset)!.fields)
+    const id = createTracker(ws, { name, fields, description })
+    let now = 1
+    const log = (day: string, ...v: (number | boolean)[]) => addSet(ws, id, Object.fromEntries(v.map((x, i) => [fields[i].id, x])), { day, now: now++ })
+    const line = () => trackerSummary(readTracker(getTrackers(ws).get(id)!), sessions(trackerSets(ws, id), trackerDone(ws, id)))
+    return { ws, id, fields, log, line }
+  }
+  it('gives a lift its latest sets, highest, course and one-rep max', () => {
+    const t = make('lift', 'Bench Press', '3 sets, 8-10 reps')
+    t.log('2026-12-07', 115, 10)
+    t.log('2026-12-14', 125, 8)
+    t.log('2026-12-21', 135, 7)
+    t.log('2026-12-21', 135, 9)
+    const line = t.line()
+    expect(line).toContain('📈 Bench Press (3 sets, 8-10 reps) – 3 sessions since 2026-12-07')
+    expect(line).toContain('latest 2026-12-21: 135 lb × 7; 135 lb × 9')
+    expect(line).toContain('highest weight 135 lb × 9 on 2026-12-21')
+    expect(line).toContain('oldest to newest: 115 lb, 125 lb, 135 lb')
+    expect(line).toContain('estimated one-rep max 176 lb')
+    expect(line).not.toContain('\n')
+  })
+  it('gives no one-rep max where it means nothing', () => {
+    const many = make('lift', 'Push-ups')
+    many.log('2026-12-21', 0, 20)
+    expect(many.line()).not.toContain('one-rep')
+    expect(many.line()).toContain('highest reps')
+    const light = make('lift', 'Curls')
+    light.log('2026-12-21', 20, 30)
+    expect(oneRepMax(trackerSets(light.ws, light.id), light.fields)).toBeNull()
+    const run = make('cardio', 'Run')
+    run.log('2026-12-21', 1930, 3.1)
+    expect(run.line()).toContain('32:10')
+    expect(run.line()).not.toContain('one-rep')
+  })
+  it('handles a habit, and one never logged', () => {
+    const t = make('habit', 'Floss')
+    expect(t.line()).toContain('nothing logged yet')
+    setDone(t.ws, t.id, '2026-12-21', true)
+    expect(t.line()).toContain('latest 2026-12-21: done')
   })
 })

@@ -1178,7 +1178,7 @@ async function callHomeAi(ctx: Ctx, yourAi: YourAi, v: View, key: AgentKeyRow, n
         const n = findNote(v, args.note)
         const doc = ctx.sync.getDoc(noteDocName(n.id))
         if (!doc) throw new ToolError('That note couldn’t be opened.')
-        text = `# ${n.title || 'Untitled'}\n\n${noteToMarkdown(doc, { attachmentText: true })}${text ? `\n\n${text}` : ''}`
+        text = `# ${n.title || 'Untitled'}\n\n${noteToMarkdown(doc, { attachmentText: true, trackerLines: trackerLinesFor(ctx.sync.getDoc(WORKSPACE_DOC)) })}${text ? `\n\n${text}` : ''}`
       }
       return reply(await yourAi.forApp({ tool: 'work', keyId: key.id, keyName: key.name, instructions, text }, `${key.name}: ${instructions}`, HOME_AI_WAIT_MS))
     }

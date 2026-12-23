@@ -4,6 +4,7 @@ import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { STOP, excerpt } from './ask'
 import { noteFilter } from './access'
+import { noteTrackerLines } from './trackers'
 import { contextFor, contextMarkdown, headingTrail, linkedNotes, type ContextView } from './mcpContext'
 import type { GraphItem, TaskGraph } from './taskGraph'
 
@@ -111,7 +112,7 @@ function linked(ctx: Ctx, v: ContextView, el: Y.XmlElement, words: string[], eac
     const doc = ctx.sync.getDoc(noteDocName(n.id))
     if (!doc) continue
     ids.add(n.id)
-    const md = noteToMarkdown(doc, { attachmentText: true }).trim()
+    const md = noteToMarkdown(doc, { attachmentText: true, trackerLines: noteTrackerLines(ctx.sync) }).trim()
     text.push(`### ${n.title || 'Untitled'} (id: ${n.id})\n${excerpt(md, words, each)}`)
   }
   return { ids, text }
@@ -142,7 +143,7 @@ async function related(ctx: Ctx, v: ContextView, query: string, words: string[],
     seen.add(h.noteId)
     const doc = ctx.sync.getDoc(noteDocName(h.noteId))
     if (!doc) continue
-    out.push(`### ${v.meta.get(h.noteId)!.title || 'Untitled'} (id: ${h.noteId})\n${excerpt(noteToMarkdown(doc, { attachmentText: true }), words, each)}`)
+    out.push(`### ${v.meta.get(h.noteId)!.title || 'Untitled'} (id: ${h.noteId})\n${excerpt(noteToMarkdown(doc, { attachmentText: true, trackerLines: noteTrackerLines(ctx.sync) }), words, each)}`)
   }
   return out
 }

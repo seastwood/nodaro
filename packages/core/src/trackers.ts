@@ -463,6 +463,69 @@ export function trackerMarkdown(t: TrackerData, all: Session[], maxSessions = 20
   return out
 }
 
+/** Reps above this say little about a one-rep max. */
+const MAX_REPS_FOR_1RM = 12
+
+/** The weight and reps fields of a tracker that logs lifts (null: it logs something else). */
+function liftFields(fields: TrackerField[]): { weight: TrackerField; reps: TrackerField } | null {
+  const weight = fields.find((f) => f.kind === 'number' && /^(?:lbs?|kgs?|pounds?|kilos?)$/i.test(f.unit?.trim() ?? ''))
+  const reps = fields.find((f) => f.kind === 'number' && /\breps?\b/i.test(f.name))
+  return weight && reps && weight !== reps ? { weight, reps } : null
+}
+
+/** The heaviest single lift a tracker's sets point to (Epley: weight × (1 + reps / 30)), and the set it's from. */
+export function oneRepMax(sets: TrackerSet[], fields: TrackerField[]): { value: number; unit: string; set: TrackerSet } | null {
+  const lift = liftFields(fields)
+  if (!lift) return null
+  let best: { value: number; unit: string; set: TrackerSet } | null = null
+  for (const set of sets) {
+    const w = set.v[lift.weight.id]
+    const r = set.v[lift.reps.id]
+    if (typeof w !== 'number' || typeof r !== 'number' || w <= 0 || r < 1 || r > MAX_REPS_FOR_1RM) continue
+    const value = r === 1 ? w : w * (1 + r / 30)
+    if (!best || value > best.value) best = { value, unit: lift.weight.unit!, set }
+  }
+  return best
+}
+
+/**
+ * A tracker in one line, for an AI with little room: what it is, its latest session, its highest
+ * value, how that went over the last sessions, and an estimated one-rep max for a lift. The figures
+ * are worked out here, so a small model doesn't have to.
+ */
+export function trackerSummary(t: TrackerData, all: Session[]): string {
+  const about = [t.category, t.description.replace(/\s+/g, ' ').trim().slice(0, 100)].filter(Boolean).join('; ')
+  const head = `📈 ${t.name || 'Untitled'}${about ? ` (${about})` : ''}`
+  if (!all.length) return `${head} – nothing logged yet`
+  const last = all[0]
+  const lastSets = last.sets.map((s) => setText(s, t.fields)).filter(Boolean)
+  const parts = [
+    `${all.length} session${all.length === 1 ? '' : 's'} since ${all[all.length - 1].day}`,
+    `latest ${last.day}: ${lastSets.slice(0, 8).join('; ') || 'done'}${lastSets.length > 8 ? '; …' : ''}`,
+  ]
+  const sets = all.flatMap((s) => s.sets)
+  const numeric = (f: TrackerField | undefined): f is TrackerField => Boolean(f && (f.kind === 'number' || f.kind === 'time'))
+  const top = (f: TrackerField) => sets.reduce<TrackerSet | null>((a, s) => (typeof s.v[f.id] === 'number' && (!a || (s.v[f.id] as number) > (a.v[f.id] as number)) ? s : a), null)
+  let field = t.fields.find((f) => f.id === t.graph.field)
+  // a lift without added weight (0 lb × 12): its reps are what changes
+  const also = t.fields.find((f) => f.id === t.graph.also)
+  if (numeric(field) && numeric(also) && !((top(field)?.v[field.id] as number | undefined) ?? 0)) field = also
+  if (numeric(field)) {
+    const f = field
+    const show = (v: number) => formatValue(f.kind, v) + (f.unit ? ` ${f.unit}` : '')
+    // of the sets with that value, the one with the most of the second field (135 lb × 9, not × 7)
+    const high = top(f)
+    const highest = high && sets.filter((s) => s.v[f.id] === high.v[f.id]).reduce((a, s) => (numeric(also) && Number(s.v[also.id] ?? 0) > Number(a.v[also.id] ?? 0) ? s : a), high)
+    if (highest) parts.push(`highest ${f.name.toLowerCase() || 'value'} ${setText(highest, t.fields).slice(0, 120)} on ${highest.day}`)
+    const points = series(all, f, t.graph.how).slice(-6)
+    const how = t.graph.how === 'total' ? 'total' : t.graph.how === 'avg' ? 'average' : 'highest'
+    if (points.length > 1) parts.push(`${how} ${f.name.toLowerCase()} per session, oldest to newest: ${points.map((p) => show(p.value)).join(', ')}`)
+  }
+  const max = oneRepMax(sets, t.fields)
+  if (max) parts.push(`estimated one-rep max ${Math.round(max.value)} ${max.unit} (from ${setText(max.set, t.fields).slice(0, 80)} on ${max.set.day})`)
+  return `${head} – ${parts.join(' | ')}`
+}
+
 /** For noteToMarkdown's `trackerLines`: a tracker's history from the workspace (null: not there). */
 export function trackerLinesFor(ws: Y.Doc | null | undefined, maxSessions = 20): (id: string) => string[] | null {
   return (id) => {

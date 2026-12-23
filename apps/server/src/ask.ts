@@ -8,6 +8,7 @@ import { aiSkips, noteFilter, unlockedFilter, type Scope } from './access'
 import { askRefs } from './askHistory'
 import { documentOf } from './references'
 import { overviewOf } from './overview'
+import { asksAboutTracked, noteTrackerLines, trackerSources } from './trackers'
 import { reportPartial, reportProgress } from './jobs'
 import { RULE_ID, definesRule, outline, claimMatch, findForClaim, findIn, keyLines, findTextOf, ruleIds, scoreSections, splitSections, type Section } from './sections'
 
@@ -216,8 +217,20 @@ export async function askNotes(
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 6)
       .map((n) => n.id)
-  if (!ids.length && range) return { answer: `You didn't write or edit any notes ${range.label}.`, sources: [], agent: '' }
-  if (!ids.length) return { answer: "You don't have any notes yet.", sources: [], agent: '' }
+  // what was logged in trackers (sets, runs, habits): kept in the workspace, so no note's text has it
+  const extras = trackerSources(sync, {
+    noteIds: [...new Set([...pinned, ...ids.filter((id) => !isRef.has(id))])],
+    pinned: pinned.length > 0,
+    usable,
+    question: [...history.map((h) => h.question), sought].join('\n'),
+    words,
+    range,
+    tz,
+  })
+  // about what's logged, and no note matched: the notes with those trackers, not just the latest ones
+  if (!score.size && !pinned.length && !range && extras.length) ids = extras.map((x) => x.noteId)
+  if (!ids.length && !extras.length && range) return { answer: `You didn't write or edit any notes ${range.label}.`, sources: [], agent: '' }
+  if (!ids.length && !extras.length) return { answer: "You don't have any notes yet.", sources: [], agent: '' }
 
   const sources: AskSource[] = []
   const texts = new Map<number, string>()
@@ -249,13 +262,21 @@ export async function askNotes(
     texts.set(n, md)
     context += `\n\n=== [${n}] ${header(id, section)} ===\n${md}`
   }
+  // extra sources, before the notes' own text: numbered and cited like the rest
+  const extraNs = new Set<number>()
+  for (const x of extras) {
+    add(x.noteId, annotateDates(x.text, now, tz), { noteId: x.noteId, path: [x.section], text: x.text, index: 0 })
+    extraNs.add(sources.length)
+  }
+  const extraContext = context
+  const trackerLines = noteTrackerLines(sync)
   if (range) {
     // notes about a time are read whole (as much as fits): what happened then
     for (const id of ids) {
       const doc = sync.getDoc(noteDocName(id))
       if (!doc) continue
       // every date explained ("5/4/26 [Mon 4 May 2026, 156 days ago]"): small models can't count days
-      const md = annotateDates(excerpt(noteToMarkdown(doc, { attachmentText: true }), words, PER_NOTE), now, tz)
+      const md = annotateDates(excerpt(noteToMarkdown(doc, { attachmentText: true, trackerLines }), words, PER_NOTE), now, tz)
       if (!md.trim()) continue
       if (context.length + md.length > TOTAL) break
       add(id, md)
@@ -269,7 +290,7 @@ export async function askNotes(
       const doc = sync.getDoc(noteDocName(id))
       if (!doc) continue
       // an attached PDF (a manual) whole: it's read by sections, and R402 is far past the start
-      const md = annotateDates(noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000 }), now, tz)
+      const md = annotateDates(noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000, trackerLines }), now, tz)
       if (!md.trim()) continue
       if (md.length <= SMALL_NOTE) all.push({ noteId: id, path: [], text: md.trim(), index: 0 })
       else all.push(...splitSections(id, meta.get(id)!.title, md))
@@ -395,7 +416,8 @@ export async function askNotes(
     return out.length ? `Terms these lines use, as your notes define them:\n${out.join('\n')}` : ''
   }
   if (!range) {
-    const pool = new Map(texts)
+    // a tracker's summary is long and all figures: read in full above, not quoted as a line
+    const pool = new Map([...texts].filter(([n]) => !extraNs.has(n)))
     const unread = new Map<number, Section>()
     if (pinned.length) {
       const readTexts = new Set(texts.values())
@@ -505,6 +527,12 @@ export async function askNotes(
     refs.length
       ? `\n- "${meta.get(pinned[0])?.title || 'The main note'}" is the main document; ${refsNamed().map((id) => `"${meta.get(id)?.title || 'Untitled'}"`).join(', ')} ${refsNamed().length === 1 ? 'is' : 'are'} referred to by it. The main document decides: a referenced document's rule applies only where the main document points to it (e.g. "as described in R402"). Where the main document says something itself, or the two differ, give the main document's rule – not the referenced one's. When a fact comes from a referenced document, say so ("in the FRC manual…"). Where the main document points to a referenced rule for details ("constructed as described in R402"), give those details from it – each value with its unit.`
       : ''
+  }${
+    extras.length
+      ? `
+- Lines starting with 📈 are my trackers: what I logged, with the highest values, the last sessions and estimated one-rep maxes already worked out. Use these figures as they are, with their dates.
+- When the question asks for a judgement about what I logged (how strong or fit I am, whether I'm improving, what to do next), give one – don't answer that the notes don't say it. Base it on the logged figures. For this only, you may use general knowledge (such as common strength standards): say which part is general knowledge, and don't cite a note for it. If it depends on something the notes don't give (body weight, age, sex), say what's missing and how it would change the answer – never guess it.`
+      : ''
   }
 - Don't draw conclusions the notes don't state: a rule only allows or forbids what it says. When no line answers the question directly, say so, and give what the notes do say about it (including any exceptions, like gaps that are allowed).
 - Don't add details the notes don't say (dates, days, names, what happened at a meeting). Repeat items in the note's own words.
@@ -526,13 +554,15 @@ ${history.length ? 'Follow-up question' : 'Question'} (again): ${question}`
 
   // the answer as it's written: the app shows it growing, with its citations linked
   // a question that needs reasoning, not a lookup: the AI thinks it through first (see needsReasoning)
-  const reason = needsReasoning(question)
+  const judging = extras.length > 0 && asksAboutTracked(question)
+  const reason = needsReasoning(question) || judging
   if (reason) reportProgress('Thinking it through…')
   let { text: raw, agent } = await ai.ask(promptFor(context), (soFar) => reportPartial({ answer: listify(soFar), sources }), { reason })
   // not in what was read: a second look, in the sections not read yet (a manual
   // can say "no taller than 18 in." where the question asked for "max height")
-  if (NOT_FOUND.test(raw) && rest.length) {
-    context = ''
+  // (a judgement of what's logged often says what's missing, "your body weight isn't given": that's no miss)
+  if (NOT_FOUND.test(raw) && rest.length && !judging) {
+    context = extraContext
     let more = 0
     for (const sec of rest) {
       if (more >= MAX_SECTIONS) break
@@ -966,9 +996,10 @@ export function noteContext(store: Store, sync: SyncEngine, noteId: string, ques
   const canRead = unlockedFilter(sync, scope.unlocked)
   const ok = (id: string) => Boolean(meta.get(id)) && !meta.get(id)!.trashedAt && canRead(id)
   if (!ok(noteId)) return ''
+  const trackerLines = noteTrackerLines(sync)
   const textOf = (id: string) => {
     const doc = sync.getDoc(noteDocName(id))
-    return doc ? noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000 }) : ''
+    return doc ? noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000, trackerLines }) : ''
   }
   const asked = [question, ...history.map((h) => h.question)].join(' ')
   const words = asked
@@ -978,6 +1009,8 @@ export function noteContext(store: Store, sync: SyncEngine, noteId: string, ques
   const rules = ruleIds(asked)
   const main = textOf(noteId)
   let out = `=== "${meta.get(noteId)!.title || 'Untitled'}" (the note) ===\n${excerpt(main, [...words, ...rules.map((r) => r.toLowerCase())], PER_NOTE * 2)}`
+  // its trackers in short: the cut above can leave their values out
+  for (const x of trackerSources(sync, { noteIds: [noteId], pinned: true, usable: (id) => id === noteId, question, words, range: null, tz: 0 })) out += `\n\n=== ${x.section} in this note (what was logged) ===\n${x.text}`
   const chosen = askRefs(store, noteId).filter((id) => id !== noteId && ok(id))
   const refs = [...new Set([...chosen, ...chosen.flatMap((id) => documentOf(store, id))])].filter((id) => id !== noteId && ok(id))
   if (refs.length) {
