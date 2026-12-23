@@ -110,6 +110,8 @@ export interface NoteData {
   sealedMeta: SealedMeta | null
   /** a colour for its title (CSS colour), or null */
   color: string | null
+  /** the text colour its title is written in, or null (kept in step with the note, like title) */
+  titleColor: string | null
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -172,6 +174,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     daily: (m.get('daily') as string | undefined) ?? null,
     sealedMeta: (m.get('sealedMeta') as SealedMeta | undefined) ?? null,
     color: (m.get('color') as string | null | undefined) ?? null,
+    titleColor: (m.get('titleColor') as string | null | undefined) ?? null,
   }
 }
 

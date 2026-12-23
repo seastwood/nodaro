@@ -594,7 +594,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 </button>
               )}
               {view.kind !== 'trash' && aiHere.has(n.id) && <NoteAiBadge here={aiHere.get(n.id)!} running={runningAutos.some((a) => a.projectId === aiHere.get(n.id)!.project.projectId)} />}
-              <span className={colorProps(n.color).className} style={colorProps(n.color).style}>
+              <span {...colorProps(n.titleColor ?? n.color)}>
                 {n.title || 'New Note'}
               </span>
             </div>

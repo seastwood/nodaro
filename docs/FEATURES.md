@@ -18,7 +18,7 @@ It's built for one person's daily notes, and anyone can run it.
 - **Folders inside folders.** Drag and drop to nest and reorder them. Each folder can sort by
   manual order, title, date created or date edited.
 - **Colours and icons.** Give a folder its own colour and icon, and a note's title a colour, from their
-  ⋯ menus. *Settings › General* has an accent colour and a background colour for the whole app.
+  ⋯ menus. A title coloured in the note itself shows in that colour in the notes list too. *Settings › General* has an accent colour and a background colour for the whole app.
 - **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Eraser that removes
   whole strokes or pixels. Lasso to select, move, recolour or delete ink. Palm rejection (once a
   Pencil is used, fingers scroll). Pencil **double-tap** follows your iPad setting (switch to

@@ -22,6 +22,8 @@ const BLOCKS = new Set([
 export interface ExtractedNote {
   /** first non-empty line */
   title: string
+  /** the text colour the whole title is written in (one of the toolbar's, var(--tc-…)), or null */
+  titleColor: string | null
   /** short preview after the title */
   snippet: string
   /** everything searchable: typed text, transcripts, image/audio text */
@@ -108,9 +110,14 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
   const linked: string[] = []
   const transcripts = getTranscripts(doc)
   let cur = ''
+  /** the text colours in the current line ('' = none), until the title's line is found */
+  let colors = new Set<string>()
+  let titleColors: Set<string> | null = null
 
   const flush = () => {
     lines.push(cur)
+    if (!titleColors && cur.trim()) titleColors = colors
+    colors = new Set()
     cur = ''
   }
 
@@ -121,6 +128,7 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
         const code = inCode || Boolean(op.attributes?.code)
         cur += code ? op.insert.replaceAll('#', CODE_HASH) : op.insert
         if (op.attributes?.link && !code) linked.push(op.insert)
+        if (!titleColors && op.insert.trim()) colors.add(String((op.attributes?.textStyle as { color?: unknown } | null | undefined)?.color ?? ''))
       }
       return
     }
@@ -213,7 +221,10 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
     .join(' ')
     .slice(0, 200)
   const text = nonEmpty.join('\n')
-  return { title, snippet, text, attachments, drawings, tags, links: [...links] }
+  // pasted colours are left out: they're a web page's, not a choice
+  const [only, ...others] = titleColors ?? []
+  const titleColor = only && !others.length && /^var\(--tc-[a-z]+\)$/.test(only) ? only : null
+  return { title, titleColor, snippet, text, attachments, drawings, tags, links: [...links] }
 }
 
 /** Spoken text (one long run) → paragraphs of a few sentences each. */

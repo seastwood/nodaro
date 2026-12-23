@@ -408,6 +408,7 @@ export class SyncManager {
       if (sealed) return void this.sealDetails(h, noteId, ex, touched).catch(() => undefined)
       if (meta) {
         const patch: Record<string, unknown> = { title: ex.title, snippet: ex.snippet }
+        if ((meta.get('titleColor') ?? null) !== ex.titleColor) patch.titleColor = ex.titleColor
         const oldTags = (meta.get('tags') as string[] | undefined) ?? []
         if (oldTags.join('\u0000') !== ex.tags.join('\u0000')) patch.tags = ex.tags
         const oldLinks = (meta.get('links') as string[] | undefined) ?? []
@@ -454,6 +455,7 @@ export class SyncManager {
     void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true })
     if (same && !touched && readNote(m).title === ENCRYPTED_TITLE) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
+    if (m.get('titleColor')) patch.titleColor = null
     if (!same) patch.sealedMeta = await sealMeta(key, folder, noteId, details)
     if (touched) patch.updatedAt = Date.now()
     updateNote(ws, noteId, patch)

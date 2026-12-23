@@ -253,6 +253,31 @@ describe('#tags', () => {
   })
 })
 
+describe('titleColor', () => {
+  it('is the toolbar colour the whole first line is written in', async () => {
+    const Y = await import('yjs')
+    const { extractNote, getContent } = await import('../src')
+    const titleColor = (...runs: [string, string | null][]) => {
+      const doc = new Y.Doc()
+      const text = new Y.XmlText()
+      const h = new Y.XmlElement('heading')
+      h.insert(0, [text])
+      const body = new Y.XmlElement('paragraph')
+      const bodyText = new Y.XmlText()
+      body.insert(0, [bodyText])
+      getContent(doc).insert(0, [new Y.XmlElement('paragraph'), h, body])
+      for (const [t, color] of runs) text.insert(text.length, t, { textStyle: color ? { color } : null })
+      bodyText.insert(0, 'body', { textStyle: { color: 'var(--tc-blue)' } })
+      return extractNote(doc).titleColor
+    }
+    expect(titleColor(['Red title', 'var(--tc-red)'])).toBe('var(--tc-red)')
+    expect(titleColor(['Red', 'var(--tc-red)'], [' ', null], ['title', 'var(--tc-red)'])).toBe('var(--tc-red)')
+    expect(titleColor(['Red', 'var(--tc-red)'], [' and plain', null])).toBeNull()
+    expect(titleColor(['Plain', null])).toBeNull()
+    expect(titleColor(['Pasted', 'rgb(0, 0, 0)'])).toBeNull()
+  })
+})
+
 describe('restoreNoteContent', () => {
   it('brings back old text and ink as normal edits', async () => {
     const Y = await import('yjs')
