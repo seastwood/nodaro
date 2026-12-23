@@ -260,6 +260,15 @@ export function App() {
   // tabs (lib/noteTabs): the note shows in the tab you're on; deleted notes leave theirs
   const openTabs = useTabs()
   const splitLayout = useSplit()
+  // a note shown beside the open one counts as opened too, but the open one stays the latest
+  // (opening the side note swaps the two)
+  useEffect(() => {
+    const main = nav.noteId
+    if (narrow || !main || !openTabs.side || openTabs.side === main) return
+    noteOpened(openTabs.side)
+    noteOpened(main)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTabs.side, narrow])
   const shownBefore = useRef<string | null>(null)
   useEffect(() => {
     tabShows(shownBefore.current, nav.noteId)
@@ -917,6 +926,7 @@ export function App() {
               onMoveNotes={(ids) => setMoving({ kind: 'notes', ids })}
               onOpenFolder={(folderId) => showView({ kind: 'folder', folderId })}
               onMoveFolder={(id) => setMoving({ kind: 'folder', id })}
+              narrow={narrow}
             />
             )}
           </div>

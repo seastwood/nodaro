@@ -164,3 +164,77 @@
   list-style: none;
 }
 
+
+/* the notes you had open before this one (RecentStrip), at the foot of the list */
+.recent-strip {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: 4px 8px calc(6px + env(safe-area-inset-bottom));
+}
+.recent-strip-head,
+.recent-strip-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  text-align: left;
+  justify-content: flex-start;
+}
+.recent-strip-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.recent-strip-head span {
+  flex: 1;
+}
+.recent-strip-note {
+  font-size: 14px;
+}
+.recent-strip-note:hover {
+  background: var(--hover);
+}
+.recent-strip svg {
+  flex: none;
+  color: var(--muted);
+}
+.recent-strip-note span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* little height (a phone or iPad on its side): the first three */
+@media (max-height: 620px) {
+  .recent-strip-note:nth-child(n + 4) {
+    display: none;
+  }
+}
+/* phones: one row under the title, clear of the bar along the bottom. Not scrolled sideways: a
+   sideways swipe moves the panels */
+.app.narrow .recent-strip {
+  border-top: 0;
+  padding: 0 12px 8px;
+}
+.app.narrow .recent-strip-head {
+  padding: 4px;
+}
+.app.narrow .recent-strip-notes {
+  display: flex;
+  gap: 6px;
+}
+.app.narrow .recent-strip-note {
+  flex: 1 1 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  background: var(--hover);
+}
+.app.narrow .recent-strip-note svg {
+  display: none;
+}
+.app.narrow .recent-strip-note:nth-child(n + 4) {
+  display: none;
+}

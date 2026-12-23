@@ -1,36 +1,44 @@
 import { ArrowDown, ArrowUp, Check } from 'lucide-react'
 import type { SortMode } from '@nodaro/core'
+import type { ListSort, LocalSort } from '../lib/listSort'
 
-export const SORT_LABELS: Record<SortMode, string> = {
+const SYNCED: SortMode[] = ['manual', 'title', 'created', 'updated']
+
+export const SORT_LABELS: Record<ListSort, string> = {
   manual: 'Manual (drag to reorder)',
   title: 'Title',
   created: 'Date created',
   updated: 'Date edited',
+  viewed: 'Last viewed',
+  folder: 'Folder',
 }
 
 /** which way an order runs, in words */
-export const sortDirection = (mode: SortMode, reverse: boolean) =>
-  mode === 'manual' ? '' : mode === 'title' ? (reverse ? 'Z to A' : 'A to Z') : reverse ? 'Oldest first' : 'Newest first'
+export const sortDirection = (mode: ListSort, reverse: boolean) =>
+  mode === 'manual' ? '' : mode === 'title' || mode === 'folder' ? (reverse ? 'Z to A' : 'A to Z') : reverse ? 'Oldest first' : 'Newest first'
 
 /**
  * The "Sort by" choices in a menu. The chosen one shows which way it runs (an arrow:
  * down – newest first, A to Z; up – the other way); choosing it again turns it around.
  */
-export function SortChoices({
+export function SortChoices<M extends ListSort = SortMode>({
   sort,
   reverse,
   onChange,
   manual = true,
+  extra = [],
 }: {
-  sort: SortMode
+  sort: M
   reverse: boolean
-  onChange: (sort: SortMode, reverse: boolean) => void
+  onChange: (sort: M, reverse: boolean) => void
   /** offer manual order (drag to reorder) */
   manual?: boolean
+  /** orders only this list has (lib/listSort) */
+  extra?: (M & LocalSort)[]
 }) {
   return (
     <>
-      {(Object.keys(SORT_LABELS) as SortMode[])
+      {([...SYNCED, ...extra] as M[])
         .filter((m) => m !== 'manual' || manual)
         .map((m) => {
           const on = sort === m

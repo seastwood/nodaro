@@ -36,6 +36,9 @@ import { addFilesToFolder, fileKind, formatSize } from '../lib/files'
 import { getDrag, setDrag, type View } from './Sidebar'
 import { SORT_LABELS, SortChoices, sortDirection } from './SortChoices'
 import { NoteRow } from './NoteRow'
+import { RecentStrip } from './RecentStrip'
+import { isLocalSort, setLocalSort, sortByFolder, sortByViewed, useLocalSort, type ListSort } from '../lib/listSort'
+import { useNoteViews, viewedAt } from '../lib/recentNotes'
 import { type NoteWork, noteWork, useProjectWork, useRunningAutomations } from '../lib/jobs'
 import { watchAutomation } from '../lib/terminal'
 import { deleteNotesForever, emptyTrashUndoable, moveNotes, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
@@ -70,6 +73,8 @@ interface Props {
   /** a subfolder was tapped */
   onOpenFolder?: (folderId: string) => void
   onMoveFolder: (folderId: string) => void
+  /** a phone: one screen at a time */
+  narrow?: boolean
 }
 
 function formatDate(ts: number) {
@@ -81,7 +86,10 @@ function formatDate(ts: number) {
   return d.toLocaleDateString()
 }
 
-export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide, expanded, onToggleExpand, onMoveNote, onMoveNotes, onOpenFolder, onMoveFolder }: Props) {
+/** in the "Last viewed" order, a note's date is when it was opened on this device */
+const viewedText = (at: number | null, known: boolean) => (at ? `Viewed ${formatDate(at)}` : known ? 'Viewed earlier' : 'Not viewed here')
+
+export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide, expanded, onToggleExpand, onMoveNote, onMoveNotes, onOpenFolder, onMoveFolder, narrow }: Props) {
   const chatOn = useFeature('chat')
   // how many references each note has (the notes Ask reads with it)
   const allRefs = useStore(refsStore, (s) => s.all)
@@ -130,24 +138,33 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const access = useFolderAccess()
   const lockedBy = view.kind === 'folder' && access.lockedFolder(view.folderId) ? access.lockOwner(view.folderId) : null
   const allSort = (getSettings(workspaceDoc).get('allSort') as SortMode) ?? 'updated'
-  const sort: SortMode = folder ? folder.sort : view.kind === 'all' || view.kind === 'unfiled' ? allSort : 'updated'
+  // All Notes and "Not in a folder" also have orders kept on this device (last viewed, folder)
+  const localSort = useLocalSort()
+  const ownSort = view.kind === 'all' || (view.kind === 'unfiled' && localSort.mode !== 'folder') ? localSort.mode : null
+  const views = useNoteViews()
+  const sort: ListSort = folder ? folder.sort : (ownSort ?? (view.kind === 'all' || view.kind === 'unfiled' ? allSort : 'updated'))
   const allReverse = Boolean(getSettings(workspaceDoc).get('allSortReverse'))
-  const reverse = folder ? folder.sortReverse : view.kind === 'all' || view.kind === 'unfiled' ? allReverse : false
+  const reverse = folder ? folder.sortReverse : ownSort ? localSort.reverse : view.kind === 'all' || view.kind === 'unfiled' ? allReverse : false
 
+  /** the name of the folder a note is in, or null */
+  const folderName = useMemo(() => {
+    const names = new Map(ws.folders.map((f) => [f.id, f.name]))
+    return (n: NoteData) => names.get(effectiveFolderId(n, liveFolders) ?? '') ?? null
+  }, [ws.folders, liveFolders])
+  // (only the "Last viewed" order changes when a note is opened)
+  const sortViews = sort === 'viewed' ? views : null
   const notes: NoteData[] = useMemo(() => {
+    const inOrder = (list: NoteData[]) =>
+      sort === 'viewed' ? sortByViewed(list, sortViews ?? {}, reverse) : sort === 'folder' ? sortByFolder(list, folderName, reverse) : sortNotes(list, sort, reverse)
     if (view.kind === 'trash') return sortNotes(ws.notes.filter((n) => n.trashedAt), 'updated')
     if (view.kind === 'templates') return sortNotes(ws.notes.filter((n) => !n.trashedAt && n.template), 'title')
     if (view.kind === 'folder')
-      return sortNotes(
-        ws.notes.filter((n) => !n.trashedAt && !n.template && effectiveFolderId(n, liveFolders) === view.folderId),
-        sort,
-        reverse,
-      )
-    if (view.kind === 'all') return sortNotes(ws.notes.filter((n) => !n.trashedAt && !n.template), sort, reverse)
-    if (view.kind === 'unfiled') return sortNotes(ws.notes.filter((n) => !n.trashedAt && !n.template && !effectiveFolderId(n, liveFolders)), sort, reverse)
+      return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template && effectiveFolderId(n, liveFolders) === view.folderId))
+    if (view.kind === 'all') return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template))
+    if (view.kind === 'unfiled') return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template && !effectiveFolderId(n, liveFolders)))
     if (view.kind === 'tag') return sortNotes(ws.notes.filter((n) => !n.trashedAt && !n.template && n.tags.includes(view.tag)), 'updated')
     return []
-  }, [ws.notes, view, sort, reverse, liveFolders])
+  }, [ws.notes, view, sort, reverse, liveFolders, sortViews, folderName])
 
   // a folder's own folders, listed above its notes
   // the folder this one is in (a subfolder's way back up)
@@ -196,7 +213,9 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
 
   const titleTint = colorProps(folder && !selecting ? folderColor(folder, ws.workspaceFolder) : null)
 
-  const setSort = (m: SortMode, turned: boolean) => {
+  const setSort = (m: ListSort, turned: boolean) => {
+    if (isLocalSort(m)) return setLocalSort(m, turned)
+    if (!folder) setLocalSort(null)
     if (folder) updateFolder(workspaceDoc, folder.id, { sort: m, sortReverse: turned })
     else workspaceDoc.transact(() => (getSettings(workspaceDoc).set('allSort', m), getSettings(workspaceDoc).set('allSortReverse', turned)))
   }
@@ -286,6 +305,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     if (view.kind !== 'trash') onOpen(n.id)
   }
 
+  // the notes you had open before this one: at the foot of the list, under the title on a phone
+  // (where the list is all you see, so the note you just left is offered too)
+  const recentStrip = !selecting && view.kind !== 'trash' ? <RecentStrip noteId={narrow ? null : noteId} onOpen={onOpen} /> : null
+
   return (
     <section
       className={`note-list${fileDrop ? ' file-drop' : ''}`}
@@ -341,7 +364,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             {sortMenu && (
               <Popover anchorRef={sortBtn} align="right" onClose={() => setSortMenu(false)}>
                 <div className="menu-label">Sort notes by</div>
-                <SortChoices sort={sort} reverse={reverse} onChange={setSort} manual={view.kind === 'folder'} />
+                <SortChoices<ListSort> sort={sort} reverse={reverse} onChange={setSort} manual={view.kind === 'folder'} extra={view.kind === 'all' ? ['viewed', 'folder'] : view.kind === 'unfiled' ? ['viewed'] : []} />
               </Popover>
             )}
           </div>
@@ -485,6 +508,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         {selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}
       </h2>
 
+      {narrow && recentStrip}
       {lockedBy && <LockedScreen folderId={lockedBy} what="folder" />}
       <ul className="notes" hidden={Boolean(lockedBy)}>
         {view.kind === 'due' && <DueList activeNoteId={noteId} onOpen={onOpen} />}
@@ -599,7 +623,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               </span>
             </div>
             <div className="note-meta">
-              <span className="note-date">{formatDate(n.updatedAt)}</span>{' '}
+              <span className="note-date">{sort === 'viewed' ? viewedText(viewedAt(views, n.id), Boolean(views[n.id])) : formatDate(n.updatedAt)}</span>{' '}
+              {sort === 'folder' && folderName(n) && <span className="note-date">{folderName(n)}</span>}{' '}
               <span className="note-snippet">
                 {n.file
                   ? [fileKind(n.file.name, n.file.mime), formatSize(n.file.size), n.snippet && n.snippet !== n.file.name ? n.snippet : ''].filter(Boolean).join(' · ')
@@ -647,6 +672,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           <li className="drop-end" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropNote(e, notes[notes.length - 1], -1)} />
         )}
       </ul>
+      {!narrow && recentStrip}
       {folderMenu &&
         (() => {
           const b = subfolders.find((x) => x.id === folderMenu.id)
