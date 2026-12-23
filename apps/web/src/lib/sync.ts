@@ -19,6 +19,7 @@ import {
   resealNote,
   sealMeta,
   sealedBy,
+  taskNodes,
   unsealNote,
   updateNote,
 } from '@nodaro/core'
@@ -90,6 +91,9 @@ function confirmed(name: string) {
  */
 export type NoteMode = { kind: 'plain' } | { kind: 'sealed'; folder: string; unlocked: boolean }
 const modeKey = (m: NoteMode) => (m.kind === 'plain' ? 'plain' : `sealed:${m.folder}:${m.unlocked ? 1 : 0}`)
+
+/** The ids of the to-dos in a note. */
+const itemIds = (doc: Y.Doc) => taskNodes(doc).map((t) => t.id)
 
 class DocHandle {
   /** the document as stored here and on the server */
@@ -419,7 +423,7 @@ export class SyncManager {
         if (meta.get('sealedMeta')) patch.sealedMeta = null
         updateNote(ws, noteId, patch)
       }
-      void saveNoteText(noteId, ex.title, ex.text)
+      void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.doc) })
     }
     h.doc.on('update', (_u: Uint8Array, origin: unknown) => {
       // (an encrypted note's open doc only changes from here or from the sealed pieces)
@@ -452,7 +456,7 @@ export class SyncManager {
     const now = readNote(m).sealedMeta
     const same = now?.k === folder && JSON.stringify(await openMeta(key, noteId, now)) === JSON.stringify(details)
     // searchable on this device while it's unlocked – never written to its storage
-    void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true })
+    void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc) })
     if (same && !touched && readNote(m).title === ENCRYPTED_TITLE) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
     if (m.get('titleColor')) patch.titleColor = null
@@ -480,7 +484,7 @@ export class SyncManager {
     await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
     updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
-    void saveNoteText(noteId, ex.title, ex.text)
+    void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
     // its photos, files and recordings readable too
     void unsealFiles(h.stored)
   }
@@ -518,7 +522,7 @@ export class SyncManager {
         await storeState(h.idb, true).catch(() => undefined)
         const ex = extractNote(h.stored)
         updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
-        void saveNoteText(noteId, ex.title, ex.text)
+        void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
       }
       return true
     } finally {

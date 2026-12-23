@@ -20,22 +20,34 @@ import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
  */
 
 export interface NoteLinkOptions {
-  /** open the note – at this text, when the link points into it (a rule: "G206"), or at this to-do (its id) */
-  onOpen: (noteId: string, find?: string, item?: string) => void
+  /**
+   * open the note – at this text, when the link points into it (a rule: "G206"), or at this to-do (its id);
+   * `resultSource`: an older result note's "Written by … for [[note]]", which means the to-do in it
+   */
+  onOpen: (noteId: string, find?: string, item?: string, resultSource?: boolean) => void
   /** "[[" was typed: the range covers both brackets */
   onTrigger: (range: { from: number; to: number }) => void
 }
 
-function NoteLinkView({ node, extension }: ReactNodeViewProps) {
+/** Is this link the end of an older result note's "Written by … for [[note]]"? (Newer ones link the to-do itself.) */
+function isResultSource({ editor, getPos }: Pick<ReactNodeViewProps, 'editor' | 'getPos'>): boolean {
+  const pos = getPos()
+  if (typeof pos !== 'number') return false
+  const $pos = editor.state.doc.resolve(pos)
+  return /^Written by .+ for\s*$/.test($pos.parent.textBetween(0, $pos.parentOffset, '', '\ufffc'))
+}
+
+function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const ws = useWorkspace()
   const id = node.attrs.noteId as string
   const note = ws.notes.find((n) => n.id === id)
-  const gone = !note || note.trashedAt
   const title = note?.title || (node.attrs.title as string) || 'Untitled'
   // its own words (an imported page's "see G206", "installing it"), else the note's title
   const label = (node.attrs.label as string) || title
   // a link to one to-do in the note (lib/itemJump.ts)
   const item = (node.attrs.item as string) || undefined
+  // (a to-do outlives the note it was in: its link is looked up when it's tapped)
+  const gone = !item && (!note || Boolean(note.trashedAt))
   // opened on the tap itself: on iPhone / iPad the first tap in a note can go to the note (the cursor,
   // the keyboard) and the click never come – then the link took two taps
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -43,7 +55,7 @@ function NoteLinkView({ node, extension }: ReactNodeViewProps) {
   const open = () => {
     if (gone || Date.now() - openedAt.current < 700) return
     openedAt.current = Date.now()
-    ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined, item)
+    ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined, item, !item && isResultSource({ editor, getPos }))
   }
   return (
     <NodeViewWrapper as="span" className={`note-link${item ? ' item-link' : ''}${gone ? ' gone' : ''}`} contentEditable={false}>
@@ -71,7 +83,7 @@ function NoteLinkView({ node, extension }: ReactNodeViewProps) {
           e.preventDefault()
           openInNewTab(id)
         }}
-        title={gone ? 'This note was deleted' : item ? `Go to this to-do in “${title}”` : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
+        title={gone ? 'This note was deleted' : item ? 'Go to this to-do, wherever it is now' : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
       >
         {item ? <ListChecks size={13} /> : <FileText size={13} />}
         {label}

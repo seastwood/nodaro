@@ -330,10 +330,11 @@ export async function writeOutcome(
     {
       title: asked && o.status === 'done' ? `${o.by} answered: ${item}` : needs ? `For you: ${item}` : o.status === 'done' ? `Done: ${item}` : o.status === 'dropped' ? `Dropped: ${item}` : `${o.by} has a question`,
       message: (o.status === 'question' ? `${item}: ${o.words}` : needs ? `${NEEDS_YOU_MARK} ${needs}` : o.words).slice(0, 400),
-      link: `nodaro://open?note=${note.id}`,
+      link: `nodaro://open?note=${note.id}&item=${aiId}`,
       failed: false,
     },
     note.id,
+    aiId,
   )
   return { item, link, asked, needs, left }
 }

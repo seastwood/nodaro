@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { findAiTasks, noteDocName, plainOf } from '@nodaro/core'
 import type { Store } from './store'
+import { currentRef } from './itemLinks'
 import type { SyncEngine } from './sync'
 import { addNeedsYou, changeTask } from './aiTaskWrite'
 import { COMMIT_MODES, behindRemote, webOf, type CommitMode } from './projects'
@@ -464,7 +465,7 @@ export class AutoCommit {
       const now = await this.snapshot(check.ssh, check.dir)
       if (now && !now.files.size) return
     }
-    const [noteId, aiId] = ref.split(':')
+    const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const reason = why.replace(/^\s*⚠?\s*(Not committed|Couldn’t commit):\s*/i, '').replace(/[.\s]+$/, '')
     const hint = /secrets/.test(reason) ? '' : ' Commit its changes from Workspace › Git, or run `git commit` and `git push` in the project.'
     await addNeedsYou(this.ctx, noteId, aiId, `not committed – ${reason}.${hint}`)
@@ -487,7 +488,7 @@ export class AutoCommit {
 
   /** A to-do's line and the summary in its ✅ line. */
   private todo(ref: string): { text: string; summary: string } {
-    const [noteId, aiId] = ref.split(':')
+    const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const doc = this.ctx.sync.getDoc(noteDocName(noteId))
     const t = doc ? findAiTasks(doc).find((x) => x.id === aiId) : undefined
     return { text: t?.text ?? 'AI to-do', summary: t ? summaryOf(t.details) : '' }
@@ -495,7 +496,7 @@ export class AutoCommit {
 
   /** At the end of the to-do's ✅ line: where its commit is ("· committed abc1234 to main"), linked. */
   async link(ref: string, c: CommitResult): Promise<void> {
-    const [noteId, aiId] = ref.split(':')
+    const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const short = c.hash.slice(0, 7)
     const where = c.pr ? `on ${c.branch} (pull request)` : `${c.pushed ? 'pushed to' : 'on'} ${c.branch || 'this branch'}`
     await changeTask(this.ctx, noteId, aiId, (t) => {

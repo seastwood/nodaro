@@ -10,7 +10,7 @@ import { applyConnectData } from './connectLink'
  *   nodaro://record        a new note, recording straight away
  *   nodaro://scan          a new note, scanning straight away
  *   nodaro://today         today's daily note
- *   nodaro://open?note=ID[&find=…]  open a note (at that text)
+ *   nodaro://open?note=ID[&find=…|&item=ID]  open a note (at that text, or go to that to-do wherever it is now)
  *   nodaro://search?q=…    search
  *   nodaro://chat?thread=ID[&note=ID|&folder=ID]  a chat at a conversation (an answer)
  *   nodaro://connect?data= connect to a server (setup link)
@@ -23,7 +23,7 @@ import { applyConnectData } from './connectLink'
 
 export type LinkAction =
   | { kind: 'new'; text?: string; then?: 'record' | 'scan' }
-  | { kind: 'open'; noteId: string; find?: string }
+  | { kind: 'open'; noteId: string; find?: string; item?: string }
   | { kind: 'search'; query: string }
   | { kind: 'today' }
   | { kind: 'chat'; thread: string; note?: string; folder?: string }
@@ -74,7 +74,7 @@ export function parseLink(raw: string): LinkAction | 'connected' | null {
     case 'today':
       return { kind: 'today' }
     case 'open':
-      return p.get('note') ? { kind: 'open', noteId: p.get('note')!, find: p.get('find') ?? undefined } : null
+      return p.get('note') ? { kind: 'open', noteId: p.get('note')!, find: p.get('find') ?? undefined, ...(p.get('item') ? { item: p.get('item')! } : {}) } : null
     case 'search':
       return { kind: 'search', query: p.get('q') ?? '' }
     case 'chat':

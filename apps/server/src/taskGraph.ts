@@ -23,8 +23,16 @@ export class TaskGraph {
   private items = new Map<string, GraphItem>()
   private waiting = new Map<string, string[]>()
 
+  /** each id's ref, for refs to a to-do that has moved to another note since */
+  private byId = new Map<string, string>()
+
   constructor(items: Iterable<GraphItem>) {
-    for (const it of items) this.items.set(it.ref, it)
+    const all = [...items]
+    for (const it of all) if (!this.byId.has(it.id)) this.byId.set(it.id, it.ref)
+    const known = new Set(all.map((it) => it.ref))
+    const now = (ref: string) => (known.has(ref) ? ref : (this.byId.get(ref.split(':')[1]) ?? ref))
+    // (copies: the items are kept between builds)
+    for (const it of all) this.items.set(it.ref, { ...it, after: [...new Set(it.after.map(now))], from: it.from && now(it.from) })
     for (const it of this.items.values()) for (const a of it.after) this.waiting.set(a, [...(this.waiting.get(a) ?? []), it.ref])
   }
 
@@ -58,7 +66,7 @@ export class TaskGraph {
   }
 
   get(ref: string): GraphItem | undefined {
-    return this.items.get(ref)
+    return this.items.get(ref) ?? this.items.get(this.byId.get(ref.split(':')[1]) ?? '')
   }
 
   /**

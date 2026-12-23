@@ -381,7 +381,7 @@ export function AiPillMenu({
             {waits.elsewhereRefs.map((r) => (
               <button
                 key={r}
-                onClick={() => (close(), openItem(r.split(":")[0], r.split(":")[1]))}
+                onClick={() => (close(), void openItem(r.split(":")[0], r.split(":")[1]))}
               >
                 <LocateFixed size={16} />{" "}
                 <span className="ai-order-text">

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Play, Eye, Check } from 'lucide-react'
-import { findTextFor } from '../lib/findText'
+import { openItem } from '../lib/itemJump'
 import { apiUrl, authHeaders } from '../lib/settings'
 import { useFolderAccess } from '../lib/folderLock'
 import { startNow } from '../lib/aiStart'
@@ -104,7 +104,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
                   ? `After ${t.after.map((a) => `“${a.text || 'a to-do'}”`).join(', ')}`
                   : [t.state !== 'queued' && t.by, t.note, t.state === 'queued' && t.priority ? `${t.priority} priority` : '', ago(t.at)].filter(Boolean).join(' · ')
               return (
-                <li key={`${t.noteId}:${t.aiId}`} className={`note-row due-row ai-queue-row${t.noteId === activeNoteId ? ' current' : ''}`} onClick={() => onOpen(t.noteId, findTextFor(t.text))}>
+                <li key={`${t.noteId}:${t.aiId}`} className={`note-row due-row ai-queue-row${t.noteId === activeNoteId ? ' current' : ''}`} onClick={() => void openItem(t.noteId, t.aiId, { open: onOpen })}>
                   <span className={`ai-pill ${pill.cls}`}>{pill.text}</span>
                   <div>
                     <div className="note-title">{t.text || '(empty to-do)'}</div>

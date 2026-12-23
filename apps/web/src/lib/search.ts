@@ -14,25 +14,38 @@ const index = new MiniSearch<{ id: string; title: string; text: string }>({
   searchOptions: { boost: { title: 3 }, prefix: true, fuzzy: 0.2, combineWith: 'AND' },
 })
 
+/** note → the ids of the to-dos in it, as last seen here: where a to-do is, also offline and in encrypted notes (lib/itemJump.ts) */
+const itemsIn = new Map<string, string[]>()
+
+/** The notes this device last saw this to-do in. */
+export async function localNotesWithItem(aiId: string): Promise<string[]> {
+  await ready
+  return [...itemsIn].filter(([, items]) => items.includes(aiId)).map(([id]) => id)
+}
+
 const ready = (async () => {
   try {
     const db = await metaDb()
-    index.addAll(await db.getAll('texts'))
+    const all = await db.getAll('texts')
+    for (const t of all) if (t.items?.length) itemsIn.set(t.id, t.items)
+    index.addAll(all)
   } catch {
     /* IndexedDB unavailable – search falls back to the server */
   }
 })()
 
 /** `memoryOnly`: an encrypted note's text – searchable while the app is open, never stored on the device. */
-export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean } = {}) {
+export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean; items?: string[] } = {}) {
   await ready
   const doc = { id, title, text }
   if (index.has(id)) index.replace(doc)
   else index.add(doc)
+  if (opts.items?.length) itemsIn.set(id, opts.items)
+  else itemsIn.delete(id)
   if (opts.memoryOnly) return (memoryOnly.add(id), forgetStored(id))
   memoryOnly.delete(id)
   try {
-    await (await metaDb()).put('texts', doc)
+    await (await metaDb()).put('texts', { ...doc, ...(opts.items?.length ? { items: opts.items } : {}) })
   } catch {
     /* ignore */
   }
@@ -43,7 +56,10 @@ const memoryOnly = new Set<string>()
 
 /** Forget the encrypted notes' text (a folder locked). */
 export function forgetMemoryOnly() {
-  for (const id of memoryOnly) if (index.has(id)) index.discard(id)
+  for (const id of memoryOnly) {
+    if (index.has(id)) index.discard(id)
+    itemsIn.delete(id)
+  }
   memoryOnly.clear()
 }
 
@@ -58,7 +74,10 @@ async function forgetStored(id: string) {
 /** Take a note's text out of search, here and in the device's storage (it's encrypted now). */
 export async function forgetNoteText(id: string) {
   await ready
-  if (index.has(id) && !memoryOnly.has(id)) index.discard(id)
+  if (!memoryOnly.has(id)) {
+    if (index.has(id)) index.discard(id)
+    itemsIn.delete(id)
+  }
   await forgetStored(id)
 }
 

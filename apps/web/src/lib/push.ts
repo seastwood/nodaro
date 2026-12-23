@@ -77,14 +77,14 @@ export async function disablePush(): Promise<void> {
  * At start: refresh the registration (Apple can change the token), and open
  * what a tapped notification is about.
  */
-export function startPush(open: { note(id: string): void; search(q: string): void }) {
+export function startPush(open: { note(id: string, item?: string): void; search(q: string): void }) {
   if (!pushSupported()) return
   void PushNotifications.addListener('pushNotificationActionPerformed', (a) => {
-    const d = (a.notification.data ?? {}) as { noteId?: string; question?: string; thread?: string; chatNote?: string; chatFolder?: string }
+    const d = (a.notification.data ?? {}) as { noteId?: string; aiId?: string; question?: string; thread?: string; chatNote?: string; chatFolder?: string }
     // an answer: its chat (a server from before sent only the question: a search for it)
     if (d.thread) openChatRef({ thread: d.thread, note: d.chatNote || undefined, folder: d.chatFolder || undefined })
     else if (d.question) open.search(d.question)
-    else if (d.noteId) open.note(d.noteId)
+    else if (d.noteId) open.note(d.noteId, d.aiId || undefined)
   })
   if (pushOn() && isSyncConfigured())
     void PushNotifications.checkPermissions().then((p) => {

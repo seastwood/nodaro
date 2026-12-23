@@ -6,6 +6,8 @@ vi.mock('../../lib/workspace', async () => {
   const { Store } = await import('../../lib/store')
   return { unlockedFolders: new Store({ ids: new Set<string>() }) }
 })
+const openItem = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/itemJump', () => ({ openItem }))
 import { aiQueueStore, type Queue, type QueueItem } from '../../lib/aiQueue'
 import { JobsTab } from './JobsTab'
 
@@ -104,6 +106,6 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
   it('opens a to-do in its note', () => {
     const open = render(q)
     act(() => group('Up next')!.querySelector<HTMLElement>('.job-row')!.click())
-    expect(open).toHaveBeenCalledWith('note1', expect.any(String))
+    expect(openItem).toHaveBeenCalledWith('note1', expect.any(String), { open })
   })
 })

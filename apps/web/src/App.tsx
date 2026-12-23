@@ -54,6 +54,7 @@ import { pinNotes, trashNotes } from './lib/noteActions'
 import { newNoteFromTemplate } from './lib/templates'
 import { openToday } from './lib/daily'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
+import { openItem } from './lib/itemJump'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
@@ -246,6 +247,8 @@ export function App() {
     setNav({ ...nav, noteId: id })
     setPane('note')
   }
+  // …at one to-do in it, when the notification is about one (wherever that is now)
+  const openAt = useRef((id: string, item?: string) => (item ? void openItem(id, item, { open: (at) => openFromReminder.current(at) }) : openFromReminder.current(id)))
   useEffect(() => startReminders((id, find) => openFromReminder.current(id, find)), [])
   // iOS app: a recording still running (the page was reloaded) shows again
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -265,13 +268,13 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ws])
   // iOS app: tapping a notification from the server opens what it's about
-  useEffect(() => startPush({ note: (id) => openFromReminder.current(id), search: (q) => appRef.current.showSearch(q) }), [])
+  useEffect(() => startPush({ note: (id, item) => openAt.current(id, item), search: (q) => appRef.current.showSearch(q) }), [])
   // iOS app: things shared to Nodaro become notes
   useEffect(() => startShareInbox((id) => openFromReminder.current(id)), [])
   // widget, Siri / Shortcuts and home-screen shortcuts: new note, record, scan…
   const onLink = useRef<(a: LinkAction) => void>(() => undefined)
   onLink.current = (a) => {
-    if (a.kind === 'open') return openFromReminder.current(a.noteId, a.find)
+    if (a.kind === 'open') return a.item ? openAt.current(a.noteId, a.item) : openFromReminder.current(a.noteId, a.find)
     if (a.kind === 'search') return showSearch(a.query)
     if (a.kind === 'chat') return openChatRef(a)
     if (a.kind === 'clip') return setWebImport({ folderId: nav.view.kind === 'folder' ? nav.view.folderId : null, startOn: { tab: 'web' }, url: a.url })

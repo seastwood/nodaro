@@ -5,11 +5,12 @@ import { spawn } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, dayLabel, getContent, listFolders, moveNote, noteDocName, updateFolder, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { AgentKeys } from '../src/agentKeys'
 import { Automations } from '../src/automations'
+import { TaskGraph } from '../src/taskGraph'
 
 const TOKEN = 'test-token-0123456789abcdef'
 let app: App
@@ -877,6 +878,60 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(xml).toContain(`[[${NOTE}:nosuchitem01]]`)
     expect((await api('GET', '/api/items/where?aiId=graphtidy0001')).body).toEqual({ noteId: NOTE })
     expect((await api('GET', '/api/items/where?aiId=nosuchitem01')).body).toEqual({ noteId: null })
+  })
+
+  it('a to-do is found wherever it goes: moved, put in a locked folder or the bin, and from its old result note', async () => {
+    const A = 'notemcpfollow001'
+    const B = 'notemcpfollow002'
+    const RESULT = 'notemcpfollow003'
+    const id = 'followme00001'
+    const el = (name: string, attrs: Record<string, unknown>, kids: (Y.XmlElement | Y.XmlText)[] = []) => {
+      const e = new Y.XmlElement(name)
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v as string)
+      e.insert(0, kids)
+      return e
+    }
+    const task = (aiId: string, attrs: Record<string, unknown>, ...more: Y.XmlElement[]) => el('taskItem', { aiId, ...attrs }, [el('paragraph', {}, [new Y.XmlText(`Task ${aiId}`)]), ...more])
+    const where = async (q: string) => (await api('GET', `/api/items/where?${q}`)).body
+    await addNote(A, F.work, 'Follow A')
+    await addNote(B, F.work, 'Follow B')
+    await addNote(RESULT, F.work, 'Result: Task')
+    await app.sync.change(noteDocName(A), (d) =>
+      getContent(d).push([
+        el('taskList', {}, [
+          task(id, { aiStatus: 'ready' }, el('paragraph', {}, [new Y.XmlText('✅ Done. → '), el('noteLink', { noteId: RESULT, title: 'Result: Task' })])),
+          // only mentions the result
+          task('followother01', { aiStatus: 'ready', aiAfter: id }, el('paragraph', {}, [new Y.XmlText('See '), el('noteLink', { noteId: RESULT, title: 'Result: Task' })])),
+        ]),
+      ]),
+    )
+    expect(await where(`aiId=${id}&note=${A}`)).toEqual({ noteId: A })
+    expect(await where(`result=${RESULT}`)).toEqual({ noteId: A, aiId: id })
+    expect(await where(`result=${B}`)).toEqual({ noteId: null })
+
+    // moved by hand (cut and paste: nothing rewrites the refs to it)
+    const src = app.sync.getDoc(noteDocName(A))!
+    const item = itemsById(src, [id])[0].clone()
+    await app.sync.change(noteDocName(B), (d) => getContent(d).push([el('taskList', {}, [item])]))
+    await app.sync.change(noteDocName(A), (d) => removeItems(itemsById(d, [id])))
+    expect(await where(`aiId=${id}&note=${A}`)).toEqual({ noteId: B })
+    expect(await where(`result=${RESULT}`)).toEqual({ noteId: B, aiId: id })
+    // what waits for it still does, and an AI app's old id for it still works
+    const g = TaskGraph.build(app.sync)
+    expect(g.blockers(`${A}:followother01`).map((b) => b.ref)).toEqual([`${B}:${id}`])
+    expect(g.get(`${A}:${id}`)?.noteId).toBe(B)
+    expect((await tool(worker, 'claim_task', { task: `${A}:${id}` })).isError).toBeFalsy()
+    expect((await tool(worker, 'complete_task', { task: `${A}:${id}`, summary: 'Followed.' })).isError).toBeFalsy()
+    expect(findAiTasks(app.sync.getDoc(noteDocName(B))!).find((t) => t.id === id)?.status).toBe('done')
+
+    // in a password-protected folder: which note is still told (opening it asks for the password)
+    await app.sync.change(WORKSPACE_DOC, (ws) => moveNote(ws, B, F.locked))
+    expect(await where(`aiId=${id}&note=${A}`)).toEqual({ noteId: B })
+    // …but not to an AI app
+    expect((await tool(worker, 'update_task', { task: `${A}:${id}`, progress: 'x' })).isError).toBe(true)
+    // its note in the bin: said so
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, B, { trashedAt: Date.now() }))
+    expect(await where(`aiId=${id}&note=${A}`)).toEqual({ noteId: null, binned: true })
   })
 
   it('finishing a task says what it frees; the freed one can then be claimed', async () => {

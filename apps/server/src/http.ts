@@ -70,7 +70,7 @@ import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
 import { Tasks } from './tasks'
-import { findItem } from './itemLinks'
+import { ItemIndex } from './itemLinks'
 import { aiQueue } from './aiQueue'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
@@ -1730,10 +1730,17 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
   // where a to-do is now (a link to it names the note it was in; it may have been moved or put away since)
   route('GET', '/api/items/where', (_req, res, _p, url) => {
-    const aiId = url.searchParams.get('aiId') ?? ''
-    if (!/^[a-z0-9]{6,64}$/.test(aiId)) throw new HttpError(400, 'aiId is needed')
-    const found = findItem(sync, aiId, noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }))
-    json(res, 200, { noteId: found?.noteId ?? null })
+    // or the to-do a result note was written for (one from before results linked to the to-do itself)
+    const result = url.searchParams.get('result')
+    const index = ItemIndex.get(sync)
+    const aiId = result ? index.resultOf(result) : (url.searchParams.get('aiId') ?? '')
+    if (result && !aiId) return json(res, 200, { noteId: null })
+    if (!aiId || !/^[a-z0-9]{6,64}$/.test(aiId)) throw new HttpError(400, 'aiId is needed')
+    // in any note: also a locked folder's or one left out of search. Only the note's id is told, and opening it asks for the password
+    const hint = url.searchParams.get('note') ?? undefined
+    const found = index.find(aiId, () => true, hint)
+    const binned = !found && Boolean(index.find(aiId, () => true, hint, true))
+    json(res, 200, { noteId: found?.noteId ?? null, ...(result ? { aiId } : {}), ...(binned ? { binned } : {}) })
   })
   // done what an AI to-do left for you (👉 For you): its flag goes; the line stays, as a record
   route('POST', '/api/ai-queue/handled', async (req, res, _p, url) => {

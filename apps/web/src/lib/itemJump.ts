@@ -1,64 +1,155 @@
+import { getNotes, readNote } from '@nodaro/core'
 import { api } from './api'
+import { localNotesWithItem } from './search'
 import { isSyncConfigured } from './settings'
+import { showToast } from './toast'
+import { workspaceDoc } from './workspace'
 
 /**
  * Links to a single to-do
  * =======================
  *
- * A note link can point at one to-do in its note (the link's `item`: the
- * to-do's id, the "note:item" ids the AI tools use). Following it opens the
- * note, scrolls to that to-do and flashes it. A to-do that was moved since
- * (to a Backlog note, put away) keeps its id, so if it isn't in the note the
- * link names, the server says where it is now and that note opens instead.
+ * A to-do is known by its id, wherever it is. Whatever points at one (a link
+ * in a note, the AI queue, the Jobs tab, a notification) names the note it
+ * was in then, only as a hint: openItem() first finds out where the to-do is
+ * now (it may have been moved to another note, or put away), then opens that
+ * note, scrolls to it and flashes it.
  *
- * The note opening is the app's (App.tsx, through the editor's onFollowLink);
- * this only remembers which to-do to show once the note's editor is up.
+ * Who knows where it is: the note itself when it's open, what this device
+ * knows of its notes (search.ts), else the server (its itemLinks.ts).
  */
 
-let pending: { noteId: string; aiId: string; moved: boolean } | null = null
-/** the open note's editor: shows a to-do in itself, or opens another note */
-let opener: { noteId: string; show: (aiId: string) => void; open: (noteId: string) => void } | null = null
-
-/** the note just opened at a to-do (so it doesn't scroll back to where you last were in it) */
-let landing: string | null = null
-
-/** The open note's editor says it's there. */
-export function setItemOpener(o: NonNullable<typeof opener>) {
-  opener = o
+interface Opener {
+  noteId: string
+  /** is this to-do in it? */
+  has: (aiId: string) => boolean
+  /** scroll to the to-do and flash it */
+  show: (aiId: string) => void
+  /** open another note from this one */
+  open: (noteId: string) => void
 }
 
-/** …and that it's gone (unless another note's editor took over already). */
-export function clearItemOpener(noteId: string) {
-  if (opener?.noteId === noteId) opener = null
-  if (landing === noteId) landing = null
+interface Jump {
+  noteId: string
+  aiId: string
+  moved: boolean
+  /** when it was asked for: an old one is forgotten */
+  at: number
+}
+let pending: Jump | null = null
+/** the open notes' editors (two, side by side), the last opened last */
+const openers = new Map<string, Opener>()
+/** the note just opened at a to-do (so it doesn't scroll back to where you last were in it) */
+let landing: string | null = null
+/** the last link followed: one tapped after it wins */
+let turn = 0
+
+/** An open note's editor says it's there. */
+export function setItemOpener(o: Opener) {
+  openers.delete(o.noteId)
+  openers.set(o.noteId, o)
+}
+
+/** …and that it's gone (unless a new editor for the note took over already). */
+export function clearItemOpener(o: Opener) {
+  if (openers.get(o.noteId) !== o) return
+  openers.delete(o.noteId)
+  if (landing === o.noteId) landing = null
 }
 
 /** This note is being opened at a to-do: don't put it back where it was scrolled to last time. */
 export const arrivingAtItem = (noteId: string) => pending?.noteId === noteId || landing === noteId
 
-/** Open this note at this to-do (`moved`: we already looked it up, so don't again). */
-export function openItem(noteId: string, aiId: string, moved = false) {
-  if (opener?.noteId === noteId) return opener.show(aiId)
-  pending = { noteId, aiId, moved }
-  opener?.open(noteId)
+const isLive = (noteId: string) => {
+  const m = getNotes(workspaceDoc).get(noteId)
+  return Boolean(m && !readNote(m).trashedAt)
+}
+
+export interface OpenItemOptions {
+  /** the note the link is in: the other opens from there (its own pane, its own way back) */
+  from?: string
+  /** how to open the note, when it isn't from a note (the AI queue, a notification) */
+  open?: (noteId: string) => void
+  /** we already looked up where it is */
+  moved?: boolean
+}
+
+/** Go to this to-do, wherever it is now; `noteId`: the note it was in. */
+export async function openItem(noteId: string, aiId: string, o: OpenItemOptions = {}): Promise<void> {
+  const mine = ++turn
+  let at = noteId
+  let sure = Boolean(o.moved)
+  if (!sure && !openers.get(noteId)?.has(aiId)) {
+    const now = await whereIsItem(aiId, noteId)
+    if (mine !== turn) return
+    if (now.noteId) {
+      at = now.noteId
+      sure = now.sure
+    } else if (now.binned) return showToast('That to-do is in a deleted note (in the bin)')
+    else if (!isLive(noteId)) return showToast('Couldn’t find that to-do: it may have been deleted')
+  }
+  const there = openers.get(at)
+  if (there) {
+    o.open?.(at)
+    // (a phone shows the note first)
+    if (o.open) setTimeout(() => openers.get(at)?.show(aiId), 350)
+    else there.show(aiId)
+    return
+  }
+  pending = { noteId: at, aiId, moved: sure, at: Date.now() }
+  const open = o.open ?? (o.from ? openers.get(o.from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
+  open?.(at)
+}
+
+/**
+ * From a result note to the to-do it was written for: results from before they linked to the to-do
+ * itself name only the note it was in then (`noteId`, opened when the to-do can't be found).
+ */
+export async function openResultSource(resultId: string, noteId: string, open: (noteId: string) => void): Promise<void> {
+  const mine = ++turn
+  const r = await ask({ result: resultId })
+  if (mine !== turn) return
+  if (r?.noteId && r.aiId) return openItem(r.noteId, r.aiId, { from: resultId, moved: true })
+  if (isLive(noteId)) open(noteId)
+  else showToast('The note this was written for was deleted')
 }
 
 /** The to-do to show in this note, now that it's open (asked once). */
-export function takeItemJump(noteId: string): { aiId: string; moved: boolean } | null {
+export function takeItemJump(noteId: string): Jump | null {
   if (pending?.noteId !== noteId) return null
   const p = pending
   pending = null
+  if (Date.now() - p.at > 10_000) return null
   landing = noteId
-  return { aiId: p.aiId, moved: p.moved }
+  return p
 }
 
-/** Where a to-do with this id is now (it may have moved to another note), or null if it's gone or there's no server. */
-export async function whereIsItem(aiId: string): Promise<string | null> {
-  if (!isSyncConfigured()) return null
-  try {
-    const r = await api<{ noteId: string | null }>('GET', `/api/items/where?aiId=${encodeURIComponent(aiId)}`)
-    return r.noteId
-  } catch {
-    return null
-  }
+/** Its editor went before the to-do was shown (a note's editor can be made twice as it opens): for the next one. */
+export function returnItemJump(jump: Jump) {
+  pending ??= jump
+}
+
+interface Where {
+  noteId: string | null
+  aiId?: string
+  binned?: boolean
+}
+
+/** The server's answer; null when there's none (offline, slow, no server). */
+async function ask(q: Record<string, string>): Promise<Where | null> {
+  if (!isSyncConfigured() || !navigator.onLine) return null
+  const late = new Promise<null>((r) => setTimeout(() => r(null), 4000))
+  return Promise.race([api<Where>('GET', `/api/items/where?${new URLSearchParams(q)}`).catch(() => null), late])
+}
+
+/**
+ * Where a to-do is now. `hint`: the note it was in. `sure`: the server said so (what this device knows can be
+ * behind, so the note looks once more when it turns out not to be there).
+ */
+export async function whereIsItem(aiId: string, hint: string): Promise<{ noteId: string | null; sure: boolean; binned?: boolean }> {
+  const local = (await localNotesWithItem(aiId)).filter(isLive)
+  if (local.includes(hint)) return { noteId: hint, sure: false }
+  const r = await ask({ aiId, note: hint })
+  if (r?.noteId) return { noteId: r.noteId, sure: true }
+  return { noteId: local[0] ?? null, sure: false, binned: r?.binned }
 }

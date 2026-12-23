@@ -44,7 +44,7 @@ function repo(name: string) {
   return { dir, remote }
 }
 
-const commits = new AutoCommit({ store: {} as never, sync: { getDoc: () => null } as never })
+const commits = new AutoCommit({ store: {} as never, sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never })
 
 describe('committing what an AI to-do changed', () => {
   it('commits only what the run changed, never secrets, and pushes', async () => {

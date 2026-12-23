@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { FROM_NOTES, WORKSPACE_DOC, YOUR_AI, YOUR_AI_NAME, asksFor3dModel, effectiveFolderId, findAiTasks, folderRules, listFolders, noteDocName, noteToMarkdown, setAiAttrs, taskNodes, type AiTask } from '@nodaro/core'
 import type { Store } from './store'
+import { currentRef } from './itemLinks'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
 import type { Ai } from './ai'
@@ -288,8 +289,8 @@ export class YourAi {
 
   /** The job: claim the to-do, work on it, write the outcome. */
   private async runTask(job: Job) {
-    const noteId = String(job.input.noteId ?? '')
-    const aiId = String(job.input.aiId ?? '')
+    // (it may have moved to another note while it waited its turn)
+    const { noteId, aiId } = currentRef(this.sync, `${job.input.noteId ?? ''}:${job.input.aiId ?? ''}`)
     const note = this.sync.noteMeta().get(noteId)
     if (!note || note.trashedAt) return { result: { skipped: 'The note is gone.' } }
     if (this.locked(noteId)) return { result: { skipped: 'The note is in a password-protected folder.' } }

@@ -735,11 +735,17 @@ export function toOwnTask(text: string, note: { id: string; title?: string }, ai
   })
 }
 
-function taskRef(v: View, ref: unknown): { note: NoteData; aiId: string } {
+function taskRef(sync: SyncEngine, v: View, ref: unknown): { note: NoteData; aiId: string } {
   const m = /^([a-z0-9]{8,64}):([a-z0-9]{6,64})$/.exec(String(ref ?? '').trim())
   if (!m) throw new ToolError('Give the task id as list_tasks shows it, like "notexyz:abc123".')
-  const n = v.meta.get(m[1])
-  if (!n || !v.canRead(n)) throw new ToolError('No such task that this app can see.')
+  const readable = (id: string) => {
+    const x = v.meta.get(id)
+    return Boolean(x && v.canRead(x))
+  }
+  // moved to another note since the app got its id: there
+  const at = findItem(sync, m[2], readable, m[1])?.noteId ?? m[1]
+  const n = v.meta.get(at)
+  if (!n || !readable(at)) throw new ToolError('No such task that this app can see.')
   return { note: n, aiId: m[2] }
 }
 
@@ -751,7 +757,7 @@ function newMessages(msgs: string[]): string {
 }
 
 async function changeTaskRef<T>(ctx: Ctx, v: View, ref: unknown, fn: (t: AiTask, doc: Y.Doc, n: NoteData) => T): Promise<T> {
-  const { note, aiId } = taskRef(v, ref)
+  const { note, aiId } = taskRef(ctx.sync, v, ref)
   return changeTask(ctx, note.id, aiId, (t, doc) => fn(t, doc, note))
 }
 
@@ -808,7 +814,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       return [{ type: 'text', text: rows.join('\n') + (found.length > rows.length ? `\n\n…and ${found.length - rows.length} more.` : '') + later + how }]
     }
     case 'claim_task': {
-      const { note, aiId } = taskRef(v, args.task)
+      const { note, aiId } = taskRef(ctx.sync, v, args.task)
       const ref = `${note.id}:${aiId}`
       const graph = TaskGraph.build(ctx.sync)
       const r = await changeTask(ctx, note.id, aiId, (t) => {
@@ -867,7 +873,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const needsYou = name === 'complete_task' ? String(args.needs_you ?? '').trim() : ''
       const commitMsg = name === 'complete_task' ? String(args.commit_message ?? '').trim() : ''
       const status: AiStatus = name === 'complete_task' ? 'done' : name === 'drop_task' ? 'dropped' : 'question'
-      const { note, aiId } = taskRef(v, args.task)
+      const { note, aiId } = taskRef(ctx.sync, v, args.task)
       // the user wrote to it (the box under the to-do) since it last looked: it reads that before finishing
       const unread = await changeTask(ctx, note.id, aiId, (t) => (mine(t) ? takeNewMessages(t.el) : []))
       if (unread.length)
@@ -914,15 +920,15 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const details = String(args.details ?? '').trim().slice(0, 4000)
       const ready = args.ready !== false
       const priority = priorityArg(args.priority)
-      const from = args.found_while ? taskRef(v, args.found_while) : null
-      const under = args.under ? taskRef(v, args.under) : null
+      const from = args.found_while ? taskRef(ctx.sync, v, args.found_while) : null
+      const under = args.under ? taskRef(ctx.sync, v, args.under) : null
       // found along the way (no under, no note): into the folder's "AI follow-ups" note, so the user's own note stays what they asked for
       const followUps = from && !under && !args.note ? await followUpsNote(ctx, v, from.note) : null
       const note = under ? under.note : args.note ? findNote(v, args.note) : (followUps ?? from?.note ?? null)
       if (!note) throw new ToolError('Say where it goes: found_while (your current task), under (a task it’s a step of) or note.')
       if (noteReadOnly(note, v.rules).readOnly) throw new ToolError(`“${note.title || 'Untitled'}” is read only.`)
       const graph = TaskGraph.build(ctx.sync)
-      const after = afterArg(v, graph, args.after, null)
+      const after = afterArg(ctx.sync, v, graph, args.after, null)
       const id = newId()
       const ref = `${note.id}:${id}`
       let placed = ''
@@ -999,13 +1005,13 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       ]
     }
     case 'link_tasks': {
-      const { note, aiId } = taskRef(v, args.task)
+      const { note, aiId } = taskRef(ctx.sync, v, args.task)
       const ref = `${note.id}:${aiId}`
       if (noteReadOnly(note, v.rules).readOnly) throw new ToolError(`“${note.title || 'Untitled'}” is read only.`)
       // the user's own to-dos named by their text: given an id, so they can be waited for
       if (Array.isArray(args.after)) await giveIds(ctx, note.id, args.after.map((x) => String(x ?? '').trim()).filter((x) => x && !/^[a-z0-9]{6,64}(:[a-z0-9]{6,64})?$/.test(x)))
       const graph = TaskGraph.build(ctx.sync)
-      const after = args.after === undefined ? null : afterArg(v, graph, args.after, note)
+      const after = args.after === undefined ? null : afterArg(ctx.sync, v, graph, args.after, note)
       if (after) {
         if (after.includes(ref)) throw new ToolError('A task can’t come after itself.')
         const loop = graph.wouldLoop(ref, after)
@@ -1074,7 +1080,7 @@ const priorityArg = (x: unknown): Priority | null => {
  * The to-dos a task should come after, as full refs: task ids, or (with `here`) a to-do's exact text in
  * that note – which is given an id if it has none, so the user's own to-dos can be waited for too.
  */
-function afterArg(v: View, graph: TaskGraph, x: unknown, here: NoteData | null): string[] {
+function afterArg(sync: SyncEngine, v: View, graph: TaskGraph, x: unknown, here: NoteData | null): string[] {
   if (x === undefined || x === null) return []
   if (!Array.isArray(x)) throw new ToolError('`after` is a list of task ids.')
   const out: string[] = []
@@ -1082,7 +1088,7 @@ function afterArg(v: View, graph: TaskGraph, x: unknown, here: NoteData | null):
     const s = String(raw ?? '').trim()
     if (!s) continue
     if (/^[a-z0-9]{8,64}:[a-z0-9]{6,64}$/.test(s)) {
-      const { note, aiId } = taskRef(v, s)
+      const { note, aiId } = taskRef(sync, v, s)
       if (!graph.get(`${note.id}:${aiId}`)) throw new ToolError(`No to-do ${s}: it was deleted, or isn’t one that can be waited for.`)
       out.push(`${note.id}:${aiId}`)
     } else if (here && graph.get(`${here.id}:${s}`)) out.push(`${here.id}:${s}`)
@@ -1179,7 +1185,7 @@ async function callHomeAi(ctx: Ctx, yourAi: YourAi, v: View, key: AgentKeyRow, n
     case 'home_ai_result':
       return reply(await yourAi.waitFor(String(args.job ?? '').trim(), key.id, 60_000))
     case 'hand_to_home_ai': {
-      const { note, aiId } = taskRef(v, args.task)
+      const { note, aiId } = taskRef(ctx.sync, v, args.task)
       yourAi.checkApp(key.id)
       const t = await changeTask(ctx, note.id, aiId, (t) => {
         const mine = t.status === 'working' && t.key === key.id

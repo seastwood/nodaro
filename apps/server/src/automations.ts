@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { blockedUntil, limitLine, limitsFrom, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
+import { currentRef } from './itemLinks'
 import { beforePause, findAiTasks, noteDocName, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
@@ -895,7 +896,7 @@ export class Automations {
     const answer = finalAnswer(run.output)
     if (left.length === 1 && answer && key) {
       const t = left[0]
-      const [noteId, aiId] = t.ref.split(':')
+      const { noteId, aiId } = currentRef(this.ctx.sync, t.ref)
       const note = this.ctx.sync.getDoc(noteDocName(noteId)) ? (viewFor(this.ctx.sync, key).meta.get(noteId) ?? null) : null
       if (note) {
         try {
@@ -1037,7 +1038,7 @@ export class Automations {
 
   /** What became of a to-do: its status and who has it (null: it's gone). */
   private taskState(ref: string): { status: string | null; by: string | null } {
-    const [noteId, aiId] = ref.split(':')
+    const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const doc = this.ctx.sync.getDoc(noteDocName(noteId))
     const t = doc ? findAiTasks(doc).find((x) => x.id === aiId) : undefined
     return t ? { status: t.stale ? 'ready' : t.status, by: t.by } : { status: null, by: null }

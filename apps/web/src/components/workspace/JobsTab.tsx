@@ -5,7 +5,7 @@ import { dropFromQueue, refreshAiQueue, useAiQueue, type QueueItem, type QueueRu
 import { useRunningAutomations } from '../../lib/jobs'
 import { apiUrl, authHeaders } from '../../lib/settings'
 import { startNow } from '../../lib/aiStart'
-import { findTextFor } from '../../lib/findText'
+import { openItem } from '../../lib/itemJump'
 import { unlockedFolders } from '../../lib/workspace'
 
 /**
@@ -159,8 +159,8 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       void move(t, e.key === 'ArrowUp' ? i - 1 : i + 1)
     }
   }
-  const open = (t: QueueItem) => onOpenNote(t.noteId, findTextFor(t.text))
-  const openRef = (r: string, text: string) => onOpenNote(r.split(':')[0], findTextFor(text))
+  const open = (t: QueueItem) => void openItem(t.noteId, t.aiId, { open: onOpenNote })
+  const openRef = (r: string) => void openItem(r.split(':')[0], r.split(':')[1], { open: onOpenNote })
 
   if (error && !q) return <p className="ws-empty">{error}</p>
   if (!q) return <p className="ws-empty">Looking at the queue…</p>
@@ -369,7 +369,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                   </div>
                 </li>
               ) : (
-                <li key={`r:${f.run.id}`} className="job-row" onClick={() => f.run.tasks[0] && openRef(f.run.tasks[0].ref, f.run.tasks[0].text)}>
+                <li key={`r:${f.run.id}`} className="job-row" onClick={() => f.run.tasks[0] && openRef(f.run.tasks[0].ref)}>
                   <span className={`ai-pill ${f.run.ok ? 'done' : f.run.limitUntil ? 'waiting' : 'dropped'}`}>{f.run.ok ? 'Run' : f.run.limitUntil ? 'Limit' : 'Failed'}</span>
                   <div className="job-main">
                     <div className="job-text">{f.run.tasks[0]?.text ?? `${f.run.automation}: ${f.run.why}`}</div>

@@ -14,7 +14,7 @@ function make(steps: Step[], pending?: Record<string, unknown>) {
   const alerts: string[] = []
   const a = new Automations({
     store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: unknown) => settings.set(k, v) } as never,
-    sync: { getDoc: () => null } as never,
+    sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never,
     keys: {} as never,
     ssh: {
       exec: async (c: string) => {
