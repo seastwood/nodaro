@@ -10,8 +10,39 @@
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--card) 5%, var(--paper));
 }
+/* waiting its turn: a quiet edge, so the one being worked on stands out in a long list */
+.note-content ul[data-type='taskList'] li.ai-card-ready {
+  border-left-color: color-mix(in srgb, var(--card) 45%, var(--line));
+  background: color-mix(in srgb, var(--card) 2%, var(--paper));
+}
+/* being worked on now: a colour no other card has, flowing slowly down its left edge. The edge is the
+   see-through left border showing the second background, so it follows the rounded corners. */
 .note-content ul[data-type='taskList'] li.ai-card-working {
-  box-shadow: 0 1px 6px color-mix(in srgb, var(--card) 18%, transparent);
+  --card: var(--working);
+  padding-left: 7px;
+  border-left: 5px solid transparent;
+  background:
+    linear-gradient(color-mix(in srgb, var(--card) 9%, var(--paper)) 0 0) padding-box,
+    linear-gradient(var(--working), var(--working-glow), var(--working)) 0 0 / 100% 200% border-box;
+  box-shadow: 0 1px 10px color-mix(in srgb, var(--card) 28%, transparent);
+  animation: ai-card-flow 5s linear infinite;
+}
+@keyframes ai-card-flow {
+  from {
+    background-position:
+      0 0,
+      0 200%;
+  }
+  to {
+    background-position:
+      0 0,
+      0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-content ul[data-type='taskList'] li.ai-card-working {
+    animation: none;
+  }
 }
 .note-content ul[data-type='taskList'] li.ai-card-question {
   --card: var(--attention);
@@ -58,6 +89,9 @@
 }
 .note-content ul[data-type='taskList'] li.ai-card:focus-within {
   border-color: color-mix(in srgb, var(--card) 55%, var(--line));
+}
+.note-content ul[data-type='taskList'] li.ai-card-working:focus-within {
+  border-left-color: transparent;
 }
 /* a For AI list says so above its cards */
 .note-content ul[data-type='taskList'][data-kind='ai']::before {

@@ -145,7 +145,7 @@
 }
 .ai-pill.working {
   color: var(--on-strong);
-  background: var(--accent);
+  background: var(--working);
   animation: ai-pill-pulse 1.8s ease-in-out infinite;
 }
 .ai-pill.done {

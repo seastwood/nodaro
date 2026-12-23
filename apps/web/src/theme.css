@@ -66,6 +66,9 @@
   --warning: #e0912b;
   --warning-text: #b36b12;
   --attention: #d9480f;
+  /* an AI is at work on it right now: this, moving into -glow */
+  --working: #5b5bd6;
+  --working-glow: #12a5c4;
   /* shadows */
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
@@ -132,6 +135,8 @@
   --warning: #e0912b;
   --warning-text: #f0a64a;
   --attention: #d9480f;
+  --working: #6a66e0;
+  --working-glow: #4fd3ee;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
@@ -197,6 +202,8 @@
   --warning: #e0912b;
   --warning-text: #f0a64a;
   --attention: #d9480f;
+  --working: #6a66e0;
+  --working-glow: #4fd3ee;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
   --shadow: 0 8px 30px rgba(2, 3, 8, 0.7);
