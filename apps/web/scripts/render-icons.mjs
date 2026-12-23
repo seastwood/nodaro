@@ -53,6 +53,9 @@ png('public/icon-1024.png', 1024)
 png(`${ios}/AppIcon.appiconset/AppIcon-512@2x.png`, 1024) // iOS rounds the corners itself and wants no alpha
 png('public/icon-512.png', 512, { artScale: 0.8 }) // maskable: full bleed, the art kept inside the 80% safe circle
 png('public/icon-180.png', 180) // apple-touch-icon: iOS rounds it
+// macOS (Safari's Add to Dock) puts the icon inside its own rounded tile with a margin, so the art
+// would look small there: index.html points Macs at this one, with the art scaled up to fill the tile.
+png('public/icon-mac-1024.png', 1024, { artScale: 1.3 })
 png('public/icon-rounded-512.png', 512, { rounded: true })
 png('public/icon-rounded-192.png', 192, { rounded: true })
 png('public/favicon-64.png', 64, { rounded: true })

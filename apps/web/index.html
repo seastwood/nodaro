@@ -11,6 +11,15 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/favicon-64.png" type="image/png" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
+    <script>
+      // Safari on a Mac ("Add to Dock") sets the icon inside its own rounded tile with a margin,
+      // so the iPhone icon's art looks small there: give Macs the icon whose art fills the tile.
+      // iPads also say MacIntel but have touch points; other Mac browsers keep the usual icons.
+      if (navigator.platform === 'MacIntel' && !navigator.maxTouchPoints && /Safari/.test(navigator.userAgent) && !/Chrom|Edg|Firefox|OPR/.test(navigator.userAgent)) {
+        document.querySelector('link[rel="apple-touch-icon"]').href = '/icon-mac-1024.png'
+        document.querySelector('link[rel="manifest"]').href = '/manifest-mac.webmanifest'
+      }
+    </script>
     <title>Nodaro</title>
     <script>
       // The app's own light / dark choice, before anything is drawn: Safari
