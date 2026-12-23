@@ -48,6 +48,10 @@ export const AI_ATTRS = {
   ask: 'aiAsk',
   /** done, but the user has something to do now (test it, run a command, decide): what, in a line (see NEEDS_YOU_MARK) */
   needs: 'aiNeeds',
+  /** where you put it in the queue (dragged in the Workspace's Jobs): a number, lower first, within its priority (see compareQueue) */
+  order: 'aiOrd',
+  /** a pause point: automations stop before this one until you continue (see QUEUE ORDER) */
+  pause: 'aiPause',
 } as const
 
 /**
@@ -161,6 +165,89 @@ export type Priority = (typeof PRIORITIES)[number]
 /** force first, then high, normal, low */
 export const priorityRank = (p: Priority | null) => (p === 'force' ? -1 : p === 'high' ? 0 : p === 'low' ? 2 : 1)
 
+/**
+ * Queue order
+ * -----------
+ *
+ * One order for the to-dos Ready for AI, used wherever it matters: the runs (what an automation takes next), the
+ * Workspace's Jobs list, the AI queue and MCP's list_tasks. Priority first (force, high, normal, low); within a
+ * priority, the ones you put in place by dragging (`aiOrd`, lowest first), then the rest by when they were marked
+ * ready (oldest first). A drag writes only the moved to-do (a number between its new neighbours), unless some of
+ * the ones around it have no place yet: then they get one too, in the order shown (see reorderQueue).
+ *
+ * A pause point (`aiPause`) holds the queue before that to-do: a run that's going finishes, but no new one starts
+ * for it or anything after it, until you continue (which clears it).
+ */
+export interface QueueKey {
+  priority: Priority | null
+  order?: number | null
+  at?: number | null
+}
+
+export function compareQueue(a: QueueKey, b: QueueKey): number {
+  const pa = a.order ?? null
+  const pb = b.order ?? null
+  return (
+    priorityRank(a.priority) - priorityRank(b.priority) ||
+    (pa !== null && pb !== null ? pa - pb : pa !== null ? -1 : pb !== null ? 1 : 0) ||
+    (a.at ?? 0) - (b.at ?? 0)
+  )
+}
+
+/** A list in queue order (stable: ties keep the order they came in). */
+export function inQueueOrder<T extends QueueKey>(list: T[]): T[] {
+  return list
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => compareQueue(a.t, b.t) || a.i - b.i)
+    .map((x) => x.t)
+}
+
+/** The ready ones that may start now: those before the first pause point (the list in queue order). */
+export function beforePause<T extends { pause?: boolean }>(list: T[]): T[] {
+  const i = list.findIndex((t) => t.pause)
+  return i < 0 ? list : list.slice(0, i)
+}
+
+/**
+ * Moving a to-do in the queue: the list as it is now (in queue order) and where the moved one goes (its index once
+ * it's taken out). Returns what to write: each to-do's new priority (it takes on its new neighbours' priority, so
+ * the order holds; never "force") and order number. Only the moved one, when its neighbours have numbers already.
+ */
+export function reorderQueue<T extends QueueKey & { ref: string }>(list: T[], ref: string, to: number): Map<string, { priority: Priority | null; order: number }> {
+  const from = list.findIndex((t) => t.ref === ref)
+  const out = new Map<string, { priority: Priority | null; order: number }>()
+  if (from < 0) return out
+  const rest = list.filter((_, i) => i !== from)
+  const at = Math.max(0, Math.min(rest.length, to))
+  const above = rest[at - 1]
+  const below = rest[at]
+  // the priority it lands in: the one above it (or below, at the top); force stays force only if it was
+  const near = above ?? below
+  let priority: Priority | null = near ? near.priority : list[from].priority
+  if (priority === 'force' && list[from].priority !== 'force') priority = below && below.priority !== 'force' ? below.priority : 'high'
+  const moved = { ...list[from], priority }
+  const next = [...rest.slice(0, at), moved, ...rest.slice(at)]
+  const group = next.filter((t) => t.priority === priority)
+  const i = group.findIndex((t) => t.ref === ref)
+  const prev = group[i - 1]
+  const after = group[i + 1]
+  const num = (t: QueueKey | undefined) => (t && typeof t.order === 'number' && Number.isFinite(t.order) ? t.order : null)
+  const lo = prev ? num(prev) : null
+  const hi = after ? num(after) : null
+  // its neighbours have places: only it moves (between them, or a step past the end)
+  if ((prev ? lo !== null : true) && (after ? hi !== null : true) && (lo === null || hi === null || hi - lo > 1e-9)) {
+    const order = lo !== null && hi !== null ? (lo + hi) / 2 : lo !== null ? lo + 1024 : hi !== null ? hi - 1024 : 0
+    out.set(ref, { priority, order })
+    return out
+  }
+  // else the whole priority group gets places, in the order shown
+  group.forEach((t, k) => {
+    const order = (k + 1) * 1024
+    if (t.ref === ref || num(t) !== order) out.set(t.ref, { priority: t.priority, order })
+  })
+  return out
+}
+
 /** "aiId" or "noteId:aiId" → "noteId:aiId" (a bare id is in `noteId`'s note). */
 export function fullRef(ref: string, noteId: string): string {
   return ref.includes(':') ? ref : `${noteId}:${ref}`
@@ -186,6 +273,12 @@ export interface TaskNode {
   after: string[]
   priority: Priority | null
   from: string | null
+  /** its place in the queue, when you put it there (aiOrd) */
+  order: number | null
+  /** a pause point before it (aiPause) */
+  pause: boolean
+  /** when its status last changed */
+  at: number | null
 }
 
 /** Every to-do in the note with an id, in order. */
@@ -209,6 +302,9 @@ export function taskNodes(doc: Y.Doc): TaskNode[] {
             after: parseAfter(c.getAttribute(AI_ATTRS.after)),
             priority: readPriority(c.getAttribute(AI_ATTRS.priority)),
             from: (c.getAttribute(AI_ATTRS.from) as string | undefined) || null,
+            order: finite(c.getAttribute(AI_ATTRS.order)),
+            pause: Boolean(c.getAttribute(AI_ATTRS.pause)),
+            at: num(c.getAttribute(AI_ATTRS.at)),
           })
         }
       }
@@ -263,10 +359,18 @@ export interface AiTask {
   followUp: string | null
   /** done, and the user has this to do now (see NEEDS_YOU_MARK) */
   needs: string | null
+  /** its place in the queue, when you put it there (see compareQueue) */
+  order: number | null
+  /** a pause point before it: automations don't start it (or what comes after it) until you continue */
+  pause: boolean
 }
 
 const isStatus = (s: unknown): s is AiStatus => typeof s === 'string' && (AI_STATUSES as readonly string[]).includes(s)
 const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v ? Number(v) : null)
+const finite = (v: unknown) => {
+  const n = num(v)
+  return n !== null && Number.isFinite(n) ? n : null
+}
 
 /** The text of a block, without formatting. */
 export function plainOf(el: Y.XmlElement | Y.XmlText): string {
@@ -333,6 +437,8 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     ask: Boolean(el.getAttribute(AI_ATTRS.ask)),
     followUp: followUpOf(el),
     needs: (el.getAttribute(AI_ATTRS.needs) as string | undefined) || null,
+    order: finite(el.getAttribute(AI_ATTRS.order)),
+    pause: Boolean(el.getAttribute(AI_ATTRS.pause)),
   }
 }
 

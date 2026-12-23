@@ -768,7 +768,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const limit = Math.max(1, Math.min(100, Number(args.limit) || 30))
       const graph = TaskGraph.build(ctx.sync)
       const notes = [...v.meta.values()].filter((n) => v.canRead(n) && (!inside || inside.has(effectiveFolderId(n, v.liveFolders) ?? ''))).sort((a, b) => b.updatedAt - a.updatedAt)
-      const found: { t: AiTask; n: NoteData; blockers: GraphItem[]; priority: AiTask['priority'] }[] = []
+      const found: { t: AiTask; n: NoteData; blockers: GraphItem[]; priority: AiTask['priority']; order: number | null; at: number | null }[] = []
       let waiting = 0
       for (const n of notes) {
         const doc = ctx.sync.getDoc(noteDocName(n.id))
@@ -786,7 +786,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
                   ? ready && blockers.length > 0
                   : t.status === want && !(want === 'working' && t.stale))
           if (ready && blockers.length && (want === 'open' || want === 'ready')) waiting++
-          if (ok) found.push({ t, n, blockers, priority: t.priority })
+          if (ok) found.push({ t, n, blockers, priority: t.priority, order: t.order, at: t.at })
         }
       }
       const ordered = want === 'open' || want === 'ready' || want === 'blocked' ? byPriority(found) : found
@@ -795,6 +795,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           t.ask ? 'a question about it: answer only, don’t do it' : '',
           t.followUp && !t.ask ? `follow-up: “${t.followUp.length > 120 ? `${t.followUp.slice(0, 119)}…` : t.followUp}”` : '',
           t.priority ? `${t.priority} priority` : '',
+          t.pause ? 'paused before it: the user wants to do something first, so its automation won’t start it yet' : '',
           blockers.length ? `waits for ${blockers.map((b) => itemName(v, b)).join('; ')}` : '',
           t.after.length && !blockers.length ? 'what it came after is done' : '',
         ].filter(Boolean)

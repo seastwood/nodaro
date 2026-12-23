@@ -35,6 +35,10 @@ export interface QueueItem {
   at: number | null
   note: string | null
   priority: 'force' | 'high' | 'low' | null
+  /** its place in the queue, when dragged there (older servers don't send it) */
+  order?: number | null
+  /** a pause point before it: automations stop here until you continue */
+  pause?: boolean
   yourAi: boolean
   ask: boolean
   after: { noteId: string; text: string }[]
@@ -64,7 +68,7 @@ export interface Queue {
   items: QueueItem[]
   automations: { onReady: string[]; running: string[] }
   /** per workspace project: the notes its AI work can come from, the order its runs take their to-dos ("noteId:aiId"), and its runs (newest first) */
-  projects?: { id: string; name: string; notes: string[]; next: string[]; runs: QueueRun[]; commitMode: string | null }[]
+  projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; runs: QueueRun[]; commitMode: string | null }[]
 }
 
 interface State {

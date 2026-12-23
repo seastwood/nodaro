@@ -613,7 +613,7 @@ export class Projects {
       )
     }
     // its open to-dos for AI
-    const found: { line: string; priority: AiTask['priority'] }[] = []
+    const found: { line: string; priority: AiTask['priority']; order: number | null; at: number | null }[] = []
     let waiting = 0
     const graph = TaskGraph.build(this.ctx.sync)
     for (const n of v.meta.values()) {
@@ -623,7 +623,7 @@ export class Projects {
       for (const t of findAiTasks(doc)) {
         if (!(t.status === 'ready' || t.stale)) continue
         if (graph.blocked(`${n.id}:${t.id}`)) waiting++
-        else found.push({ line: `- ${n.id}:${t.id} – ${t.text}${t.priority ? ` (${t.priority} priority)` : ''} (in “${n.title}”)`, priority: t.priority })
+        else found.push({ line: `- ${n.id}:${t.id} – ${t.text}${t.priority ? ` (${t.priority} priority)` : ''} (in “${n.title}”)`, priority: t.priority, order: t.order, at: t.at })
       }
     }
     const tasks = byPriority(found).map((f) => f.line)

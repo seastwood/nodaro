@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Eye, Play } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Check, Eye, GripVertical, Pause, Play } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
 import { dropFromQueue, refreshAiQueue, useAiQueue, type QueueItem, type QueueRun } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
@@ -12,8 +12,10 @@ import { unlockedFolders } from '../../lib/workspace'
  * Jobs: a project's AI work in one list, in order.
  *  - Waiting on you: an AI asked something, or finished and left you something to do.
  *  - Running now: the automation at work and its to-do, with its terminal.
- *  - Up next: the to-dos Ready for AI, numbered in the order its runs take them (priority, then where they are in
- *    the notes), then those waiting for other to-dos. ↑ / ↓ make one high or low priority.
+ *  - Up next: the to-dos Ready for AI, numbered in the order its runs take them (priority, then where you put them,
+ *    then oldest first: core's compareQueue), then those waiting for other to-dos. Drag one by its grip (mouse or
+ *    touch), or use ↑ / ↓ (or the arrow keys on the grip), to move it; it takes on its new neighbours' priority.
+ *    ⏸ sets a pause point before one: runs stop there (one going finishes) until you tap Continue.
  *  - Finished: newest first – each to-do with what the AI wrote, when, how long it took, and where its changes went
  *    (pushed, committed but not pushed, or no commit). Runs that had no to-do (timed ones) are listed too.
  * Kept by the server (GET /api/ai-queue, see lib/aiQueue.ts).
@@ -43,6 +45,10 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const { q, error } = useAiQueue(10_000)
   const running = useRunningAutomations().filter((a) => a.projectId === project)
   const [starting, setStarting] = useState(false)
+  // a drag in Up next: the one moved and where it would go (its index once taken out); then the order shown until the server has it
+  const [drag, setDrag] = useState<{ ref: string; to: number } | null>(null)
+  const [dropped, setDropped] = useState<string[] | null>(null)
+  const rows = useRef(new Map<string, HTMLLIElement>())
   const [, tick] = useState(0)
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 30_000)
@@ -59,7 +65,12 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
     // up next: in the order the runs take them; then any the server sorted but the runs don't list (your AI's ones)
     const next = here.next.map((r) => byRef.get(r)).filter((t): t is QueueItem => Boolean(t && t.state === 'queued'))
     const rest = items.filter((t) => t.state === 'queued' && !here.next.includes(ref(t)))
-    const upNext = [...next, ...rest]
+    let upNext = [...next, ...rest]
+    // just moved: as dropped, until the queue comes back with it
+    if (dropped) {
+      const at = new Map(dropped.map((r, i) => [r, i]))
+      upNext = [...upNext].sort((a, b) => (at.get(ref(a)) ?? 1e9) - (at.get(ref(b)) ?? 1e9))
+    }
     const waiting = items.filter((t) => t.state === 'waiting')
     const number = new Map([...upNext, ...waiting].map((t, i) => [ref(t), i + 1]))
     // finished: to-dos (with the run that did them, for how long), and runs with no to-do of their own
@@ -84,7 +95,9 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       number,
       finished: finished.slice(0, 40),
     }
-  }, [q, here])
+  }, [q, here, dropped])
+  // the queue came back from the server (with the move in it): stop holding the dropped order
+  useEffect(() => setDropped(null), [q])
 
   const start = async () => {
     setStarting(true)
@@ -98,9 +111,53 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
     await post('/api/ai-queue/handled', { noteId: t.noteId, aiId: t.aiId }).catch(() => {})
     void refreshAiQueue()
   }
-  const priority = async (t: QueueItem, p: 'high' | 'low' | null) => {
-    await post('/api/ai-queue/priority', { noteId: t.noteId, aiId: t.aiId, priority: p }).catch(() => {})
+  const refOf = (t: QueueItem) => `${t.noteId}:${t.aiId}`
+  const move = async (t: QueueItem, to: number) => {
+    if (!view) return
+    const refs = view.upNext.map(refOf)
+    const from = refs.indexOf(refOf(t))
+    if (from < 0 || to === from || to < 0 || to >= refs.length) return
+    const next = refs.filter((r) => r !== refOf(t))
+    next.splice(to, 0, refOf(t))
+    setDropped(next)
+    await post('/api/ai-queue/reorder', { refs, ref: refOf(t), to }).catch(() => setDropped(null))
     void refreshAiQueue()
+  }
+  const pause = async (t: QueueItem, on: boolean) => {
+    await post('/api/ai-queue/pause', { noteId: t.noteId, aiId: t.aiId, pause: on }).catch(() => {})
+    void refreshAiQueue()
+    if (!on) setTimeout(() => void refreshAiQueue(), 4_000)
+  }
+  // dragging by the grip: pointer events, so a finger works as well as a mouse
+  const dragStart = (e: React.PointerEvent, t: QueueItem) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    setDrag({ ref: refOf(t), to: view?.upNext.findIndex((x) => refOf(x) === refOf(t)) ?? 0 })
+  }
+  const dragMove = (e: React.PointerEvent) => {
+    if (!drag || !view) return
+    // where it goes: past the middle of how many of the other rows
+    let to = 0
+    for (const x of view.upNext) {
+      if (refOf(x) === drag.ref) continue
+      const r = rows.current.get(refOf(x))?.getBoundingClientRect()
+      if (r && e.clientY > r.top + r.height / 2) to++
+    }
+    if (to !== drag.to) setDrag({ ...drag, to })
+  }
+  const dragEnd = () => {
+    if (!drag || !view) return
+    const t = view.upNext.find((x) => refOf(x) === drag.ref)
+    setDrag(null)
+    if (t) void move(t, drag.to)
+  }
+  const gripKey = (e: React.KeyboardEvent, t: QueueItem, i: number) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      void move(t, e.key === 'ArrowUp' ? i - 1 : i + 1)
+    }
   }
   const open = (t: QueueItem) => onOpenNote(t.noteId, findTextFor(t.text))
   const openRef = (r: string, text: string) => onOpenNote(r.split(':')[0], findTextFor(text))
@@ -111,17 +168,29 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
 
   const where = (t: QueueItem) => <span className="job-where">{t.title}</span>
   const runNow = running.length > 0
+  // Up next as shown: while dragging, the moved one where it would land
+  const list = (() => {
+    if (!drag) return view.upNext
+    const moved = view.upNext.find((t) => refOf(t) === drag.ref)
+    if (!moved) return view.upNext
+    const rest = view.upNext.filter((t) => t !== moved)
+    return [...rest.slice(0, drag.to), moved, ...rest.slice(drag.to)]
+  })()
+  // the first pause point (where runs stop)
+  const held = view.upNext.findIndex((t) => t.pause)
   return (
     <div className="ws-jobs">
       <div className="ws-jobs-bar">
         <span>
           {runNow
             ? `Running: ${running.map((r) => r.name).join(', ')}`
-            : view.upNext.length
-              ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next`
-              : 'Nothing waiting for AI here'}
+            : held === 0
+              ? 'Paused: nothing starts until you continue'
+              : view.upNext.length
+                ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}`
+                : 'Nothing waiting for AI here'}
         </span>
-        <button className="text" disabled={starting || !view.upNext.length} onClick={() => void start()} title="Start the automation that takes these now, instead of at its next look (once a minute)">
+        <button className="text" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title="Start the automation that takes these now, instead of at its next look (once a minute)">
           <Play size={13} /> Start now
         </button>
       </div>
@@ -188,44 +257,67 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       )}
 
       <section className="ws-jobs-group">
-        <h3 title="In the order the next runs take them: priority first, then where they are in the notes">Up next{view.upNext.length + view.waiting.length ? ` · ${view.upNext.length + view.waiting.length}` : ''}</h3>
+        <h3 title="In the order the next runs take them: priority first, then where you put them, then oldest first. Drag one by its grip to move it.">Up next{view.upNext.length + view.waiting.length ? ` · ${view.upNext.length + view.waiting.length}` : ''}</h3>
         {!view.upNext.length && !view.waiting.length ? (
           <p className="ws-jobs-empty">Nothing queued. Mark a to-do in this project’s notes Ready for AI and it shows up here.</p>
         ) : (
           <ol>
-            {view.upNext.map((t, i) => (
-              <li key={`${t.noteId}:${t.aiId}`} className="job-row" onClick={() => open(t)}>
-                <span className="job-n">{i + 1}</span>
-                <div className="job-main">
-                  <div className="job-text">{t.text || '(empty to-do)'}</div>
-                  <div className="job-sub">
-                    {t.priority && <span className={`job-pri ${t.priority}`}>{t.priority === 'force' ? 'right away' : `${t.priority} priority`}</span>}
-                    {t.ask && <span className="job-pri">question only</span>}
-                    {where(t)}
+            {list.map((t, i) => {
+              const r = refOf(t)
+              return [
+                t.pause && (
+                  <li key={`pause:${r}`} className="job-pause">
+                    <Pause size={13} />
+                    <span>{held >= 0 && refOf(view.upNext[held]) === r ? 'Paused here: runs stop before this one' : 'Pause point'}</span>
+                    <button className="text" onClick={() => void pause(t, false)} title="Remove the pause point and start the next run now">
+                      <Play size={12} /> Continue
+                    </button>
+                  </li>
+                ),
+                <li
+                  key={r}
+                  ref={(el) => void (el ? rows.current.set(r, el) : rows.current.delete(r))}
+                  className={`job-row${drag?.ref === r ? ' dragging' : ''}`}
+                  onClick={() => open(t)}
+                >
+                  <button
+                    className="job-grip"
+                    aria-label="Drag to move it in the queue (or use the arrow keys)"
+                    title="Drag to move it in the queue"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => dragStart(e, t)}
+                    onPointerMove={dragMove}
+                    onPointerUp={dragEnd}
+                    onPointerCancel={() => setDrag(null)}
+                    onKeyDown={(e) => gripKey(e, t, i)}
+                  >
+                    <GripVertical size={14} />
+                  </button>
+                  <span className="job-n">{i + 1}</span>
+                  <div className="job-main">
+                    <div className="job-text">{t.text || '(empty to-do)'}</div>
+                    <div className="job-sub">
+                      {t.priority && <span className={`job-pri ${t.priority}`}>{t.priority === 'force' ? 'right away' : `${t.priority} priority`}</span>}
+                      {t.ask && <span className="job-pri">question only</span>}
+                      {where(t)}
+                    </div>
                   </div>
-                </div>
-                <span className="job-move" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    className="icon"
-                    disabled={t.priority === 'high' || t.priority === 'force'}
-                    title={t.priority === 'low' ? 'Back to normal priority' : 'High priority: ahead of the normal ones'}
-                    aria-label="Move it up"
-                    onClick={() => void priority(t, t.priority === 'low' ? null : 'high')}
-                  >
-                    <ArrowUp size={14} />
-                  </button>
-                  <button
-                    className="icon"
-                    disabled={t.priority === 'low' || t.priority === 'force'}
-                    title={t.priority === 'high' ? 'Back to normal priority' : 'Low priority: after the normal ones'}
-                    aria-label="Move it down"
-                    onClick={() => void priority(t, t.priority === 'high' ? null : 'low')}
-                  >
-                    <ArrowDown size={14} />
-                  </button>
-                </span>
-              </li>
-            ))}
+                  <span className="job-move" onClick={(e) => e.stopPropagation()}>
+                    {!t.pause && (
+                      <button className="icon" title="Pause before this one: runs stop here until you continue" aria-label="Pause before this one" onClick={() => void pause(t, true)}>
+                        <Pause size={14} />
+                      </button>
+                    )}
+                    <button className="icon" disabled={i === 0} title="Move it up one" aria-label="Move it up" onClick={() => void move(t, i - 1)}>
+                      <ArrowUp size={14} />
+                    </button>
+                    <button className="icon" disabled={i === list.length - 1} title="Move it down one" aria-label="Move it down" onClick={() => void move(t, i + 1)}>
+                      <ArrowDown size={14} />
+                    </button>
+                  </span>
+                </li>,
+              ]
+            })}
             {view.waiting.map((t) => (
               <li key={`${t.noteId}:${t.aiId}`} className="job-row waits" onClick={() => open(t)}>
                 <span className="job-n">{view.number.get(`${t.noteId}:${t.aiId}`)}</span>

@@ -1,4 +1,4 @@
-import { fullRef, noteDocName, priorityRank, taskNodes, type NoteData, type Priority, type TaskNode } from '@nodaro/core'
+import { fullRef, inQueueOrder, noteDocName, taskNodes, type NoteData, type QueueKey, type TaskNode } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -112,10 +112,7 @@ export function graphItem(noteId: string, t: TaskNode): GraphItem {
   return { ...rest, noteId, ref: `${noteId}:${t.id}`, after: t.after.map((a) => fullRef(a, noteId)) }
 }
 
-/** Ready work in the order to do it: high priority first, low last (stable otherwise). */
-export function byPriority<T extends { priority: Priority | null }>(list: T[]): T[] {
-  return list
-    .map((t, i) => ({ t, i }))
-    .sort((a, b) => priorityRank(a.t.priority) - priorityRank(b.t.priority) || a.i - b.i)
-    .map((x) => x.t)
+/** Ready work in the order to do it: the queue order (priority, where you put it, then oldest first; see compareQueue). */
+export function byPriority<T extends QueueKey>(list: T[]): T[] {
+  return inQueueOrder(list)
 }

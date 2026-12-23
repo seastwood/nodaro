@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, effectiveFolderId, findAiTasks, folderPaths, listFolders, noteDocName, plainOf, priorityRank, type Priority } from '@nodaro/core'
+import { WORKSPACE_DOC, effectiveFolderId, findAiTasks, folderPaths, listFolders, noteDocName, plainOf, compareQueue, type Priority } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 import { TaskGraph } from './taskGraph'
 
@@ -31,6 +31,10 @@ export interface QueueItem {
   /** the AI's progress line, or its question / reason / what's for you */
   note: string | null
   priority: Priority | null
+  /** its place in the queue, when you dragged it there (see compareQueue) */
+  order: number | null
+  /** a pause point before it: automations stop here until you continue */
+  pause: boolean
   /** only for your AI on the server (not an agent or automation) */
   yourAi: boolean
   /** only a question about it */
@@ -115,6 +119,8 @@ export function aiQueue(sync: SyncEngine, allowed: (noteId: string) => boolean, 
         at: t.at,
         note: state === 'needs' ? t.needs : state === 'queued' || state === 'waiting' ? null : t.note,
         priority: t.priority,
+        order: t.order,
+        pause: t.pause,
         yourAi: Boolean(t.for),
         ask: t.ask,
         // a blocker you can't see is named only as "a to-do"
@@ -126,7 +132,6 @@ export function aiQueue(sync: SyncEngine, allowed: (noteId: string) => boolean, 
   return out.sort(
     (a, b) =>
       ORDER.indexOf(a.state) - ORDER.indexOf(b.state) ||
-      (a.state === 'queued' || a.state === 'waiting' ? priorityRank(a.priority) - priorityRank(b.priority) : 0) ||
-      (a.state === 'queued' || a.state === 'waiting' ? (a.at ?? 0) - (b.at ?? 0) : (b.at ?? 0) - (a.at ?? 0)),
+      (a.state === 'queued' || a.state === 'waiting' ? compareQueue(a, b) : (b.at ?? 0) - (a.at ?? 0)),
   )
 }

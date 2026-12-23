@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, WORKSPACE_DOC, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
+import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -1759,6 +1759,52 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       throw new HttpError(409, 'That to-do is gone.')
     })
     json(res, 200, { ok: true })
+  })
+  // a to-do in the Jobs tab writable by this caller: its note (else 400 / 404 / 403)
+  const queueNote = (url: URL, noteId: unknown, aiId: unknown) => {
+    if (typeof noteId !== 'string' || !/^[a-z0-9]{6,64}$/.test(noteId) || typeof aiId !== 'string' || !/^[a-z0-9]{6,64}$/.test(aiId)) throw new HttpError(400, 'noteId and aiId are needed')
+    const meta = sync.noteMeta().get(noteId)
+    if (!meta || !noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })(noteId)) throw new HttpError(404, 'No such note.')
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    if (ws && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly) throw new HttpError(403, 'That note is read only.')
+    return meta
+  }
+  // a pause point before a to-do Ready for AI (the Jobs tab): runs stop before it; off (continue) starts the next run now
+  route('POST', '/api/ai-queue/pause', async (req, res, _p, url) => {
+    const b = await readJson<{ noteId?: string; aiId?: string; pause?: boolean }>(req)
+    queueNote(url, b.noteId, b.aiId)
+    await changeTask({ store, sync }, b.noteId!, b.aiId!, (t) => (b.pause ? t.el.setAttribute(AI_ATTRS.pause, true as unknown as string) : t.el.removeAttribute(AI_ATTRS.pause))).catch(() => {
+      throw new HttpError(409, 'That to-do is gone.')
+    })
+    // only starts what's due anyway (like Start now's check): no unlock needed
+    if (!b.pause) void automations.tick().catch(() => {})
+    json(res, 200, { ok: true })
+  })
+  // a to-do dragged to another place in the Jobs tab's Up next: refs as shown ("noteId:aiId"), the moved one, its new index
+  route('POST', '/api/ai-queue/reorder', async (req, res, _p, url) => {
+    const b = await readJson<{ refs?: string[]; ref?: string; to?: number }>(req)
+    if (!Array.isArray(b.refs) || b.refs.length > 500 || typeof b.ref !== 'string' || !b.refs.includes(b.ref) || typeof b.to !== 'number') throw new HttpError(400, 'refs, ref and to are needed')
+    const allowed = noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })
+    // each one as it is now (one that's gone or hidden is left out)
+    const list = b.refs.flatMap((ref) => {
+      const [noteId, aiId] = String(ref).split(':')
+      if (!noteId || !aiId || !allowed(noteId)) return []
+      const doc = sync.getDoc(noteDocName(noteId))
+      const t = doc ? findAiTasks(doc).find((x) => x.id === aiId) : undefined
+      return t ? [{ ref: `${noteId}:${aiId}`, priority: t.priority, order: t.order, at: t.at }] : []
+    })
+    if (!list.some((t) => t.ref === b.ref)) throw new HttpError(409, 'That to-do is gone.')
+    const writes = reorderQueue(list, b.ref, Math.round(b.to))
+    for (const [ref, w] of writes) {
+      const [noteId, aiId] = ref.split(':')
+      queueNote(url, noteId, aiId)
+      await changeTask({ store, sync }, noteId, aiId, (t) => {
+        if (w.priority) t.el.setAttribute(AI_ATTRS.priority, w.priority)
+        else t.el.removeAttribute(AI_ATTRS.priority)
+        t.el.setAttribute(AI_ATTRS.order, w.order as unknown as string)
+      }).catch(() => {})
+    }
+    json(res, 200, { ok: true, wrote: writes.size })
   })
   route('POST', '/api/tasks/done', async (req, res) => {
     const b = await readJson<{ noteId?: string; i?: number; text?: string; done?: boolean }>(req)

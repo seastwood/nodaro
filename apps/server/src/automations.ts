@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { findAiTasks, noteDocName, type Priority } from '@nodaro/core'
+import { beforePause, findAiTasks, noteDocName, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
 import type { Notifier } from './notify'
@@ -696,28 +696,36 @@ export class Automations {
     this.save(this.list().filter((a) => a.projectId !== projectId))
   }
 
-  /** The to-dos marked Ready for AI that the project's Claude can see. */
+  /** The to-dos marked Ready for AI that the project's Claude can see (and may start: before any pause point). */
   readyTasks(projectId: string): string[] {
     return this.readyItems(projectId).map((t) => t.ref)
   }
 
-  /** The same, with each one's text. */
+  /**
+   * The same, with each one's text, in queue order (see compareQueue). Runs take only those before the first pause
+   * point; all: every one, with where the pause is (for the Jobs list).
+   */
   readyItems(projectId: string): RunTask[] {
+    return beforePause(this.queued(projectId)).map(({ pause: _p, ...t }) => t)
+  }
+
+  /** Every to-do Ready for AI that the project's Claude can see and that isn't waiting for others, in queue order. */
+  queued(projectId: string): (RunTask & { pause: boolean })[] {
     const p = this.ctx.projects.get(projectId)
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     if (!key) return []
     const v = viewFor(this.ctx.sync, key)
-    const out: (RunTask & { priority: Priority | null })[] = []
+    const out: (RunTask & { priority: Priority | null; order: number | null; at: number | null; pause: boolean })[] = []
     // one that comes after unfinished to-dos isn't work yet: nothing to start for
     const graph = TaskGraph.build(this.ctx.sync)
     for (const n of v.meta.values()) {
       if (!v.canRead(n)) continue
       const doc = this.ctx.sync.getDoc(noteDocName(n.id))
       if (!doc) continue
-      for (const t of findAiTasks(doc)) if ((t.status === 'ready' || t.stale) && !t.for && !graph.blocked(`${n.id}:${t.id}`)) out.push({ ref: `${n.id}:${t.id}`, text: t.text, priority: t.priority })
+      for (const t of findAiTasks(doc)) if ((t.status === 'ready' || t.stale) && !t.for && !graph.blocked(`${n.id}:${t.id}`)) out.push({ ref: `${n.id}:${t.id}`, text: t.text, priority: t.priority, order: t.order, at: t.at, pause: t.pause })
     }
     // the run is told to do them in this order
-    return byPriority(out).map(({ priority: _p, ...t }) => t)
+    return byPriority(out).map(({ priority: _p, order: _o, at: _a, ...t }) => t)
   }
 
   private workCache: { at: number; v: ProjectWork[] } | null = null
@@ -948,7 +956,7 @@ export class Automations {
    * A project's AI work, for the Workspace's Jobs tab: the notes its to-dos come from (its key's view), how it commits,
    * and its automations' runs, newest first (the running ones too), each with its to-dos and what it said at the end.
    */
-  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; commitMode: string | null; runs: JobRun[] } {
+  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; commitMode: string | null; runs: JobRun[] } {
     const p = this.ctx.projects.get(projectId)
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     const notes: string[] = []
@@ -978,13 +986,16 @@ export class Automations {
         outcome: outcomeOf(r.output),
       }))
     let next: string[] = []
+    let pausedAt: string | null = null
     try {
-      // the order its runs take them in ("noteId:aiId")
-      next = this.readyItems(projectId).map((t) => t.ref)
+      // the order its runs take them in ("noteId:aiId"), and the first pause point (runs stop before it)
+      const q = this.queued(projectId)
+      next = q.map((t) => t.ref)
+      pausedAt = q.find((t) => t.pause)?.ref ?? null
     } catch {
       next = []
     }
-    return { notes, next, commitMode: p.commitMode ?? null, runs }
+    return { notes, next, pausedAt, commitMode: p.commitMode ?? null, runs }
   }
 
   /** What became of a to-do: its status and who has it (null: it's gone). */
@@ -1297,6 +1308,14 @@ export class Automations {
       }
     }
     if (run.ok && more) run.output += `\n\n${more} more to-do${more > 1 ? 's are' : ' is'} Ready for AI: a new run starts for the next one.`
+    else if (a.onReady) {
+      try {
+        const held = this.queued(a.projectId).find((t) => t.pause)
+        if (held) run.output += `\n\nPaused before “${held.text || 'a to-do'}”: no new run starts until you continue it in the Workspace’s Jobs.`
+      } catch {
+        // its project is gone
+      }
+    }
     if (opts.plan) {
       // planned: its to-dos start now, one session each (not at the next look); failed: planned again when started again
       if (run.ok) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
