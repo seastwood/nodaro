@@ -12,6 +12,7 @@ import { sh, type UserSsh } from './userSsh'
 import { log } from './log'
 import { writeOutcome } from './aiTaskWrite'
 import { loadSnapshot, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
+import { PLANS_SETTING, makePlanNote, planDue, planLine, planPrompt, type PlanRecord } from './aiPlans'
 
 /**
  * Automations: Claude Code, run on the server for a project, by itself
@@ -181,6 +182,8 @@ export interface Automation {
   pull: boolean
   /** which Claude model, when it runs on Claude ('' = Claude Code's default) */
   model?: ClaudeModel
+  /** with two or more to-dos queued, a session first plans them all together (aiPlans.ts) before any is done */
+  planFirst?: boolean
   enabled: boolean
   createdAt: number
   lastRun: number | null
@@ -581,6 +584,8 @@ export class Automations {
       engineContext?: (e: Engine) => Promise<{ engine: Engine; note: string | null }>
       /** a server update is about to restart Nodaro (autoUpdate.ts holding()): start no new runs */
       held?: () => boolean
+      /** makes a plan's note (aiPlans.ts; tests replace it) */
+      makePlan?: typeof makePlanNote
     },
   ) {}
 
@@ -656,7 +661,8 @@ export class Automations {
     const pull = o.pull ?? base?.pull ?? true
     const model = (o.model ?? base?.model ?? '') as ClaudeModel
     if (!CLAUDE_MODELS.includes(model)) throw new AutomationError(400, 'Choose Opus, Sonnet or Haiku (or Claude Code’s default).')
-    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, enabled: o.enabled ?? base?.enabled ?? true }
+    const planFirst = (o.planFirst ?? base?.planFirst ?? false) === true
+    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, planFirst, enabled: o.enabled ?? base?.enabled ?? true }
   }
 
   create(o: Partial<Automation>): Automation {
@@ -787,6 +793,7 @@ export class Automations {
       if (!a.enabled || this.agentGone(a)) continue
       let why: string | null = null
       let fresh: RunTask[] = []
+      let plan: RunTask[] | null = null
       if (a.onReady && !handled.has(a.projectId)) {
         handled.add(a.projectId)
         try {
@@ -798,6 +805,11 @@ export class Automations {
           // one of the project's to-do automations is at work: it may take these too, else they start a run once it ends
           if (all.some((x) => x.projectId === a.projectId && x.onReady && x.running)) fresh = []
           if (fresh.length) why = `${fresh.length} to-do${fresh.length > 1 ? 's' : ''} marked Ready for AI`
+          // plan first: all that's queued is planned together before the first of them starts (they aren't marked seen, so they start after)
+          if (fresh.length && a.planFirst && aboutTodos(a.prompt) && planDue(ready.map((t) => t.ref), this.plan(a.id))) {
+            plan = ready
+            why = `planning ${ready.length} to-dos before starting them`
+          }
         } catch (e) {
           // its project is gone, say: the others still run
           log.warn(`automation “${a.name}”: ${(e as Error).message}`)
@@ -811,6 +823,11 @@ export class Automations {
       }
       // busy: it waits for a later look (its to-dos aren't marked seen, so they still start it)
       if (why && this.running.size >= MAX_RUNNING) continue
+      if (why && plan) {
+        void this.run(a.id, why, [], { plan }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+        started.push(a.name)
+        continue
+      }
       // one to-do per run: the others start a fresh run each once it ends (not marked seen, so they still start it)
       if (why && fresh.length) fresh = fresh.slice(0, 1)
       if (why && fresh.length) for (const t of fresh) this.seen.get(a.projectId)!.add(t.ref)
@@ -858,6 +875,18 @@ export class Automations {
       }
     }
     run.output += `\n\n⚠ ${model} didn’t claim or finish ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
+  }
+
+  /** The automation's last plan (aiPlans.ts), if any. */
+  plan(id: string): PlanRecord | null {
+    return this.ctx.store.getSetting<Record<string, PlanRecord>>(PLANS_SETTING)?.[id] ?? null
+  }
+
+  private setPlan(id: string, v: PlanRecord | null) {
+    const all = { ...(this.ctx.store.getSetting<Record<string, PlanRecord>>(PLANS_SETTING) ?? {}) }
+    if (v) all[id] = v
+    else delete all[id]
+    this.ctx.store.setSetting(PLANS_SETTING, all)
   }
 
   private pending(id: string): PendingRun | null {
@@ -1108,7 +1137,7 @@ export class Automations {
     await Promise.all(looks)
   }
 
-  async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean } = {}): Promise<AutomationRun> {
+  async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean; plan?: RunTask[] } = {}): Promise<AutomationRun> {
     const a = this.get(id)
     if (this.running.has(id)) throw new AutomationError(409, 'It’s running already.')
     const p = this.ctx.projects.get(a.projectId)
@@ -1152,13 +1181,22 @@ export class Automations {
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
     let noBefore = commits && !opts.adoptOnly && tasks.length && !before ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
     if (!opts.adoptOnly && tasks.length) this.setPending(id, { at: run.at, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), before: before && saveSnapshot(before) })
+    // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
+    let prompt = a.prompt
+    const covering = a.planFirst && !opts.plan ? this.plan(id) : null
+    const planNote = covering && (run.tasks ?? []).some((t) => covering.refs.includes(t.ref)) ? planLine(covering) : ''
     try {
+      if (opts.plan?.length && !opts.adoptOnly) {
+        const made = await (this.ctx.makePlan ?? makePlanNote)(this.ctx.sync, p.folderId ?? null, run.at, opts.plan)
+        this.setPlan(id, { at: run.at, ...made, refs: opts.plan.map((t) => t.ref) })
+        prompt = planPrompt(opts.plan, made)
+      }
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
       const r = await this.sshOf(p).exec(
         runScript({
           dir: p.dir,
-          command: claudeCommand(a.prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)), a.permission, engine, a.model ?? ''),
+          command: claudeCommand(opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote, a.permission, engine, a.model ?? ''),
           session,
           pull: a.pull,
           title: `${a.name} – ${why}${engine ? ` · on ${engine.model}` : ''}`,
@@ -1259,6 +1297,11 @@ export class Automations {
       }
     }
     if (run.ok && more) run.output += `\n\n${more} more to-do${more > 1 ? 's are' : ' is'} Ready for AI: a new run starts for the next one.`
+    if (opts.plan) {
+      // planned: its to-dos start now, one session each (not at the next look); failed: planned again when started again
+      if (run.ok) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
+      else if (this.plan(id)?.at === run.at) this.setPlan(id, null)
+    }
     this.running.delete(id)
     this.ctx.onChange?.()
     this.ctx.store.setSetting(RUNS, [run, ...(this.ctx.store.getSetting<AutomationRun[]>(RUNS) ?? [])].slice(0, MAX_RUNS))

@@ -15,6 +15,7 @@ import path from 'node:path'
 import { ADOPTED, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, limitsFrom, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { recentMemory } from '../src/projects'
+import { planDue, planTitle } from '../src/aiPlans'
 
 function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>, held?: () => boolean) {
   const settings = new Map<string, unknown>()
@@ -33,6 +34,7 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
     engines: () => engines,
     engineContext: async (e) => ({ engine: e, note: null }),
     held,
+    makePlan: async (_s, _f, at) => ({ noteId: `plan${at}`, title: 'Plan · test' }),
   })
   a.readyItems = () => readyNow.map((ref) => ({ ref, text: `to-do ${ref}` }))
   const setReady = (r: string[]) => (readyNow = r)
@@ -196,6 +198,37 @@ describe('automations', () => {
     setReady([])
     expect(await a.tick()).toEqual([])
     expect(commands).toHaveLength(3)
+  })
+
+  it('plan first: one session plans all the queued to-dos, then each gets its own run that reads the plan', async () => {
+    const { a, commands, setReady } = make()
+    a.create({ projectId: 'p1', onReady: true, planFirst: true })
+    setReady(['n1:t1', 'n1:t2', 'n1:t3'])
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[0]).toContain('3 to-dos are Ready for AI')
+    expect(commands[0]).toContain('to-do "n1:t3"')
+    expect(commands[0]).not.toContain('This run is for to-do')
+    expect(a.runs()[0].why).toContain('planning 3 to-dos')
+    expect(a.runs()[0].tasks).toBeUndefined()
+    // planned: the first to-do's run (no second plan), told to read the plan
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[1]).toContain('This run is for to-do "n1:t1"')
+    expect(commands[1]).toContain('read the plan')
+    // one more marked ready among planned ones: no new planning session
+    setReady(['n1:t2', 'n1:t3', 'n2:t9'])
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[2]).toContain('This run is for to-do "n1:t2"')
+  })
+
+  it('plans only when two or more queued to-dos aren’t in the last plan', () => {
+    expect(planDue(['a'], null)).toBe(false)
+    expect(planDue(['a', 'b'], null)).toBe(true)
+    expect(planDue(['a', 'b', 'c'], { at: 0, noteId: 'x', title: '', refs: ['a', 'b'] })).toBe(false)
+    expect(planDue(['a', 'c', 'd'], { at: 0, noteId: 'x', title: '', refs: ['a', 'b'] })).toBe(true)
+    expect(planTitle(Date.UTC(2026, 11, 23, 12))).toMatch(/^Plan · Wed 23 Dec 2026, \d\d:\d\d$/)
   })
 
   it('after a failed run (limit hit, signed out), the other ready to-dos don’t each start one', async () => {

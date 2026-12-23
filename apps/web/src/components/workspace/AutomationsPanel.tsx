@@ -35,6 +35,8 @@ export interface Automation {
   pull: boolean
   /** which Claude model ('' = Claude Code's default) */
   model?: ClaudeModel
+  /** with two or more to-dos queued, one session plans them all together (a "Plan" note in AI Plans) before any is done */
+  planFirst?: boolean
   /** it starts on Ready for AI, but another of the project's automations takes the to-dos (its name): this one stands in while that one is off */
   todosGoTo?: string | null
 }
@@ -386,6 +388,18 @@ function Editor({
           <input type="checkbox" checked={a.onReady ?? true} onChange={(e) => set({ onReady: e.target.checked })} />
           <span>When a to-do in the project’s notes is marked Ready for AI</span>
         </label>
+        {(a.onReady ?? true) && (
+          <label className="ws-check">
+            <input type="checkbox" checked={a.planFirst ?? false} onChange={(e) => set({ planFirst: e.target.checked })} />
+            <span>
+              Plan first
+              <small>
+                {' '}
+                – with two or more to-dos queued, one session reads them all before any is started: the best order, overlaps and clashes, shared groundwork. It writes a Plan note in an “AI Plans” folder, and each to-do’s session reads it first. Plans again once two or more new to-dos are queued.
+              </small>
+            </span>
+          </label>
+        )}
         <label className="ws-check">
           <input type="checkbox" checked={timer} onChange={(e) => setTimer(e.target.checked)} /> Every
           <select value={a.everyMinutes ?? 60} onChange={(e) => set({ everyMinutes: Number(e.target.value) })} disabled={!timer}>
