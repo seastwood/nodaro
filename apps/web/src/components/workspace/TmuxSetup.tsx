@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { Check, Download, Loader2, RefreshCw, TerminalSquare, X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Check, Download, Loader2, RefreshCw, TerminalSquare } from 'lucide-react'
 import { wapi } from '../../lib/workspaceApi'
+import { WsSheet, WsWarning } from './WsWarning'
 
 /**
  * tmux where a project is (server: tmuxSetup.ts)
@@ -28,7 +29,7 @@ const laterKey = (where: string) => `rn-tmux-later-${where}`
 /**
  * `where`: "server" or a computer's id. `onTerminal`: types a command into a terminal tab on that computer
  * (the Workspace's project there); without it the command is shown to copy. `banner`: the Workspace's warning
- * (with Not now); otherwise a line in Computers.
+ * (one line, its steps in a sheet; closing it means not now); otherwise a line in Computers.
  */
 export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; name: string; banner?: boolean; onTerminal?: (command: string) => void }) {
   const [here, setHere] = useState<TmuxHere | null>(known.get(where) ?? null)
@@ -36,6 +37,8 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
   const [typed, setTyped] = useState(false)
+  const [open, setOpen] = useState(false)
+  const closeSheet = useCallback(() => setOpen(false), [])
   const [later, setLater] = useState(() => Boolean(banner && localStorage.getItem(laterKey(where))))
 
   const look = (what: string | null) => {
@@ -74,28 +77,30 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
     if (!here?.command || !onTerminal) return
     onTerminal(here.command)
     setTyped(true)
+    // the terminal is behind the sheet
+    setOpen(false)
   }
 
+  if (done && banner)
+    return (
+      <WsWarning icon={<Check size={16} />} text={`tmux is installed on ${name}: new runs can be watched live`} onClose={() => setDone(false)}>
+        {null}
+      </WsWarning>
+    )
   if (done)
     return (
-      <div className={banner ? 'ws-notice ws-claude-warn' : 'ws-claude'}>
+      <div className="ws-claude">
         <p className="ws-claude-ok">
           <Check size={14} /> tmux is installed on {name}. Runs started from now on can be watched live (Watch), and terminal tabs keep running when you close the app.
         </p>
-        {banner && (
-          <button className="icon" onClick={() => setDone(false)} aria-label="Close">
-            <X size={15} />
-          </button>
-        )}
       </div>
     )
   if (!here || here.installed || later) return null
 
   const mac = here.os === 'mac'
   const noBrew = mac && !here.canInstall
-  return (
-    <div className={banner ? 'ws-notice ws-claude-warn' : 'ws-claude'}>
-      {banner && <TerminalSquare size={16} />}
+  const body = (
+    <div className="ws-claude">
       <div>
         <p>
           tmux isn’t installed on {name}, so you can’t watch Automations and Ready for AI runs live there (Watch shows only their output), and terminal tabs stop when you close the
@@ -137,17 +142,32 @@ export function TmuxSetup({ where, name, banner, onTerminal }: { where: string; 
         {here.error && <p className="hint">{here.error}</p>}
         {error && <p className="status">❌ {error}</p>}
       </div>
-      {banner && (
-        <button
-          className="text"
-          onClick={() => {
-            localStorage.setItem(laterKey(where), String(Date.now()))
-            setLater(true)
-          }}
-        >
-          Not now
-        </button>
-      )}
     </div>
+  )
+  if (!banner) return body
+  return (
+    <>
+      <WsWarning
+        icon={<TerminalSquare size={16} />}
+        text={error ?? `tmux isn’t installed on ${name}: runs can’t be watched live`}
+        onClose={() => {
+          localStorage.setItem(laterKey(where), String(Date.now()))
+          setLater(true)
+        }}
+      >
+        {typed ? (
+          <button disabled={!!busy} onClick={() => void look('check')}>
+            {busy === 'check' && <Loader2 size={14} className="spin" />} Check again
+          </button>
+        ) : (
+          <button onClick={() => setOpen(true)}>Install…</button>
+        )}
+      </WsWarning>
+      {open && (
+        <WsSheet title={`tmux on ${name}`} onClose={closeSheet}>
+          {body}
+        </WsSheet>
+      )}
+    </>
   )
 }

@@ -29,7 +29,7 @@ export interface ClaudeHere {
   loggedIn: boolean
   /** how: "oauth_token" (the saved token), "claude.ai", "api_key"… */
   method: string | null
-  /** couldn't tell (offline, …) */
+  /** couldn't tell (offline, an answer that can't be read…): the rest is then what was known before, not news */
   error: string | null
   at: number
 }
@@ -70,6 +70,13 @@ export const NO_DOWNLOADER =
   'That computer has neither curl nor wget, so the installer can’t be downloaded. Install curl there (and git, which Automations use), e.g. sudo apt install -y curl git, then try again.'
 /** a status this old is checked again when asked for */
 const STALE_MS = 10 * 60_000
+/** ...and bad news, or none, sooner: it may be fixed by now */
+const RECHECK_MS = 60_000
+/**
+ * a run's refusal counts this long over `claude auth status`, which only says that a sign-in is saved there,
+ * not that claude.ai still takes it
+ */
+const REFUSED_MS = 10 * 60_000
 /** how long a sign-in may wait for you */
 const FLOW_MS = 15 * 60_000
 /** after the code: how long for the token to show */
@@ -133,6 +140,8 @@ export class ClaudeSignIn {
   private known = new Map<string, ClaudeHere>()
   private checking = new Map<string, Promise<ClaudeHere>>()
   private flows = new Map<string, Flow>()
+  /** where a run was refused, and when */
+  private refused = new Map<string, number>()
 
   /** `where`: "server", or a machine's id. */
   constructor(
@@ -143,7 +152,8 @@ export class ClaudeSignIn {
   /** What's known (checked again in the background when old); null: not yet known. */
   status(where: string): ClaudeHere | null {
     const k = this.known.get(where) ?? null
-    if (!k || Date.now() - k.at > STALE_MS) void this.check(where).catch(() => {})
+    const old = k && !k.error && k.installed && k.loggedIn ? STALE_MS : RECHECK_MS
+    if (!k || Date.now() - k.at > old) void this.check(where).catch(() => {})
     return k
   }
 
@@ -153,9 +163,12 @@ export class ClaudeSignIn {
     if (going) return going
     const p = this.sshFor(where)
       .exec(STATUS, { timeoutMs: 30_000 })
-      .then(readStatus, (e: Error) => ({ ...(this.known.get(where) ?? { installed: false, loggedIn: false, method: null }), error: e.message, at: Date.now() }))
-      .then((k) => {
+      .then(readStatus, (e: Error): ClaudeHere => ({ installed: false, loggedIn: false, method: null, error: e.message, at: Date.now() }))
+      .then((now) => {
         const was = this.known.get(where)
+        // couldn't tell: what was known stays
+        const k = now.error && was ? { ...was, error: now.error, at: now.at } : now
+        if (k.loggedIn && Date.now() - (this.refused.get(where) ?? 0) < REFUSED_MS) k.loggedIn = false
         this.known.set(where, k)
         if (!was || was.loggedIn !== k.loggedIn || was.installed !== k.installed) this.onChange?.(where)
         return k
@@ -168,7 +181,8 @@ export class ClaudeSignIn {
   /** A run there just failed for want of a sign-in: say so now, not in 10 minutes. */
   signedOut(where: string) {
     const k = this.known.get(where)
-    this.known.set(where, { installed: true, loggedIn: false, method: null, error: null, at: Date.now(), ...(k ? { installed: k.installed } : {}) })
+    this.refused.set(where, Date.now())
+    this.known.set(where, { installed: true, loggedIn: false, method: null, error: null, at: Date.now(), })
     if (k?.loggedIn !== false) this.onChange?.(where)
   }
 
@@ -211,6 +225,7 @@ export class ClaudeSignIn {
     const here = await this.check(where)
     if (!live()) return this.login(where)
     if (!here.installed) {
+      if (here.error) return (fail(`Couldn’t reach Claude there: ${here.error}`), f.s)
       fail('Claude Code isn’t installed there yet: Install it first.')
       return f.s
     }
@@ -294,6 +309,9 @@ export class ClaudeSignIn {
       const ssh = this.sshFor(where)
       const w = await ssh.exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > ${TOKEN_FILE} && chmod 600 ${TOKEN_FILE}`, { input: token + '\n', timeoutMs: 20_000 })
       if (w.code !== 0) throw new Error(`Couldn’t save the token there: ${(w.stderr || w.stdout).trim().slice(0, 200)}`)
+      this.refused.delete(where)
+      // (not a check already going: it may have looked before the token was there)
+      await this.checking.get(where)?.catch(() => {})
       const k = await this.check(where)
       if (this.flows.get(where) !== f) return
       f.s = k.loggedIn ? { state: 'done', method: k.method } : { state: 'failed', error: `The token is saved, but Claude still says it isn’t signed in${k.error ? ` (${k.error})` : ''}.` }

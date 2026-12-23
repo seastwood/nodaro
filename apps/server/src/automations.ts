@@ -125,18 +125,30 @@ export function didNothing(output: string): boolean {
   return !/^→ /m.test(output) && /^✓ (success)?\s*$/m.test(output.trim().split('\n').slice(-1)[0] ?? '')
 }
 
-/** Claude Code couldn't start for want of a sign-in ("Not logged in · Please run /login", "Invalid API key", an expired token). */
+/**
+ * A failed run's output (without its usage line): did Claude Code itself end for want of a sign-in ("Not logged in ·
+ * Please run /login", "Invalid API key", an expired token)? Only its own words count: the closing "✗ …" line
+ * (FORMATTER), or, when it never got that far, a last line that starts with the error. Anything else that mentions
+ * one (a to-do about signing in, code, a tool's output) says nothing about Claude's sign-in here.
+ */
 export function signInProblem(output: string): boolean {
-  return /please run \/login|not logged in|invalid api key|oauth token (has )?expired|authentication_error/i.test(output)
+  const closing = [...output.matchAll(/^[✓✗] /gm)].pop()
+  if (closing) return output[closing.index] === '✗' && SIGN_IN_ERROR.test(output.slice(closing.index + 2, closing.index + 500))
+  return output
+    .trim()
+    .split('\n')
+    .slice(-3)
+    .some((l) => SIGN_IN_ERROR.test(l))
 }
+const SIGN_IN_ERROR = /^\s*(?:error: )?(?:(?:failed to authenticate\b|api error: 401\b)|(?:not logged in|invalid api key|please run \/login|(?:your )?oauth token (?:has |is )?(?:been )?(?:expired|revoked))\b)/i
 
 /** What to do about it: the Workspace has a button that signs Claude in there (claudeSignIn.ts). */
 export function signInHelp(machine: string | null): string {
-  if (!machine) return '✗ Claude Code isn’t signed in on the server: in the Workspace, tap “Sign in to Claude” (on the warning, or ⋯ › Computers), then Start now again.'
+  if (!machine) return '✗ Claude Code isn’t signed in on the server: in the Workspace, tap “Sign in” on the warning (or ⋯ › Claude’s sign-in), then Start now again.'
   return [
     `Why: on a Mac, Claude keeps its sign-in in the Keychain, which an SSH login can’t open, so it works when you sit at the Mac but not from Nodaro.`,
-    `Fix it once: in the Workspace, tap “Sign in to Claude” (on the warning, or ⋯ › Computers › ${machine}). Nodaro makes a long-lived sign-in there and keeps it for its runs and terminal tabs.`,
-    `✗ Claude Code on ${machine} isn’t signed in over SSH: tap “Sign in to Claude” in the Workspace, then Start now again.`,
+    `Fix it once: in the Workspace, tap “Sign in” on the warning (or ⋯ › Claude’s sign-in) to sign in to Claude on ${machine}. Nodaro makes a long-lived sign-in there and keeps it for its runs and terminal tabs.`,
+    `✗ Claude Code on ${machine} isn’t signed in over SSH: sign in to Claude in the Workspace, then Start now again.`,
   ].join('\n')
 }
 
@@ -1443,7 +1455,7 @@ export class Automations {
     if (used.usage) run.usage = used.usage
     // your own model (Ollama) says nothing about your Claude plan
     if (used.limits && !engine) this.saveLimits(limitsFrom(used.limits, run.ended), p.machineId ?? null)
-    const signedOut = !engine && signInProblem(run.output)
+    const signedOut = !run.ok && !engine && signInProblem(run.output)
     const limited = !run.ok && !chosen && !signedOut ? this.cutOff(a, run.output, p.machineId ?? null, run.ended) : null
     if (limited) run.limitUntil = limited
     if (run.output.length > MAX_OUTPUT) run.output = '…' + run.output.slice(-MAX_OUTPUT)
@@ -1458,7 +1470,6 @@ export class Automations {
     else if (noBefore) await this.cantCommit(p, run, noBefore)
     this.setPending(id, null)
     if (signedOut) {
-      run.ok = false
       run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
       this.ctx.signedOut?.(p.machineId ?? 'server')
     }

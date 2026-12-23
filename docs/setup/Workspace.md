@@ -33,7 +33,8 @@ Closing the workspace only hides it. Your tabs stay as they were, even after the
 
 ## After setup
 
-- Sign in to Claude once: run `claude` in a terminal tab.
+- Sign in to Claude once: run `claude` in a terminal tab. Or tap *Sign in* on the warning
+  at the top of the Workspace (also under ⋯ › *Claude’s sign-in…*): open claude.ai, approve, paste the code.
 - To clone private GitHub repositories, sign in to GitHub: `gh auth login`.
 
 ## Make a project

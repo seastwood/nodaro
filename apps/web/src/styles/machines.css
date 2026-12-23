@@ -81,16 +81,82 @@
   color: #ff9b97;
 }
 
-/* Claude on a computer: not installed / not signed in for Nodaro, and signing it in (ClaudeSignIn.tsx) */
-.ws-notice.ws-claude-warn {
-  background: #2e2716;
-  align-items: flex-start;
+/* a warning about where the project runs: one slim line (WsWarning.tsx) */
+.ws-warn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 2px 6px 2px 12px;
+  border-bottom: 1px solid var(--ws-line);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
-.ws-notice.ws-claude-warn > svg {
+.ws-warn > svg {
   flex: none;
-  margin-top: 3px;
   color: var(--accent);
 }
+.ws-warn-text {
+  flex: 1;
+  min-width: 0;
+  /* two lines at most, whatever it says */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ws-warn button {
+  flex: none;
+  min-height: 32px;
+}
+.ws-warn button.icon {
+  min-width: 36px;
+  justify-content: center;
+}
+/* the steps, over the workspace: it scrolls by itself and pushes nothing down */
+.ws-sheet-back {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  background: color-mix(in srgb, var(--ws-bg) 70%, transparent);
+}
+.ws-sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 16px 16px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--radius);
+  background: var(--ws-raised);
+}
+.ws-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ws-sheet-head h3 {
+  margin: 0;
+}
+.ws-phone .ws-sheet-back {
+  align-items: flex-end;
+  padding: calc(env(safe-area-inset-top) + 12px) 0 0;
+}
+.ws-phone .ws-sheet {
+  max-width: none;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 16px);
+  border-radius: var(--radius) var(--radius) 0 0;
+  font-size: 15px;
+}
+.ws-phone .ws-sheet :is(button, a.button) {
+  min-height: 40px;
+}
+/* Claude on a computer: not installed / not signed in for Nodaro, and signing it in (ClaudeSignIn.tsx) */
 .ws-claude {
   margin: 6px 0;
 }
@@ -99,7 +165,6 @@
   margin: 4px 0;
 }
 .ws-claude button,
-.ws-claude-warn button,
 .ws-claude-steps a.button,
 .ws-claude-line button {
   display: inline-flex;
@@ -130,8 +195,8 @@
   gap: 6px;
   color: #7fd18b;
 }
-.ws-claude .primary,
-.ws-claude-warn .primary {
+.ws-overlay .ws-claude .primary,
+.ws-overlay .ws-warn .primary {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;

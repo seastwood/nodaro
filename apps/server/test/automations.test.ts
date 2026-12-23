@@ -18,7 +18,7 @@ import { OTHER_MACHINE } from '../src/userSsh'
 import { attachRun, recentMemory } from '../src/projects'
 import { planDue, planTitle } from '../src/aiPlans'
 
-function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>, held?: () => boolean) {
+function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>, held?: () => boolean, more: { signedOut?: (where: string) => void; exec?: () => { code: number; stdout: string } } = {}) {
   const settings = new Map<string, unknown>()
   const commands: string[] = []
   const alerts: string[] = []
@@ -28,13 +28,14 @@ function make(ready: string[][] = [], engines: { id: string; name: string; model
     store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: unknown) => settings.set(k, v) } as never,
     sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never,
     keys: {} as never,
-    ssh: { exec: async (c: string) => (commands.push(c), await gate, { code: exit.code, stdout: 'Done: 1 to-do.', stderr: '' }) } as never,
+    ssh: { exec: async (c: string) => (commands.push(c), await gate, { code: exit.code, stdout: 'Done: 1 to-do.', stderr: '', ...more.exec?.() }) } as never,
     projects: { get: (id: string) => ({ id, name: 'Site', dir: '/home/sam/projects/site' }) } as never,
     notifier: { alert: (n: { title: string }) => alerts.push(n.title) } as never,
     ready: () => true,
     engines: () => engines,
     engineContext: async (e) => ({ engine: e, note: null }),
     held,
+    signedOut: more.signedOut,
     makePlan: async (_s, _f, at) => ({ noteId: `plan${at}`, title: 'Plan · test' }),
   })
   a.readyItems = () => readyNow.map((ref) => ({ ref, text: `to-do ${ref}` }))
@@ -503,11 +504,35 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
   it('tells a run that failed for want of a Claude sign-in, with the fix for a Mac', () => {
     expect(signInProblem('Not logged in · Please run /login')).toBe(true)
     expect(signInProblem('Invalid API key · Please run /login')).toBe(true)
+    expect(signInProblem('▶ Work\nClaude Code 9.0 · opus\n\nNot logged in · Please run /login\n\n✗ Not logged in · Please run /login')).toBe(true)
+    expect(signInProblem('Claude Code 9.0\n\n✗ API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}')).toBe(true)
+    expect(signInProblem('Claude Code 9.0\n\n✗ Failed to authenticate. API Error: 401 Invalid authentication credentials')).toBe(true)
     expect(signInProblem('✓ Done: 1 to-do.')).toBe(false)
+    // only mentioned: in what it read, wrote or ran, or in how it ended
+    expect(signInProblem('→ Bash grep "Not logged in"\n  ✗ Not logged in · Please run /login\n\n✓ Fixed the “Not logged in” message.')).toBe(false)
+    expect(signInProblem('Not logged in · Please run /login\n\n✗ error_max_turns')).toBe(false)
+    expect(signInProblem('The app says “Not logged in · Please run /login”\nConnection closed')).toBe(false)
     const mac = signInHelp('MacBook')
-    expect(mac).toContain('Sign in to Claude')
+    expect(mac).toContain('sign in to Claude on MacBook')
     expect(mac.split('\n').pop()).toContain('MacBook isn’t signed in')
     expect(signInHelp(null)).toContain('on the server')
+  })
+
+  it('a run that only mentions a sign-in error succeeds, and Claude isn’t shown as signed out', async () => {
+    const out: string[] = []
+    const said = { code: 0, stdout: '' }
+    const { a } = make([], [], undefined, undefined, { signedOut: (w) => out.push(w), exec: () => said })
+    const auto = a.create({ projectId: 'p1' })
+    said.stdout = 'Not logged in · Please run /login\n\n✓ Explained what “Not logged in · Please run /login” means.'
+    expect((await a.run(auto.id, 'test')).ok).toBe(true)
+    said.code = 1
+    expect((await a.run(auto.id, 'test')).ok).toBe(false)
+    expect(out).toEqual([])
+    said.stdout = '✗ Not logged in · Please run /login'
+    const r = await a.run(auto.id, 'test')
+    expect(r.ok).toBe(false)
+    expect(r.output).toContain('isn’t signed in on the server')
+    expect(out).toEqual(['server'])
   })
 
   it('on another computer, uses a saved Claude token (a Mac’s Keychain is shut over SSH)', () => {

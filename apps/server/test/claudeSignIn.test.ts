@@ -124,4 +124,35 @@ describe('signing Claude in on a computer (claudeSignIn.ts)', () => {
     expect(s.status('mac1')).toMatchObject({ loggedIn: false })
     expect(changed).toEqual(['mac1'])
   })
+
+  it('a refused run counts over a saved sign-in, until you sign in again', async () => {
+    const c = computer(FAKE)
+    fs.mkdirSync(path.join(c.home, '.config/nodaro'), { recursive: true })
+    fs.writeFileSync(path.join(c.home, '.config/nodaro/claude-token'), 'sk-ant-oat01-expired\n')
+    const s = new ClaudeSignIn(() => c.ssh)
+    expect(await s.check('mac1')).toMatchObject({ loggedIn: true })
+    s.signedOut('mac1')
+    expect(await s.check('mac1')).toMatchObject({ loggedIn: false })
+    await s.start('mac1')
+    expect(await s.code('mac1', 'good#state')).toMatchObject({ state: 'done' })
+    expect(s.status('mac1')).toMatchObject({ loggedIn: true })
+    s.close()
+  })
+
+  it('a check that fails or can’t be read isn’t “signed out”: what was known stays', async () => {
+    let answer: () => { code: number; stdout: string; stderr: string } = () => ({ code: 0, stdout: '{"loggedIn": true, "authMethod": "claude.ai"}', stderr: '' })
+    const changed: string[] = []
+    const s = new ClaudeSignIn(() => ({ exec: async () => answer(), pty: async () => Promise.reject(new Error('no pty')) }), (w) => changed.push(w))
+    await s.check('server')
+    answer = () => ({ code: 1, stdout: '', stderr: 'Segmentation fault' })
+    expect(await s.check('server')).toMatchObject({ installed: true, loggedIn: true, error: expect.stringContaining('Segmentation fault') })
+    answer = () => {
+      throw new Error('Timed out')
+    }
+    expect(await s.check('server')).toMatchObject({ installed: true, loggedIn: true, error: 'Timed out' })
+    expect(changed).toEqual(['server'])
+    // nothing known before: the error says so, and signing in doesn't claim Claude isn't installed
+    expect(await s.check('mac1')).toMatchObject({ error: 'Timed out' })
+    expect(await s.start('mac1')).toMatchObject({ state: 'failed', error: expect.stringContaining('Timed out') })
+  })
 })

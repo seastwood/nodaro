@@ -16,18 +16,40 @@ export interface MachineBrief {
   claude?: ClaudeHere | null
 }
 
-/** Claude can't run where this project is (not installed, or not signed in for Nodaro): say so, with the fix in place */
-export function ProjectClaude({ project, info, onChanged }: { project: Project; info: { machines: MachineBrief[]; claude: ClaudeHere | null }; onChanged: () => void }) {
+/**
+ * What keeps runs from working where this project is, with the fix in place: Claude isn't installed or signed in
+ * there, or (only when Claude is fine) there's no tmux to watch runs in. One line at most, whatever is wrong.
+ * `signIn`: Claude's sign-in asked for from the project menu.
+ */
+export function ProjectWarnings({
+  project,
+  info,
+  live,
+  signIn,
+  onSignIn,
+  onChanged,
+  onTerminal,
+}: {
+  project: Project
+  info: { machines: MachineBrief[]; claude: ClaudeHere | null }
+  live: boolean
+  signIn: boolean
+  onSignIn: (open: boolean) => void
+  onChanged: () => void
+  onTerminal: (command: string) => void
+}) {
+  const [claudeShown, setClaudeShown] = useState(false)
   const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
   if (project.machineId && (!m || !m.ready || m.online === false)) return null
-  return <ClaudeSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} claude={m ? (m.claude ?? null) : info.claude} onChanged={onChanged} />
-}
-
-/** No tmux where this project is (a Mac): runs can't be watched live there. Say so, with Install tmux in place */
-export function ProjectTmux({ project, info, onTerminal }: { project: Project; info: { machines: MachineBrief[] }; onTerminal: (command: string) => void }) {
-  const m = project.machineId ? info.machines.find((x) => x.id === project.machineId) : null
-  if (project.machineId && (!m || !m.ready || m.online === false)) return null
-  return <TmuxSetup banner where={m?.id ?? 'server'} name={m?.name ?? 'the server'} onTerminal={onTerminal} />
+  const where = m?.id ?? 'server'
+  const name = m?.name ?? 'the server'
+  // (keys of their own: two neighbours with the same key leave dead copies behind when React redraws them)
+  return (
+    <>
+      <ClaudeSetup key={`claude-${where}`} banner where={where} name={name} claude={m ? (m.claude ?? null) : info.claude} onChanged={onChanged} live={live} open={signIn} onOpen={onSignIn} onShown={setClaudeShown} />
+      {!claudeShown && <TmuxSetup key={`tmux-${where}`} banner where={where} name={name} onTerminal={onTerminal} />}
+    </>
+  )
 }
 
 /** where the project's code is: its folder, and the computer's name (and "offline") when it's not on the server */

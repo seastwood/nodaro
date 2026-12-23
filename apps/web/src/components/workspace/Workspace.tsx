@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, LogIn, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
@@ -22,7 +22,7 @@ import { useLive } from '../../lib/useLive'
 import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
 
 import { DockResizer, SideResizer, SideToggle } from './Resizers'
-import { NewProject, ProjectClaude, ProjectTmux, ProjectWhere, type MachineBrief } from './NewProject'
+import { NewProject, ProjectWarnings, ProjectWhere, type MachineBrief } from './NewProject'
 import { Unlock } from './Unlock'
 
 const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab })))
@@ -163,6 +163,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   const [check, setCheck] = useState<WorkspaceCheck | null>(null)
   const [checkError, setCheckError] = useState<string | null>(null)
   const [showSetup, setShowSetup] = useState(false)
+  /** Claude's sign-in where this project is: its steps, over the workspace */
+  const [signInOpen, setSignInOpen] = useState(false)
+  useEffect(() => setSignInOpen(false), [current, hidden])
   const loadCheck = () =>
     api<WorkspaceCheck>('GET', '/api/workspace/check').then(
       (c) => (setCheck(c), setCheckError(null)),
@@ -656,6 +659,11 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                 <button onClick={() => void wapi<{ messages: string[] }>('POST', `/api/projects/${project.id}/claude`).then((r) => setNotice(r.messages), (e: Error) => setNotice([`❌ ${e.message}`]))}>
                   <Bot size={15} /> Connect Claude to its notes again
                 </button>
+                {!(project?.machineId && !info?.machines.some((m) => m.id === project.machineId && m.ready && m.online !== false)) && (
+                  <button onClick={() => (setNewOpen(false), setMachinesOpen(false), setSignInOpen(true))}>
+                    <LogIn size={15} /> Claude’s sign-in…
+                  </button>
+                )}
                 <button onClick={() => (setMachinesOpen(false), setEditing(project), setNewOpen(true))}>
                   <Pencil size={15} /> Edit project…
                 </button>
@@ -695,8 +703,20 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
           </button>
         </div>
       )}
-      {project && info && !newOpen && !machinesOpen && <ProjectClaude key={project.machineId ?? 'server'} project={project} info={info} onChanged={() => void load()} />}
-      {project && info && !newOpen && !machinesOpen && <ProjectTmux key={project.machineId ?? 'server'} project={project} info={info} onTerminal={(c) => runInTerm('install-tmux', c)} />}
+      {project && info && !newOpen && !machinesOpen && (
+        <ProjectWarnings
+          project={project}
+          info={info}
+          live={!hidden}
+          signIn={signInOpen}
+          onSignIn={setSignInOpen}
+          onChanged={() => void load()}
+          onTerminal={(c) => {
+            runInTerm('install-tmux', c)
+            if (phone) setView('tabs')
+          }}
+        />
+      )}
       {phone && runBars}
       {error && <p className="ws-empty">❌ {error}</p>}
       {showSetup && (

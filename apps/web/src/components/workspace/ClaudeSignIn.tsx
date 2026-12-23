@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, ClipboardPaste, Download, ExternalLink, Loader2, LogIn } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AlertTriangle, Check, ClipboardPaste, Download, ExternalLink, Loader2, LogIn, RefreshCw } from 'lucide-react'
 import { wapi } from '../../lib/workspaceApi'
+import { useLive } from '../../lib/useLive'
+import { WsSheet, WsWarning } from './WsWarning'
 
 /**
  * Claude on a computer (server: claudeSignIn.ts)
@@ -22,33 +24,78 @@ export interface ClaudeHere {
 }
 type Login = { state: 'idle' } | { state: 'starting' } | { state: 'waiting'; url: string } | { state: 'finishing' } | { state: 'done'; method: string | null } | { state: 'failed'; error: string }
 
-/** Claude needs something there. */
-export const claudeNeeds = (c: ClaudeHere | null | undefined) => Boolean(c && (!c.installed || !c.loggedIn))
+/** Claude needs something there. (With an error it couldn't be checked: that says nothing about its sign-in.) */
+export const claudeNeeds = (c: ClaudeHere | null | undefined) => Boolean(c && !c.error && (!c.installed || !c.loggedIn))
+
+/** warnings closed by you, per computer: they stay closed until Claude works there again (or the app restarts) */
+const closed = new Set<string>()
 
 /**
- * `where`: "server" or a computer's id. `banner`: the Workspace's warning, which shows nothing while all is well
- * (and looks once, quietly, when nothing is known yet); otherwise a line in Computers, with "Sign in again".
+ * `where`: "server" or a computer's id. `banner`: the Workspace's warning, one line that shows nothing while all is
+ * well, and only what a check just now confirmed; its steps open in a sheet. Otherwise a line in Computers, with
+ * "Sign in again". For the banner: `live`, the Workspace is on screen; `open`, the sheet asked for from the menu
+ * (`onOpen(false)`: closed); `onShown`, whether its line shows.
  */
-export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where: string; name: string; claude: ClaudeHere | null; onChanged: () => void; banner?: boolean }) {
+export function ClaudeSetup({
+  where,
+  name,
+  claude,
+  onChanged,
+  banner,
+  live = true,
+  open = false,
+  onOpen,
+  onShown,
+}: {
+  where: string
+  name: string
+  claude: ClaudeHere | null
+  onChanged: () => void
+  banner?: boolean
+  live?: boolean
+  open?: boolean
+  onOpen?: (open: boolean) => void
+  onShown?: (shown: boolean) => void
+}) {
   const [here, setHere] = useState<ClaudeHere | null>(claude)
   const [login, setLogin] = useState<Login>({ state: 'idle' })
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [code, setCode] = useState('')
+  /** the last check from here said it needs something: the banner shows nothing before that */
+  const [confirmed, setConfirmed] = useState(false)
+  const [hiddenByYou, setHiddenByYou] = useState(() => closed.has(where))
   const looked = useRef(false)
-  useEffect(() => setHere(claude), [claude])
-  // nothing known yet: look (it costs no tokens)
+  // (an answer older than what a check said meanwhile isn't news)
+  useEffect(() => setHere((h) => (h && (!claude || claude.at < h.at) ? h : claude)), [claude])
+  /** look now (it costs no tokens) */
+  const look = useCallback(
+    () =>
+      wapi<{ claude: ClaudeHere; login: Login }>('POST', `/api/claude/${where}/check`).then((r) => {
+        setHere(r.claude)
+        setConfirmed(claudeNeeds(r.claude))
+        // a sign-in under way (started before the app was closed, or on another device) goes on here
+        if (r.login.state === 'waiting' || r.login.state === 'finishing') setLogin((l) => (l.state === 'idle' ? r.login : l))
+      }),
+    [where],
+  )
+  const needs = claudeNeeds(here)
+  // nothing known yet, or the banner is about to warn: look first
   useEffect(() => {
-    if (claude || looked.current) return
+    if (!needs) {
+      setConfirmed(false)
+      if (here && !here.error) (closed.delete(where), setHiddenByYou(false))
+    }
+    if (here && !(banner && needs)) return void (looked.current = false)
+    if (looked.current) return
     looked.current = true
-    wapi<{ claude: ClaudeHere; login: Login }>('POST', `/api/claude/${where}/check`).then(
-      (r) => (setHere(r.claude), r.login.state !== 'idle' && setLogin(r.login)),
-      () => {},
-    )
-  }, [claude, where])
+    look().catch(() => {})
+  }, [banner, here, needs, look, where])
+  // while it needs something: again now and then, and when you come back to the app
+  useLive(look, 60_000, Boolean(banner && live && needs && login.state === 'idle' && !busy))
   // waiting for you: it can also finish by itself (signed in from a browser on that computer)
   useEffect(() => {
-    if (login.state !== 'waiting') return
+    if (login.state !== 'waiting' && login.state !== 'finishing') return
     const t = setInterval(() => {
       wapi<{ claude: ClaudeHere | null; login: Login }>('GET', `/api/claude/${where}`).then((r) => {
         if (r.login.state === 'done' || r.login.state === 'failed') {
@@ -91,7 +138,11 @@ export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where:
   const install = () => act('install', wapi<{ claude: ClaudeHere }>('POST', `/api/claude/${where}/install`), (r) => (setHere(r.claude), onChanged()))
 
   const signingIn = login.state === 'waiting' || login.state === 'finishing' || login.state === 'failed' || busy === 'login'
-  if (banner && !signingIn && login.state !== 'done' && !claudeNeeds(here)) return null
+  /** the banner's line: a sign-in under way or just done, or something confirmed that you didn't close */
+  const line = Boolean(banner) && !hiddenByYou && (signingIn || login.state === 'done' || busy === 'install' || (needs && confirmed))
+  useEffect(() => onShown?.(line), [line, onShown])
+  useEffect(() => () => onShown?.(false), [onShown])
+  const closeSheet = useCallback(() => onOpen?.(false), [onOpen])
   if (!banner && !here && !signingIn) return null
 
   const flow = (
@@ -161,11 +212,15 @@ export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where:
       </p>
     )
 
-  return (
-    <div className={banner ? 'ws-notice ws-claude-warn' : 'ws-claude'}>
-      {banner && <AlertTriangle size={16} />}
+  const recheck = (
+    <button disabled={!!busy} onClick={() => act('check', look(), () => {})}>
+      {busy === 'check' ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Check again
+    </button>
+  )
+  const body = (
+    <div className="ws-claude">
       <div>
-        {here && !here.installed && (
+        {here && !here.error && !here.installed && (
           <p>
             Claude Code isn’t installed on {name}, so Automations and Ready for AI to-dos can’t run there.{' '}
             <button className="primary" disabled={!!busy} onClick={install}>
@@ -173,7 +228,7 @@ export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where:
             </button>
           </p>
         )}
-        {here?.installed && !here.loggedIn && login.state === 'idle' && busy !== 'login' && (
+        {here && !here.error && here.installed && !here.loggedIn && login.state === 'idle' && busy !== 'login' && (
           <p>
             Claude isn’t signed in on {name}
             {where !== 'server' ? ' for Nodaro (a Mac keeps its sign-in in the Keychain, which Nodaro can’t open)' : ''}, so Automations and Ready for AI to-dos can’t
@@ -181,12 +236,80 @@ export function ClaudeSetup({ where, name, claude, onChanged, banner }: { where:
             <button className="primary" disabled={!!busy} onClick={start}>
               <LogIn size={14} /> Sign in to Claude
             </button>
+            {banner && <> {recheck}</>}
           </p>
         )}
-        {here?.error && !signingIn && <p className="hint">{here.error}</p>}
+        {here?.error && !signingIn && (
+          <p className="hint">
+            Couldn’t check Claude on {name}: {here.error} {recheck}{' '}
+            <button disabled={!!busy} onClick={start}>
+              <LogIn size={14} /> Sign in to Claude
+            </button>
+          </p>
+        )}
+        {banner && !here && !signingIn && (
+          <p className="hint">
+            <Loader2 size={14} className="spin" /> Checking Claude on {name}…
+          </p>
+        )}
+        {banner && here?.loggedIn && !here.error && !signingIn && login.state !== 'done' && (
+          <p>
+            <Check size={14} /> Claude is signed in on {name}. If its runs are refused anyway:{' '}
+            <button disabled={!!busy} onClick={start}>
+              <LogIn size={14} /> Sign in again
+            </button>
+          </p>
+        )}
         {flow}
         {error && <p className="status">❌ {error}</p>}
       </div>
     </div>
+  )
+  if (!banner) return body
+
+  const text =
+    login.state === 'done'
+      ? `Claude is signed in on ${name}`
+      : login.state === 'failed'
+        ? `Claude’s sign-in on ${name} didn’t work`
+        : signingIn
+          ? `Signing in to Claude on ${name}…`
+          : busy === 'install'
+            ? `Installing Claude Code on ${name}…`
+            : here?.installed === false
+              ? `Claude Code isn’t installed on ${name}`
+              : `Claude isn’t signed in on ${name}`
+  return (
+    <>
+      {line && (
+        <WsWarning
+          icon={login.state === 'done' ? <Check size={16} /> : <AlertTriangle size={16} />}
+          text={text}
+          onClose={() => {
+            if (login.state === 'done') return setLogin({ state: 'idle' })
+            closed.add(where)
+            setHiddenByYou(true)
+          }}
+        >
+          {login.state !== 'done' && (
+            <button
+              className="primary"
+              onClick={() => {
+                onOpen?.(true)
+                // one tap: the sheet opens with the sign-in already starting
+                if (!signingIn && !busy) here?.installed === false ? install() : start()
+              }}
+            >
+              {signingIn || busy === 'install' ? 'Continue' : here?.installed === false ? 'Install' : 'Sign in'}
+            </button>
+          )}
+        </WsWarning>
+      )}
+      {open && (
+        <WsSheet title={`Claude on ${name}`} onClose={closeSheet}>
+          {body}
+        </WsSheet>
+      )}
+    </>
   )
 }
