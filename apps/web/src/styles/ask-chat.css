@@ -124,6 +124,15 @@ button.ask-chat-title:disabled {
 .resizing-chat .ask-dock-edge {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
+/* on the note's left (Settings › Appearance): the border and the drag edge on its right */
+.ask-dock.at-left {
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+.ask-dock.at-left .ask-dock-edge {
+  left: auto;
+  right: -4px;
+}
 .resizing-chat {
   cursor: col-resize;
   user-select: none;

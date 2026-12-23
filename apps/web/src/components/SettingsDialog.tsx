@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { hideGuide, openGuide, openTips, useGuideHidden } from '../lib/guide'
 import { FolderCode, Laptop, Search, X } from 'lucide-react'
-import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PenPressure, type PencilInTextMode, type Theme, type NoteWidth } from '../lib/settings'
+import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PenPressure, type PencilInTextMode, type Theme, type NoteWidth, type AskSide } from '../lib/settings'
 
 const ACCENT_PRESETS = [
   { label: 'Ring gold', color: '#deba70' },
@@ -61,6 +61,7 @@ function lastTab(): SettingsTab {
  */
 export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void; tab?: SettingsTab }) {
   const s = useSettings((x) => x)
+  const chatOn = useFeature('chat')
   const connected = Boolean(s.serverUrl && s.token)
   const guideHidden = useGuideHidden()
   // nothing set up yet: start where you connect your server
@@ -243,6 +244,18 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 </select>
               </label>
               <p className="hint">How far a note's text runs across the screen. Readable keeps lines short enough to read easily; Wide and Full width use more of a big screen, handy for tables and long checklists.</p>
+              {chatOn && (
+                <>
+                  <label>
+                    Ask chat side
+                    <select value={s.askSide ?? 'right'} onChange={(e) => settings.set({ askSide: e.target.value as AskSide })}>
+                      <option value="right">Right of the note</option>
+                      <option value="left">Left of the note</option>
+                    </select>
+                  </label>
+                  <p className="hint">Where "Ask your notes" sits beside a note on an iPad or computer. On the left, your writing hand doesn't cover it while you write (handy if you're right-handed). On a phone it always slides in from the right.</p>
+                </>
+              )}
             </section>
 
             <section>

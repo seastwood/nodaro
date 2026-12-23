@@ -2,25 +2,30 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { safeLocalGet, safeLocalSet, useStore } from '../lib/store'
 import { askChat, closeAskChat, type AskChatTarget } from '../lib/askChat'
+import { settings, useSettings } from '../lib/settings'
 
 const DOCK_WIDTH = 'nodaro.chatWidth'
 const clampDock = (w: number) => Math.round(Math.max(320, Math.min(w, innerWidth * 0.6)))
 /** how wide the panel beside the note is (or will be, opening) */
 export const dockWidth = () => clampDock(safeLocalGet<number>(DOCK_WIDTH, 420))
+/** the panel beside the note sits on its left (Settings › Appearance › Ask chat side) */
+export const useAskLeft = () => useSettings((s) => s.askSide === 'left')
+const askLeft = () => settings.get().askSide === 'left'
 
-/** The panel beside the note: its left edge dragged to make it wider or narrower (remembered). */
+/** The panel beside the note: its inner edge (the one next to the note) dragged to make it wider or narrower (remembered). */
 export function ChatDock({ children }: { children: ReactNode }) {
   const [width, setWidth] = useState(() => safeLocalGet<number>(DOCK_WIDTH, 420))
   const clamp = clampDock
   // being swiped in from the edge: starts off past it (then the finger moves it)
   const dragX = useStore(askChat, (s) => s.dragX)
+  const left = useAskLeft()
   const drag = (e: React.PointerEvent) => {
     e.preventDefault()
     const startX = e.clientX
     const start = width
     let now = start
     const move = (m: PointerEvent) => {
-      now = clamp(start + (startX - m.clientX))
+      now = clamp(start + (left ? m.clientX - startX : startX - m.clientX))
       setWidth(now)
     }
     const up = () => {
@@ -34,7 +39,7 @@ export function ChatDock({ children }: { children: ReactNode }) {
     window.addEventListener('pointerup', up)
   }
   return (
-    <aside className="ask-dock" style={{ width: clamp(width), ...(dragX != null ? { marginRight: -dragX } : {}) }}>
+    <aside className={`ask-dock${left ? ' at-left' : ''}`} style={{ width: clamp(width), ...(dragX != null ? { [left ? 'marginLeft' : 'marginRight']: -dragX } : {}) }}>
       <div className="ask-dock-edge" onPointerDown={drag} role="separator" aria-orientation="vertical" aria-label="Drag to resize the chat" title="Drag to resize" />
       {children}
     </aside>
@@ -45,7 +50,9 @@ export function ChatDock({ children }: { children: ReactNode }) {
  * Touch screens: the chat slides in from the right edge over a note – following the finger, and
  * opening if it's pulled far enough (or flicked), else sliding back – and out again the same way,
  * pulled right from its left edge. So swiping goes folders › notes › note › chat and back. Beside
- * the note (a big screen), the swipe just shows or hides the panel.
+ * the note (a big screen), the swipe just shows or hides the panel. With the panel on the note's
+ * left, a swipe left on it hides it (the left edge's swipe stays the folders' and notes'), and the
+ * chat button brings it back.
  */
 export function useChatSlide(docked: boolean, openable: () => AskChatTarget | null) {
   const dockedRef = useRef(docked)
@@ -67,8 +74,9 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
       if (!e) return
       const ease = '220ms cubic-bezier(0.2, 0.8, 0.2, 1)'
       if (dockedRef.current) {
-        e.style.transition = animate ? `margin-right ${ease}` : 'none'
-        e.style.marginRight = `${-x}px`
+        const prop = askLeft() ? 'margin-left' : 'margin-right'
+        e.style.transition = animate ? `${prop} ${ease}` : 'none'
+        e.style.setProperty(prop, `${-x}px`)
       } else {
         e.style.transition = animate ? `transform ${ease}` : 'none'
         e.style.transform = `translateX(${x}px)`
@@ -83,6 +91,7 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
           e.style.transition = ''
           e.style.transform = ''
           e.style.marginRight = ''
+          e.style.marginLeft = ''
         }
       }, 230)
     }
@@ -94,11 +103,11 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
       const showing = Boolean((s.target && !s.hidden) || s.browsing)
       if (dockedRef.current) {
         // beside the note: a plain swipe shows or hides the panel
-        if (!showing && t.clientX > innerWidth - EDGE) {
+        if (!showing && !askLeft() && t.clientX > innerWidth - EDGE) {
           const target = openableRef.current()
           if (target) d = { mode: 'open', x0: t.clientX, y0: t.clientY, locked: false, wasHidden: false, target, last: [] }
         } else if (showing) {
-          // a swipe right anywhere on it (not in the box being typed in, or text that scrolls sideways)
+          // a swipe right anywhere on it (on the left: a swipe left) (not in the box being typed in, or text that scrolls sideways)
           if (closableFrom(ev.target)) d = { mode: 'close', x0: t.clientX, y0: t.clientY, locked: false, wasHidden: false, target: null, last: [] }
         }
         return
@@ -113,7 +122,9 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
     const move = (ev: TouchEvent) => {
       const t = ev.touches[0]
       if (!d || !t) return
-      const dx = t.clientX - d.x0
+      // (the panel on the note's left: mirrored, so + is always towards its outer edge)
+      const sign = dockedRef.current && askLeft() ? -1 : 1
+      const dx = (t.clientX - d.x0) * sign
       const dy = t.clientY - d.y0
       if (!d.locked) {
         if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
@@ -132,11 +143,12 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
       const drag = d
       d = null
       const t = ev.changedTouches[0]
-      const dx = (t?.clientX ?? drag.x0) - drag.x0
-      // how fast at the end (px/ms; + rightwards)
+      const sign = dockedRef.current && askLeft() ? -1 : 1
+      const dx = ((t?.clientX ?? drag.x0) - drag.x0) * sign
+      // how fast at the end (px/ms; + towards the outer edge)
       const a = drag.last[0]
       const b = drag.last[drag.last.length - 1]
-      const v = a && b && b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0
+      const v = a && b && b.t > a.t ? ((b.x - a.x) / (b.t - a.t)) * sign : 0
       const far = Math.abs(dx) > W() * 0.35
       if (drag.mode === 'open') {
         if (far || v < -0.45) settle(0, () => askChat.set({ dragX: null }))

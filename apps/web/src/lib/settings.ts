@@ -27,6 +27,8 @@ export type { PenPressure }
 export type DrawingPaper = 'dots' | 'lines' | 'grid' | 'none'
 
 export type NoteWidth = 'readable' | 'wide' | 'full'
+/** which side of the note the Ask chat sits on (big screens; phones always slide it in from the right) */
+export type AskSide = 'right' | 'left'
 
 export interface Settings {
   /** base URL of the self-hosted server, e.g. https://notes.example.com */
@@ -65,6 +67,8 @@ export interface Settings {
   checklistStyle?: 'bubbles' | 'plain'
   /** how wide a note's text may run: readable (the default, ~820px), wide (~1200px) or the whole pane */
   noteWidth?: NoteWidth
+  /** the Ask chat beside the note: on its right (the default) or its left, handy for writing right-handed */
+  askSide?: AskSide
   /** a notification when a job started on this device finishes while the app isn't on screen */
   jobNotifications?: boolean
   /** iOS app: notifications from the server through Apple (push) */

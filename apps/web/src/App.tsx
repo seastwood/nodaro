@@ -23,6 +23,7 @@ import { RecordingPill } from './components/RecordingPill'
 import { LockedScreen } from './components/LockedScreen'
 import type { ImportTab, PhotoKind } from './components/WebImportDialog'
 import { AskChatHost } from './components/AskChatHost'
+import { useAskLeft } from './components/AskChatDock'
 import { ReferencesHost } from './components/References'
 import { useFolderAccess } from './lib/folderLock'
 import { startShareInbox } from './lib/shareInbox'
@@ -518,6 +519,7 @@ export function App() {
   // step aside – and come back when the chat closes
   const chatOpen = useStore(askChat, (s) => Boolean(s.target || s.browsing))
   const roomForChat = useMedia(DOCK_MEDIA)
+  const askSideLeft = useAskLeft()
   const chatDocked = chatOpen && roomForChat && !narrow
   // (kept across restarts: closed in the meantime, the columns still come back)
   const madeRoomFrom = useRef<1 | 2 | 3 | null>(safeLocalGet<{ v: 1 | 2 | 3 | null }>('nodaro.layoutBeforeChat', { v: null }).v)
@@ -699,6 +701,8 @@ export function App() {
       { id: 'theme-dark', label: 'Dark appearance', section: 'App', keywords: 'theme night', run: () => a().setTheme('dark') },
       { id: 'width-readable', label: 'Readable note width', section: 'App', keywords: 'narrow width layout', run: () => settings.set({ noteWidth: 'readable' }) },
       { id: 'width-wide', label: 'Wide note width', section: 'App', keywords: 'wider width layout', run: () => settings.set({ noteWidth: 'wide' }) },
+      { id: 'ask-left', feature: 'chat', label: 'Ask chat on the left of the note', section: 'App', keywords: 'side panel right handed layout move', run: () => settings.set({ askSide: 'left' }) },
+      { id: 'ask-right', feature: 'chat', label: 'Ask chat on the right of the note', section: 'App', keywords: 'side panel left handed layout move', run: () => settings.set({ askSide: 'right' }) },
       { id: 'width-full', label: 'Full note width', section: 'App', keywords: 'wider width layout fill', run: () => settings.set({ noteWidth: 'full' }) },
       { id: 'theme-system', label: 'Match system appearance', section: 'App', keywords: 'theme auto', run: () => a().setTheme('system') },
       { id: 'theme-recon-dark', label: 'Recon Dark theme', section: 'App', keywords: 'theme dark colors yellow warm', run: () => settings.set({ darkTheme: 'recon' }) },
@@ -817,9 +821,23 @@ export function App() {
     ),
   )
 
+  // the chat: beside the note on a big screen (or over it, on a phone) – on the note's right, or
+  // its left (Settings › Appearance), leaving the other side free for whatever sits there
+  const askLeft = askSideLeft && !narrow
+  const askHost = (
+    <AskChatHost
+      onOpen={followLink}
+      onShowFolder={(folderId) => showView({ kind: 'folder', folderId })}
+      current={note && nav.noteId && !note.trashedAt ? { noteId: nav.noteId, title: note.title, folderId: note.folderId ?? null } : null}
+      noteOnScreen={noteShown && editorVisible && !noteLockedBy}
+      slot={!narrow && columnOf(colLayout, 'chat') ? chatSlot : null}
+    />
+  )
+
   return (
     <div className={`app${narrow ? ' narrow' : ''}${wide ? ' wide' : ''}${wsDocked ? ` ws-docked ws-at-${wsPlace}` : ''}${!narrow && listExpanded && listVisible ? ' list-expanded' : ''}${!narrow && hasStacks(colLayout) ? ' stacked-cols' : ''}`} style={narrow ? undefined : columnWidths}>
       {leftColumns}
+      {askLeft && askHost}
       <Panel show={editorVisible || peek === 'note'} mode={narrow ? 'push' : 'none'} dir={navDir.current} className="panel-editor" instant={narrow && (instant || peek !== null)} style={peekStyle('note')}>
         <main className="editor-col">
           {noteLockedBy ? (
@@ -867,14 +885,7 @@ export function App() {
           )}
         </main>
       </Panel>
-      {/* the chat: beside the note on a big screen (or over it, on a phone) */}
-      <AskChatHost
-        onOpen={followLink}
-        onShowFolder={(folderId) => showView({ kind: 'folder', folderId })}
-        current={note && nav.noteId && !note.trashedAt ? { noteId: nav.noteId, title: note.title, folderId: note.folderId ?? null } : null}
-        noteOnScreen={noteShown && editorVisible && !noteLockedBy}
-        slot={!narrow && columnOf(colLayout, 'chat') ? chatSlot : null}
-      />
+      {!askLeft && askHost}
       <Suspense fallback={null}>
         {wsOn && workspace !== 'never' && (
           <Suspense fallback={null}>

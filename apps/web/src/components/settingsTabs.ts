@@ -109,7 +109,7 @@ export interface SettingsEntry {
 }
 
 export const SETTINGS_ENTRIES: SettingsEntry[] = [
-  { tab: 'general', title: 'Appearance', keywords: 'theme dark light mode colour color accent gold font size look' },
+  { tab: 'general', title: 'Appearance', keywords: 'theme dark light mode colour color accent gold font size look note width ask chat side left right handed' },
   { tab: 'general', title: 'Features', keywords: 'turn off hide disable meetings recipes 3d models flash cards trackers chat workspace' },
   { tab: 'general', title: 'Help', keywords: 'tips tour guide what can my server do welcome getting started how' },
   { tab: 'sync', title: 'Where your notes are kept', keywords: 'local server icloud storage tier offline' },
