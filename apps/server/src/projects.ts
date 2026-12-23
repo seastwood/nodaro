@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
-import { WORKSPACE_DOC, createFolder, createNote, effectiveFolderId, findAiTasks, getContent, listFolders, moveFolder, noteDocName, noteToMarkdown, type AiTask } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, effectiveFolderId, findAiTasks, getContent, listFolders, moveFolder, noteDocName, noteToMarkdown, setWorkspaceFolderId, workspaceFolderId, type AiTask } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import { fromWindowsPath } from './windowsSetup'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
@@ -359,7 +359,16 @@ export class Projects {
     let id = found?.id ?? ''
     if (!id) await this.ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createFolder(ws, { name: PROJECTS_FOLDER })))
     if (id !== known) this.ctx.store.setSetting(PARENT_SETTING, id)
+    await this.markParent()
     return id
+  }
+
+  /** Says in the notes which folder is the Workspace folder, so the apps can show it as such even when it's renamed. */
+  async markParent(): Promise<void> {
+    const ws = this.ctx.sync.getDoc(WORKSPACE_DOC)
+    const id = this.ctx.store.getSetting<string>(PARENT_SETTING)
+    if (!ws || !id || workspaceFolderId(ws) === id || !listFolders(ws).some((f) => f.id === id)) return
+    await this.ctx.sync.change(WORKSPACE_DOC, (doc) => setWorkspaceFolderId(doc, id))
   }
 
   /** Projects from before the Workspace folder: their notes folders (made with them, at the top) are moved into it, once. */

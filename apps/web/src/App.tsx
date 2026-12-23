@@ -900,6 +900,7 @@ export function App() {
               onMoveNote={(id) => setMoving({ kind: 'note', id })}
               onMoveNotes={(ids) => setMoving({ kind: 'notes', ids })}
               onOpenFolder={(folderId) => showView({ kind: 'folder', folderId })}
+              onMoveFolder={(id) => setMoving({ kind: 'folder', id })}
             />
             )}
           </div>

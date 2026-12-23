@@ -1,12 +1,14 @@
-// App (App.tsx): the theme, dark palette, accent colour and checklist look, applied to the page.
+// App (App.tsx): the theme, dark palette, accent and background colours and checklist look, applied to the page.
 import { useEffect } from 'react'
 import { accentVars, useSettings } from './lib/settings'
+import { BACKGROUND_VARS, backgroundVars } from './lib/background'
 import { useMedia } from './lib/media'
 
 export function useTheme() {
   const theme = useSettings((s) => s.theme)
   const darkTheme = useSettings((s) => s.darkTheme)
   const accentColor = useSettings((s) => s.accentColor)
+  const backgroundColor = useSettings((s) => s.backgroundColor)
   const checklistStyle = useSettings((s) => s.checklistStyle)
   const noteWidth = useSettings((s) => s.noteWidth)
   useEffect(() => {
@@ -32,6 +34,11 @@ export function useTheme() {
       for (const [k, v] of Object.entries(accentVars(accentColor, mode === 'dark'))) root.style.setProperty(k, v)
       root.dataset.accent = 'custom'
     } else delete root.dataset.accent
+    for (const k of BACKGROUND_VARS) root.style.removeProperty(k)
+    if (backgroundColor) {
+      const muted = getComputedStyle(root).getPropertyValue('--muted').trim()
+      for (const [k, v] of Object.entries(backgroundVars(backgroundColor, mode === 'dark', muted))) root.style.setProperty(k, v)
+    }
     // Safari (and the home-screen app) colour the status bar and toolbar areas with
     // the theme colour: follow the app's appearance, not just the phone's
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
@@ -41,5 +48,5 @@ export function useTheme() {
     const meta = metas[0] ?? document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }))
     meta.removeAttribute('media')
     meta.content = bg
-  }, [theme, systemDark, darkTheme, accentColor])
+  }, [theme, systemDark, darkTheme, accentColor, backgroundColor])
 }

@@ -23,6 +23,10 @@
 .list-head .lh-more {
   display: none;
 }
+/* in a folder: it also holds New subfolder and Edit folder */
+.list-head .lh-more.always {
+  display: inline-flex;
+}
 @container (max-width: 400px) {
   .list-head .lh-extra {
     display: none;

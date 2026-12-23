@@ -6,6 +6,7 @@ const note = (id: string, due: NoteData['due'], extra: Partial<NoteData> = {}): 
   id,
   title: id,
   snippet: '',
+  color: null,
   folderId: null,
   order: 'a0',
   createdAt: 0,

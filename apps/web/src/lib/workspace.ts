@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as Y from 'yjs'
-import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, openMeta, readNote, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
+import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, openMeta, readNote, workspaceFolderId, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
 import { sync } from './sync'
 import { Store } from './store'
 import { folderKey, folderKeys } from './folderKeys'
@@ -22,10 +22,12 @@ export interface WorkspaceSnapshot {
   rootSort: SortMode
   /** the top folders' order turned around */
   rootSortReverse: boolean
+  /** the Workspace folder's id, whatever it's called (null: none yet) */
+  workspaceFolder: string | null
   loaded: boolean
 }
 
-let snapshot: WorkspaceSnapshot = { folders: [], notes: [], hiddenNotes: 0, allNotes: [], lockedNoteIds: new Set(), rootSort: 'manual', rootSortReverse: false, loaded: false }
+let snapshot: WorkspaceSnapshot = { folders: [], notes: [], hiddenNotes: 0, allNotes: [], lockedNoteIds: new Set(), rootSort: 'manual', rootSortReverse: false, workspaceFolder: null, loaded: false }
 const listeners = new Set<() => void>()
 const doc = sync.workspace.doc
 
@@ -105,6 +107,7 @@ function recompute() {
     lockedNoteIds: new Set(all.filter((n) => rules.get(effectiveFolderId(n, live) ?? '')?.lockedBy).map((n) => n.id)),
     rootSort: (getSettings(doc).get('rootSort') as SortMode) ?? 'manual',
     rootSortReverse: Boolean(getSettings(doc).get('rootSortReverse')),
+    workspaceFolder: workspaceFolderId(doc),
     loaded: true,
   }
   listeners.forEach((l) => l())

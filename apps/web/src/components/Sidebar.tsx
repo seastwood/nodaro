@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { LookDialog, type LookTarget } from './LookDialog'
+import { FolderGlyph, colorProps, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
 import { SortChoices } from './SortChoices'
 import { SearchResults, SearchSuggestions } from './SearchResults'
@@ -33,6 +35,7 @@ import {
   SearchX,
   Users,
   PenOff,
+  Palette,
   Pin,
   Bot,
   ListTodo,
@@ -301,6 +304,9 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     safeLocalSet('nodaro.collapsed', next)
   }
 
+  /** the folder whose name, colour and icon are being edited */
+  const [look, setLook] = useState<LookTarget | null>(null)
+
   const newFolder = (parentId: string | null) => {
     const id = createFolder(workspaceDoc, { name: 'New Folder', parentId })
     if (parentId && collapsed[parentId]) toggle(parentId)
@@ -333,6 +339,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
       const open = !collapsed[f.id] && !locked
       // a binder open in the notes list: the folder it's in
       const active = view.kind === 'folder' && panelFolder(ws.folders, view.folderId) === f.id
+      const tint = colorProps(folderColor(f, ws.workspaceFolder))
       const hint = dropHint?.id === f.id ? dropHint.where : null
       return (
         <li key={f.id}>
@@ -369,12 +376,12 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
             </button>
             {f.lock ? (
               locked ? (
-                <Lock size={16} className="folder-icon" aria-label={f.lock.seal && !f.lock.seal.off ? 'Locked and encrypted' : 'Locked'} />
+                <Lock size={16} className={`folder-icon${tint.className}`} style={tint.style} aria-label={f.lock.seal && !f.lock.seal.off ? 'Locked and encrypted' : 'Locked'} />
               ) : (
-                <LockOpen size={16} className="folder-icon" aria-label="Unlocked" />
+                <LockOpen size={16} className={`folder-icon${tint.className}`} style={tint.style} aria-label="Unlocked" />
               )
             ) : (
-              <Folder size={16} className="folder-icon" />
+              <FolderGlyph folder={f} className="folder-icon" />
             )}
             {renaming === f.id ? (
               <input
@@ -401,8 +408,13 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 }}
               />
             ) : (
-              <span className="folder-name" onDoubleClick={() => setRenaming(f.id)}>
+              <span className={`folder-name${tint.className}`} style={tint.style} onDoubleClick={() => setRenaming(f.id)}>
                 {f.name}
+              </span>
+            )}
+            {f.id === ws.workspaceFolder && (
+              <span className="folder-flag" title="The Workspace folder: your projects’ notes go here. Safe to rename.">
+                <FolderCode size={13} />
               </span>
             )}
             {offlineFolders.includes(f.id) && (
@@ -462,6 +474,9 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                   New binder
                 </button>
                 <button onClick={() => setRenaming(f.id)}>Rename</button>
+                <button onClick={() => (setMenuFor(null), setLook({ kind: 'folder', id: f.id }))}>
+                  <Palette size={14} /> Colour and icon…
+                </button>
                 <button onClick={() => onMoveFolder(f.id)}>Move to…</button>
                 {f.parentId && (
                   <button
@@ -598,6 +613,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
 
   return (
     <aside className={`sidebar${overlay ? ' overlay' : ''}`}>
+      {look && <LookDialog target={look} onClose={() => setLook(null)} />}
       <header className="sidebar-head">
         <h1 className="app-name">
           <Wordmark />

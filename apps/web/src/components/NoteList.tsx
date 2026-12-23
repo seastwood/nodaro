@@ -1,11 +1,13 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 import { useFeature } from '../lib/features'
+import { LookDialog, type LookTarget } from './LookDialog'
+import { FolderGlyph, colorProps, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
-import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2 } from 'lucide-react'
+import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette } from 'lucide-react'
 import {
   createFolder,
   createNote,
@@ -67,6 +69,7 @@ interface Props {
   onMoveNotes: (ids: string[]) => void
   /** a subfolder was tapped */
   onOpenFolder?: (folderId: string) => void
+  onMoveFolder: (folderId: string) => void
 }
 
 function formatDate(ts: number) {
@@ -78,7 +81,7 @@ function formatDate(ts: number) {
   return d.toLocaleDateString()
 }
 
-export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide, expanded, onToggleExpand, onMoveNote, onMoveNotes, onOpenFolder }: Props) {
+export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide, expanded, onToggleExpand, onMoveNote, onMoveNotes, onOpenFolder, onMoveFolder }: Props) {
   const chatOn = useFeature('chat')
   // how many references each note has (the notes Ask reads with it)
   const allRefs = useStore(refsStore, (s) => s.all)
@@ -105,8 +108,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const [selecting, setSelecting] = useState(false)
   // the ••• menu of a note in the list
   const [menuFor, setMenuFor] = useState<{ id: string; anchor: { current: HTMLElement | null } } | null>(null)
-  // the ••• menu of a binder in the list
-  const [binderMenu, setBinderMenu] = useState<{ id: string; anchor: { current: HTMLElement | null } } | null>(null)
+  // the ••• menu of a folder or binder in the list
+  const [folderMenu, setFolderMenu] = useState<{ id: string; anchor: { current: HTMLElement | null } } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const lastPicked = useRef<string | null>(null)
   const stopSelecting = () => {
@@ -191,6 +194,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 ? 'Tasks'
               : (folder?.name ?? 'Folder')
 
+  const titleTint = colorProps(folder && !selecting ? folderColor(folder, ws.workspaceFolder) : null)
+
   const setSort = (m: SortMode, turned: boolean) => {
     if (folder) updateFolder(workspaceDoc, folder.id, { sort: m, sortReverse: turned })
     else workspaceDoc.transact(() => (getSettings(workspaceDoc).set('allSort', m), getSettings(workspaceDoc).set('allSortReverse', turned)))
@@ -203,10 +208,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     if (!name) return
     onOpenFolder?.(createFolder(workspaceDoc, { name, parentId: view.folderId, kind: 'binder' }))
   }
-  const renameFolder = (id: string, now: string) => {
-    const name = window.prompt('Rename', now)?.trim()
-    if (name && name !== now) updateFolder(workspaceDoc, id, { name })
-  }
+  /** a folder being made or edited, or a note's title colour */
+  const [look, setLook] = useState<LookTarget | null>(null)
 
   const newNote = () => {
     const id = createNote(workspaceDoc, { folderId: view.kind === 'folder' ? view.folderId : null })
@@ -396,7 +399,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 <Users size={19} />
               </button>
             )}
-            <div className="menu-anchor lh-more">
+            <div className={`menu-anchor lh-more${view.kind === 'folder' ? ' always' : ''}`}>
               <button ref={moreBtn} className="icon" onClick={() => setMoreMenu(!moreMenu)} aria-label="More" title="More">
                 <MoreHorizontal size={20} />
               </button>
@@ -414,13 +417,18 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                       </button>
                     )}
                     {view.kind === 'folder' && !lockedBy && (
+                      <button onClick={() => setLook({ kind: 'new', parentId: view.folderId })}>
+                        <FolderPlus size={16} /> New subfolder
+                      </button>
+                    )}
+                    {view.kind === 'folder' && !lockedBy && (
                       <button onClick={newBinder} title="A binder keeps notes together in this list, without adding to the folders on the left">
                         <NotebookTabs size={16} /> New binder
                       </button>
                     )}
-                    {folder?.kind === 'binder' && (
-                      <button onClick={() => renameFolder(folder.id, folder.name)}>
-                        <Pencil size={16} /> Rename binder
+                    {folder && !lockedBy && (
+                      <button onClick={() => setLook({ kind: 'folder', id: folder.id })}>
+                        <Pencil size={16} /> {folder.kind === 'binder' ? 'Edit binder…' : 'Edit folder…'}
                       </button>
                     )}
                     {view.kind !== 'templates' && (
@@ -468,12 +476,12 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             if (p?.kind === 'note') moveNotes(p.ids ?? [p.id], parentFolder.id)
           }}
         >
-          <ChevronLeft size={16} /> {parentFolder.name}
+          <ChevronLeft size={16} /> <FolderGlyph folder={parentFolder} size={14} /> {parentFolder.name}
         </button>
       )}
       {/* the folder's name on a line of its own, under the buttons – not squeezed between them */}
-      <h2 className="list-title">
-        {!selecting && folder?.kind === 'binder' && <NotebookTabs size={18} className="binder-mark" aria-label="Binder" />}
+      <h2 className={`list-title${titleTint.className}`} style={titleTint.style}>
+        {!selecting && folder && (folder.icon || folder.kind === 'binder') && <FolderGlyph folder={folder} size={20} className="title-glyph" />}
         {selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}
       </h2>
 
@@ -498,6 +506,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             const notesIn = inFolder.get(f.id) ?? 0
             const foldersIn = inFolder.get(`/${f.id}`) ?? 0
             const locked = access.lockedFolder(f.id)
+            const tint = colorProps(folderColor(f, ws.workspaceFolder))
             return (
               <li
                 key={f.id}
@@ -513,7 +522,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 }}
               >
                 <div className="note-title">
-                  {f.kind === 'binder' ? <NotebookTabs size={15} className="file-mark binder-mark" aria-label="Binder" /> : <Folder size={15} className="file-mark" />} {f.name}
+                  <FolderGlyph folder={f} size={15} className="file-mark" />{' '}
+                  <span className={tint.className} style={tint.style}>
+                    {f.name}
+                  </span>
                   {locked && <Lock size={12} className="pin" aria-label="Locked" />}
                 </div>
                 <div className="note-meta">
@@ -523,14 +535,14 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                       : [foldersIn ? `${foldersIn} folder${foldersIn === 1 ? '' : 's'}` : '', `${notesIn} note${notesIn === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
                   </span>
                 </div>
-                {f.kind === 'binder' && !locked && (
+                {!locked && (
                   <button
-                    className={`row-more${binderMenu?.id === f.id ? ' open' : ''}`}
-                    aria-label="Binder actions"
+                    className={`row-more${folderMenu?.id === f.id ? ' open' : ''}`}
+                    aria-label={f.kind === 'binder' ? 'Binder actions' : 'Folder actions'}
                     title="More"
                     onClick={(e) => {
                       e.stopPropagation()
-                      setBinderMenu(binderMenu?.id === f.id ? null : { id: f.id, anchor: { current: e.currentTarget } })
+                      setFolderMenu(folderMenu?.id === f.id ? null : { id: f.id, anchor: { current: e.currentTarget } })
                     }}
                   >
                     <MoreHorizontal size={18} />
@@ -582,7 +594,9 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 </button>
               )}
               {view.kind !== 'trash' && aiHere.has(n.id) && <NoteAiBadge here={aiHere.get(n.id)!} running={runningAutos.some((a) => a.projectId === aiHere.get(n.id)!.project.projectId)} />}
-              {n.title || 'New Note'}
+              <span className={colorProps(n.color).className} style={colorProps(n.color).style}>
+                {n.title || 'New Note'}
+              </span>
             </div>
             <div className="note-meta">
               <span className="note-date">{formatDate(n.updatedAt)}</span>{' '}
@@ -633,25 +647,33 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           <li className="drop-end" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropNote(e, notes[notes.length - 1], -1)} />
         )}
       </ul>
-      {binderMenu &&
+      {folderMenu &&
         (() => {
-          const b = subfolders.find((x) => x.id === binderMenu.id)
+          const b = subfolders.find((x) => x.id === folderMenu.id)
           if (!b) return null
-          const act = (f: () => unknown) => () => (setBinderMenu(null), f())
+          const act = (f: () => unknown) => () => (setFolderMenu(null), f())
           return (
-            <Popover anchorRef={binderMenu.anchor} align="right" onClose={() => setBinderMenu(null)}>
+            <Popover anchorRef={folderMenu.anchor} align="right" onClose={() => setFolderMenu(null)}>
               <div className="menu-label">{b.name}</div>
-              <button onClick={act(() => renameFolder(b.id, b.name))}>
-                <Pencil size={14} /> Rename
+              <button onClick={act(() => setLook({ kind: 'folder', id: b.id }))} title="Its name, colour and icon">
+                <Pencil size={14} /> Edit…
               </button>
-              <button
-                onClick={act(() => updateFolder(workspaceDoc, b.id, { kind: 'folder' }))}
-                title="Make it a plain folder, shown with the folders on the left"
-              >
-                <Folder size={14} /> Make it a folder
+              <button onClick={act(() => setLook({ kind: 'new', parentId: b.id }))}>
+                <FolderPlus size={14} /> New subfolder
               </button>
+              <button onClick={act(() => onMoveFolder(b.id))}>
+                <FolderInput size={14} /> Move to…
+              </button>
+              {b.kind === 'binder' && (
+                <button
+                  onClick={act(() => updateFolder(workspaceDoc, b.id, { kind: 'folder' }))}
+                  title="Make it a plain folder, shown with the folders on the left"
+                >
+                  <Folder size={14} /> Make it a folder
+                </button>
+              )}
               <button className="danger" onClick={act(() => trashFolderUndoable(b.id))}>
-                <Trash2 size={14} /> Delete binder
+                <Trash2 size={14} /> {b.kind === 'binder' ? 'Delete binder' : 'Delete folder'}
               </button>
             </Popover>
           )
@@ -687,6 +709,9 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <div className="menu-sep" />
               <button onClick={act(() => pinNotes([n.id], !n.pinned))}>
                 {n.pinned ? <PinOff size={16} /> : <Pin size={16} />} {n.pinned ? 'Unpin' : 'Pin to top'}
+              </button>
+              <button onClick={act(() => setLook({ kind: 'note', id: n.id }))}>
+                <Palette size={16} /> Title colour…
               </button>
               <button onClick={act(() => onMoveNote(n.id))}>
                 <FolderInput size={16} /> Move to folder…
@@ -777,6 +802,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           )}
         </div>
       )}
+      {look && <LookDialog target={look} onClose={() => setLook(null)} />}
       {webImport && (
         <Suspense fallback={null}>
           <WebImportDialog folderId={view.kind === 'folder' ? view.folderId : null} onClose={() => setWebImport(false)} onOpen={onOpen} />

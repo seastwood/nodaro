@@ -108,6 +108,8 @@ export interface NoteData {
   daily: string | null
   /** in an encrypted folder: its title, preview, tags, links and dates, sealed (the readable ones say "Encrypted note") */
   sealedMeta: SealedMeta | null
+  /** a colour for its title (CSS colour), or null */
+  color: string | null
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -124,6 +126,10 @@ export function getNotes(doc: Y.Doc): Y.Map<NoteMetaMap> {
 export function getSettings(doc: Y.Doc): Y.Map<unknown> {
   return doc.getMap('settings')
 }
+
+/** The Workspace folder (projects' notes folders go in it), as the server marked it: known by id, whatever its name. */
+export const workspaceFolderId = (doc: Y.Doc) => (getSettings(doc).get('workspaceFolder') as string | undefined) ?? null
+export const setWorkspaceFolderId = (doc: Y.Doc, id: string) => void getSettings(doc).set('workspaceFolder', id)
 
 export function readFolder(m: FolderMap): FolderData {
   return {
@@ -165,6 +171,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     readOnly: typeof m.get('readOnly') === 'boolean' ? (m.get('readOnly') as boolean) : null,
     daily: (m.get('daily') as string | undefined) ?? null,
     sealedMeta: (m.get('sealedMeta') as SealedMeta | undefined) ?? null,
+    color: (m.get('color') as string | null | undefined) ?? null,
   }
 }
 

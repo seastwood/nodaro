@@ -87,6 +87,7 @@ export async function duplicateNote(noteId: string): Promise<string> {
   const meta = getNotes(ws).get(noteId)
   const n = meta ? readNote(meta) : null
   const id = createNote(ws, { folderId: n?.folderId ?? null, title: n?.title ?? '' })
+  if (n?.color) updateNote(ws, id, { color: n.color })
   if (n?.file) updateNote(ws, id, { file: n.file })
   await copyContent(noteId, id, false)
   return id

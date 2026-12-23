@@ -52,7 +52,7 @@ export function contrast(a: RGB, b: RGB) {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 
-function toHsl([r, g, b]: RGB): [number, number, number] {
+export function toHsl([r, g, b]: RGB): [number, number, number] {
   r /= 255
   g /= 255
   b /= 255
@@ -66,7 +66,7 @@ function toHsl([r, g, b]: RGB): [number, number, number] {
   return [h / 6, s, l]
 }
 
-function fromHsl(h: number, s: number, l: number): RGB {
+export function fromHsl(h: number, s: number, l: number): RGB {
   if (s === 0) return [l * 255, l * 255, l * 255].map(Math.round) as RGB
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s
   const p = 2 * l - q
@@ -81,7 +81,7 @@ function fromHsl(h: number, s: number, l: number): RGB {
   return [f(h + 1 / 3), f(h), f(h - 1 / 3)].map((v) => Math.round(v * 255)) as RGB
 }
 
-const hex = (c: RGB) => '#' + c.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')
+export const hex = (c: RGB) => '#' + c.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')
 
 const cache = new Map<string, string>()
 

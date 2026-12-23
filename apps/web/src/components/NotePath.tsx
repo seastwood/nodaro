@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronRight, ChevronUp, FileText, Folder, FolderMinus, Inbox } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
+import type { FolderData } from '@nodaro/core'
+import { FolderGlyph } from '../lib/folderLook'
 import { useWorkspace } from '../lib/workspace'
 import type { View } from './Sidebar'
 
@@ -17,11 +19,11 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
   const ws = useWorkspace()
   const path = useMemo(() => {
     const byId = new Map(ws.folders.filter((f) => !f.trashedAt).map((f) => [f.id, f]))
-    const out: { id: string; name: string }[] = []
+    const out: FolderData[] = []
     const seen = new Set<string>()
     for (let f = folderId ? byId.get(folderId) : undefined; f && !seen.has(f.id); f = f.parentId ? byId.get(f.parentId) : undefined) {
       seen.add(f.id)
-      out.unshift({ id: f.id, name: f.name || 'Untitled folder' })
+      out.unshift({ ...f, name: f.name || 'Untitled folder' })
     }
     return out
   }, [ws.folders, folderId])
@@ -94,7 +96,7 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
             path.map((f) => (
               <span key={f.id} className="crumb-bar-part">
                 <button title={`Show the folder “${f.name}”`} onClick={() => onShow({ kind: 'folder', folderId: f.id })}>
-                  <Folder size={13} aria-hidden />{' '}
+                  <FolderGlyph folder={f} size={13} />{' '}
                   <span className="crumb-bar-name" title={f.name}>
                     {f.name}
                   </span>

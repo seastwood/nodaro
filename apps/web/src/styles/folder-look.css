@@ -1,0 +1,54 @@
+/* a folder's colour and icon, a note's title colour (components/LookDialog.tsx, lib/folderLook.tsx) */
+.look-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 6px 0 10px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.look-preview svg {
+  flex: none;
+}
+.look-preview span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.look-dialog .accent-swatches label.accent-swatch {
+  margin: 0;
+}
+.look-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: var(--space-1);
+}
+.look-icons button {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.look-icons button:hover {
+  background: var(--hover);
+}
+.look-icons button.on {
+  background: var(--active);
+  outline: 2px solid var(--accent);
+}
+.look-dialog .row {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.list-title .title-glyph {
+  color: var(--accent-text);
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+/* the note's title in its own colour (set by editor/Editor.tsx) */
+.has-title-color .note-content > :is(h1, h2, h3, p):first-child {
+  color: var(--note-title-color);
+}

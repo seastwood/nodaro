@@ -158,6 +158,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // other computers projects can be on (machines.ts): logged in to over SSH, with a notes tunnel back here
   const machines: Machines = new Machines({ store, dataDir: config.dataDir, localPort: config.port, localHost, inUse: () => projects.machinesInUse() })
   const projects: Projects = new Projects({ store, sync, keys: agentKeys, ssh: userSsh, machines, mcpUrl: `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${config.port}/mcp` })
+  void projects.markParent().catch((e: Error) => console.warn(`Couldn’t mark the Workspace folder: ${e.message}`))
   machines.start()
   // Claude signed in on the server and each computer, and signing it in from the app (claudeSignIn.ts)
   const claudeSignIn = new ClaudeSignIn((where) => (where === 'server' ? userSsh : machines.sshFor(where)))

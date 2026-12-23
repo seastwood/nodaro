@@ -43,6 +43,8 @@ export interface Settings {
   darkTheme: DarkTheme
   /** your own accent colour (#rrggbb) for icons, links, buttons and highlights; unset: the theme's own */
   accentColor?: string
+  /** your own background colour (#rrggbb): pale in light mode, deep in dark (lib/background.ts); unset: the theme's own */
+  backgroundColor?: string
   /** iOS app: recognise handwriting with Apple's on-device recognizer */
   deviceOcr: boolean
   /** "Convert to text": Apple's recognizer first (server models if it finds nothing), or the server's models first (Apple when offline or they fail) */

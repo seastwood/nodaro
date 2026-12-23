@@ -8,6 +8,8 @@
      white glass highlights); theme.test.ts caps how many are left there.
    - A colour of your own (Settings › General › Accent colour) overrides --accent, --accent-text,
      --active, --blue and --ws-link inline on <html> (lib/settings.ts accentVars).
+   - A background colour of your own overrides --bg, --panel, --paper, --line and --muted the same
+     way (lib/background.ts).
    - Keep --bg in step with index.html's first-paint theme-color. */
 
 /* --- the same in every theme: shape, spacing, type ---------------------------------- */
@@ -75,6 +77,9 @@
   --tc-blue: #1a66d6;
   --tc-purple: #8a3ccf;
   --tc-gray: #77736c;
+  --tc-gold: #946c00;
+  --tc-teal: #0b7f78;
+  --tc-pink: #c42d78;
   --hl-yellow: #fff08a;
   --hl-green: #c7f0c2;
   --hl-blue: #c8e1ff;
@@ -136,6 +141,9 @@
   --tc-blue: #6aa8ff;
   --tc-purple: #c08bff;
   --tc-gray: #a19d96;
+  --tc-gold: #f0c752;
+  --tc-teal: #4fcfc0;
+  --tc-pink: #ff86b8;
   --hl-yellow: #6b5a00;
   --hl-green: #1f5a2a;
   --hl-blue: #1d3f6e;
@@ -198,6 +206,9 @@
   --tc-blue: #6aa8ff;
   --tc-purple: #c08bff;
   --tc-gray: #a19d96;
+  --tc-gold: #f0c752;
+  --tc-teal: #4fcfc0;
+  --tc-pink: #ff86b8;
   --hl-yellow: #5e4a17;
   --hl-green: #1f5a2a;
   --hl-blue: #24325a;

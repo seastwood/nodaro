@@ -1,4 +1,6 @@
 import { errorText, warmUpAi } from '../lib/jobs'
+import { useWorkspace } from '../lib/workspace'
+import { colorValue } from '../lib/folderLook'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -126,6 +128,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   const ctx = useMemo(() => ({ doc, noteId }), [doc, noteId])
   // read only (the note, or a folder it's in): nothing in it changes by accident
   const ro = useNoteReadOnly(noteId)
+  const ws = useWorkspace()
+  const titleColor = useMemo(() => colorValue(ws.notes.find((n) => n.id === noteId)?.color), [ws.notes, noteId])
   const readOnly = ro.readOnly
   const readOnlyRef = useRef(readOnly)
   readOnlyRef.current = readOnly
@@ -498,7 +502,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   return (
     <NoteContext.Provider value={ctx}>
       <UndoContext.Provider value={undoManager}>
-        <div className="editor" ref={rootRef}>
+        <div className={`editor${titleColor ? ' has-title-color' : ''}`} style={titleColor ? ({ '--note-title-color': titleColor } as React.CSSProperties) : undefined} ref={rootRef}>
           <EditorToolbar
             editor={editor}
             noteId={noteId}

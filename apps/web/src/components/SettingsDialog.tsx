@@ -3,6 +3,16 @@ import { hideGuide, openGuide, openTips, useGuideHidden } from '../lib/guide'
 import { FolderCode, Laptop, Search, X } from 'lucide-react'
 import { DARK_THEMES, settings, useSettings, type DarkTheme, type DrawingPaper, type PenPressure, type PencilInTextMode, type Theme, type NoteWidth, type AskSide } from '../lib/settings'
 
+const BACKGROUND_PRESETS = [
+  { label: 'Sand', color: '#b08d57' },
+  { label: 'Clay', color: '#b5654a' },
+  { label: 'Rose', color: '#b0567a' },
+  { label: 'Plum', color: '#7a56a8' },
+  { label: 'Ocean', color: '#33507a' },
+  { label: 'Lagoon', color: '#2c7a78' },
+  { label: 'Forest', color: '#3f7a4c' },
+  { label: 'Grey', color: '#808080' },
+]
 const ACCENT_PRESETS = [
   { label: 'Ring gold', color: '#deba70' },
   { label: 'Amber', color: '#e0a100' },
@@ -235,6 +245,37 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 </div>
               </div>
               <p className="hint">Icons, links, buttons and highlights. "Theme's" follows the theme: gold, and in Nodaro Dark the icon's gold ring.</p>
+              <div className="accent-pick">
+                <span>Background colour</span>
+                <div className="accent-swatches" role="radiogroup" aria-label="Background colour">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!s.backgroundColor}
+                    className={'accent-own' + (!s.backgroundColor ? ' on' : '')}
+                    onClick={() => settings.set({ backgroundColor: undefined })}
+                  >
+                    Theme's
+                  </button>
+                  {BACKGROUND_PRESETS.map((p) => (
+                    <button
+                      key={p.color}
+                      type="button"
+                      role="radio"
+                      aria-checked={s.backgroundColor === p.color}
+                      aria-label={p.label}
+                      title={p.label}
+                      className={'accent-swatch' + (s.backgroundColor === p.color ? ' on' : '')}
+                      style={{ background: p.color }}
+                      onClick={() => settings.set({ backgroundColor: p.color })}
+                    />
+                  ))}
+                  <label className={'accent-swatch accent-custom' + (s.backgroundColor && !BACKGROUND_PRESETS.some((p) => p.color === s.backgroundColor) ? ' on' : '')} title="Pick any colour">
+                    <input type="color" aria-label="Pick any colour" value={s.backgroundColor ?? '#33507a'} onChange={(e) => settings.set({ backgroundColor: e.target.value })} />
+                  </label>
+                </div>
+              </div>
+              <p className="hint">Tints the whole app. Your colour is kept pale in light mode and deep in dark mode, so text stays easy to read.</p>
               <label>
                 Note width
                 <select value={s.noteWidth ?? 'readable'} onChange={(e) => settings.set({ noteWidth: e.target.value as NoteWidth })}>
