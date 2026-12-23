@@ -515,3 +515,16 @@
     transition: none;
   }
 }
+
+/* writing held with a finger: where its menu (InkHoldMenu) hangs from */
+.ink-held {
+  position: absolute;
+  pointer-events: none;
+}
+/* over the picture viewer too, for writing on a picture */
+.menu.floating.ink-hold-menu {
+  z-index: 410;
+}
+.ink-hold-menu .menu-label svg {
+  vertical-align: -2px;
+}

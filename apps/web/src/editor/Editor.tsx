@@ -486,6 +486,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
    * iPadOS Scribble, which turns handwriting into typed text).
    */
   const onPointerDownCapture = (e: React.PointerEvent) => {
+    // a menu opened from the note is drawn elsewhere on the page, but its touches come through here too
+    if (!e.currentTarget.contains(e.target as Node)) return
     // Touching the text (not a drawing) ends drawing mode, which also lets
     // iPadOS Scribble work there again.
     // Closed only once the tap is over: closing hides the drawing's footer, and

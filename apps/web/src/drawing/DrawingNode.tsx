@@ -320,13 +320,15 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       // Pencil/mouse open the drawing at once; a finger only on a tap, so
       // scrolling past a drawing doesn't open it.
       onPointerDownCapture={(e: React.PointerEvent) => {
+        // (its menus are drawn elsewhere on the page, but their taps come through here too)
+        if (!e.currentTarget.contains(e.target as HTMLElement)) return
         // the ink area opens the drawing itself (so it can tell a first tap from writing)
         if ((e.target as HTMLElement).closest('.ink-input')) return
         // a finger opens it only with a tap (onClickCapture), so scrolling past doesn't
         if (e.pointerType !== 'touch') inkUi.set({ activeDrawing: drawingId })
       }}
-      onClickCapture={() => {
-        if (!active) inkUi.set({ activeDrawing: drawingId })
+      onClickCapture={(e: React.MouseEvent) => {
+        if (!active && e.currentTarget.contains(e.target as HTMLElement)) inkUi.set({ activeDrawing: drawingId })
       }}
     >
       <DrawingCanvas

@@ -102,10 +102,18 @@ export function AskChat({
   const newestBusy = answering[0] ? rootOf(answering[0]) : null
   const loaded = useJobs((s) => s.loaded)
   const decided = useRef(false)
+  // a question put in the box from a note ("Ask my notes"): it's for the notes, whatever this chat last answered from
+  const draft = useStore(askChat, (s) => s.draft)
+  const drafted = useRef(false)
+  if (draft) drafted.current = true
+  useEffect(() => {
+    if (draft) setModeState('notes')
+  }, [draft])
   useEffect(() => {
     if (decided.current || !loaded) return
     decided.current = true
-    if (!chatId && newestBusy) setChat(newestBusy)
+    // (a question put in the box is for a new chat)
+    if (!chatId && newestBusy && !drafted.current) setChat(newestBusy)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded])
   const empty = !chatId

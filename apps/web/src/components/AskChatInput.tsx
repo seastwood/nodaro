@@ -2,6 +2,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, Check, Copy } from 'lucide-react'
 import { marked } from '../lib/markdown'
+import { askChat } from '../lib/askChat'
+import { useStore } from '../lib/store'
 import type { TurnToSave } from '../lib/askToNote'
 
 /** The box at the bottom: grows with what's typed; sends on Return (Shift-Return for a new line). */
@@ -20,6 +22,14 @@ export function ChatInput({
 }) {
   const [draft, setDraft] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  // a question put here from elsewhere (lib/askChat askWithDraft), after anything typed already
+  const given = useStore(askChat, (s) => s.draft)
+  useEffect(() => {
+    if (!given || askChat.get().draft !== given) return
+    askChat.set({ draft: null })
+    setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${given}` : given))
+    box.current?.focus()
+  }, [given])
   const liftedAt = useRef(0)
   const sending = useRef(false)
   useLayoutEffect(() => {

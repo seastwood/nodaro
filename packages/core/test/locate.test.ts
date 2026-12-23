@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findWordBoxes, parsePictureWords, transcriptLines, wordsInInk, type Stroke } from '../src'
+import { findWordBoxes, inkSpotAt, parsePictureWords, transcriptLines, wordsInInk, type Stroke } from '../src'
 
 let n = 0
 /** A handwritten word: one zig-zag stroke per letter, 50 tall, letters 30 apart. */
@@ -54,5 +54,31 @@ describe('locating words', () => {
     const lines = parsePictureWords(JSON.stringify({ v: 1, lines: [[{ t: 'Bumper', x: 0.1, y: 0.2, w: 0.3, h: 0.05 }, { t: 'kit', x: 0.45, y: 0.2, w: 0.1, h: 0.05 }]] }))!
     expect(findWordBoxes(lines, 'kit')).toEqual([{ x: 0.45, y: 0.2, w: 0.1, h: 0.05 }])
     expect(parsePictureWords('nope')).toBeNull()
+  })
+
+  it('finds the word and the line at a point', () => {
+    const spot = inkSpotAt(strokes, transcript, 300, 60, 10)!
+    expect([spot.wordText, spot.lineText, spot.exact]).toEqual(['plan', 'Monday plan', true])
+    expect(spot.word.map((s) => s.id).sort()).toEqual(strokes.slice(6, 10).map((s) => s.id).sort())
+    expect(spot.line).toHaveLength(10)
+    expect(inkSpotAt(strokes, transcript, 300, 190, 10)!.wordText).toBe('bins')
+    // beside a word, within reach; and where there is no ink
+    expect(inkSpotAt(strokes, transcript, 378, 60, 10)!.wordText).toBe('plan')
+    expect(inkSpotAt(strokes, transcript, 700, 60, 10)).toBeNull()
+  })
+
+  it('finds writing that has not been read, and says when the text is a guess', () => {
+    const unread = inkSpotAt(strokes, null, 300, 60, 10)!
+    expect([unread.wordText, unread.lineText]).toEqual([null, null])
+    expect(unread.word).toHaveLength(4)
+    const joined = inkSpotAt(strokes, 'Monday plan order bins', 100, 190, 10)!
+    expect([joined.wordText, joined.exact]).toEqual(['order', false])
+  })
+
+  it('finds a sketch beside the writing as one stroke', () => {
+    const box: Stroke = { id: 'box', tool: 'pen', color: '#000', size: 3, pts: [500, 300, 0.5, 900, 300, 0.5, 900, 700, 0.5, 500, 700, 0.5, 500, 300, 0.5] }
+    const spot = inkSpotAt([...strokes, box], transcript, 900, 500, 10)!
+    expect(spot.word).toEqual([box])
+    expect(spot.wordText).toBeNull()
   })
 })

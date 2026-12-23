@@ -1,5 +1,5 @@
 import type { Stroke } from './schema'
-import type { Rect } from './ink'
+import { strokeHit, type Rect } from './ink'
 import { segmentLines } from './layout'
 
 /**
@@ -84,8 +84,12 @@ const median = (xs: number[]) => {
  * Split one line of ink into `n` word groups at its widest gaps (or, with no
  * `n`, wherever the gap is wide for this writing).
  */
-function splitWords(boxes: Rect[], n?: number): Rect[] {
-  const sorted = [...boxes].sort((a, b) => a.x - b.x)
+const splitWords = (boxes: Rect[], n?: number): Rect[] => splitGroups(boxes, (b) => b, n).map((g) => g.box)
+
+/** The same, keeping what each group is made of (its strokes). */
+function splitGroups<T>(items: T[], boxOf: (item: T) => Rect, n?: number): { box: Rect; items: T[] }[] {
+  const pieces = items.map((item) => ({ item, box: boxOf(item) })).sort((a, b) => a.box.x - b.box.x)
+  const sorted = pieces.map((p) => p.box)
   if (!sorted.length) return []
   // gap before each piece, measured from everything to its left
   const gaps: { i: number; gap: number }[] = []
@@ -103,10 +107,14 @@ function splitWords(boxes: Rect[], n?: number): Rect[] {
     const letter = median(hs.filter((h) => h >= m * 0.5)) || m || 30
     cuts = new Set(gaps.filter((g) => g.gap > letter * 0.35).map((g) => g.i))
   }
-  const out: Rect[] = []
-  sorted.forEach((b, i) => {
-    if (i === 0 || cuts.has(i)) out.push({ ...b })
-    else out[out.length - 1] = unite(out[out.length - 1], b)
+  const out: { box: Rect; items: T[] }[] = []
+  pieces.forEach(({ item, box }, i) => {
+    const last = out[out.length - 1]
+    if (!last || cuts.has(i)) out.push({ box: { ...box }, items: [item] })
+    else {
+      last.box = unite(last.box, box)
+      last.items.push(item)
+    }
   })
   return out
 }
@@ -160,6 +168,67 @@ export function wordsInInk(strokes: Stroke[], transcript: string): WordBox[][] {
       return { text, box }
     }),
   )
+}
+
+/** What's written at one place in a drawing: the word there and the line it's on. */
+export interface InkSpot {
+  /** the strokes of the word (or the one stroke of a sketch) */
+  word: Stroke[]
+  /** the strokes of its whole line, with its bullet (the same as `word` for a sketch) */
+  line: Stroke[]
+  /** what they say in the transcript; null when it doesn't say */
+  wordText: string | null
+  lineText: string | null
+  /** the transcript's lines pair up with the ink's, so the texts are these words and not a guess by position */
+  exact: boolean
+}
+
+/** How far a point is from a box (0: inside it). */
+const boxDistance = (b: Rect, x: number, y: number) => Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h))
+
+/**
+ * The word at (x, y), at most `slack` away – for holding a finger on it.
+ * Null where there's no ink. Writing with no transcript is still found; it
+ * just has no text.
+ */
+export function inkSpotAt(strokes: Stroke[], transcript: string | null, x: number, y: number, slack: number): InkSpot | null {
+  const lines = segmentLines(strokes)
+  const texts = transcript ? transcriptLines(transcript) : []
+  const exact = lines.length > 0 && lines.length === texts.length
+  let best: { line: number; box: Rect; items: Stroke[]; d: number; dy: number } | null = null
+  lines.forEach((l, i) => {
+    const n = exact ? words(texts[i]).length : undefined
+    for (const g of splitGroups(l.strokes, strokeBox, n)) {
+      const d = boxDistance(g.box, x, y)
+      if (d > slack) continue
+      // inside the boxes of two lines (tall letters reach into the next line): the one whose middle is nearer
+      const dy = Math.abs(g.box.y + g.box.h / 2 - y)
+      if (!best || d < best.d || (d === best.d && dy < best.dy)) best = { line: i, box: g.box, items: g.items, d, dy }
+    }
+  })
+  const found = best as { line: number; box: Rect; items: Stroke[] } | null
+  if (!found) {
+    // a sketch, an underline, highlighter: just that stroke (the one on top)
+    const hit = [...strokes].reverse().find((s) => strokeHit(s, x, y, slack))
+    return hit ? { word: [hit], line: [hit], wordText: null, lineText: null, exact: false } : null
+  }
+  const line = lines[found.line]
+  const spot = { word: found.items, line: line.allStrokes, exact }
+  if (!texts.length) return { ...spot, wordText: null, lineText: null }
+  const located = wordsInInk(strokes, transcript!)
+  const middle = (b: Rect) => b.x + b.w / 2
+  const onLine = exact
+    ? located[found.line]
+    : located.flat().filter((w) => {
+        const cy = w.box.y + w.box.h / 2
+        return cy >= line.bounds.y && cy <= line.bounds.y + line.bounds.h
+      })
+  if (!onLine.length) return { ...spot, wordText: null, lineText: null }
+  // usually one word; joined-up writing can have several in one stroke
+  const inside = onLine.filter((w) => middle(w.box) >= found.box.x && middle(w.box) <= found.box.x + found.box.w)
+  const nearest = onLine.reduce((a, b) => (Math.abs(middle(b.box) - x) < Math.abs(middle(a.box) - x) ? b : a))
+  const say = (ws: WordBox[]) => ws.map((w) => w.text).join(' ')
+  return { ...spot, wordText: say(inside.length ? inside : [nearest]), lineText: say(onLine) }
 }
 
 const norm = (s: string) => s.toLocaleLowerCase()

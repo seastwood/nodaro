@@ -144,6 +144,8 @@ function ImageViewer({ target, onClose }: { target: ViewerTarget; onClose: () =>
     }
     const pn = pan.current
     if (!pn) return
+    // the finger is dragging handwriting on the picture ("Move"), not the picture
+    if ((e.target as Element).closest('.ink-input[data-dragging]')) return
     const dx = p.x - pn.x
     const dy = p.y - pn.y
     if (Math.hypot(dx, dy) > 6) pn.moved = true

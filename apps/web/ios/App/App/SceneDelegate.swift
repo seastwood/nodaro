@@ -79,6 +79,8 @@ class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         // Open attached files in Quick Look / share them (see FilePreviewPlugin below).
         bridge?.registerPluginInstance(FilePreviewPlugin())
         bridge?.registerPluginInstance(ScribblePlugin())
+        // "Look up" on handwriting (see DictionaryPlugin below).
+        bridge?.registerPluginInstance(DictionaryPlugin())
         // Scan paper documents with the camera (see DocumentScannerPlugin below).
         bridge?.registerPluginInstance(DocumentScannerPlugin())
         // nodaro:// links from the widget, Siri / Shortcuts and setup links (see AppLinksPlugin below).
@@ -747,6 +749,38 @@ public class ScribblePlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             NodaroBridgeViewController.current?.setScribbleEnabled(enabled)
             call.resolve()
+        }
+    }
+}
+
+
+// MARK: - Dictionary
+
+/// Apple's dictionary panel ("Look Up") for a word the web app read from handwriting:
+///
+///     Dictionary.lookUp({ text, x, y, w, h })   (the word's box on screen, in points: the panel points to it on iPad)
+@objc(DictionaryPlugin)
+public class DictionaryPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "DictionaryPlugin"
+    public let jsName = "Dictionary"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "lookUp", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func lookUp(_ call: CAPPluginCall) {
+        let text = (call.getString("text") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return call.reject("Nothing to look up") }
+        let box = CGRect(x: call.getDouble("x") ?? 0, y: call.getDouble("y") ?? 0, width: call.getDouble("w") ?? 1, height: call.getDouble("h") ?? 1)
+        DispatchQueue.main.async {
+            guard let presenter = self.bridge?.viewController else { return call.reject("Nothing to show the dictionary on") }
+            let dictionary = UIReferenceLibraryViewController(term: text)
+            // a popover on iPad; iPhone shows it as a sheet
+            dictionary.modalPresentationStyle = .popover
+            if let popover = dictionary.popoverPresentationController {
+                popover.sourceView = self.bridge?.webView ?? presenter.view
+                popover.sourceRect = box
+            }
+            presenter.present(dictionary, animated: true) { call.resolve() }
         }
     }
 }

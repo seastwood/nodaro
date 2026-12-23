@@ -334,10 +334,30 @@ export class SyncEngine {
 
   // --- Automatic handwriting recognition ----------------------------------
 
+  /**
+   * The server read exactly this ink, but its text isn't marked so (read before readings were
+   * marked, or still carrying a device's mark for older ink): mark it, so devices know it's current.
+   */
+  private markReading(noteId: string, drawingId: string, doc: Y.Doc, ink: string) {
+    const key = transcriptSourceKey(drawingId)
+    const current = (d: Y.Doc) => {
+      const mark = getTranscripts(d).get(key)
+      return !getTranscripts(d).has(drawingId) || mark === `server:${ink}` || mark === `device:${ink}`
+    }
+    if (current(doc)) return
+    this.change(noteDocName(noteId), (d) => {
+      // (unless it was written on, or read again, in the meantime)
+      if (!current(d) && inkHash(getStrokes(d, drawingId).toArray()) === ink) getTranscripts(d).set(key, `server:${ink}`)
+    }).catch((err) => log.error('could not mark a handwriting reading', err))
+  }
+
   private maybeScheduleHandwriting(noteId: string, drawingId: string, doc: Y.Doc) {
     const strokes = getStrokes(doc, drawingId).toArray()
     const hash = strokesHash(strokes)
-    if (this.store.drawingHash(noteId, drawingId) === hash) return
+    if (this.store.drawingHash(noteId, drawingId) === hash) {
+      this.markReading(noteId, drawingId, doc, inkHash(strokes))
+      return
+    }
     // An iPad already recognised exactly these strokes with Apple's
     // on-device recognizer (usually better than server models): keep it.
     if (getTranscripts(doc).get(transcriptSourceKey(drawingId)) === `device:${inkHash(strokes)}`) return
@@ -379,6 +399,9 @@ export class SyncEngine {
       const tr = getTranscripts(d)
       if (text) tr.set(drawingId, text)
       else tr.delete(drawingId)
+      // which ink this text is of, so a device can tell when it's out of date (a device's own reading keeps its mark)
+      const ink = inkHash(strokes)
+      if (tr.get(transcriptSourceKey(drawingId)) !== `device:${ink}`) tr.set(transcriptSourceKey(drawingId), `server:${ink}`)
     })
     log.info(`recognised handwriting in ${noteId}/${drawingId} (${text.length} chars)`)
     return { text, agent, raw }

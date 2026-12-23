@@ -30,6 +30,10 @@ It's built for one person's daily notes, and anyone can run it.
   eraser, previous tool, or palette). **Squeeze** on Apple Pencil Pro opens a palette with
   undo/redo, tools, colours and sizes. The Pencil can start a drawing anywhere in a note, or you
   can use iPadOS Scribble instead.
+- **Hold a finger on handwriting** (or right-click it) to pick up the word: copy its text, look it up
+  in Apple's dictionary (iPhone and iPad app), ask your notes about it, move it, or turn just that into
+  typed text. *Select line* takes the whole line. Handwriting on
+  a picture works the same once *Mark up* is on.
 - **Typing.** Title, Heading, Subheading, Body and Monospaced styles; bold, italic, underline,
   strikethrough, text colours and a highlighter; bulleted and numbered lists, and block quotes.
 - **To-dos and checklists.** A *to-do list* (square boxes; type `[ ] ` to start one) holds tasks –

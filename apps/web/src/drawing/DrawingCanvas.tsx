@@ -6,6 +6,7 @@ import {
   getDrawingHeight,
   getDrawingMeta,
   getStrokes,
+  inkSpotAt,
   newId,
   recognizeShape,
   shapeInBox,
@@ -25,7 +26,8 @@ import {
   type Tool,
 } from '@nodaro/core'
 import { DRAW_ORIGIN } from '../editor/undo'
-import { inkUi, selectTool, toolState, useInkUi, useTools } from './toolState'
+import { inkUi, selectTool, toolState, useInkUi, useTools, type DrawTool } from './toolState'
+import { InkHoldMenu, currentTranscript, type HeldInk } from './InkHoldMenu'
 import { inkClipboard } from './inkClipboard'
 import { settings, useSettings } from '../lib/settings'
 import { backgroundBehind, readableOn, type RGB } from '../lib/contrast'
@@ -59,6 +61,12 @@ const GROW_MARGIN = 80
 /** the selection's resize handle, in screen pixels */
 const HANDLE = 14
 const GROW_BY = 300
+/** a finger held still this long on writing opens its menu (before a shape would snap) */
+const PRESS_MS = 500
+/** moving more than this (screen pixels) is a scroll or a stroke, not a hold */
+const PRESS_MOVE = 8
+/** how near the writing a held finger must be, in screen pixels */
+const PRESS_REACH = 12
 const MAX_HEIGHT = 20000
 
 const isDark = () => document.documentElement.dataset.theme === 'dark'
@@ -86,6 +94,8 @@ function displayColor(s: Stroke, bg: RGB | null) {
  *  - Eraser (whole stroke or pixel), lasso select / move / resize / copy /
  *    paste / convert to text, and an undo history
  *    shared with the typed text.
+ *  - A finger held still on writing (or a right-click) selects the word and
+ *    opens a menu: copy its text, look it up, ask about it, move it.
  */
 export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, overlay, highlights }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -122,6 +132,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   const selectionRef = useRef(selection)
   selectionRef.current = selection
   const tool = useTools((s) => s.tool)
+
+  /** writing held with a finger: its menu is open */
+  const [held, setHeld] = useState<HeldInk | null>(null)
+  /** "Move" was chosen on held writing: the lasso is on for it, and these tools come back afterwards */
+  const moving = useRef<{ tool: DrawTool; previousTool: DrawTool } | null>(null)
 
   const strokes = getStrokes(doc, drawingId)
   const scale = width / DRAWING_WIDTH
@@ -288,6 +303,24 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     if (tool !== 'lasso') setSelection(null)
   }, [tool])
 
+  // The menu on held writing closes with its selection (the writing changed, or was deleted).
+  useEffect(() => {
+    if (!selection) setHeld(null)
+  }, [selection])
+
+  // "Move" ends when nothing is selected any more or the drawing is closed: back to the earlier tool.
+  const endMove = () => {
+    const back = moving.current
+    moving.current = null
+    if (back && toolState.get().tool === 'lasso') toolState.set(back)
+  }
+  useEffect(() => {
+    if (!moving.current || (open && selection)) return
+    endMove()
+    setSelection(null)
+  }, [open, selection])
+  useEffect(() => endMove, [])
+
   // --- Input --------------------------------------------------------------
   type Gesture =
     /** focusTap: the drawing was opened by this touch – a mere tap leaves no dot */
@@ -311,10 +344,24 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     return { x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s }
   }
 
+  /** On the selection, or its corner handle? */
+  const onSelection = (x: number, y: number) => {
+    const b = selectionRef.current?.bounds
+    return Boolean(b && ((x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || Math.hypot(x - b.x - b.w, y - b.y - b.h) <= (HANDLE * 1.5) / scale))
+  }
+
+  /** Screen pixels per drawing unit, zoomed or not. */
+  const screenScale = () => (inputRef.current?.getBoundingClientRect().width ?? 0) / DRAWING_WIDTH || scale || 1
+
   const canDraw = (e: React.PointerEvent | PointerEvent) => {
     if (!editable) return false
     if (e.pointerType === 'pen') return true
     if (e.pointerType === 'mouse') return e.button === 0 || e.buttons === 1
+    // "Move" on held writing: a finger drags it, and still scrolls anywhere else
+    if (moving.current && openRef.current && !multiTouch.current) {
+      const { x, y } = toLocal(e)
+      if (onSelection(x, y)) return true
+    }
     // touch: fingers scroll the page. With "draw with finger" (phones), one
     // finger draws once the drawing is open; a second finger scrolls instead.
     return settings.get().fingerDrawing && openRef.current && !multiTouch.current
@@ -327,12 +374,16 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const el = inputRef.current!
     let lastMid: number | null = null
     const onTouch = (e: TouchEvent) => {
+      // the finger that opened the menu on held writing doesn't scroll until it lifts
+      if (pressed.current && e.type === 'touchmove') return e.preventDefault()
       if (!editable) return
       // The Pencil is writing (or touching): a palm resting on the screen must
       // neither scroll the note nor count as a two-finger scroll that cancels
       // the stroke – that made writing slide away and vanish.
       const stylus = Array.from(e.touches).some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus')
       if (stylus || activeType.current === 'pen') return e.preventDefault()
+      // a finger dragging held writing ("Move")
+      if (moving.current && gesture.current && !settings.get().fingerDrawing) return e.preventDefault()
       if (!settings.get().fingerDrawing || !openRef.current) return // fingers scroll normally
       e.preventDefault()
       if (e.touches.length >= 2) {
@@ -348,7 +399,10 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     }
     const onEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) lastMid = null
-      if (e.touches.length === 0) multiTouch.current = false
+      if (e.touches.length === 0) {
+        multiTouch.current = false
+        pressed.current = false
+      }
     }
     el.addEventListener('touchstart', onTouch, { passive: false })
     el.addEventListener('touchmove', onTouch, { passive: false })
@@ -504,7 +558,9 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     document.addEventListener('touchend', palmTapGuard, { capture: true, passive: false })
   }
   const penDone = () => {
+    if (inputRef.current) delete inputRef.current.dataset.dragging
     const wasPen = activeType.current === 'pen'
+    if (wasPen) penUpAt.current = Date.now()
     activeType.current = null
     document.removeEventListener('touchmove', palmGuard)
     if (wasPen) {
@@ -520,7 +576,127 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     [],
   )
 
+  // --- Holding a finger on writing ------------------------------------------
+  const press = useRef<{ id: number; timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
+  /** the finger that opened the menu is still down */
+  const pressed = useRef(false)
+  const penUpAt = useRef(0)
+  const stopPress = () => {
+    if (press.current) clearTimeout(press.current.timer)
+    press.current = null
+  }
+  useEffect(() => stopPress, [])
+
+  /** Select the word (or line) at a place and open its menu; false where there's no writing. */
+  const holdInk = (x: number, y: number, slack: number, line = false): boolean => {
+    const spot = inkSpotAt(strokes.toArray(), currentTranscript(doc, drawingId), x, y, slack)
+    if (!spot) return false
+    const chosen = line ? spot.line : spot.word
+    cancelGesture()
+    setSelection({ ids: new Set(chosen.map((s) => s.id)), bounds: unionBounds(chosen)! })
+    setHeld({ x, y, slack, line, strokes: chosen })
+    return true
+  }
+
+  /** Lifting the finger that opened the menu must not count as a tap (it would open the drawing). */
+  const swallowClick = () => {
+    const stop = (e: Event) => {
+      e.preventDefault()
+      e.stopPropagation()
+      done()
+    }
+    const lifted = () => setTimeout(done, 400)
+    const done = () => {
+      window.removeEventListener('click', stop, true)
+      window.removeEventListener('pointerup', lifted, true)
+      window.removeEventListener('pointercancel', lifted, true)
+      window.removeEventListener('pointerdown', done, true)
+    }
+    window.addEventListener('click', stop, true)
+    window.addEventListener('pointerup', lifted, true)
+    window.addEventListener('pointercancel', lifted, true)
+    window.addEventListener('pointerdown', done, true)
+  }
+
+  const watchPress = (e: React.PointerEvent) => {
+    // a second finger (a scroll or a pinch), or the Pencil: not a hold
+    if (press.current || e.pointerType !== 'touch') return stopPress()
+    // a palm: beside a writing Pencil, just after it, or simply big
+    if (activeType.current === 'pen' || Date.now() - penUpAt.current < 1000 || Math.max(e.width, e.height) > 90) return
+    // dragging the selection, or erasing: holding still is part of that
+    const g = gesture.current?.kind
+    if (g === 'move' || g === 'scale' || g === 'erase') return
+    const { x, y } = toLocal(e)
+    const slack = PRESS_REACH / screenScale()
+    const timer = setTimeout(() => {
+      press.current = null
+      if (!holdInk(x, y, slack)) return
+      pressed.current = true
+      swallowClick()
+    }, PRESS_MS)
+    press.current = { id: e.pointerId, timer, x: e.clientX, y: e.clientY }
+  }
+
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault()
+    // a right-click only: a held finger has its own timer, and the Pencil draws
+    const type = (e.nativeEvent as PointerEvent).pointerType
+    if (replay.get().attachmentId || (type ? type !== 'mouse' : lastPointer.current !== 'mouse')) return
+    const { x, y } = toLocal(e)
+    holdInk(x, y, PRESS_REACH / screenScale())
+  }
+
+  const closeHeld = () => {
+    setHeld(null)
+    if (!moving.current) setSelection(null)
+  }
+  /** "Move": the selection can be dragged (also by a finger) until you tap elsewhere. */
+  const startMove = () => {
+    const { tool: now, previousTool } = toolState.get()
+    moving.current ??= { tool: now, previousTool }
+    inkUi.set({ activeDrawing: drawingId, palette: null })
+    selectTool('lasso')
+    // said again now the drawing is open, so the toolbar shows what can be done with it
+    setSelection((s) => s && { ...s })
+  }
+
+  /** the last pointer that touched the ink (Safari's click and contextmenu don't say) */
+  const lastPointer = useRef('mouse')
+  const onClick = (e: React.MouseEvent) => {
+    // "Move": a finger tapping anywhere else ends it (it doesn't draw, so nothing else would)
+    if (moving.current && lastPointer.current === 'touch') {
+      const { x, y } = toLocal(e)
+      if (!onSelection(x, y)) setSelection(null)
+    }
+    onReplayTap(e)
+  }
+
+  // A press outside the menu only closes it: no dot, nothing erased, the drawing not opened.
+  // (Seen before the menu's own listener on the document closes it.)
+  const dismissing = useRef<Event | null>(null)
+  useEffect(() => {
+    if (!held) return
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.ink-hold-menu')) dismissing.current = e
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+  }, [held])
+
   const onPointerDown = (e: React.PointerEvent) => {
+    lastPointer.current = e.pointerType
+    const dismisses = dismissing.current === e.nativeEvent
+    dismissing.current = null
+    // a second finger while the first drags held writing: a pinch or a scroll
+    if (e.pointerType === 'touch' && moving.current && gesture.current && activeType.current === 'touch') cancelGesture()
+    // (the Pencil may start writing at once; only its tap leaves nothing)
+    if (dismisses && e.pointerType !== 'pen') swallowClick()
+    else startGesture(e, dismisses)
+    if (!replay.get().attachmentId) watchPress(e)
+  }
+
+  /** `tapsOnly`: this press closed a menu, so a mere tap does nothing more */
+  const startGesture = (e: React.PointerEvent, tapsOnly: boolean) => {
     // A finger or the Pencil on a drawing puts the on-screen keyboard away,
     // even when the finger only scrolls: typed text above or below that
     // caught the cursor by mistake shouldn't keep the keyboard up.
@@ -537,15 +713,22 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     // The first touch on a drawing that isn't open only opens it: a tap
     // leaves no dot (and never erases or selects), but writing straight away
     // still draws.
-    const opening = inkUi.get().activeDrawing !== drawingId
+    const opening = tapsOnly || inkUi.get().activeDrawing !== drawingId
     inkUi.set({ activeDrawing: drawingId, palette: null })
     activePointer.current = e.pointerId
     activeType.current = e.pointerType
     if (e.pointerType === 'pen') penDown()
     inputRef.current!.setPointerCapture(e.pointerId)
     const { x, y } = toLocal(e)
+    if (moving.current && e.pointerType === 'pen' && !onSelection(x, y)) {
+      // the Pencil writing elsewhere ends "Move", and writes with the earlier tool
+      endMove()
+      setSelection(null)
+    }
     const t = toolState.get()
     undoManager?.stopCapturing()
+    // the picture viewer doesn't pan under a finger that drags held writing
+    if (moving.current && e.pointerType === 'touch') inputRef.current!.dataset.dragging = ''
 
     const isInk = !(t.tool === 'eraser' || t.tool === 'lasso' || (e.pointerType === 'pen' && e.button === 5))
     if (opening && !isInk) {
@@ -569,6 +752,13 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         gesture.current = { kind: 'move', startX: x, startY: y, dx: 0, dy: 0 }
         hiddenIds.current = new Set(sel.ids)
         renderBase()
+      } else if (moving.current) {
+        // "Move" on held writing: a touch elsewhere ends it, and the earlier tool is back
+        setSelection(null)
+        activePointer.current = null
+        penDone()
+        inputRef.current!.releasePointerCapture(e.pointerId)
+        return
       } else {
         setSelection(null)
         gesture.current = { kind: 'lasso', poly: [x, y] }
@@ -628,6 +818,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
 
   const onPointerMove = (e: React.PointerEvent) => {
+    const p = press.current
+    if (p && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) > PRESS_MOVE) stopPress()
     if (e.pointerId !== activePointer.current) return
     const g = gesture.current
     if (!g) return
@@ -661,6 +853,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
 
   const finish = (e: React.PointerEvent) => {
+    if (press.current?.id === e.pointerId) stopPress()
     if (e.pointerId !== activePointer.current) return
     stopHold()
     activePointer.current = null
@@ -893,9 +1086,22 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         onPointerMove={onPointerMove}
         onPointerUp={finish}
         onPointerCancel={finish}
-        onClick={onReplayTap}
-        onContextMenu={(e) => e.preventDefault()}
+        onClick={onClick}
+        onContextMenu={onContextMenu}
       />
+      {held && selection && (
+        <InkHoldMenu
+          doc={doc}
+          drawingId={drawingId}
+          held={held}
+          box={{ x: selection.bounds.x * scale, y: selection.bounds.y * scale, w: selection.bounds.w * scale, h: selection.bounds.h * scale }}
+          onLine={held.line ? null : () => holdInk(held.x, held.y, held.slack, true)}
+          onMove={editable ? startMove : null}
+          // (writing on a picture has no text of its own below it)
+          onConvert={editable && !overlay ? convertSelection : null}
+          onClose={closeHeld}
+        />
+      )}
       {highlights && <WordHighlights rects={highlights.rects} current={highlights.current} scale={scale} />}
     </div>
     {editable && footer && !overlay && (

@@ -295,6 +295,11 @@ export class SyncManager {
     return m ? encryptedFolderOf(readNote(m), listFolders(ws)) : null
   }
 
+  /** Is this open note in an encrypted folder? (what it says stays off the server) */
+  isEncrypted(doc: Y.Doc): boolean {
+    return [...this.handles.values()].some((h) => h.doc === doc && h.mode.kind === 'sealed')
+  }
+
   /** How a note should be opened here now (see NoteMode). */
   modeFor(name: string): NoteMode {
     const noteId = noteIdFromDocName(name)

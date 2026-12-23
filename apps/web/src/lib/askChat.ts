@@ -29,6 +29,8 @@ interface AskChatState {
   chat: Record<string, string | null>
   /** being slid in with a finger (phone): how far from its place it starts (px); null otherwise */
   dragX: number | null
+  /** a question to put in the box, not sent: the chat takes it and clears it */
+  draft: string | null
 }
 
 interface Kept {
@@ -53,6 +55,7 @@ export const askChat = new Store<AskChatState>({
   browsing: false,
   chat: kept.chat ?? {},
   dragX: null,
+  draft: null,
 })
 let last: AskChatTarget | null = kept.last ?? kept.target ?? null
 askChat.subscribe(() => {
@@ -70,7 +73,14 @@ export const openChatAt = (target: AskChatTarget, conversation: string | null) =
 }
 
 export const openAskChat = (target: AskChatTarget) => askChat.set({ target, hidden: false, browsing: false })
-export const closeAskChat = () => askChat.set({ target: null, hidden: false, browsing: false, dragX: null })
+/** A new chat about all your notes with this question in its box, to change or send. */
+export const askWithDraft = (draft: string) => {
+  openChatAt(ALL_NOTES, null)
+  askChat.set({ draft })
+}
+/** The same, asking about some words from a note. */
+export const askNotesAbout = (words: string) => askWithDraft(`What do my notes say about “${words}”?`)
+export const closeAskChat = () => askChat.set({ target: null, hidden: false, browsing: false, dragX: null, draft: null })
 export const hideAskChat = () => askChat.set({ hidden: true })
 export const showAskChat = () => askChat.set({ hidden: false })
 /** the list of every chat (the panel opens on it) */
