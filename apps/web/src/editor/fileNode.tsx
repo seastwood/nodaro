@@ -1,19 +1,66 @@
 // Any other file in a note (PDF, documents…): open, share, copy (see nodes.tsx).
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { useContext, useState } from 'react'
-import { Eye, FileText, Share } from 'lucide-react'
+import { useContext, useEffect, useState } from 'react'
+import { BookOpen, Eye, FileText, Share } from 'lucide-react'
 import { getNotes, readNote } from '@nodaro/core'
 import * as Y from 'yjs'
 import { isMarkdownFile, noteFromMarkdown } from '../lib/markdownNotes'
 import { navigateToNote } from '../lib/jobs'
 import { workspaceDoc } from '../lib/workspace'
 import { attachmentBlob } from '../lib/attachments'
+import { isBookFile } from '../lib/bookFile'
+import { onPlaces, readPlaces, setOpenBook } from '../lib/books'
+import { folderKeys } from '../lib/folderKeys'
 import { NoteContext } from '../drawing/DrawingNode'
 import { fileKind, formatSize, openFile, shareFile } from '../lib/files'
 import { BlockCopyButtons, useAttachmentUrl, useAttachmentText, tap } from './nodeCommon'
 
 // --- Generic file (PDF, documents, …) -----------------------------------------
+
+/** A book's cover, title and how far you are, kept while the app is open. */
+const bookCards = new Map<string, { title: string; author: string; cover: string | null; key: string }>()
+folderKeys.subscribe(() => {
+  // a folder was locked: nothing of its books stays
+  for (const c of bookCards.values()) if (c.cover) URL.revokeObjectURL(c.cover)
+  bookCards.clear()
+})
+
+function useBookCard(noteId: string | undefined, id: string, name: string, on: boolean) {
+  const [card, setCard] = useState(() => bookCards.get(id) ?? null)
+  const [at, setAt] = useState<number | null>(null)
+  useEffect(() => {
+    if (!on || !id || card) return
+    let live = true
+    void (async () => {
+      const blob = await attachmentBlob(id)
+      if (!blob) return
+      const { bookInfo } = await import('../reader/openBook')
+      const { bookKey } = await import('../lib/books')
+      const key = await bookKey(blob)
+      const info = await bookInfo(new File([blob], name, { type: blob.type })).catch(() => null)
+      const c = { title: info?.title ?? '', author: info?.author ?? '', cover: info?.cover ? URL.createObjectURL(info.cover) : null, key }
+      bookCards.set(id, c)
+      if (live) setCard(c)
+    })().catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [on, id, name, card])
+  const key = card?.key
+  useEffect(() => {
+    if (!key || !noteId) return
+    let live = true
+    const look = () => void readPlaces(noteId, key).then((p) => live && setAt(p[0]?.fraction ?? null))
+    look()
+    const stop = onPlaces(look)
+    return () => {
+      live = false
+      stop()
+    }
+  }, [key, noteId])
+  return { card, at }
+}
 
 function FileView({ node, editor, getPos }: ReactNodeViewProps) {
   const ctx = useContext(NoteContext)
@@ -27,20 +74,39 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
     setError(null)
     fn().catch((e) => setError((e as Error).message))
   }
+  const isBook = isBookFile(name, mime)
+  // (once the file is here: useAttachmentUrl keeps it on this device)
+  const { card, at } = useBookCard(ctx?.noteId, node.attrs.attachmentId, name, isBook && Boolean(url))
+  const Icon = isBook ? BookOpen : FileText
   return (
     <NodeViewWrapper className="file-block" data-drag-handle="">
-      <div className="file-card">
-        <div className="file-icon" aria-hidden="true">
-          <FileText size={22} />
-          <span>{fileKind(name, mime).slice(0, 4)}</span>
-        </div>
+      <div className={`file-card${isBook ? ' book' : ''}`}>
+        {card?.cover ? (
+          <img className="book-cover" src={card.cover} alt="" draggable={false} />
+        ) : (
+          <div className="file-icon" aria-hidden="true">
+            <Icon size={22} />
+            <span>{fileKind(name, mime).slice(0, 4)}</span>
+          </div>
+        )}
         <div className="file-info">
-          <div className="file-name">{name}</div>
+          <div className="file-name">{card?.title || name}</div>
+          {card?.author && <div className="file-meta">{card.author}</div>}
           <div className="file-meta">
             {[fileKind(name, mime), formatSize(size), !url && missing ? 'not downloaded yet' : '', text ? 'searchable' : ''].filter(Boolean).join(' · ')}
           </div>
+          {at !== null && (
+            <div className="book-progress" role="img" aria-label={`${Math.round(at * 100)}% read`}>
+              <i style={{ width: `${at * 100}%` }} />
+            </div>
+          )}
         </div>
         <div className="file-actions">
+          {isBook && ctx && (
+            <button {...tap(() => setOpenBook(ctx.noteId, node.attrs.attachmentId))} title="Read it here">
+              <BookOpen size={16} /> {at ? 'Continue reading' : 'Read'}
+            </button>
+          )}
           {isMarkdownFile(name, mime) && (
             <button
               {...tap(
@@ -56,9 +122,11 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
               <FileText size={16} /> Open as note
             </button>
           )}
-          <button {...tap(run(() => openFile(node.attrs.attachmentId, name, mime)))} title="Open">
-            <Eye size={16} /> Open
-          </button>
+          {!isBook && (
+            <button {...tap(run(() => openFile(node.attrs.attachmentId, name, mime)))} title="Open">
+              <Eye size={16} /> Open
+            </button>
+          )}
           <button {...tap(run(() => shareFile(node.attrs.attachmentId, name)))} title="Share or save a copy" aria-label="Share or save">
             <Share size={16} />
           </button>

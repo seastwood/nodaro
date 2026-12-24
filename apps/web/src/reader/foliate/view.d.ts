@@ -1,0 +1,72 @@
+// The part of foliate-js the reader uses (view.js).
+export interface TocItem {
+  id?: number
+  label?: string
+  href?: string
+  subitems?: TocItem[] | null
+}
+export interface Section {
+  id?: unknown
+  load?: () => Promise<string | null> | string | null
+  unload?: () => void
+  createDocument?: () => Promise<Document> | Document
+  size?: number
+  linear?: string
+  cfi?: string
+}
+export interface Book {
+  metadata?: { title?: unknown; author?: unknown; language?: unknown }
+  sections: Section[]
+  toc?: TocItem[] | null
+  dir?: string
+  rendition?: { layout?: string }
+  transformTarget?: EventTarget
+  getCover?: () => Promise<Blob | null> | Blob | null
+  /** EPUB only: a file inside the book */
+  loadText?: (name: string) => Promise<string | null> | null
+  destroy?: () => void
+}
+export interface Place {
+  fraction?: number
+  cfi: string
+  range?: Range | null
+  section?: { current: number; total: number }
+  /** minutes left, roughly */
+  time?: { section: number; total: number }
+  tocItem?: TocItem | null
+  pageItem?: TocItem | null
+}
+export interface Renderer extends HTMLElement {
+  setStyles?: (css: string | [string, string]) => void
+  next: (distance?: number) => Promise<void>
+  prev: (distance?: number) => Promise<void>
+  getContents: () => { doc: Document; index?: number }[]
+  readonly start?: number
+  readonly end?: number
+  readonly viewSize?: number
+  readonly atStart?: boolean
+  readonly atEnd?: boolean
+  nextSection?: () => Promise<void>
+  prevSection?: () => Promise<void>
+}
+export type SearchHit = { cfi: string; excerpt: { pre: string; match: string; post: string } }
+export type SearchStep = 'done' | { progress: number } | { label: string; subitems: SearchHit[] }
+export class View extends HTMLElement {
+  book: Book
+  renderer: Renderer
+  isFixedLayout: boolean
+  lastLocation: Place | null
+  history: EventTarget & { back: () => void; readonly canGoBack: boolean; clear: () => void }
+  open(book: Book): Promise<void>
+  close(): void
+  init(o: { lastLocation?: string | null; showTextStart?: boolean }): Promise<void>
+  goTo(target: string | number): Promise<unknown>
+  goToFraction(f: number): Promise<void>
+  goLeft(): Promise<void>
+  goRight(): Promise<void>
+  next(): Promise<void>
+  prev(): Promise<void>
+  search(o: { query: string; drawOptions?: { color: string } }): AsyncGenerator<SearchStep>
+  clearSearch(): void
+}
+export function makeBook(file: File): Promise<Book>

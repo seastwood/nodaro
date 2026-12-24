@@ -4,6 +4,7 @@ import { createNote, getContent, noteDocName, updateNote } from '@nodaro/core'
 import { addAttachment, attachmentBlob } from './attachments'
 import { sync } from './sync'
 import { isMarkdownFile } from './markdownFile'
+import { bookLabel, isBookFile } from './bookFile'
 
 /**
  * Files of any kind: kept as attachments (synced and backed up like
@@ -29,6 +30,8 @@ export function formatSize(bytes: number): string {
 /** "PDF", "Word", "Spreadsheet"… from the name and type. */
 export function fileKind(name: string, mime: string): string {
   const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  const book = bookLabel(name, mime)
+  if (book) return book
   if (mime === 'application/pdf' || ext === 'pdf') return 'PDF'
   if (/docx?|odt|rtf|pages/.test(ext)) return 'Document'
   if (/xlsx?|ods|csv|numbers/.test(ext)) return 'Spreadsheet'
@@ -96,6 +99,12 @@ export async function addFilesToFolder(files: File[], folderId: string | null): 
     if (isMarkdownFile(f.name, f.type)) {
       const { noteFromMarkdown } = await import('./markdownNotes')
       ids.push(await noteFromMarkdown(await f.text(), f.name, folderId))
+      continue
+    }
+    // a book: a note to read it in
+    if (isBookFile(f.name, f.type)) {
+      const { importBook } = await import('./books')
+      ids.push(await importBook(f, folderId, files.length === 1))
       continue
     }
     const attachmentId = await addAttachment(f, f.name)

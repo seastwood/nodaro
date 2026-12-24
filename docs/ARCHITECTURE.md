@@ -8,6 +8,7 @@ document can always be merged, the result is the same on every device, and no ed
 | Document | Contents |
 | --- | --- |
 | `workspace` | `folders` and `notes` maps: one nested `Y.Map` per folder or note (name, parent, order, sort mode, pinned, trashed…) and a `settings` map |
+| `workspace` › `reading` | where you are in each note's books, one entry per note and device (sealed for a note in an encrypted folder; `lib/readingPlaces.ts`); not in the note, so turning a page isn't an edit |
 | `note:<id>` | `content`: the rich text (a ProseMirror tree in a `Y.XmlFragment`) · `ink:<drawingId>`: one top-level `Y.Array` of strokes per drawing · `drawings`: per-drawing height · `transcripts`: recognised handwriting and text extracted from attachments |
 
 Design decisions that make concurrent offline editing safe:
@@ -73,6 +74,15 @@ Other devices fetch attachments on first view and cache them. On upload the serv
 extraction (OCR and description for images, text for PDFs, a transcript for audio). The text is
 written into each referencing note's `transcripts` map as `att:<id>`, so it syncs and the
 offline search finds it.
+
+## Books
+
+A book is an ordinary `file` block, recognised by its name or type (`lib/bookFile.ts`), so AI edits, exports
+and older versions of the app treat it as any other file. `reader/BookReader.tsx` shows it over the note with a
+copy of [foliate-js](https://github.com/johnfactotum/foliate-js) (`reader/foliate`, pinned). Chapters are shown in frames
+that share the app's origin, so `reader/safeBook.ts` cleans every chapter and puts it in a page of our own with a Content-Security-Policy
+ (no scripts, nothing from the network). Bookmarks are in the note's document (`bookmarks`). Books are known by
+a hash of the file (`bookKey`), as attachment ids change when a note is encrypted.
 
 ## Search
 

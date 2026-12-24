@@ -11,6 +11,8 @@ const TEXT_MIMES = /^(text\/|application\/(json|xml|x-markdown))/
 
 /** Decide up front whether an uploaded file will get text extracted. */
 export function initialTextStatus(config: Config, ai: Ai, mime: string, name = ''): AttachmentRow['text_status'] {
+  // a book (FB2 is a text file): far too long to copy into its note
+  if (/\.(epub|fb2|fbz|mobi|azw3?|kf8|prc|cbz)$/i.test(name)) return 'skipped'
   if (TEXT_MIMES.test(mime) || isOfficeFile(mime, name)) return 'pending'
   if (isAiImage(mime)) return ai.canImages && ai.autoImageText ? 'pending' : 'skipped'
   if (mime === 'application/pdf') return ai.canPdf && ai.autoImageText ? 'pending' : 'skipped'

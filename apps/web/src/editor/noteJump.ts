@@ -52,7 +52,8 @@ const usable = (el: HTMLElement | null) => (el?.isConnected && el.clientHeight ?
 /** Scroll the note you're in (`open`, the open one, when you haven't been in either). */
 export function jumpInUse(open: HTMLElement | null, end: End) {
   const el = usable(lastUsed) ?? open
-  if (el) jumpTo(el, end)
+  // (under a book: it stays where you left it)
+  if (el && !el.closest('.editor.reading')) jumpTo(el, end)
 }
 
 /** Typing somewhere (⌘↑ and ⌘↓ move the cursor there), or in a window or the workspace. */

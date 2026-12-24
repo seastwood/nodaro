@@ -1,4 +1,5 @@
 import { apiUrl, authHeaders, isSyncConfigured } from './settings'
+import { BOOK_KINDS, isBookFile } from './bookFile'
 import { exactCopyIn, importLocal, readZip, restoreExact } from './importLocal'
 
 export interface ImportOutcome {
@@ -12,9 +13,21 @@ export interface ImportOutcome {
 /**
  * Import files as notes – Markdown, a zip of it, or a document (Word, Excel, PowerPoint,
  * Pages, PDF, RTF, HTML, CSV, text…), in `folderId` (or not in a folder). The server reads them.
+ * A book (EPUB…) becomes a note with the book in it.
  */
-export async function importFiles(files: File[], folderId: string | null = null): Promise<ImportOutcome> {
+export async function importFiles(all: File[], folderId: string | null = null): Promise<ImportOutcome> {
   const out: ImportOutcome = { notes: 0, noteIds: [], skipped: [], errors: [] }
+  // books stay books, to read (lib/books.ts); a single one opens in the reader
+  const files = all.filter((f) => !isBookFile(f.name, f.type))
+  for (const f of all.filter((f) => !files.includes(f))) {
+    try {
+      const { importBook } = await import('./books')
+      out.noteIds.push(await importBook(f, folderId, all.length === 1))
+      out.notes++
+    } catch (e) {
+      out.errors.push(`${f.name}: ${(e as Error).message}`)
+    }
+  }
   // no server: Markdown and zips are read here (a backup from iCloud Drive, say); other documents are kept as files
   if (!isSyncConfigured()) {
     for (const f of files) {
@@ -76,3 +89,6 @@ export function importSummary(r: ImportOutcome): string {
 
 /** Every kind of file the import reads as a note (any other file is kept as a file). */
 export const IMPORT_KINDS = 'Word, Excel, PowerPoint, Pages, Numbers, Keynote, OpenDocument, PDF, RTF, HTML, CSV, Markdown and text'
+
+/** …and the books it takes, to read in the app. */
+export { BOOK_KINDS }

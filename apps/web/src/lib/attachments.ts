@@ -28,6 +28,16 @@ export async function addAttachment(file: Blob, name = ''): Promise<string> {
   return id
 }
 
+/** A file for an encrypted folder: sealed before it's kept or uploaded. */
+export async function addSealedAttachment(file: Blob, name: string, folder: string, key: CryptoKey): Promise<string> {
+  const id = newId()
+  const sealed = await sealFile(key, folder, id, new Uint8Array(await file.arrayBuffer()), file.type || 'application/octet-stream', name)
+  const db = await metaDb()
+  await db.put('blobs', { id, blob: new Blob([sealed as Uint8Array<ArrayBuffer>], { type: SEALED_FILE_MIME }), name: '', uploaded: false, created: Date.now() })
+  void flushUploads()
+  return id
+}
+
 /**
  * Whether new readable files should wait before going up: while an encrypted
  * note is open, a file just added is most likely for it, and gets sealed

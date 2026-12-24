@@ -1,0 +1,479 @@
+/* the book reader, over a note (reader/BookReader.tsx), and a book's card in a note (editor/fileNode.tsx) */
+.editor.reading > :not(.book-reader, .note-tabs, .crumb-bar-hang) {
+  display: none;
+}
+/* (kept in place, so the note is where you left it when the book closes) */
+.editor.reading > .editor-scroll {
+  display: block;
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+/* the location bar (or the second note's own bar): above the book, not over it */
+.editor.reading > .crumb-bar-hang {
+  height: var(--crumb-bar-h);
+  flex-shrink: 0;
+}
+.editor.reading > .crumb-bar-hang:has(> .crumb-bar-tab) {
+  display: none;
+}
+.editor.reading .crumb-bar.away {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+/* a phone: the whole screen for the book (its arrow goes back to the note) */
+:root:has(.editor.reading) .phone-nav {
+  display: none;
+}
+.book-reader {
+  --page: var(--paper);
+  --page-text: var(--text);
+  --page-link: var(--blue);
+  --page-line: color-mix(in srgb, var(--page-text) 16%, transparent);
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--page-text);
+}
+.book-reader[data-page='light'] {
+  --page: var(--book-light);
+  --page-text: var(--book-light-text);
+  --page-link: var(--book-light-link);
+}
+.book-reader[data-page='sepia'] {
+  --page: var(--book-sepia);
+  --page-text: var(--book-sepia-text);
+  --page-link: var(--book-sepia-link);
+}
+.book-reader[data-page='dark'] {
+  --page: var(--book-dark);
+  --page-text: var(--book-dark-text);
+  --page-link: var(--book-dark-link);
+}
+.book-page {
+  position: absolute;
+  inset: 0 0 calc(24px + env(safe-area-inset-bottom));
+}
+.book-page foliate-view {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.book-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to right, var(--page-line), transparent 12%, transparent 70%, var(--page-line)), var(--page);
+  box-shadow: var(--shadow-md);
+  backface-visibility: visible;
+  pointer-events: none;
+}
+.book-sheet[hidden] {
+  display: none;
+}
+.book-message {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  text-align: center;
+  background: var(--page);
+}
+.book-message p {
+  max-width: 420px;
+  margin: 0;
+  line-height: 1.45;
+}
+.book-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: env(safe-area-inset-bottom);
+  height: 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 0 18px;
+  font-size: 11.5px;
+  opacity: 0.6;
+  pointer-events: none;
+}
+.book-foot span:first-child,
+.book-where small span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-foot span:last-child {
+  flex-shrink: 0;
+}
+/* the bars: over the page, so showing them doesn't lay the text out again */
+.book-top,
+.book-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 8px;
+  background: var(--page);
+  color: var(--page-text);
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+.book-top {
+  top: 0;
+  border-bottom: 1px solid var(--page-line);
+  transform: translateY(-100%);
+  opacity: 0;
+}
+.book-bottom {
+  bottom: 0;
+  padding-bottom: calc(5px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--page-line);
+  transform: translateY(100%);
+  opacity: 0;
+}
+.book-reader.bars .book-top,
+.book-reader.bars .book-bottom {
+  transform: none;
+  opacity: 1;
+}
+.book-reader .icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.book-reader .icon:disabled {
+  opacity: 0.35;
+}
+.book-reader .icon.on {
+  background: var(--page-line);
+}
+.book-reader .icon.marked,
+.book-ribbon {
+  color: var(--danger);
+}
+.book-ribbon {
+  position: absolute;
+  top: -4px;
+  right: 18px;
+  z-index: 2;
+  pointer-events: none;
+}
+.book-aa {
+  font: 600 17px Georgia, serif;
+}
+.book-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  font-size: 14px;
+}
+.book-title > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-title small,
+.book-where small {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.book-where {
+  flex: 1;
+  min-width: 0;
+}
+.book-where input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--page-link);
+}
+.book-where small {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.book-pills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(34px + env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  pointer-events: none;
+}
+.book-reader.bars .book-pills {
+  bottom: calc(64px + env(safe-area-inset-bottom));
+}
+.book-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 2px 14px;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius-pill);
+  background: var(--page);
+  color: var(--page-text);
+  box-shadow: var(--shadow-sm);
+  font-size: 14px;
+  pointer-events: auto;
+}
+.book-pill > button:not(.icon) {
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  color: var(--page-link);
+  font-weight: 600;
+  min-height: 34px;
+}
+.book-pill .icon {
+  width: 30px;
+  height: 30px;
+}
+.book-look {
+  position: absolute;
+  top: 54px;
+  right: 8px;
+  z-index: 4;
+  width: min(340px, calc(100% - 16px));
+  max-height: calc(100% - 64px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius-lg);
+  background: var(--page);
+  box-shadow: var(--shadow);
+}
+.book-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px 0;
+  font-size: 13px;
+}
+.book-choice > span {
+  width: 74px;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+.book-choice > div {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--page-text) 8%, transparent);
+}
+.book-choice button {
+  flex: 1;
+  display: inline-grid;
+  place-items: center;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-size: 13px;
+}
+.book-choice button.on {
+  background: var(--page);
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
+}
+.book-choice button:disabled {
+  opacity: 0.35;
+}
+.book-choice output {
+  min-width: 52px;
+  text-align: center;
+}
+.book-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 0;
+  background: color-mix(in srgb, var(--book-dark) 35%, transparent);
+}
+.book-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, 88%);
+  background: var(--page);
+  box-shadow: var(--shadow);
+}
+.book-tabs {
+  display: flex;
+  align-items: center;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--page-line);
+}
+.book-tabs button:not(.icon) {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-size: 14px;
+  opacity: 0.7;
+}
+.book-tabs button.on {
+  opacity: 1;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--page-text) 8%, transparent);
+}
+.book-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 6px calc(12px + env(safe-area-inset-bottom));
+}
+.book-list .hint {
+  padding: 8px 10px;
+  color: inherit;
+  opacity: 0.7;
+}
+.book-list h4 {
+  margin: 12px 10px 2px;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.book-toc,
+.book-hit,
+.book-mark > button:first-child {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+}
+.book-toc.on {
+  font-weight: 600;
+  color: var(--page-link);
+}
+.book-toc:disabled {
+  opacity: 0.6;
+}
+@media (hover: hover) {
+  .book-toc:hover,
+  .book-hit:hover,
+  .book-mark > button:first-child:hover {
+    background: color-mix(in srgb, var(--page-text) 8%, transparent);
+  }
+}
+.book-mark {
+  display: flex;
+  align-items: center;
+}
+.book-mark small {
+  display: block;
+  opacity: 0.7;
+}
+.book-mark span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.book-find {
+  padding: 4px 6px 8px;
+}
+.book-find input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-size: 16px;
+}
+.book-hit mark {
+  background: color-mix(in srgb, var(--page-link) 25%, transparent);
+  color: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-top,
+  .book-bottom {
+    transition: none;
+  }
+}
+
+/* a book's card in a note */
+.book-cover {
+  flex-shrink: 0;
+  width: 56px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-sm);
+}
+.file-card.book .file-name {
+  white-space: normal;
+}
+.book-progress {
+  height: 4px;
+  margin-top: 6px;
+  max-width: 220px;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+  overflow: hidden;
+}
+.book-progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+@container (max-width: 520px) {
+  .file-card.book {
+    flex-wrap: wrap;
+  }
+  .file-card.book .file-info {
+    min-width: 50%;
+  }
+  .file-card.book .file-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+  }
+}

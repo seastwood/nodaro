@@ -42,6 +42,15 @@ It's built for one person's daily notes, and anyone can run it.
   makes it ready to use again.
 - **Pictures, screenshots, audio and files.** Paste, drag in, pick from Photos or Files, take a
   photo, or record audio. Attachments are stored offline and uploaded later.
+- **Books.** Import an EPUB, Kindle (MOBI, AZW3), FB2 or CBZ file and read it in the app: *Import*, or
+  drop it on a folder or into a note. The book is a file in a note of its own, so it sits in your folders,
+  opens beside another note, works offline and can be encrypted like the rest; the note under it is for
+  your own notes. Tap the sides (with a mouse, the edges), swipe, or use the arrow keys, Page Up/Down,
+  space or the wheel to turn; tap the middle for the bars. *Aa* has light, sepia and dark pages, text size, font,
+  line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
+  of contents, search (⌘F) and bookmarks. Your place follows you: another device opens the book there,
+  and one that's behind offers to go on from where you were. Scripts in a book never run, and
+  copy-protected (DRM) books can't be opened.
 - **Undo** is always one tap away, in the toolbar and in the drawing tools. Text and ink share one
   undo history.
 - **Search everything.** One search covers typed text, handwriting (recognised automatically),

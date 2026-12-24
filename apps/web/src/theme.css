@@ -31,6 +31,17 @@
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
+  /* a book's page when it's set to a colour of its own (the reader): the same in every theme */
+  --book-light: #ffffff;
+  --book-light-text: #1c1c1e;
+  --book-light-link: #0a6cd6;
+  --book-sepia: #f6ecd9;
+  --book-sepia-text: #4a3a28;
+  --book-sepia-link: #9a5b13;
+  --book-dark: #17181b;
+  --book-dark-text: #d3d1cc;
+  --book-dark-link: #7ab7ff;
+
   /* a drawing's paper: its dots, ruled lines or squares (same in every theme) */
   --ink-guide: rgba(127, 127, 127, 0.2);
   /* their spacing (each drawing sets its own, scaled with its ink) */

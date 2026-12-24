@@ -29,6 +29,7 @@ import { forgetNoteText, saveNoteText } from './search'
 import { folderKey, folderKeys } from './folderKeys'
 import { flushUploads, setUploadHold } from './attachments'
 import { FileSealer, unsealFiles } from './sealFiles'
+import { convertPlaces } from './readingPlaces'
 
 /**
  * Offline-first sync
@@ -145,6 +146,8 @@ class DocHandle {
     this.sealed = new SealedNote(this.stored, this.doc, key, folder, noteId, () => this.manager.targetFolder(noteId) === folder)
     await this.sealed.ready
     this.files = new FileSealer(this.doc, folder)
+    // where you are in its books: kept from before it was encrypted, or by a device that didn't know yet
+    if (this.manager.targetFolder(noteId) === folder) void convertPlaces(this.manager.workspace.doc, noteId, folder).catch(() => undefined)
     // what this device kept from when it was readable: written over with the encrypted copy
     if (hadPlain) {
       await storeState(this.idb, true).catch(() => undefined)
@@ -490,6 +493,7 @@ export class SyncManager {
     const ex = extractNote(h.stored)
     updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
+    void convertPlaces(this.workspace.doc, noteId, null).catch(() => undefined)
     // its photos, files and recordings readable too
     void unsealFiles(h.stored)
   }
@@ -529,6 +533,7 @@ export class SyncManager {
         updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
         void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
       }
+      await convertPlaces(this.workspace.doc, noteId, target).catch(() => undefined)
       return true
     } finally {
       this.retire(h)

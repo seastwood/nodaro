@@ -1,12 +1,14 @@
 import { type Editor } from '@tiptap/core'
 import { addAttachment } from '../lib/attachments'
+import { asBookFile } from '../lib/bookFile'
 
 /** Store files locally (synced later) and insert the right node for each. */
 /** Put files in the note (pictures, recordings, other files); returns their attachment ids. */
 export async function insertFiles(editor: Editor, files: File[], pos?: number): Promise<string[]> {
   const nodes = []
   const ids: string[] = []
-  for (const f of files) {
+  for (const given of files) {
+    const f = asBookFile(given)
     const attachmentId = await addAttachment(f, f.name)
     ids.push(attachmentId)
     if (f.type.startsWith('image/')) nodes.push({ type: 'image', attrs: { attachmentId, alt: f.name.replace(/\.[^.]+$/, '') } })

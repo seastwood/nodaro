@@ -1,0 +1,709 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, List, Loader2, Minus, Plus, Search, Trash2, Undo2, X } from 'lucide-react'
+import type * as Y from 'yjs'
+import { newId } from '@nodaro/core'
+import { attachmentBlob, attachmentUrl } from '../lib/attachments'
+import { bookKey, bookmarksOf, listBookmarks, onPlaces, readPlaces, savePlace, type Bookmark, type ReadingPlace } from '../lib/books'
+import { registerCommands } from '../lib/commands'
+import { useStore } from '../lib/store'
+import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
+import { collapse, compare } from './foliate/epubcfi.js'
+import { openBookFile, plain } from './openBook'
+import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, type Look } from './look'
+
+type PanelTab = 'contents' | 'bookmarks' | 'search'
+const pct = (f: number) => `${Math.round(f * 100)}%`
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+
+/**
+ * The book reader: a book over the note it's in (see lib/books.ts for where things are kept, and
+ * safeBook.ts for why a chapter is never shown as it comes). The engine is foliate-js: it lays the
+ * chapters out as pages, keeps the place when the size changes, and finds text.
+ *
+ * Tap the sides to turn (a mouse: the edges), the middle for the bars; swipe, arrow keys, Page
+ * Up/Down, space and the wheel turn too. The ⌘K commands below are also what a controller can use.
+ */
+export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; onClose: () => void }) {
+  const root = useRef<HTMLDivElement>(null)
+  const host = useRef<HTMLDivElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<View | null>(null)
+  const l = useStore(look, (s) => s)
+  const [status, setStatus] = useState<'loading' | 'ready' | { error: string }>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const [book, setBook] = useState<{ title: string; author: string; toc: TocItem[]; fixed: boolean; rtl: boolean; key: string } | null>(null)
+  const [place, setPlace] = useState<Place | null>(null)
+  const [bars, setBars] = useState(true)
+  const [panel, setPanel] = useState<PanelTab | null>(null)
+  const [looks, setLooks] = useState(false)
+  const [offer, setOffer] = useState<ReadingPlace | null>(null)
+  const [back, setBack] = useState<{ cfi: string; fraction: number; turns: number } | null>(null)
+  const [edge, setEdge] = useState({ top: false, bottom: false })
+  const [marks, setMarks] = useState<Bookmark[]>([])
+
+  // --- the look -----------------------------------------------------------------
+  const applyLook = useCallback(() => {
+    const view = viewRef.current
+    const r = view?.renderer
+    if (!r || !root.current) return
+    const s = look.get()
+    const m = MARGINS[s.margin]
+    const set = (k: string, v: string) => r.getAttribute(k) !== v && r.setAttribute(k, v)
+    if (!view.isFixedLayout) {
+      set('margin', '34px')
+      set('gap', m.gap)
+      set('max-inline-size', m.width)
+      set('flow', s.flow === 'scroll' ? 'scrolled' : 'paginated')
+      r.toggleAttribute('animated', s.turn !== 'none' && !calm())
+    }
+    const css = getComputedStyle(root.current)
+    const v = (k: string) => css.getPropertyValue(k).trim()
+    const dark = s.page === 'dark' || (s.page === 'auto' && document.documentElement.dataset.theme === 'dark')
+    r.setStyles?.(chapterCss(s, { page: v('--page'), text: v('--page-text'), link: v('--page-link'), dark, own: !dark && s.page !== 'sepia' }))
+  }, [])
+  useEffect(applyLook, [l, applyLook])
+  // the app's own theme changed (light / dark, a background colour of your own)
+  useEffect(() => {
+    const o = new MutationObserver(applyLook)
+    o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'style'] })
+    return () => o.disconnect()
+  }, [applyLook])
+
+  // --- moving about ---------------------------------------------------------------
+  const turning = useRef(false)
+  /** the next (1) or previous (-1) page */
+  const turn = useCallback(async (d: 1 | -1) => {
+    const view = viewRef.current
+    const r = view?.renderer
+    if (!view || !r || turning.current) return
+    setBars(false)
+    setLooks(false)
+    const s = look.get()
+    const go = () => (d === 1 ? view.next() : view.prev())
+    if (s.flow === 'scroll' && !view.isFixedLayout) {
+      // a little of the last screen stays in sight
+      const screen = (r.end ?? 0) - (r.start ?? 0)
+      return d === 1 ? r.next(screen * 0.9) : r.prev(screen * 0.9)
+    }
+    const paper = sheet.current
+    if (s.turn !== 'flip' || calm() || !paper?.animate || (d === 1 ? r.atEnd : r.atStart)) return go()
+    // the page flip: a sheet of paper lifts off the page (or comes back down over it)
+    turning.current = true
+    r.removeAttribute('animated')
+    const left = (d === 1) !== (view.book.dir === 'rtl')
+    paper.style.transformOrigin = view.book.dir === 'rtl' ? 'right center' : 'left center'
+    const up = `perspective(1800px) rotateY(${view.book.dir === 'rtl' ? 100 : -100}deg)`
+    const flat = 'perspective(1800px) rotateY(0deg)'
+    paper.classList.toggle('from-left', !left)
+    paper.hidden = false
+    try {
+      const run = (frames: Keyframe[], duration: number) => paper.animate(frames, { duration, easing: 'cubic-bezier(.4,.1,.4,1)', fill: 'forwards' }).finished
+      if (d === 1) {
+        await run([{ opacity: 0, transform: flat }, { opacity: 1, transform: flat }], 90)
+        await go()
+        await run([{ opacity: 1, transform: flat }, { opacity: 1, transform: up }], 420)
+      } else {
+        await run([{ opacity: 1, transform: up }, { opacity: 1, transform: flat }], 380)
+        await go()
+        await run([{ opacity: 1, transform: flat }, { opacity: 0, transform: flat }], 120)
+      }
+    } catch {
+      /* closed meanwhile */
+    } finally {
+      paper.getAnimations().forEach((a) => a.cancel())
+      paper.hidden = true
+      turning.current = false
+      if (look.get().turn !== 'none') r.setAttribute('animated', '')
+    }
+  }, [])
+  /** towards the left or right edge of the screen (books in Arabic, Hebrew or manga turn the other way) */
+  const side = useCallback((to: 'left' | 'right') => turn((to === 'right') === (viewRef.current?.book.dir !== 'rtl') ? 1 : -1), [turn])
+
+  /** remember where a jump started, for the way back */
+  const leaving = useCallback(() => {
+    const at = viewRef.current?.lastLocation
+    if (at?.cfi) setBack({ cfi: at.cfi, fraction: at.fraction ?? 0, turns: 0 })
+  }, [])
+  const jump = useCallback(
+    (to: string | { fraction: number }, keepPanel = false) => {
+      leaving()
+      if (!keepPanel) setPanel(null)
+      const view = viewRef.current
+      return typeof to === 'string' ? view?.goTo(to) : view?.goToFraction(to.fraction)
+    },
+    [leaving],
+  )
+  const openPanel = (tab: PanelTab) => {
+    setLooks(false)
+    setPanel((p) => (p === tab ? null : tab))
+  }
+
+  /** larger or smaller: the text, or the whole page of a comic or a laid-out book */
+  const resize = useCallback((by: 1 | -1) => {
+    const view = viewRef.current
+    const r = view?.renderer
+    if (!view?.isFixedLayout || !r) return resizeText(by)
+    const frame = r.getContents().map((c) => c.doc?.defaultView?.frameElement as HTMLElement | null).find((f) => f && f.offsetWidth)
+    if (!frame) return
+    const now = frame.getBoundingClientRect().width / frame.offsetWidth
+    // the first step starts from the whole page: going back to it, it fits again whatever the size
+    if (!r.hasAttribute('zoom')) fit.current = now
+    const to = by === 1 ? Math.min(now * 1.25, fit.current * 6) : now / 1.25
+    if (to <= fit.current * 1.05) r.removeAttribute('zoom')
+    else r.setAttribute('zoom', String(to))
+  }, [])
+  const fit = useRef(1)
+
+  // --- keys, taps, the wheel --------------------------------------------------------
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => undefined)
+  onKey.current = (e) => {
+    const mod = e.metaKey || e.ctrlKey
+    if (mod && !e.altKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      setPanel('search')
+      return
+    }
+    if (mod || e.altKey) return
+    const act: Record<string, () => unknown> = {
+      ArrowRight: () => side('right'),
+      ArrowLeft: () => side('left'),
+      ArrowDown: () => (look.get().flow === 'scroll' ? viewRef.current?.renderer.next(90) : turn(1)),
+      ArrowUp: () => (look.get().flow === 'scroll' ? viewRef.current?.renderer.prev(90) : turn(-1)),
+      PageDown: () => turn(1),
+      PageUp: () => turn(-1),
+      ' ': () => turn(e.shiftKey ? -1 : 1),
+      '+': () => resize(1),
+      '=': () => resize(1),
+      '-': () => resize(-1),
+      Escape: () => (looks ? setLooks(false) : panel ? setPanel(null) : setBars((b) => !b)),
+    }
+    const f = act[e.key]
+    if (!f) return
+    e.preventDefault()
+    void f()
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const at = document.activeElement as HTMLElement | null
+      const here = Boolean(at && root.current?.contains(at))
+      // the open note's reader also listens when nothing has the focus; typing in the note beside it stays typing
+      if (!here && (secondary || (at && at !== document.body))) return
+      const t = e.target as HTMLElement
+      const typing = t.closest?.('input, textarea, select, [contenteditable="true"]')
+      const find = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f'
+      if (typing && e.key !== 'Escape' && !find) return
+      // a focused button keeps space and its own keys
+      if (e.key === ' ' && t.closest?.('button')) return
+      onKey.current(e)
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [secondary])
+
+  const pointer = useRef('mouse')
+  const tapAt = useCallback(
+    (x: number) => {
+      const box = host.current?.getBoundingClientRect()
+      if (!box) return
+      const at = (x - box.left) / box.width
+      // a mouse also selects text by clicking in it: only the edges turn
+      const zone = pointer.current === 'mouse' ? 0.1 : 0.28
+      if (look.get().flow === 'pages' || viewRef.current?.isFixedLayout) {
+        if (at < zone) return void side('left')
+        if (at > 1 - zone) return void side('right')
+      }
+      setLooks(false)
+      setBars((b) => !b)
+    },
+    [side],
+  )
+  const wheel = useRef(0)
+  const onWheel = useCallback(
+    (e: WheelEvent) => {
+      if (look.get().flow === 'scroll' && !viewRef.current?.isFixedLayout) return
+      if (e.ctrlKey) return
+      const by = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+      if (Math.abs(by) < 12 || Date.now() - wheel.current < 380) return
+      wheel.current = Date.now()
+      void turn(by > 0 ? 1 : -1)
+    },
+    [turn],
+  )
+
+  // --- the book -----------------------------------------------------------------------
+  useEffect(() => {
+    let live = true
+    let view: View | null = null
+    let opened: Book | null = null
+    let stopPlaces = () => {}
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let key = ''
+    let waiting: { cfi: string; fraction: number } | null = null
+    /** as far as this device knows: a place kept elsewhere later than this is news */
+    let knownAt = 0
+    const save = () => {
+      if (timer) clearTimeout(timer)
+      timer = null
+      if (waiting) void savePlace(noteId, key, waiting)
+      waiting = null
+    }
+    const onHide = () => document.visibilityState === 'hidden' && save()
+    setStatus('loading')
+    setPlace(null)
+    setOffer(null)
+    setBack(null)
+
+    const start = async () => {
+      // (attachmentUrl keeps a downloaded file on this device, so the book is there offline too)
+      await attachmentUrl(attachmentId)
+      const blob = await attachmentBlob(attachmentId)
+      if (!blob) throw new Error('This book hasn’t been downloaded to this device yet. Connect to your server and try again.')
+      key = await bookKey(blob)
+      opened = await openBookFile(blob, name)
+      if (!live || !host.current) return opened.destroy?.()
+      view = document.createElement('foliate-view') as View
+      host.current.replaceChildren(view)
+      await view.open(opened)
+      if (!live) return
+      viewRef.current = view
+      setBook({ title: plain(opened.metadata?.title) || name, author: plain(opened.metadata?.author), toc: opened.toc ?? [], fixed: view.isFixedLayout, rtl: opened.dir === 'rtl', key })
+      applyLook()
+
+      view.addEventListener('load', (e) => {
+        const d = (e as CustomEvent<{ doc: Document }>).detail.doc
+        d.addEventListener('pointerdown', (ev) => (pointer.current = ev.pointerType))
+        d.addEventListener('click', (ev) => {
+          if (ev.defaultPrevented || !d.getSelection()?.isCollapsed) return
+          const frame = d.defaultView?.frameElement as HTMLElement | null
+          const box = frame?.getBoundingClientRect()
+          if (box) tapAt(box.left + ev.clientX * (box.width / (frame!.offsetWidth || box.width)))
+        })
+        d.addEventListener('wheel', onWheel, { passive: true })
+        d.addEventListener('keydown', (ev) => {
+          onKey.current(ev)
+          // the app's own shortcuts (⌘K…) don't come out of the frame by themselves
+          if (ev.defaultPrevented || !(ev.metaKey || ev.ctrlKey) || /^[acxv]$/i.test(ev.key)) return
+          const { key: k, code, metaKey, ctrlKey, shiftKey, altKey } = ev
+          if (!window.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, metaKey, ctrlKey, shiftKey, altKey, cancelable: true, bubbles: true }))) ev.preventDefault()
+        })
+      })
+      view.addEventListener('link', leaving)
+      view.addEventListener('external-link', (e) => {
+        e.preventDefault()
+        const to = (e as CustomEvent<{ href_: string }>).detail.href_
+        if (/^(https?|mailto):/i.test(to)) window.open(to, '_blank', 'noopener')
+      })
+
+      let started = false
+      const edges = () => {
+        const r = view?.renderer
+        if (look.get().flow !== 'scroll' || !r || view?.isFixedLayout) return setEdge((x) => (x.top || x.bottom ? { top: false, bottom: false } : x))
+        const top = (r.start ?? 0) <= 4
+        const bottom = (r.viewSize ?? 0) - (r.end ?? 0) <= 4
+        setEdge((x) => (x.top === top && x.bottom === bottom ? x : { top, bottom }))
+      }
+      view.renderer.addEventListener('scroll', edges)
+      view.renderer.addEventListener('relocate', (e) => {
+        const at = view?.lastLocation
+        if (!live || !at) return
+        setPlace({ ...at })
+        edges()
+        // laid out again (another size): the same place
+        const { reason } = (e as CustomEvent<{ reason?: string }>).detail
+        if (!started || reason === 'anchor' || reason === 'selection') return
+        if (reason === 'page' || reason === 'snap') view?.clearSearch()
+        if (reason === 'page' || reason === 'snap') setBack((b) => (!b || b.turns >= 6 ? null : { ...b, turns: b.turns + 1 }))
+        knownAt = Date.now()
+        setOffer(null)
+        waiting = { cfi: at.cfi, fraction: at.fraction ?? 0 }
+        timer ??= setTimeout(save, 2500)
+      })
+
+      const places = await readPlaces(noteId, key)
+      const from = places.find((p) => p.mine) ?? places[0]
+      knownAt = from?.at ?? 0
+      await view.init({ lastLocation: from?.cfi })
+      if (!live) return
+      if (!view.lastLocation) await view.goToFraction(from?.fraction ?? 0)
+      if (!live) return
+      setStatus('ready')
+      const news = async () => {
+        const other = (await readPlaces(noteId, key)).find((p) => !p.mine)
+        if (live && other && other.at > knownAt && Math.abs(other.fraction - (view?.lastLocation?.fraction ?? 0)) > 0.003) setOffer(other)
+      }
+      void news()
+      stopPlaces = onPlaces(() => void news())
+      // (the first pages settle for a moment: that isn't reading)
+      setTimeout(() => (started = true), 300)
+    }
+    start().catch((e: Error) => live && setStatus({ error: e.message || 'The book couldn’t be opened.' }))
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', save)
+    return () => {
+      live = false
+      save()
+      stopPlaces()
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', save)
+      viewRef.current = null
+      try {
+        view?.close()
+      } catch {
+        /* closed before its first page */
+      }
+      view?.remove()
+      opened?.destroy?.()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteId, attachmentId, attempt])
+
+  // --- bookmarks ----------------------------------------------------------------------
+  const key = book?.key
+  useEffect(() => {
+    if (!key) return
+    const map = bookmarksOf(doc)
+    const read = () => setMarks(listBookmarks(doc, key))
+    read()
+    map.observe(read)
+    return () => map.unobserve(read)
+  }, [doc, key])
+  const here = place ? marks.filter((m) => onPage(m.cfi, place.cfi)) : []
+  const toggleBookmark = () => {
+    if (!place || !key) return
+    const map = bookmarksOf(doc)
+    if (here.length) return doc.transact(() => here.forEach((m) => map.delete(m.id)))
+    map.set(newId(), {
+      book: key,
+      cfi: collapse(place.cfi),
+      fraction: place.fraction ?? 0,
+      label: place.tocItem?.label?.trim() ?? '',
+      text: (place.range?.toString() ?? '').replace(/\s+/g, ' ').trim().slice(0, 140),
+      at: Date.now(),
+    })
+  }
+
+  // ⌘K, and what a controller's buttons can be given
+  const commandRef = useRef({ toggleBookmark, onClose })
+  commandRef.current = { toggleBookmark, onClose }
+  useEffect(() => {
+    if (secondary || status !== 'ready') return
+    const S = 'This book'
+    return registerCommands('book', [
+      { id: 'book-next', label: 'Next page', section: S, shortcut: '→', keywords: 'turn forward flip', run: () => void turn(1) },
+      { id: 'book-previous', label: 'Previous page', section: S, shortcut: '←', keywords: 'turn back flip', run: () => void turn(-1) },
+      { id: 'book-larger', label: 'Zoom in (larger text)', section: S, shortcut: '+', keywords: 'zoom in font size bigger', run: () => resize(1) },
+      { id: 'book-smaller', label: 'Zoom out (smaller text)', section: S, shortcut: '−', keywords: 'zoom out font size', run: () => resize(-1) },
+      { id: 'book-contents', label: 'Contents', section: S, keywords: 'chapters toc', run: () => setPanel('contents') },
+      { id: 'book-search', label: 'Search in the book', section: S, shortcut: '⌘F', keywords: 'find', run: () => setPanel('search') },
+      { id: 'book-bookmark', label: 'Add or remove a bookmark', section: S, keywords: 'mark page', run: () => commandRef.current.toggleBookmark() },
+      { id: 'book-close', label: 'Close the book', section: S, keywords: 'back to the note', run: () => commandRef.current.onClose() },
+    ])
+  }, [secondary, status, turn, resize])
+
+  // --- drawing it -----------------------------------------------------------------------
+  const [drag, setDrag] = useState<number | null>(null)
+  const fraction = place?.fraction ?? 0
+  const chapter = place?.tocItem?.label?.trim() ?? ''
+  const minutes = Math.round(place?.time?.section ?? 0)
+  const error = typeof status === 'object' ? status.error : null
+  const shown = bars || Boolean(error) || status === 'loading'
+  const last = place?.section ? place.section.current >= place.section.total - 1 : false
+  const commit = () => {
+    if (drag === null) return
+    void jump({ fraction: drag }, true)
+    setDrag(null)
+  }
+  return (
+    <div className={`book-reader${shown ? ' bars' : ''}`} data-page={l.page} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
+      <div className="book-page" ref={host} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
+      <div className="book-sheet" ref={sheet} hidden aria-hidden />
+      {status === 'loading' && (
+        <div className="book-message">
+          <Loader2 className="spin" size={22} aria-label="Opening the book" />
+        </div>
+      )}
+      {error && (
+        <div className="book-message" role="alert">
+          <BookOpen size={26} aria-hidden />
+          <p>{error}</p>
+          <div className="row">
+            <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </button>
+            <button type="button" className="primary" onClick={onClose}>
+              Back to the note
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="book-foot" aria-hidden={shown}>
+        <span>{chapter}</span>
+        <span>{[book && !book.fixed && minutes > 0 ? `${minutes} min left in chapter` : '', place ? pct(fraction) : ''].filter(Boolean).join(' · ')}</span>
+      </div>
+
+      <div className="book-top" inert={!shown}>
+        <button className="icon" aria-label="Back to the note" title="Back to the note" onClick={onClose}>
+          <ArrowLeft size={19} />
+        </button>
+        <span className="book-title" title={book?.title}>
+          <b>{book?.title ?? name}</b>
+          {book?.author && <small>{book.author}</small>}
+        </span>
+        <button className={`icon${panel === 'contents' ? ' on' : ''}`} aria-label="Contents" title="Contents and bookmarks" disabled={status !== 'ready'} onClick={() => openPanel('contents')}>
+          <List size={19} />
+        </button>
+        <button className={`icon${panel === 'search' ? ' on' : ''}`} aria-label="Search in the book" title="Search (⌘F)" disabled={status !== 'ready'} onClick={() => openPanel('search')}>
+          <Search size={18} />
+        </button>
+        <button className={`icon${looks ? ' on' : ''}`} aria-label="Text and page" aria-expanded={looks} title="Text, colours and page turning" disabled={status !== 'ready'} onClick={() => (setPanel(null), setLooks((v) => !v))}>
+          <span className="book-aa">Aa</span>
+        </button>
+        <button className={`icon${here.length ? ' marked' : ''}`} aria-label={here.length ? 'Remove the bookmark' : 'Bookmark this page'} aria-pressed={here.length > 0} title="Bookmark" disabled={status !== 'ready'} onClick={toggleBookmark}>
+          <BookmarkIcon size={18} fill={here.length ? 'currentColor' : 'none'} />
+        </button>
+      </div>
+      {!shown && here.length > 0 && <BookmarkIcon className="book-ribbon" size={22} fill="currentColor" aria-label="Bookmarked" />}
+
+      {status === 'ready' && (
+        <div className="book-bottom" inert={!shown}>
+          <button className="icon" aria-label={book?.rtl ? 'Next page' : 'Previous page'} onClick={() => void side('left').then(() => setBars(true))}>
+            <ChevronLeft size={20} />
+          </button>
+          <div className="book-where">
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.001}
+              value={drag ?? fraction}
+              dir={book?.rtl ? 'rtl' : undefined}
+              aria-label="Place in the book"
+              aria-valuetext={pct(drag ?? fraction)}
+              onChange={(e) => setDrag(Number(e.target.value))}
+              onPointerUp={commit}
+              onKeyUp={commit}
+              onBlur={commit}
+            />
+            <small>
+              <span>{drag === null ? chapter : ''}</span>
+              <span>{pct(drag ?? fraction)}</span>
+            </small>
+          </div>
+          <button className="icon" aria-label={book?.rtl ? 'Previous page' : 'Next page'} onClick={() => void side('right').then(() => setBars(true))}>
+            <ChevronRight size={20} />
+          </button>
+        </div>
+      )}
+
+      {/* over the page, above the bar: where else you were, and the next chapter when scrolling */}
+      <div className="book-pills">
+        {offer && (
+          <div className="book-pill" role="status">
+            <span>
+              You were at {pct(offer.fraction)} on {/^(another|Windows|Android)/.test(offer.on) ? (offer.on.startsWith('another') ? offer.on : `your ${offer.on}`) : `your ${offer.on}`}
+            </span>
+            <button onClick={() => (setOffer(null), void jump(offer.cfi))}>Go there</button>
+            <button className="icon" aria-label="Stay here" title="Stay here" onClick={() => setOffer(null)}>
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        {back && !offer && (
+          <button
+            className="book-pill"
+            onClick={() => {
+              const to = back.cfi
+              setBack(null)
+              void viewRef.current?.goTo(to)
+            }}
+          >
+            <Undo2 size={15} /> Back to {pct(back.fraction)}
+          </button>
+        )}
+        {edge.top && (place?.section?.current ?? 0) > 0 && !edge.bottom && shown && (
+          <button className="book-pill" onClick={() => void viewRef.current?.renderer.prevSection?.()}>
+            Previous chapter
+          </button>
+        )}
+        {edge.bottom && !last && (
+          <button className="book-pill" onClick={() => void viewRef.current?.renderer.nextSection?.()}>
+            Continue <ChevronRight size={15} />
+          </button>
+        )}
+      </div>
+
+      {looks && <LookPanel l={l} fixed={Boolean(book?.fixed)} onSize={resize} />}
+      {panel && book && (
+        <>
+          <button className="book-shade" aria-label="Close" tabIndex={-1} onClick={() => setPanel(null)} />
+          <aside className="book-panel" aria-label="Contents, bookmarks and search">
+            <div className="book-tabs" role="tablist">
+              {(['contents', 'bookmarks', 'search'] as const).map((t) => (
+                <button key={t} role="tab" aria-selected={panel === t} className={panel === t ? 'on' : ''} onClick={() => setPanel(t)}>
+                  {t === 'contents' ? 'Contents' : t === 'bookmarks' ? 'Bookmarks' : 'Search'}
+                </button>
+              ))}
+              <button className="icon" aria-label="Close" onClick={() => setPanel(null)}>
+                <X size={17} />
+              </button>
+            </div>
+            <div className="book-list">
+              {panel === 'contents' && (book.toc.length ? <Toc items={book.toc} current={place?.tocItem?.id} onGo={(href) => void jump(href)} /> : <p className="hint">This book has no table of contents.</p>)}
+              {panel === 'bookmarks' &&
+                (marks.length ? (
+                  marks.map((m) => (
+                    <div key={m.id} className="book-mark">
+                      <button onClick={() => void jump(m.cfi)}>
+                        <small>{[m.label, pct(m.fraction)].filter(Boolean).join(' · ')}</small>
+                        <span>{m.text || 'Bookmark'}</span>
+                      </button>
+                      <button className="icon" aria-label="Remove this bookmark" title="Remove" onClick={() => bookmarksOf(doc).delete(m.id)}>
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))
+                ) : (
+                  <p className="hint">No bookmarks yet. The ribbon at the top right marks the page you’re on.</p>
+                ))}
+              {panel === 'search' && <BookSearch view={viewRef.current} onGo={(cfi) => void jump(cfi)} />}
+            </div>
+          </aside>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Whether a bookmark is on the page shown (`page`: from its first to its last character). */
+export function onPage(mark: string, page: string): boolean {
+  const start = collapse(page)
+  const end = collapse(page, true)
+  return compare(mark, start) === 0 || (compare(start, mark) < 0 && compare(mark, end) < 0)
+}
+
+function Toc({ items, current, onGo, depth = 0 }: { items: TocItem[]; current?: number; onGo: (href: string) => void; depth?: number }) {
+  const at = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    at.current?.scrollIntoView?.({ block: 'center' })
+  }, [])
+  return (
+    <>
+      {items.map((t, i) => (
+        <div key={t.id ?? i}>
+          <button ref={t.id === current ? at : undefined} className={`book-toc${t.id !== undefined && t.id === current ? ' on' : ''}`} style={{ paddingLeft: 14 + depth * 16 }} disabled={!t.href} onClick={() => t.href && onGo(t.href)}>
+            {t.label?.trim() || 'Untitled'}
+          </button>
+          {t.subitems?.length ? <Toc items={t.subitems} current={current} onGo={onGo} depth={depth + 1} /> : null}
+        </div>
+      ))}
+    </>
+  )
+}
+
+const MOST = 300
+function BookSearch({ view, onGo }: { view: View | null; onGo: (cfi: string) => void }) {
+  const [q, setQ] = useState('')
+  const [found, setFound] = useState<{ label: string; hits: SearchHit[] }[]>([])
+  const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle')
+  const run = useRef(0)
+  const stop = () => run.current++
+  useEffect(() => () => void stop(), [])
+  const go = async () => {
+    const query = q.trim()
+    const mine = ++run.current
+    setFound([])
+    if (!view || !query) return setState('idle')
+    setState('busy')
+    let n = 0
+    const color = getComputedStyle(view).getPropertyValue('--page-link').trim()
+    try {
+      for await (const step of view.search({ query, drawOptions: { color } })) {
+        if (run.current !== mine) return
+        if (step === 'done' || !('subitems' in step)) continue
+        n += step.subitems.length
+        setFound((f) => [...f, { label: step.label, hits: step.subitems }])
+        if (n >= MOST) break
+      }
+    } catch (e) {
+      console.warn('Searching the book', e)
+    }
+    if (run.current === mine) setState('done')
+  }
+  return (
+    <>
+      <form
+        className="book-find"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void go()
+        }}
+      >
+        <input autoFocus type="search" value={q} placeholder="Search in the book" aria-label="Search in the book" enterKeyHint="search" onChange={(e) => (setQ(e.target.value), e.target.value === '' && (stop(), view?.clearSearch(), setFound([]), setState('idle')))} />
+      </form>
+      {found.map((c, i) => (
+        <section key={i}>
+          {c.label && <h4>{c.label.trim()}</h4>}
+          {c.hits.map((h) => (
+            <button key={h.cfi} className="book-hit" onClick={() => onGo(h.cfi)}>
+              {h.excerpt.pre}
+              <mark>{h.excerpt.match}</mark>
+              {h.excerpt.post}
+            </button>
+          ))}
+        </section>
+      ))}
+      {state === 'busy' && (
+        <p className="hint">
+          <Loader2 className="spin" size={14} /> Searching…
+        </p>
+      )}
+      {state === 'done' && !found.length && <p className="hint">Nothing found.</p>}
+    </>
+  )
+}
+
+function Choice<K extends string>({ label, value, options, onPick }: { label: string; value: K; options: [K, ReactNode][]; onPick: (k: K) => void }) {
+  return (
+    <div className="book-choice">
+      <span>{label}</span>
+      <div role="radiogroup" aria-label={label}>
+        {options.map(([k, text]) => (
+          <button key={k} type="button" role="radio" aria-checked={value === k} className={value === k ? 'on' : ''} data-choice={k} onClick={() => onPick(k)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function LookPanel({ l, fixed, onSize }: { l: Look; fixed: boolean; onSize: (by: 1 | -1) => void }) {
+  return (
+    <div className="book-look" role="group" aria-label="Text and page">
+      <Choice label="Page" value={l.page} options={[['auto', 'Auto'], ['light', 'Light'], ['sepia', 'Sepia'], ['dark', 'Dark']]} onPick={(page) => setLook({ page })} />
+      <div className="book-choice">
+        <span>{fixed ? 'Zoom' : 'Text size'}</span>
+        <div>
+          <button type="button" aria-label={fixed ? 'Zoom out' : 'Smaller text'} disabled={!fixed && l.size <= SIZES.min} onClick={() => onSize(-1)}>
+            <Minus size={16} />
+          </button>
+          {!fixed && <output>{l.size}%</output>}
+          <button type="button" aria-label={fixed ? 'Zoom in' : 'Larger text'} disabled={!fixed && l.size >= SIZES.max} onClick={() => onSize(1)}>
+            <Plus size={16} />
+          </button>
+        </div>
+      </div>
+      {!fixed && (
+        <>
+          <Choice label="Font" value={l.font} options={[['book', 'Book’s'], ['serif', 'Serif'], ['sans', 'Sans'], ['round', 'Round']]} onPick={(font) => setLook({ font })} />
+          <Choice label="Lines" value={String(l.spacing)} options={[['1.3', 'Tight'], ['1.5', 'Normal'], ['1.8', 'Loose']]} onPick={(s) => setLook({ spacing: Number(s) })} />
+          <Choice label="Margins" value={l.margin} options={[['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]} onPick={(margin) => setLook({ margin })} />
+          <Choice label="Edges" value={l.justify ? 'even' : 'left'} options={[['even', 'Even'], ['left', 'Ragged']]} onPick={(v) => setLook({ justify: v === 'even' })} />
+          <Choice label="Reading" value={l.flow} options={[['pages', 'Pages'], ['scroll', 'Scroll']]} onPick={(flow) => setLook({ flow })} />
+        </>
+      )}
+      {(fixed || l.flow === 'pages') && <Choice label="Page turn" value={l.turn} options={[['slide', 'Slide'], ['flip', 'Flip'], ['none', 'None']]} onPick={(turn) => setLook({ turn })} />}
+    </div>
+  )
+}

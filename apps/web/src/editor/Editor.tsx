@@ -1,7 +1,7 @@
 import { errorText, warmUpAi } from '../lib/jobs'
 import { useWorkspace } from '../lib/workspace'
 import { colorValue } from '../lib/folderLook'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -71,6 +71,11 @@ import { takeQuickAction } from '../lib/appLinks'
 
 import { printNote } from '../lib/printNote'
 import { setNoteReadOnly, useNoteReadOnly } from '../lib/readOnly'
+import { openBooks, setOpenBook } from '../lib/books'
+import { isBookFile } from '../lib/bookFile'
+
+// (its own boundary below: the editor itself must never wait for it, see loadEditor in App.tsx)
+const BookReader = lazy(() => import('../reader/BookReader').then((m) => ({ default: m.BookReader })))
 
 interface Props {
   noteId: string
@@ -255,7 +260,10 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
    */
   useEffect(() => {
     if (!editor) return
-    const show = (aiId: string) => void goToItem(editor, aiId, false)
+    const show = (aiId: string) => {
+      setOpenBook(noteId, null) // (a book over the note would hide it)
+      void goToItem(editor, aiId, false)
+    }
     const opener = { noteId, has: (aiId: string) => itemPos(editor, aiId) >= 0, show, open: (id: string) => onFollowLinkRef.current(id) }
     setItemOpener(opener)
     const jump = takeItemJump(noteId)
@@ -299,6 +307,15 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   }, [editor, noteId])
   const editorRef = useRef<TiptapEditor | null>(null)
   editorRef.current = editor
+  // a book in this note, open in the reader over it
+  const openBook = useStore(openBooks, (s) => s.open[noteId] ?? null)
+  const books = useEditorState({ editor, selector: (s) => (openBook && s.editor ? JSON.stringify(booksIn(s.editor)) : '[]') })
+  const inNote = JSON.parse(books ?? '[]') as { id: string; name: string }[]
+  // (its file gets a new id when the note is encrypted: a note's only book is still that one)
+  const reading = openBook ? (inNote.find((b) => b.id === openBook) ?? (inNote.length === 1 ? inNote[0] : null)) : null
+  const isReading = Boolean(reading)
+  const readingRef = useRef(isReading)
+  readingRef.current = isReading
   editorForPicker.current = editor
   useInputDebugLog(editor)
 
@@ -324,6 +341,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f') {
         // two notes side by side: the one you're in finds (the open one, when you're in neither)
         const inSide = Boolean((document.activeElement as HTMLElement | null)?.closest?.('.side-note'))
+        if (readingRef.current) return // (the book's own search)
         if (secondaryRef.current ? !rootRef.current?.contains(document.activeElement) : inSide) return
         e.preventDefault()
         openFindRef.current()
@@ -352,7 +370,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   const folderRef = useRef(folderId)
   folderRef.current = folderId
   useEffect(() => {
-    if (!editor || secondary) return
+    // (under a book: nothing changes in the note unseen)
+    if (!editor || secondary || isReading) return
     const c = () => editor.chain().focus()
     const S = 'This note'
     const toggleRo = {
@@ -404,7 +423,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId) },
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, noteId, doc, readOnly, ro.folderId, secondary, encrypted])
+  }, [editor, noteId, doc, readOnly, ro.folderId, secondary, encrypted, isReading])
 
   // opened by "Scan" in the widget / Siri: scan straight away
   useEffect(() => {
@@ -537,11 +556,15 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   const activeDrawing = useInkUi((s) => s.activeDrawing)
   const drawingHere = activeDrawing !== null && Boolean(editor && hasDrawing(editor, activeDrawing))
   const inkHere = secondary ? drawingHere : activeDrawing === null || drawingHere
+  // opened at something to find in the note: the note shows
+  useEffect(() => {
+    if (initialFind?.query.trim() || arrivingAtItem(noteId)) setOpenBook(noteId, null)
+  }, [initialFind?.n, initialFind?.query, noteId])
   if (!editor) return null
   return (
     <NoteContext.Provider value={ctx}>
       <UndoContext.Provider value={undoManager}>
-        <div className={`editor${titleColor ? ' has-title-color' : ''}`} style={titleColor ? ({ '--note-title-color': titleColor } as React.CSSProperties) : undefined} ref={rootRef} onPointerDownCapture={() => setNoteInUse(scrollRef.current)} onFocusCapture={() => setNoteInUse(scrollRef.current)}>
+        <div className={`editor${titleColor ? ' has-title-color' : ''}${reading ? ' reading' : ''}`} style={titleColor ? ({ '--note-title-color': titleColor } as React.CSSProperties) : undefined} ref={rootRef} onPointerDownCapture={() => setNoteInUse(scrollRef.current)} onFocusCapture={() => setNoteInUse(scrollRef.current)}>
           <EditorToolbar
             editor={editor}
             noteId={noteId}
@@ -583,6 +606,11 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
               <RelatedNotes noteId={noteId} onOpen={onFollowLink} />
             </div>
           </div>
+          {reading && (
+            <Suspense fallback={<div className="book-reader" />}>
+              <BookReader key={reading.id} noteId={noteId} doc={doc} attachmentId={reading.id} name={reading.name} secondary={secondary} onClose={() => setOpenBook(noteId, null)} />
+            </Suspense>
+          )}
           <ItemCopyButton editor={editor} doc={doc} noteId={noteId} />
           <AiPillMenu editor={editor} noteId={noteId} />
           {tagChip && onOpenTag && (
@@ -627,6 +655,16 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       </UndoContext.Provider>
     </NoteContext.Provider>
   )
+}
+
+/** the books in this note */
+function booksIn(editor: TiptapEditor): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = []
+  editor.state.doc.descendants((n) => {
+    if (n.type.name === 'file' && n.attrs.attachmentId && isBookFile(String(n.attrs.name ?? ''), String(n.attrs.mime ?? ''))) out.push({ id: n.attrs.attachmentId, name: String(n.attrs.name || 'Book') })
+    return true
+  })
+  return out
 }
 
 /** this note holds the drawing */

@@ -6,7 +6,7 @@ import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { isSyncConfigured } from '../lib/settings'
 import { addAttachment, flushUploads } from '../lib/attachments'
 import { trashNotes } from '../lib/noteActions'
-import { IMPORT_KINDS, importFiles, importSummary } from '../lib/importFiles'
+import { BOOK_KINDS, IMPORT_KINDS, importFiles, importSummary } from '../lib/importFiles'
 import { preferServerOcr, recognizeImageOnDevice, recognizePageOnDevice, useDeviceOcr } from '../lib/deviceOcr'
 import { scanDocument, scannerAvailable } from '../lib/scanner'
 import { rotateImage, uprightPhoto } from '../lib/rotate'
@@ -860,7 +860,7 @@ function DocumentsTab({ folderId, onClose, onOpen }: { folderId: string | null; 
     <>
       <p className="hint">
         {IMPORT_KINDS} files become notes you can edit – their headings, lists, tables, links and pictures kept; a spreadsheet as tables, a
-        presentation a section per slide. A zip of them keeps its folders. Any other file is kept as a file you can open.
+        presentation a section per slide. A zip of them keeps its folders. Books ({BOOK_KINDS}) open in the reader. Any other file is kept as a file you can open.
       </p>
       <input
         ref={input}

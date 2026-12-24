@@ -241,8 +241,12 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const canAddFiles = view.kind === 'folder' || view.kind === 'all' || view.kind === 'unfiled'
   const addFiles = async (files: File[]) => {
     if (!files.length) return
-    const ids = await addFilesToFolder(files, view.kind === 'folder' ? view.folderId : null)
-    if (ids.length === 1) onOpen(ids[0])
+    try {
+      const ids = await addFilesToFolder(files, view.kind === 'folder' ? view.folderId : null)
+      if (ids.length === 1) onOpen(ids[0])
+    } catch (e) {
+      showToast((e as Error).message) // (a book into a locked folder)
+    }
   }
   const [fileDrop, setFileDrop] = useState(false)
   const templates = useMemo(() => sortNotes(ws.notes.filter((n) => !n.trashedAt && n.template), 'title'), [ws.notes])
