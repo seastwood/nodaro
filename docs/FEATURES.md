@@ -106,8 +106,10 @@ It's built for one person's daily notes, and anyone can run it.
   picks the model an automation uses for it; on Auto, an automation that plans first can let Claude choose one per to-do. Automations can run on Codex (ChatGPT) too. Your dated to-dos can appear in Apple or
   Google Calendar (*Settings › Calendar & weekly digest*), and a weekly digest note sums up the
   week.
-- **Board.** *Board…* in a note's or folder's *⋯* menu (or the board button in *Tasks*, for every note) shows
-  its to-dos as cards in *To do*, *Doing*, *Waiting* and *Done*. Drag a card, or use its *⋯*, to move it; *Done* ticks it
+- **Board.** *Use as a project* in a folder's *⋯* menu gives that folder, its subfolders and their notes a board; other
+  folders don't have one. Open it with the board symbol beside the folder, or *Board…* in the *⋯* menu of the folder or one
+  of its notes. It shows the to-dos as cards in *To do*, *Doing*, *Waiting* and *Done*; the button at the top right renames
+  these for the project and adds columns of your own. Drag a card, or use its *⋯*, to move it; *Done* ticks it
   in its note. To-dos handed to AI are there too and move by themselves as the AI works on them. Tap a card to open
   it in its note.
 - **Jobs.** Every AI request and processing step is a job in one queue on the server (one at a

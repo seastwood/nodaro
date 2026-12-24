@@ -727,6 +727,9 @@ export function App() {
   }, [openTabs, nav.noteId, narrow, splitLayout.place])
   useEffect(() => setJobNavigator({ openNote: (id) => appRef.current.openNote(id), showJobs: () => appRef.current.showView({ kind: 'jobs' }) }), [])
   const templatesKey = ws.notes.filter((n) => n.template && !n.trashedAt).map((n) => `${n.id}:${n.title}`).join('|')
+  // (not those in a locked folder)
+  const projects = isSyncConfigured() ? ws.folders.filter((f) => !f.trashedAt && f.project && !f.project.off && !access.lockedFolder(f.id)) : []
+  const projectsKey = projects.map((f) => `${f.id}:${f.name}`).join('|')
   const openNoteMeta = note && !note.trashedAt ? note : null
   useEffect(() => {
     const a = () => appRef.current
@@ -764,16 +767,8 @@ export function App() {
       { id: 'unfiled', label: 'Not in a folder', section: G, run: () => a().showView({ kind: 'unfiled' }) },
       { id: 'jobs', label: 'Jobs (AI and processing)', section: G, keywords: 'queue ai running tasks progress', run: () => a().showView({ kind: 'jobs' }) },
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
-      {
-        id: 'board',
-        label: 'Board: to-dos in columns',
-        section: G,
-        keywords: 'kanban project management cards doing waiting plan',
-        run: () => {
-          const n = a().nav
-          openBoard(n.view.kind === 'folder' ? { folderId: n.view.folderId } : { all: true })
-        },
-      },
+      // (each project's board; only folders made a project have one)
+      ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
       {
         id: 'ai-queue',
         label: 'AI queue',
@@ -846,7 +841,7 @@ export function App() {
     }
     return registerCommands('app', commands)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templatesKey, nav.view, openNoteMeta?.id, openNoteMeta?.pinned])
+  }, [templatesKey, projectsKey, nav.view, openNoteMeta?.id, openNoteMeta?.pinned])
 
   // the columns at the left of the note: the folders and the notes list, side by side or stacked
   // (lib/columns); the chat can be stacked in with them. Phones: always the usual screens.

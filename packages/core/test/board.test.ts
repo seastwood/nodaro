@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
-import { boardCards, getContent, readAiTask, setBoardColumn } from '../src'
+import { boardCards, createFolder, getContent, listFolders, projectColumns, projectsOf, readAiTask, setBoardColumn, shownColumn, updateFolder } from '../src'
 
 function item(text: string, attrs: Record<string, unknown> = {}, inside: Y.XmlElement[] = []) {
   const li = new Y.XmlElement('taskItem')
@@ -66,5 +66,38 @@ describe('board', () => {
     expect(setBoardColumn(doc, 1, 'Step', 'done')).toBe('ai')
     const el = (getContent(doc).get(0) as Y.XmlElement).get(0) as Y.XmlElement
     expect(readAiTask(el)).toMatchObject({ status: 'ready', checked: false })
+  })
+})
+
+describe('project columns', () => {
+  it('always has the four, renamed or not, with a project’s own between them', () => {
+    expect(projectColumns(null).map((c) => c.name)).toEqual(['To do', 'Doing', 'Waiting', 'Done'])
+    const cols = projectColumns({ columns: [{ id: 'done', name: 'Shipped' }, { id: 'test1', name: ' Testing ' }, { id: 'doing', name: 'Building' }, { id: 'todo', name: '' }] })
+    expect(cols).toEqual([{ id: 'todo', name: 'To do' }, { id: 'test1', name: 'Testing' }, { id: 'doing', name: 'Building' }, { id: 'waiting', name: 'Waiting' }, { id: 'done', name: 'Shipped' }])
+    expect(shownColumn('test1', cols)).toBe('test1')
+    expect(shownColumn('removed', cols)).toBe('doing')
+  })
+
+  it('keeps a card in a column of the project', () => {
+    const doc = make(list([item('A')]))
+    expect(setBoardColumn(doc, 0, 'A', 'test1')).toBe('ok')
+    expect(columns(doc)).toEqual({ A: 'test1' })
+  })
+
+  it('finds the projects a folder is in, the nearest first', () => {
+    const ws = new Y.Doc()
+    const org = createFolder(ws, { name: 'Org' })
+    const div = createFolder(ws, { name: 'Division', parentId: org })
+    const sub = createFolder(ws, { name: 'Sub', parentId: div })
+    const names = (id: string | null) => projectsOf(listFolders(ws), id).map((f) => f.name)
+    expect(names(sub)).toEqual([])
+    updateFolder(ws, div, { project: {} })
+    expect(names(sub)).toEqual(['Division'])
+    expect(names(org)).toEqual([])
+    updateFolder(ws, org, { project: {} })
+    expect(names(sub)).toEqual(['Division', 'Org'])
+    updateFolder(ws, div, { project: { off: true } })
+    expect(names(sub)).toEqual(['Org'])
+    expect(names(null)).toEqual([])
   })
 })

@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, moveNote, updateFolder, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { lastSlot, oneLine, tidySummary } from '../src/digest'
@@ -98,6 +98,22 @@ describe('board', () => {
     expect((await board('?folders=nofolder00000001')).cards).toEqual([])
     // back as it was
     expect((await move(gate, 'todo')).status).toBe(200)
+  })
+
+  it('takes a column of the project the note is in, and no other', async () => {
+    const gate = await card('Fix the gate')
+    const move = () => api('POST', '/api/board/move', { noteId: gate.noteId, i: gate.i, text: gate.text, column: 'testing1' })
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      const project = createFolder(ws, { name: 'Robot', id: 'projectfolder0001' })
+      createFolder(ws, { name: 'Arm', id: 'projectfolder0002', parentId: project })
+      moveNote(ws, gate.noteId, 'projectfolder0002')
+    })
+    expect((await move()).status).toBe(400)
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, 'projectfolder0001', { project: { columns: [{ id: 'testing1', name: 'Testing' }] } }))
+    expect((await move()).status).toBe(200)
+    expect((await board('?folders=projectfolder0001')).cards.find((c) => c.text === 'Fix the gate')!.column).toBe('testing1')
+    await app.sync.change(WORKSPACE_DOC, (ws) => moveNote(ws, gate.noteId, null))
+    expect((await api('POST', '/api/board/move', { noteId: gate.noteId, i: gate.i, text: gate.text, column: 'todo' })).status).toBe(200)
   })
 
   it('sends a repeating one that is done to its next date, back in To do', async () => {

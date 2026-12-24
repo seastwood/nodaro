@@ -302,3 +302,11 @@
   margin: 0 0 6px;
   padding-left: 18px;
 }
+
+/* a project: its board, one tap away */
+button.folder-flag.project {
+  padding: 4px;
+  margin: -4px -2px -4px 0;
+  border: 0;
+  background: none;
+}

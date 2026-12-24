@@ -43,7 +43,7 @@ describe('design tokens', () => {
   })
 
   it('the styles only uses tokens that exist (or that the app sets at run time)', () => {
-    const setByApp = ['--app-height', '--app-top', '--ws-dock-w', '--ws-dock-h', '--ws-side-h', '--cook-row', '--ink', '--note-max-w', '--note-title-color']
+    const setByApp = ['--app-height', '--app-top', '--cols', '--ws-dock-w', '--ws-dock-h', '--ws-side-h', '--cook-row', '--ink', '--note-max-w', '--note-title-color']
     const used = new Set([...styles.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))
     const unknown = [...used].filter((v) => !defined.has(v) && !setByApp.includes(v))
     expect(unknown).toEqual([])

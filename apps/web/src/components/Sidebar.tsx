@@ -39,6 +39,7 @@ import {
   Pin,
   Bot,
   ListTodo,
+  SquareKanban,
 } from 'lucide-react'
 import {
   buildTree,
@@ -70,6 +71,7 @@ import { setSearchFolders, toggleSearchFolder, useSearchScope } from '../lib/sea
 import { useSavedSearches } from '../lib/searchHistory'
 import { INSECURE, PasswordDialog, type PasswordMode } from './PasswordDialog'
 import { openBoard } from '../lib/board'
+import { ProjectMenuItems } from './ProjectMenuItems'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
 import { checkForUpdates } from '../lib/webImport'
@@ -423,6 +425,11 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 <CloudDownload size={13} />
               </span>
             )}
+            {isSyncConfigured() && !locked && f.project && !f.project.off && (
+              <button className="folder-flag project" title="A project – open its board" aria-label={`Board of ${f.name}`} onClick={(e) => (e.stopPropagation(), openBoard({ folderId: f.id }))}>
+                <SquareKanban size={14} />
+              </button>
+            )}
             {f.readOnly && (
               <span className="folder-flag" title="Read only – its notes (and its subfolders’) can’t be changed by accident">
                 <PenOff size={13} />
@@ -516,11 +523,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                     Ask this folder…
                   </button>
                 )}
-                {isSyncConfigured() && (
-                  <button onClick={() => (setMenuFor(null), openBoard({ folderId: f.id }))} title="The to-dos in this folder’s notes (and its subfolders’) as cards: To do, Doing, Waiting, Done">
-                    Board…
-                  </button>
-                )}
+                <ProjectMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 {isSyncConfigured() && !owner && (
                   <button onClick={() => (setMenuFor(null), setSharing(f.id))} title="A read-only link to everything in this folder, for someone you choose">
                     <Users size={14} /> {sharedWith.has(f.id) ? 'Sharing…' : 'Share with…'}

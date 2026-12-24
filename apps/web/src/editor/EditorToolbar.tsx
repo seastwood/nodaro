@@ -4,7 +4,7 @@ import { useFeature } from '../lib/features'
 import { showActionToast, showToast } from '../lib/toast'
 import { copyNoteLink } from '../lib/copyNoteLink'
 import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
-import { openBoard } from '../lib/board'
+import { openBoard, useProjectOf } from '../lib/board'
 import { canIndentAt } from './indent'
 import { jumpFrom, jumpTo } from './noteJump'
 import { Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
@@ -164,6 +164,8 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
   const meta = getNotes(workspaceDoc).get(noteId)
   const pinned = meta ? readNote(meta).pinned : false
   const refCount = useRefs(noteId).length
+  // in a project: it has a board
+  const project = useProjectOf(meta ? readNote(meta).folderId : null)
   const isTemplate = meta ? readNote(meta).template : false
   /** the web page it was imported from */
   const saved = meta ? readNote(meta).source : null
@@ -622,8 +624,8 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                 <Search size={16} /> Find in note <span className="menu-shortcut">⌘F</span>
               </button>
             )}
-            {isSyncConfigured() && (
-              <button onClick={() => (setMenu(null), openBoard({ noteId }))} title="This note’s to-dos as cards: To do, Doing, Waiting, Done">
+            {isSyncConfigured() && project && (
+              <button onClick={() => (setMenu(null), openBoard({ noteId }))} title={`This note’s to-dos as cards, in the columns of “${project.name}”`}>
                 <SquareKanban size={16} /> Board…
               </button>
             )}

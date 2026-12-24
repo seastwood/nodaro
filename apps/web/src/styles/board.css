@@ -1,4 +1,4 @@
-/* the board (components/Board.tsx): to-dos as cards in four columns, over the whole app */
+/* the board (components/Board.tsx): to-dos as cards in the project's columns, over the whole app */
 .board {
   position: fixed;
   top: var(--app-top, 0px);
@@ -55,7 +55,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(230px, 1fr));
+  grid-template-columns: repeat(var(--cols, 4), minmax(230px, 1fr));
   gap: var(--space-3);
   padding: 0 var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
   overflow-x: auto;
@@ -213,7 +213,7 @@
 /* a phone: one column and the edge of the next */
 @media (max-width: 700px) {
   .board-columns {
-    grid-template-columns: repeat(4, 84vw);
+    grid-template-columns: repeat(var(--cols, 4), 84vw);
     scroll-snap-type: x mandatory;
     scroll-padding-left: var(--space-4);
   }
@@ -224,7 +224,63 @@
     scroll-snap-align: start;
   }
 }
-/* its button beside To do / Done / AI in Tasks */
+/* the project's columns: names, order, more of them (BoardColumnsEditor.tsx) */
+.board-edit {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  width: min(460px, calc(100% - 2 * var(--space-4)));
+  box-sizing: border-box;
+  margin: 0 var(--space-4) 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.board-edit p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.board-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.board-edit-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.board-edit-row .icon:disabled {
+  opacity: 0.25;
+}
+.board-edit-foot {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.board-edit-foot button {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+}
+.board-edit-foot .save {
+  margin-left: auto;
+  border-color: var(--text);
+  font-weight: 600;
+}
+/* the tabs To do / Done / AI in Tasks */
 .tasks-mode {
   display: flex;
   align-items: center;

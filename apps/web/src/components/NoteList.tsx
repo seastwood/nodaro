@@ -7,6 +7,7 @@ import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
+import { ProjectMenuItems } from './ProjectMenuItems'
 import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette } from 'lucide-react'
 import {
   createFolder,
@@ -689,6 +690,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button onClick={act(() => onMoveFolder(b.id))}>
                 <FolderInput size={14} /> Move to…
               </button>
+              <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (
                 <button
                   onClick={act(() => updateFolder(workspaceDoc, b.id, { kind: 'folder' }))}

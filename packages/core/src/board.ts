@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent } from './schema'
+import { getContent, type FolderData, type FolderProject } from './schema'
 import { readAiTask, type AiStatus, type AiTask, type Priority } from './aiTasks'
 import { extractTasks, type Repeat } from './due'
 
@@ -7,19 +7,57 @@ import { extractTasks, type Repeat } from './due'
  * The board
  * =========
  *
- * A note's, a folder's or all to-dos as cards in four columns. It's a view of the to-dos where they are, not a
- * copy: a card is the item in its note.
+ * A project's to-dos as cards in columns. A project is a folder you made one; its subfolders and notes belong to it.
+ * The board is a view of the to-dos where they are, not a copy: a card is the item in its note.
  *
- * - A to-do of yours: Done is its tick; Doing and Waiting are kept on the item (`board`), and none is To do.
+ * - Every project has To do, Doing, Waiting and Done (AI to-dos need them), under names of its own if you like, and
+ *   can have more columns between To do and Done.
+ *
+ * - A to-do of yours: Done is its tick; the columns between are kept on the item (`board`), and none is To do.
  * - One handed to AI: its column comes from its AI status, and the board never changes that – so moving cards
  *   can't start, stop or finish an AI's work.
  */
 export const BOARD_COLUMNS = ['todo', 'doing', 'waiting', 'done'] as const
-export type BoardColumn = (typeof BOARD_COLUMNS)[number]
-export const isBoardColumn = (v: unknown): v is BoardColumn => (BOARD_COLUMNS as readonly unknown[]).includes(v)
+/** one of BOARD_COLUMNS, or the id of a column a project added */
+export type BoardColumn = string
+export const isBoardColumn = (v: unknown): boolean => (BOARD_COLUMNS as readonly unknown[]).includes(v)
 
-/** the taskItem attribute: 'doing' or 'waiting' */
+/** the taskItem attribute: the column it's in, unless that's To do or Done */
 export const BOARD_ATTR = 'board'
+
+export interface ProjectColumn {
+  id: BoardColumn
+  name: string
+}
+const COLUMN_NAMES: Record<string, string> = { todo: 'To do', doing: 'Doing', waiting: 'Waiting', done: 'Done' }
+export const MAX_COLUMNS = 10
+
+/** A project's columns in order: To do first, Done last, Doing and Waiting always among them. */
+export function projectColumns(project: FolderProject | null | undefined): ProjectColumn[] {
+  const saved = new Map<string, string>()
+  for (const c of Array.isArray(project?.columns) ? project.columns : []) {
+    if (typeof c?.id === 'string' && typeof c.name === 'string' && !saved.has(c.id)) saved.set(c.id, c.name.trim().slice(0, 40))
+  }
+  const col = (id: string): ProjectColumn => ({ id, name: saved.get(id) || COLUMN_NAMES[id] || 'Column' })
+  const between = [...saved.keys()].filter((id) => id !== 'todo' && id !== 'done')
+  for (const id of ['doing', 'waiting']) if (!between.includes(id)) between.push(id)
+  return ['todo', ...between, 'done'].map(col)
+}
+
+/** The projects a folder is in, the nearest first (itself, when it's one). */
+export function projectsOf(folders: FolderData[], folderId: string | null | undefined): FolderData[] {
+  const byId = new Map(folders.filter((f) => !f.trashedAt).map((f) => [f.id, f]))
+  const out: FolderData[] = []
+  const seen = new Set<string>()
+  for (let f = folderId ? byId.get(folderId) : undefined; f && !seen.has(f.id); f = f.parentId ? byId.get(f.parentId) : undefined) {
+    seen.add(f.id)
+    if (f.project && !f.project.off) out.push(f)
+  }
+  return out
+}
+
+/** Where a card shows among `columns`: one in a column that isn't there (removed, or a subproject's) is under way. */
+export const shownColumn = (column: BoardColumn, columns: ProjectColumn[]): BoardColumn => (columns.some((c) => c.id === column) ? column : 'doing')
 
 export interface BoardCard {
   /** its place among the note's checklist items – with `text`, finds it again (as in extractTasks) */
@@ -71,7 +109,7 @@ export function boardCards(doc: Y.Doc, now = Date.now()): BoardCard[] {
     out.push({
       i: t.i,
       text: t.text,
-      column: ai ? aiColumn(ai) : t.done ? 'done' : own === 'doing' || own === 'waiting' ? own : 'todo',
+      column: ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : 'todo',
       ...(t.due ? { due: t.due } : {}),
       ...(t.repeat ? { repeat: t.repeat } : {}),
       ...(typeof id === 'string' && id ? { id } : {}),
@@ -91,7 +129,7 @@ export function setBoardColumn(doc: Y.Doc, i: number, text: string, column: Boar
   if (!t || !el || t.text !== text) return 'changed'
   if (t.ai === 'handed') return 'ai'
   doc.transact(() => {
-    if (column === 'doing' || column === 'waiting') el.setAttribute(BOARD_ATTR, column)
+    if (column !== 'todo' && column !== 'done') el.setAttribute(BOARD_ATTR, column)
     else el.removeAttribute(BOARD_ATTR)
     if (t.done !== (column === 'done')) el.setAttribute('checked', (column === 'done') as unknown as string)
   })

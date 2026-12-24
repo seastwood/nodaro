@@ -67,6 +67,14 @@ export interface FolderData {
   icon: string | null
   /** its notes are meant to be read in order (manual order, numbered) */
   ordered: boolean
+  /** run as a project: it (with its subfolders and notes) has a board, with its own columns – see board.ts */
+  project: FolderProject | null
+}
+
+/** `off`: not a project any more; its columns are kept for when it's one again. */
+export interface FolderProject {
+  columns?: { id: string; name: string }[]
+  off?: boolean
 }
 
 export type FolderKind = 'folder' | 'binder'
@@ -150,6 +158,7 @@ export function readFolder(m: FolderMap): FolderData {
     color: (m.get('color') as string | null | undefined) ?? null,
     icon: (m.get('icon') as string | null | undefined) ?? null,
     ordered: Boolean(m.get('ordered')),
+    project: (m.get('project') as FolderProject | null | undefined) ?? null,
   }
 }
 

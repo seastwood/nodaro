@@ -1,13 +1,12 @@
 import { refuseIfReadOnly } from '../lib/readOnly'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { findTextFor } from '../lib/findText'
-import { Repeat as RepeatIcon, SquareKanban } from 'lucide-react'
+import { Repeat as RepeatIcon } from 'lucide-react'
 import { formatDue, daysUntil, REPEAT_LABELS, type Repeat } from '@nodaro/core'
 import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
 import { useFolderAccess } from '../lib/folderLock'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { showToast } from '../lib/toast'
-import { openBoard } from '../lib/board'
 import { AiQueue } from './AiQueue'
 import { useWaitingOnYou } from '../lib/aiQueue'
 
@@ -116,11 +115,6 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
           AI{forYou > 0 && <span className="tab-badge">{forYou}</span>}
         </button>
       </div>
-      {isSyncConfigured() && (
-        <button className="icon" onClick={() => openBoard({ all: true })} aria-label="Board" title="Board: every to-do as a card in To do, Doing, Waiting or Done">
-          <SquareKanban size={18} />
-        </button>
-      )}
     </li>
   )
   if (state === 'ai')
