@@ -103,6 +103,13 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
     expect(done.textContent).toContain('took 7 min')
   })
 
+  it('says when the queue stopped and why, with Start again', () => {
+    render({ ...q, projects: [{ ...q.projects![0], stopped: { at: now, reason: 'Claude Code isn’t signed in' } }] })
+    const bar = host.querySelector('.ws-jobs-bar')!
+    expect(bar.textContent).toContain('Stopped: Claude Code isn’t signed in')
+    expect(bar.querySelector('button')?.textContent).toContain('Start again')
+  })
+
   it('opens a to-do in its note', () => {
     const open = render(q)
     act(() => group('Up next')!.querySelector<HTMLElement>('.wjob')!.click())

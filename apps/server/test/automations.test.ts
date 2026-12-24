@@ -693,6 +693,35 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     expect(items()[0].pick).toBe('sonnet')
   })
 
+  it('a claimed to-do whose run failed is Ready for AI again at once, and goes on on the next model when credits ran out', async () => {
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    setAiAttrs(item, { id: 'aitask1', status: 'ready', pick: null })
+    const claim = () => setAiAttrs(item, { status: 'working', key: 'k1', lease: Date.now() + 1_800_000 })
+    let stdout = '→ Edit x.ts\n\n✗ You’re out of usage credits. Switch to another model.'
+    const { a, commands } = make([], [], undefined, undefined, { exec: () => (claim(), { code: 1, stdout }) })
+    const ctx = (a as unknown as { ctx: { sync: Record<string, unknown>; projects: Record<string, unknown> } }).ctx
+    ctx.sync.getDoc = () => doc
+    ctx.sync.change = async (_n: string, fn: (d: Y.Doc) => void) => fn(doc)
+    ctx.projects.get = (id: string) => ({ id, name: 'Site', dir: '/x', keyId: 'k1' })
+    a.create({ projectId: 'p1', onReady: true, model: 'fable' })
+    a.readyItems = () => findAiTasks(doc).filter((t) => t.status === 'ready').map(() => ({ ref: 'note0001:aitask1', text: 'x' }))
+    await a.tick()
+    await settle()
+    expect(a.readyItems('p1')).toHaveLength(1)
+    stdout = '→ Bash x\n\n✗ gave up'
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[1]).toMatch(/--model '\\''opus/)
+    expect(commands[1]).toContain('An earlier session started this to-do and was cut off')
+    // failed: ready again, but it doesn't start over by itself
+    expect(a.readyItems('p1')).toHaveLength(1)
+    expect(await a.tick()).toEqual([])
+  })
+
   it('leaves output without a usage line as it was', () => {
     expect(takeUsage('just text\n✓ done')).toEqual({ output: 'just text\n✓ done' })
   })

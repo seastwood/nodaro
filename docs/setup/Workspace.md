@@ -102,6 +102,10 @@ Every run happens in a terminal tab of its own, named `auto-…`. Use **Watch** 
 
 When your Claude plan's limit is reached (5 hours or weekly), automations on Claude wait and go on by themselves within a couple of minutes after the reset. The Jobs and Auto tabs say when that is. Nothing is sent to Claude to find out, and a server restart doesn't change it. **Start now** and **Run now** still start one straight away, and automations on your own AI aren't held back.
 
+Some models need paid usage credits. When Claude refuses one because yours are used up, its to-dos run on the next model down instead (Fable to Opus, Opus to Sonnet, Sonnet to Haiku), and the run says so. That model is tried again after a day, or when you tap **Start now** or **Run now**.
+
+When a run fails, the next to-do is tried. After two failed runs in a row, or at once when Claude couldn't start at all (signed out, or its computer is offline), nothing more starts by itself. The Jobs tab then says **Stopped** and why, with a **Start again** button. A to-do you mark Ready for AI after that is still tried, and if its run succeeds the others go on too.
+
 With **Get the latest from git first** (on for new automations), each run pulls before it starts, so Claude works on the newest code. It only pulls when that needs no merge; otherwise it says so and works on what's there. The Git tab's ⤓ button does the same by hand. Switch any automation off, or delete it, in the Auto tab or in *Settings › Advanced › Workspace*. Switching one off or deleting it needs no password. Switching one on or editing it happens in the workspace.
 
 ## Automations on Codex (ChatGPT)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Automations } from '../src/automations'
-import { blockedUntil, limitLine, limitsFrom, spareLimit, waitText, windowFromLine } from '../src/claudeLimits'
+import { blockedUntil, limitLine, limitsFrom, needsCredits, spareLimit, waitText, windowFromLine } from '../src/claudeLimits'
 
 const NOW = Date.UTC(2026, 11, 23, 6, 0)
 const sec = (ms: number) => ms / 1000
@@ -125,6 +125,125 @@ describe('automations at the limit', () => {
     expect(await a.tick(until)).toHaveLength(1)
     await settle()
     expect(commands[1]).toContain('This run is for to-do "n1:t1"')
+  })
+
+  const CREDITS = '✗ You\'re out of usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage, to continue.'
+
+  it('sees a model refused for want of usage credits, not one only mentioned', () => {
+    expect(needsCredits(`Claude Code 2 · fable\n\n${CREDITS}`)).toBe(true)
+    expect(needsCredits(CREDITS.slice(2))).toBe(true)
+    expect(needsCredits(`${CREDITS.slice(2)}\n\n✓ Explained the message.`)).toBe(false)
+    expect(needsCredits(`${CREDITS.slice(2)}\n\n✗ error_max_turns`)).toBe(false)
+    expect(needsCredits(HIT)).toBe(false)
+  })
+
+  it('a model that needs usage credits: its to-dos go on on the next one down, until a day later or Start now', async () => {
+    const { a, commands, alerts, out, settings } = make()
+    a.create({ projectId: 'p1', onReady: true, model: 'opus' })
+    a.create({ projectId: 'mac', onReady: true, model: 'fable', enabled: false })
+    a.readyItems = () => [{ ref: 'n1:t1', text: 'x', model: 'fable' }, { ref: 'n1:t2', text: 'y' }]
+    Object.assign(out, { code: 1, stdout: CREDITS })
+    await a.tick()
+    await settle()
+    expect(commands[0]).toMatch(/--model '\\''fable/)
+    expect(a.runs()[0].output).toContain('This goes on on Claude Opus')
+    expect(a.runs()[0].limitUntil).toBeUndefined()
+    expect(alerts).toMatchObject([{ title: expect.stringContaining('Claude Fable needs usage credits'), failed: false }])
+    Object.assign(out, { code: 0, stdout: '✓ Done.' })
+    await a.tick()
+    await settle()
+    expect(commands[1]).toMatch(/--model '\\''opus/)
+    expect(commands[1]).toContain('This run is for to-do "n1:t1"')
+    expect(a.runs()[0].output).toContain('On Claude Opus: Claude Fable needs usage credits')
+    // kept per computer
+    const model = (projectId: string) => a.modelFor({ projectId, engine: 'claude', model: 'fable' })
+    expect(model('p1')).toBe('opus')
+    expect(model('mac')).toBe('fable')
+    // a day later
+    const noted = settings.get('claudeNoCredits') as { server: { fable: number } }
+    settings.set('claudeNoCredits', { server: { fable: noted.server.fable - 25 * HOUR } })
+    expect(model('p1')).toBe('fable')
+    settings.set('claudeNoCredits', noted)
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(commands[2]).toMatch(/--model '\\''fable/)
+  })
+
+  it('no model left without credits: it stops, and says why', async () => {
+    const { a, commands, out } = make()
+    a.create({ projectId: 'p1', onReady: true, model: 'haiku' })
+    Object.assign(out, { code: 1, stdout: CREDITS })
+    await a.tick()
+    await settle()
+    expect(await a.tick()).toEqual([])
+    expect(commands).toHaveLength(1)
+    expect(a.jobsOf('p1').stopped?.reason).toContain('out of usage credits')
+  })
+
+  it('goes on after one failed to-do, stops after two in a row, and goes on once a run succeeds', async () => {
+    const { a, commands, out } = make()
+    let refs = ['n1:t1', 'n1:t2', 'n1:t3']
+    a.readyItems = () => refs.map((ref) => ({ ref, text: ref }))
+    a.create({ projectId: 'p1', onReady: true })
+    Object.assign(out, { code: 1, stdout: '→ Bash x\n\n✗ API Error: 500' })
+    await a.tick()
+    await settle()
+    expect(a.jobsOf('p1').stopped).toBeNull()
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[1]).toContain('This run is for to-do "n1:t2"')
+    expect(await a.tick()).toEqual([])
+    expect(a.jobsOf('p1').stopped?.reason).toBe('2 runs in a row failed. The last one: API Error: 500')
+    // a new one is tried; it succeeds, so the one that was never tried goes on
+    refs = [...refs, 'n1:t4']
+    out.code = 0
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[2]).toContain('"n1:t4"')
+    refs = refs.slice(0, 3)
+    expect(await a.tick()).toHaveLength(1)
+    await settle()
+    expect(commands[3]).toContain('"n1:t3"')
+    // Start now takes the failed ones again
+    expect(await a.tick(Date.now(), true)).toHaveLength(1)
+    await settle()
+    expect(commands[4]).toContain('"n1:t1"')
+  })
+
+  it('low-priority to-dos waiting for spare limit don’t hide that the queue stopped', async () => {
+    const { a, out, settings } = make()
+    settings.set('claudeLimits', limitsFrom({ unifiedWindows: { five_hour: { utilization: 0.2, resetsAt: sec(Date.now() + 3 * HOUR) } } }, Date.now()))
+    a.readyItems = () => [{ ref: 'n1:t1', text: 'x' }, { ref: 'n1:lo', text: 'lo', low: true }]
+    a.create({ projectId: 'p1', onReady: true, lowOnSpare: true })
+    Object.assign(out, { code: 1, stdout: '✗ Not logged in · Please run /login' })
+    await a.tick()
+    await settle()
+    expect(a.jobsOf('p1').stopped).not.toBeNull()
+  })
+
+  it('Run now uses the next model down after a refusal, and a refusal keeps the known limits', async () => {
+    const { a, commands, out, settings } = make()
+    const known = limitsFrom({ unifiedWindows: { seven_day: { utilization: 0.5, resetsAt: sec(Date.now() + HOUR) } } }, Date.now())
+    settings.set('claudeLimits', known)
+    const auto = a.create({ projectId: 'p1', onReady: false, everyMinutes: 60, prompt: 'Check the build', model: 'fable' })
+    Object.assign(out, { code: 1, stdout: `${CREDITS}\n@@usage {"limits":{"status":"rejected","errorCode":"credits_required"}}` })
+    a.runByHand(auto.id)
+    await settle()
+    expect(a.runs()[0].output).toContain('The next run is on Claude Opus')
+    expect(settings.get('claudeLimits')).toEqual(known)
+    a.runByHand(auto.id)
+    await settle()
+    expect(commands[1]).toMatch(/--model '\\''opus/)
+  })
+
+  it('stops at once when Claude never got to work', async () => {
+    const { a, out } = make()
+    a.create({ projectId: 'p1', onReady: true })
+    Object.assign(out, { code: 1, stdout: '✗ Not logged in · Please run /login' })
+    await a.tick()
+    await settle()
+    expect(await a.tick()).toEqual([])
+    expect(a.jobsOf('p1').stopped?.reason).toContain('isn’t signed in on the server')
   })
 
   it('“Start now” starts anyway; your own model and another computer aren’t held back', async () => {

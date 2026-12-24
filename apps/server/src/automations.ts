@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
-import { blockedUntil, limitLine, limitsFrom, spareLimit, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
+import { blockedUntil, limitLine, limitsFrom, needsCredits, spareLimit, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
 import { currentRef } from './itemLinks'
 import { beforePause, findAiTasks, noteDocName, setAiAttrs, strongerModel, type AiModel, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
@@ -245,6 +245,26 @@ export const CLAUDE_MODELS: ClaudeModel[] = ['', 'fable', 'opus', 'sonnet', 'hai
 export type Effort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export const EFFORTS: Effort[] = ['', 'low', 'medium', 'high', 'xhigh', 'max']
 
+/** A model as it's named to you. */
+const claudeName = (m: ClaudeModel) => (m ? `Claude ${m[0].toUpperCase()}${m.slice(1)}` : 'Claude')
+
+/** The model that takes over from one that needs usage credits you don't have ('' is Claude Code's default, whichever that is). */
+const WITHOUT_CREDITS: Record<ClaudeModel, ClaudeModel | null> = { '': 'opus', fable: 'opus', opus: 'sonnet', sonnet: 'haiku', haiku: null }
+/** which models were refused for want of usage credits, and when: by computer ("server" or a machine's id), then model */
+const NO_CREDITS = 'claudeNoCredits'
+/** such a model is tried again after this long (or when you tap Start now): you may have added credits */
+const CREDITS_AGAIN = 24 * 60 * 60_000
+
+/** This many of a project's runs failing one after another stop its queue: it's hardly the to-dos then */
+const STOP_AFTER = 2
+
+/** Why a run failed, in one line: Claude's (or Codex's) closing "✗ …" line, else the last one. */
+export function failReason(output: string): string {
+  const lines = output.split('\n').map((l) => l.trim()).filter(Boolean)
+  const line = (lines.filter((l) => l.startsWith('✗ ')).at(-1) ?? lines.at(-1) ?? '').replace(/^✗ /, '')
+  return line.length > 240 ? `${line.slice(0, 239).trimEnd()}…` : line || 'the run failed without saying why'
+}
+
 const SETTING = 'automations'
 const RUNS = 'automationRuns'
 /**
@@ -259,7 +279,7 @@ interface PendingRun {
   tasks: { ref: string; text: string }[]
   /** what it runs on (Automation.engine), as that may be changed while it runs */
   engine?: string
-  /** the Claude model it runs on, when its to-do has one of its own */
+  /** the Claude model it runs on (none: started before it was always kept, on the automation's own) */
   model?: ClaudeModel
   /** a planning session: its note and the to-dos it's for (counted once it's written) */
   plan?: PlanRecord
@@ -322,6 +342,10 @@ const OLD_DEFAULT_PROMPTS = [
 /** Said to the second try of a to-do that a smaller model didn't finish. */
 export const RETRY_NOTE =
   '\n\nAn earlier session on a smaller model started this to-do and didn’t finish it. Its changes may still be in the files: look at git status and git diff first, keep what is right and correct or undo the rest.'
+
+/** Said to the run that goes on with a to-do whose model ran out of usage credits halfway. */
+export const CONTINUE_NOTE =
+  '\n\nAn earlier session started this to-do and was cut off. Its changes may still be in the files: look at git status and git diff first, and go on from there.'
 
 /** Claude is told which to-do its run is for, so it takes that one (not another the run didn't mark as started). */
 export function claudeStep(prompt: string, tasks: RunTask[], commits = false): string {
@@ -507,6 +531,8 @@ export function outcomeOf(output: string): string | null {
   return out ? (out.length > 300 ? `${out.slice(0, 299).trimEnd()}…` : out) : null
 }
 
+type ModelChoice = Pick<Automation, 'projectId' | 'engine' | 'model' | 'autoModel' | 'planFirst'>
+
 export interface ProjectWork {
   projectId: string
   name: string
@@ -522,6 +548,11 @@ export class Automations {
   private running = new Map<string, AutomationRun>()
   /** to-dos each project's automations were already started for */
   private seen = new Map<string, Set<string>>()
+  /**
+   * What went wrong with a project's to-do runs: how many failed in a row, why the last one did, and the to-dos held back
+   * by that (in seen too) though they weren't tried. A run that succeeds lets those go on.
+   */
+  private trouble = new Map<string, { failed: number; at: number; reason: string; held: string[] }>()
   private timer: NodeJS.Timeout | null = null
   /** runs whose computer can't be reached now, by automation: call it to look again at once */
   private rejoining = new Map<string, () => void>()
@@ -588,7 +619,7 @@ export class Automations {
       .filter((a) => !projectId || a.projectId === projectId)
       .map((a) => {
         const taker = takers.get(a.projectId)
-        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null, limitUntil: this.limitUntil(a), codexFull: this.codexFull(a) }
+        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null, limitUntil: this.limitUntil({ ...a, model: this.modelFor(a) }), codexFull: this.codexFull(a) }
       })
   }
 
@@ -735,10 +766,61 @@ export class Automations {
   /**
    * The Claude model a to-do runs on: the one you chose for it, else the one the planning session chose (when the
    * automation lets it), else the automation's. Your own model (Ollama) takes them all.
+   * One that needs usage credits you don't have: the next model down.
    */
-  modelFor(a: Pick<Automation, 'engine' | 'model' | 'autoModel' | 'planFirst'>, t?: { model?: AiModel | null; pick?: AiModel | null }): ClaudeModel {
+  modelFor(a: ModelChoice, t?: { model?: AiModel | null; pick?: AiModel | null }): ClaudeModel {
+    const chosen = this.chosenModel(a, t)
+    if (!this.onClaude(a)) return chosen
+    let model: ClaudeModel | null = chosen
+    while (model !== null && this.lacksCredits(a.projectId, model)) model = WITHOUT_CREDITS[model]
+    // none left: the chosen one says why it can't
+    return model ?? chosen
+  }
+
+  private chosenModel(a: ModelChoice, t?: { model?: AiModel | null; pick?: AiModel | null }): ClaudeModel {
     if (!this.onClaude(a)) return a.model ?? ''
     return t?.model ?? (a.autoModel && a.planFirst ? t?.pick : null) ?? a.model ?? ''
+  }
+
+  /** Was this model refused lately for want of usage credits, on the project's computer? */
+  private lacksCredits(projectId: string, model: ClaudeModel): boolean {
+    const all = this.ctx.store.getSetting<Record<string, Partial<Record<ClaudeModel, number>>>>(NO_CREDITS)
+    if (!all) return false
+    try {
+      const at = all[this.ctx.projects.get(projectId).machineId ?? 'server']?.[model]
+      return at !== undefined && Date.now() - at < CREDITS_AGAIN
+    } catch {
+      return false
+    }
+  }
+
+  private setNoCredits(machineId: string | null, model: ClaudeModel, at: number) {
+    const all = this.ctx.store.getSetting<Record<string, Partial<Record<ClaudeModel, number>>>>(NO_CREDITS) ?? {}
+    const where = machineId ?? 'server'
+    this.ctx.store.setSetting(NO_CREDITS, { ...all, [where]: { ...all[where], [model]: at } })
+  }
+
+  /** You start it yourself: models refused for want of credits are tried again (you may have added some). */
+  private forgetNoCredits(olderThan = 0) {
+    const all = this.ctx.store.getSetting<Record<string, Partial<Record<ClaudeModel, number>>>>(NO_CREDITS)
+    if (!all) return
+    const recent = (o: Partial<Record<ClaudeModel, number>>) => Object.fromEntries(Object.entries(o).filter(([, at]) => olderThan > 0 && Date.now() - at < olderThan))
+    this.ctx.store.setSetting(NO_CREDITS, Object.fromEntries(Object.entries(all).map(([where, o]) => [where, recent(o)])))
+  }
+
+  /**
+   * Why none of a project's ready to-dos start by themselves any more (runs failed); null: they do, or one is running.
+   * Start now goes on with them.
+   */
+  private stoppedFor(projectId: string): { at: number; reason: string } | null {
+    const t = this.trouble.get(projectId)
+    const autos = this.list(projectId)
+    const taker = autos.find((a) => this.takesTodos(a))
+    if (!t || !taker || autos.some((a) => a.onReady && a.running)) return null
+    // (low-priority ones waiting for spare limit start by themselves later: they don't hide that the others won't)
+    const ready = this.startable(taker, this.readyItems(projectId))
+    const seen = this.seen.get(projectId)
+    return ready.length && ready.every((x) => seen?.has(x.ref)) ? { at: t.at, reason: t.reason } : null
   }
 
   /** Of these to-dos, those whose model isn't held back by your Claude plan's limit (one model can have a limit of its own). */
@@ -782,6 +864,9 @@ export class Automations {
 
   /** to-dos tried once more on a stronger model (tryStronger), with the project's git from before the first try (null: that second try has started) */
   private retries = new Map<string, { before: Snapshot | null; repos: RepoSnapshots } | null>()
+
+  /** to-dos whose model ran out of usage credits while at work: the project's git from before that run, for the one that goes on */
+  private carried = new Map<string, { before: Snapshot | null; repos: RepoSnapshots }>()
 
   private workCache: { at: number; v: ProjectWork[] } | null = null
 
@@ -848,7 +933,11 @@ export class Automations {
     if (!this.ctx.ready()) return started
     // they'd be cut short by the restart: they start once the server is back (the to-dos stay Ready for AI)
     if (this.ctx.held?.()) return started
-    if (again) this.seen.clear()
+    if (again) {
+      this.seen.clear()
+      this.trouble.clear()
+      this.forgetNoCredits()
+    }
     const all = this.list()
     // a project's to-dos go to one automation: the first that can take them (see the top)
     const handled = new Set<string>()
@@ -857,7 +946,7 @@ export class Automations {
       // Claude's limit is reached: it (and its project's to-dos) wait for the reset, then start by themselves. Nothing is
       // sent to Claude to find out; you can still start it yourself
       // (a to-do with a model of its own goes by that model's limits, below)
-      const held = !again && this.limitUntil(a, now) !== null
+      const held = !again && this.limitUntil({ ...a, model: this.modelFor(a) }, now) !== null
       if (held && !a.onReady) continue
       const full = again ? null : this.codexFull(a)
       let why: string | null = null
@@ -903,7 +992,7 @@ export class Automations {
         why = `every ${a.everyMinutes} minutes`
         // the first one has a model of its own: this run is for that one
         const first = aboutTodos(a.prompt) ? this.unblocked(a, this.startable(a, this.readyItems(a.projectId), now), now)[0] : undefined
-        fresh = first && this.modelFor(a, first) !== (a.model ?? '') ? [first] : []
+        fresh = first && this.modelFor(a, first) !== this.modelFor(a) ? [first] : []
       }
       // busy: it waits for a later look (its to-dos aren't marked seen, so they still start it)
       // (one waiting for its computer to answer takes no place)
@@ -1074,7 +1163,7 @@ export class Automations {
    * A project's AI work, for the Workspace's Jobs tab: the notes its to-dos come from (its key's view), how it commits,
    * and its automations' runs, newest first (the running ones too), each with its to-dos and what it said at the end.
    */
-  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; limitUntil: number | null; spareWait: { count: number; from: number | null } | null; commitMode: string | null; runs: JobRun[] } {
+  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; limitUntil: number | null; spareWait: { count: number; from: number | null } | null; stopped: { at: number; reason: string } | null; commitMode: string | null; runs: JobRun[] } {
     const p = this.ctx.projects.get(projectId)
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     const notes: string[] = []
@@ -1131,7 +1220,13 @@ export class Automations {
     } catch {
       // its folder is gone: nothing waits
     }
-    return { notes, next, pausedAt, limitUntil, spareWait, commitMode: p.commitMode ?? null, runs }
+    let stopped: { at: number; reason: string } | null = null
+    try {
+      stopped = this.stoppedFor(projectId)
+    } catch {
+      // its folder is gone
+    }
+    return { notes, next, pausedAt, limitUntil, spareWait, stopped, commitMode: p.commitMode ?? null, runs }
   }
 
   /** What became of a to-do: its status and who has it (null: it's gone). */
@@ -1151,7 +1246,7 @@ export class Automations {
     const t = run.tasks?.length === 1 ? run.tasks[0] : null
     if (!t || !a.enabled || !a.onReady || !a.autoModel || !a.planFirst || !run.usage || this.retries.has(t.ref)) return null
     const next = strongerModel(model)
-    if (!next || (t.status !== 'ready' && t.status !== 'working')) return null
+    if (!next || this.lacksCredits(a.projectId, next) || (t.status !== 'ready' && t.status !== 'working')) return null
     const { noteId, aiId } = currentRef(this.ctx.sync, t.ref)
     const done = await changeTask(this.ctx, noteId, aiId, (x) => {
       // yours to choose, or another agent has it by now
@@ -1164,6 +1259,22 @@ export class Automations {
     this.retries.set(t.ref, { before, repos })
     t.status = 'ready'
     return next
+  }
+
+  /** A run failed after claiming its to-dos: they're Ready for AI again now, not only once the claim runs out. */
+  private async release(p: { keyId?: string | null }, run: AutomationRun): Promise<void> {
+    if (!p.keyId) return
+    for (const t of run.tasks ?? []) {
+      if (t.status !== 'working') continue
+      const { noteId, aiId } = currentRef(this.ctx.sync, t.ref)
+      const done = await changeTask(this.ctx, noteId, aiId, (x) => {
+        // another agent has it by now
+        if (x.status !== 'working' || x.key !== p.keyId) return false
+        setAiAttrs(x.el, { status: 'ready', key: null, lease: null, note: null })
+        return true
+      }).catch(() => false)
+      if (done) t.status = 'ready'
+    }
   }
 
   /** How much of your Claude plan is used, as last seen (by a run, or by checkLimits) on the server or another computer. */
@@ -1308,6 +1419,8 @@ export class Automations {
     }
     if (this.running.has(id)) throw new AutomationError(409, 'It’s running already.')
     if (this.agentGone(a)) throw new AutomationError(409, 'Its AI agent is gone or switched off: choose another in the automation.')
+    // (one refused just now stays noted: that run said the next one is on another model)
+    this.forgetNoCredits(10 * 60_000)
     let tasks: RunTask[] = []
     if (a.onReady || aboutTodos(a.prompt)) {
       try {
@@ -1406,10 +1519,10 @@ export class Automations {
     const agent = on === 'codex' ? CODEX : CLAUDE
     const chosen = on !== 'claude' && on !== 'codex' ? (this.ctx.engines?.().find((e) => e.id === on) ?? null) : null
     if (this.agentGone({ engine: on })) throw new AutomationError(409, 'Its AI agent is gone or switched off: choose another in the automation.')
-    const nameOf = (m: ClaudeModel) => (m ? `Claude ${m[0].toUpperCase()}${m.slice(1)}` : 'Claude')
     const codex = agent === CODEX
     // the to-do it's for may have a model of its own (a Claude one: not on Codex)
     let model = this.modelFor(a, opts.plan ? undefined : tasks[0])
+    const wantedModel = this.chosenModel(a, opts.plan ? undefined : tasks[0])
     const run: AutomationRun = {
       id: crypto.randomBytes(6).toString('hex'),
       automationId: id,
@@ -1418,7 +1531,7 @@ export class Automations {
       why,
       ok: null,
       output: '',
-      agent: chosen ? chosen.model : codex ? `Codex${a.codexModel ? ` ${a.codexModel}` : ''}` : nameOf(model),
+      agent: chosen ? chosen.model : codex ? `Codex${a.codexModel ? ` ${a.codexModel}` : ''}` : claudeName(model),
       step: chosen ? `Getting ${chosen.model} ready on Ollama` : 'Starting',
       stepAt: Date.now(),
       ...(tasks.length ? { tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) } : {}),
@@ -1438,7 +1551,7 @@ export class Automations {
     // in a terminal tab of its own (tmux), to watch live or read afterwards from the Workspace
     const session = this.ctx.projects.sessionName?.(p.id, sessionLabel(a.name)) ?? sessionLabel(a.name)
     let engine = chosen
-    let engineNote: string | null = null
+    let engineNote: string | null = !opts.adoptOnly && !chosen && !codex && model !== wantedModel ? `↻ On ${claudeName(model)}: ${wantedModel ? claudeName(wantedModel) : 'Claude Code’s default model'} needs usage credits, and yours are used up.` : null
     // what's dirty before it starts, so only what the run changes is committed once its to-do is done
     let before: Snapshot | null = null
     let beforeRepos: RepoSnapshots = new Map()
@@ -1448,7 +1561,7 @@ export class Automations {
       run.at = earlier.at
       if (earlier.id) run.id = earlier.id
       if (earlier.tasks.length) run.tasks = earlier.tasks.map((t) => ({ ...t }))
-      if (earlier.model && !chosen && !codex) run.agent = nameOf((model = earlier.model))
+      if (!chosen && !codex) run.agent = claudeName((model = earlier.model ?? a.model ?? ''))
       this.ctx.onChange?.()
     }
     if (commits && !opts.adoptOnly && tasks.length) [before, beforeRepos] = await Promise.all([this.ctx.commits!.snapshot(this.sshOf(p), p.dir), this.snapshotRepos(p)])
@@ -1459,16 +1572,24 @@ export class Automations {
       before = firstTry.before ?? before
       beforeRepos = new Map([...beforeRepos, ...firstTry.repos])
     }
+    const carried = tasks.length && !opts.adoptOnly ? this.carried.get(tasks[0].ref) : undefined
+    if (carried) this.carried.delete(tasks[0].ref)
+    if (carried && commits) {
+      before = carried.before ?? before
+      beforeRepos = new Map([...beforeRepos, ...carried.repos])
+    }
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
     let noBefore = commits && !opts.adoptOnly && tasks.length && !before && !beforeRepos.size ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
     if (!opts.adoptOnly) this.setCodexFull(id, null)
-    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), ...(model !== (a.model ?? '') ? { model } : {}), before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: Object.fromEntries([...beforeRepos].map(([k, v]) => [k, saveSnapshot(v)])) } : {}) })
+    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), ...(chosen || codex ? {} : { model }), before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: Object.fromEntries([...beforeRepos].map(([k, v]) => [k, saveSnapshot(v)])) } : {}) })
     // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
     let prompt = a.prompt
     const covering = a.planFirst && run.tasks?.length ? planFor(run.tasks[0].ref, this.plans(id)) : null
     const planNote = covering?.noteId ? planLine(covering) : ''
     // (your own model: small ones lose track of a review by a subagent)
     const reviewNote = a.review && !chosen && a.permission !== 'notes' && run.tasks?.length ? agent.reviewNote : ''
+    let timedOut = false
+    let ended = false
     let planning: PlanRecord | null = (opts.adoptOnly && earlier?.plan) || null
     try {
       if (opts.plan?.length && !opts.adoptOnly) {
@@ -1477,12 +1598,12 @@ export class Automations {
         const made = await (this.ctx.makePlan ?? makePlanNote)(this.ctx.sync, p.folderId ?? null, run.at, opts.plan, known.plans)
         planning = { at: run.at, ...made, refs: [...now] }
         // kept, so a session Nodaro picks up after restarting still counts as this plan
-        this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: [], plan: planning, before: null })
+        this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: [], ...(chosen || codex ? {} : { model }), plan: planning, before: null })
         prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && !chosen)
       }
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
-      const say = opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + (firstTry ? RETRY_NOTE : '') + reviewNote
+      const say = opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const script = (adoptOnly: boolean, wanted: string[]) =>
@@ -1567,7 +1688,7 @@ export class Automations {
         // (a plan just begun for a run that turned out to be going already: its note is still empty, and goes)
         if (planning && planning !== earlier?.plan) await this.settlePlan(id, planning)
         planning = earlier?.plan ?? null
-        if (earlier?.model && !chosen && !codex) run.agent = nameOf((model = earlier.model))
+        if (earlier && !chosen && !codex) run.agent = claudeName((model = earlier.model ?? a.model ?? ''))
         if (earlier?.tasks.length) {
           run.tasks = earlier.tasks.map((t) => ({ ...t }))
           if (commits && !before && !beforeRepos.size) noBefore = 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s'
@@ -1578,6 +1699,7 @@ export class Automations {
         .filter((l) => !l.startsWith(STATE_MARK))
         .join('\n')
         .trim()
+      ended = true
       run.ok = r.code === 0
       run.output = ((engineNote ? `${engineNote}\n\n` : '') + r.stdout + (r.stderr ? `\n${r.stderr}` : '')).trim()
       if (engine && toolCallsAsText(r.stdout)) {
@@ -1593,7 +1715,8 @@ export class Automations {
       run.ok = false
       run.output = (e as Error).message
       // timed out: it stops too. Any other error says nothing about the run, so it's left alone
-      if (e instanceof ExecTimeout) await this.sshOf(p).exec(`tmux kill-session -t ${sh(`=${session}`)} 2>/dev/null; true`).catch(() => {})
+      timedOut = e instanceof ExecTimeout
+      if (timedOut) await this.sshOf(p).exec(`tmux kill-session -t ${sh(`=${session}`)} 2>/dev/null; true`).catch(() => {})
     }
     run.ended = Date.now()
     delete run.step
@@ -1603,22 +1726,38 @@ export class Automations {
     run.output = used.output
     if (used.usage) run.usage = used.usage
     // your own model (Ollama) says nothing about your Claude plan
-    if (used.limits && !engine && !codex) this.saveLimits(limitsFrom(used.limits, run.ended), p.machineId ?? null)
+    const limits = used.limits && !engine && !codex ? limitsFrom(used.limits, run.ended) : null
+    // (a refusal for want of credits names no limits: it doesn't wipe the ones known)
+    if (limits && (limits.windows.length || limits.extra)) this.saveLimits(limits, p.machineId ?? null)
     const signedOut = !run.ok && !engine && agent.signInProblem(run.output)
-    const limited = !run.ok && !chosen && !codex && !signedOut ? this.cutOff({ ...a, engine: on, model }, run.output, p.machineId ?? null, run.ended) : null
+    // the model needs usage credits you don't have: its to-dos go on on the next model down
+    const noCredits = !run.ok && !chosen && !codex && !signedOut && needsCredits(run.output)
+    if (noCredits) this.setNoCredits(p.machineId ?? null, model, run.ended)
+    const instead = noCredits ? this.modelFor({ ...a, engine: 'claude', model }) : model
+    const moved = noCredits && !this.lacksCredits(a.projectId, instead) ? instead : null
+    // (that wasn't its second try yet)
+    if (moved && firstTry) this.retries.set(tasks[0].ref, firstTry)
+    const limited = !run.ok && !chosen && !codex && !signedOut && !noCredits ? this.cutOff({ ...a, engine: on, model }, run.output, p.machineId ?? null, run.ended) : null
     if (limited) run.limitUntil = limited
+    /** Claude (or Codex) got to work, so it's not the sign-in or the computer */
+    const worked = timedOut || /^→ /m.test(run.output) || (Boolean(run.usage) && !noCredits)
+    // (before Nodaro adds its own lines)
+    let failure = failReason(run.output)
     if (run.output.length > MAX_OUTPUT) run.output = '…' + run.output.slice(-MAX_OUTPUT)
     for (const t of run.tasks ?? []) Object.assign(t, this.taskState(t.ref))
     if (engine && run.ok) await this.finishForIt(a, run, chosen?.model ?? engine.model)
     else {
       // Claude never took them (couldn't start, couldn't reach the notes, or stopped early): say so instead of leaving them silently ready
       const left = (run.tasks ?? []).filter((t) => t.status === 'ready')
-      if (left.length && !limited) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
+      if (left.length && !limited && !moved) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
     }
     // finished: a follow-up on it later may be tried again too
     for (const t of run.tasks ?? []) if (t.status === 'done') this.retries.delete(t.ref)
-    const stronger = !engine && !codex && !limited && !signedOut ? await this.tryStronger(a, p, run, model, before, beforeRepos) : null
-    if (stronger) run.output += `\n\n↻ ${nameOf(model)} didn’t finish its to-do, so it’s tried once more on ${nameOf(stronger)}.`
+    const stronger = !engine && !codex && !limited && !signedOut && !noCredits ? await this.tryStronger(a, p, run, model, before, beforeRepos) : null
+    // (not when the connection failed: Claude may still be at it)
+    if (!run.ok && !limited && !stronger && (ended || timedOut)) await this.release(p, run)
+    if (moved && worked) for (const t of run.tasks ?? []) this.carried.set(t.ref, { before, repos: beforeRepos })
+    if (stronger) run.output += `\n\n↻ ${claudeName(model)} didn’t finish its to-do, so it’s tried once more on ${claudeName(stronger)}.`
     if ((before || beforeRepos.size) && this.ctx.commits) await this.commitRun(p, run, before, beforeRepos)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
     // counted once it's written, also when the session was cut off after that. It ended well but wrote nothing: its
@@ -1630,6 +1769,7 @@ export class Automations {
     this.setPending(id, null)
     if (signedOut) {
       run.output += `\n\n${agent.signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
+      failure = failReason(run.output)
       this.ctx.signedOut?.(p.machineId ?? 'server', agent.id)
     }
     // when it resets is only in Codex's words, in that computer's time zone: said, not waited for
@@ -1637,8 +1777,9 @@ export class Automations {
     if (codexFull) this.setCodexFull(id, run.ended)
     if (codexFull) run.output += `\n\n⏸ Your ChatGPT plan’s limit for Codex is reached, and this doesn’t go on by itself: tap Run now (or Start now on the to-do) once it resets. Codex said: ${codexFull}`
     // cut off by the limit: its to-dos aren't marked as started for, so they start by themselves after the reset (see tick).
-    // failed (signed out, offline): the project's other ready to-dos don't each start a run that fails the
-    // same way; "Start now" starts them again
+    // failed: the next to-do is tried, as it may be this one's fault. Two in a row, or when Claude never got to work
+    // (signed out, offline): the project's other ready to-dos don't each start a run that fails the same way; "Start
+    // now" starts them again, and so does a run that succeeds
     let more = 0
     if (a.onReady) {
       try {
@@ -1646,7 +1787,27 @@ export class Automations {
         const seen = this.seen.get(a.projectId) ?? new Set<string>()
         if (limited) for (const t of run.tasks ?? []) seen.delete(t.ref)
         else if (stronger) for (const t of run.tasks ?? []) seen.delete(t.ref)
-        else if (!run.ok) for (const t of ready) seen.add(t.ref)
+        else if (moved) for (const t of run.tasks ?? []) seen.delete(t.ref)
+        else if (!run.ok) {
+          const was = this.trouble.get(a.projectId)
+          const failed = (was?.failed ?? 0) + 1
+          const stop = signedOut || noCredits || Boolean(codexFull) || !worked || failed >= STOP_AFTER
+          const held = [...(was?.held ?? [])]
+          for (const t of run.tasks ?? []) seen.add(t.ref)
+          if (stop)
+            for (const t of ready) {
+              if (seen.has(t.ref)) continue
+              seen.add(t.ref)
+              held.push(t.ref)
+            }
+          this.trouble.set(a.projectId, { failed, at: run.ended, reason: `${stop && worked && failed >= STOP_AFTER ? `${failed} runs in a row failed. The last one: ` : ''}${failure}`, held })
+        } else {
+          const was = this.trouble.get(a.projectId)
+          for (const ref of was?.held ?? []) seen.delete(ref)
+          const untaken = (run.tasks ?? []).some((t) => t.status === 'ready')
+          if (untaken) this.trouble.set(a.projectId, { failed: 0, at: run.ended, reason: 'the last run ended without taking its to-do', held: [] })
+          else if (was) this.trouble.set(a.projectId, { ...was, failed: 0, held: [] })
+        }
         this.seen.set(a.projectId, seen)
         more = ready.filter((t) => !seen.has(t.ref)).length
       } catch {
@@ -1663,7 +1824,10 @@ export class Automations {
       }
     }
     // planned: its to-dos start now, one session each (not at the next look)
-    if ((planning && run.ok) || stronger) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
+    if ((planning && run.ok) || stronger || (moved && a.enabled && a.onReady)) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
+    const goesOn = a.enabled && a.onReady && Boolean(run.tasks?.length || planning)
+    const refused = model ? claudeName(model) : 'Claude Code’s default model'
+    if (moved) run.output += `\n\n↻ ${refused} needs usage credits, and yours are used up. ${goesOn ? 'This goes on' : 'The next run is'} on ${claudeName(moved)}. ${refused} is tried again in a day, or when you tap Start now.`
     if (limited) run.output += `\n\n⏸ Claude’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
     this.running.delete(id)
     this.ctx.onChange?.()
@@ -1673,6 +1837,10 @@ export class Automations {
     if (limited) {
       const wait = `resets in about ${waitText(limited - run.ended)}`
       this.ctx.notifier.alert({ title: `Claude’s limit is reached: ${a.name}`, message: `${p.name}: ${wait}${a.enabled ? ', then this goes on by itself' : ''}.`, link: null, failed: false })
+      return run
+    }
+    if (moved) {
+      this.ctx.notifier.alert({ title: `${refused} needs usage credits: ${a.name}`, message: `${p.name}: yours are used up, so ${goesOn ? 'this goes on' : 'the next run is'} on ${claudeName(moved)}.`, link: null, failed: false })
       return run
     }
     this.ctx.notifier.alert({

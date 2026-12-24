@@ -100,22 +100,26 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const spare = here.spareWait
   // the first pause point (where runs stop)
   const held = view.upNext.findIndex((t) => t.pause)
+  // its runs failed: nothing starts by itself any more
+  const stopped = !runNow && held !== 0 && view.upNext.length ? (here.stopped ?? null) : null
   const status = runNow
     ? `Running: ${running.map((r) => r.name).join(', ')}`
     : held === 0
       ? 'Paused: nothing starts until you continue'
-      : limited
-        ? `Limit reached, continues ${time(limited)}`
-        : view.upNext.length
-          ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}${spare ? `, ${spare.count} low priority waiting for spare limit${spare.from && spare.from > Date.now() ? ` (from ${time(spare.from)})` : ''}` : ''}`
-          : 'Nothing waiting for AI here'
+      : stopped
+        ? `Stopped: ${stopped.reason}`
+        : limited
+          ? `Limit reached, continues ${time(limited)}`
+          : view.upNext.length
+            ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}${spare ? `, ${spare.count} low priority waiting for spare limit${spare.from && spare.from > Date.now() ? ` (from ${time(spare.from)})` : ''}` : ''}`
+            : 'Nothing waiting for AI here'
   const queued = view.upNext.length + view.waiting.length
   return (
     <div className="ws-jobs">
       <div className="ws-jobs-bar">
-        <span>{status}</span>
-        <button className="ws-jobs-start" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title="Start the automation that takes these now, instead of at its next look (once a minute)">
-          <Play size={13} /> Start now
+        <span className={stopped ? 'stopped' : undefined}>{status}</span>
+        <button className="ws-jobs-start" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title={stopped ? 'Go on with these to-dos: nothing starts by itself until you do' : 'Start the automation that takes these now, instead of at its next look (once a minute)'}>
+          <Play size={13} /> {stopped ? 'Start again' : 'Start now'}
         </button>
       </div>
 

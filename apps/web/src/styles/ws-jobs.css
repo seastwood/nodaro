@@ -20,6 +20,10 @@
   flex: 1;
   min-width: 0;
 }
+.ws-jobs-bar > .stopped {
+  color: var(--wjob-attention);
+  overflow-wrap: anywhere;
+}
 .ws-overlay .ws-jobs-start {
   flex: none;
   padding: 6px 12px;

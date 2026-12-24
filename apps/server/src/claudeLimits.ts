@@ -115,6 +115,16 @@ export function limitLine(output: string): string | null {
   return all.at(-1)?.[1] ?? null
 }
 
+/**
+ * Did Claude Code refuse the model because it needs paid usage credits, and yours are used up ("You're out of usage
+ * credits. Switch to another model, …")? Not a limit: there's no reset to wait for, and other models still work.
+ * Only its own closing words count, not a to-do or file that mentions them; what follows the first sentence may differ.
+ */
+export function needsCredits(output: string): boolean {
+  const closing = [...output.matchAll(/^[✓✗] .*$/gm)].at(-1)?.[0]
+  return /^(?:✗ )?You['’]re out of usage credits\b/.test(closing ?? output.trim().split('\n').at(-1) ?? '')
+}
+
 /** The window such a line is about, used up until the time it names (none that can be read: an hour from now). */
 export function windowFromLine(line: string, now = Date.now()): LimitWindow {
   const model = /hit your (?:weekly )?(fable|opus|sonnet|haiku)/i.exec(line)?.[1]?.toLowerCase()
