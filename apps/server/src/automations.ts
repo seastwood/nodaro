@@ -13,6 +13,7 @@ import { viewFor } from './mcp'
 import { PULL, runLog } from './projects'
 import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
+import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, isCodexModel, type CodingAgent, type NotesConnection } from './codingAgents'
 import { changeTask, writeOutcome } from './aiTaskWrite'
 import { loadSnapshot, modeFor, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
@@ -31,6 +32,7 @@ import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, pla
  * its project that starts on Ready for AI (they're kept in order; "Take the
  * to-dos" puts one first). The others stand in while it's off or its AI agent
  * is gone. Two at once would race for the same to-do, and only one can claim it.
+ * It can run on Codex (ChatGPT) instead: codingAgents.ts has what differs.
  * What Claude may do without asking is chosen per automation: only the
  * notes (Nodaro' tools), also edit the project's files, or anything.
  * Every run is kept (its output, how it ended), and the devices are told
@@ -127,33 +129,6 @@ export function didNothing(output: string): boolean {
 }
 
 /**
- * A failed run's output (without its usage line): did Claude Code itself end for want of a sign-in ("Not logged in ·
- * Please run /login", "Invalid API key", an expired token)? Only its own words count: the closing "✗ …" line
- * (FORMATTER), or, when it never got that far, a last line that starts with the error. Anything else that mentions
- * one (a to-do about signing in, code, a tool's output) says nothing about Claude's sign-in here.
- */
-export function signInProblem(output: string): boolean {
-  const closing = [...output.matchAll(/^[✓✗] /gm)].pop()
-  if (closing) return output[closing.index] === '✗' && SIGN_IN_ERROR.test(output.slice(closing.index + 2, closing.index + 500))
-  return output
-    .trim()
-    .split('\n')
-    .slice(-3)
-    .some((l) => SIGN_IN_ERROR.test(l))
-}
-const SIGN_IN_ERROR = /^\s*(?:error: )?(?:(?:failed to authenticate\b|api error: 401\b)|(?:not logged in|invalid api key|please run \/login|(?:your )?oauth token (?:has |is )?(?:been )?(?:expired|revoked))\b)/i
-
-/** What to do about it: the Workspace has a button that signs Claude in there (claudeSignIn.ts). */
-export function signInHelp(machine: string | null): string {
-  if (!machine) return '✗ Claude Code isn’t signed in on the server: in the Workspace, tap “Sign in” on the warning (or ⋯ › Claude’s sign-in), then Start now again.'
-  return [
-    `Why: on a Mac, Claude keeps its sign-in in the Keychain, which an SSH login can’t open, so it works when you sit at the Mac but not from Nodaro.`,
-    `Fix it once: in the Workspace, tap “Sign in” on the warning (or ⋯ › Claude’s sign-in) to sign in to Claude on ${machine}. Nodaro makes a long-lived sign-in there and keeps it for its runs and terminal tabs.`,
-    `✗ Claude Code on ${machine} isn’t signed in over SSH: sign in to Claude in the Workspace, then Start now again.`,
-  ].join('\n')
-}
-
-/**
  * The steps spelled out, for a run on your own model: small models (qwen3:8b) call list_tasks, do the
  * work and answer in the terminal, but skip claim_task and complete_task, so the to-do never changes.
  * Named ids and the exact calls make them far likelier to do it.
@@ -191,7 +166,7 @@ export interface Automation {
   /** and/or every so many minutes (null: not on a timer) */
   everyMinutes: number | null
   permission: Permission
-  /** 'claude' (Anthropic), or the id of one of your own AI agents (Ollama) that Claude Code runs on */
+  /** 'claude' (Anthropic), 'codex' (ChatGPT), or the id of one of your own AI agents (Ollama) that Claude Code runs on */
   engine: string
   /** get the latest from git first (fast-forward only) */
   pull: boolean
@@ -209,6 +184,9 @@ export interface Automation {
   lowOnSpare?: boolean
   /** with planFirst: the planning session chooses each to-do's model (those you chose one for keep yours) */
   autoModel?: boolean
+  /** on Codex: its model ('' = Codex's default) and effort. Of their own, so Claude's are still there when you switch back */
+  codexModel?: string
+  codexEffort?: Effort
   enabled: boolean
   createdAt: number
   lastRun: number | null
@@ -279,6 +257,8 @@ interface PendingRun {
   /** the run's id, also in its folder on its computer (none: started before ids were kept) */
   id?: string
   tasks: { ref: string; text: string }[]
+  /** what it runs on (Automation.engine), as that may be changed while it runs */
+  engine?: string
   /** the Claude model it runs on, when its to-do has one of its own */
   model?: ClaudeModel
   /** a planning session: its note and the to-dos it's for (counted once it's written) */
@@ -298,6 +278,8 @@ const loadRepos = (o: PendingRun['repos'] | null): RepoSnapshots =>
 /** the server's limits, and those of the project's other computers by machine id */
 const LIMITS = 'claudeLimits'
 const MACHINE_LIMITS = 'claudeLimitsOn'
+/** automations on Codex that a ChatGPT limit stopped, and when: they wait for you (see codexFull) */
+const CODEX_FULL = 'codexLimitReached'
 /** the line the run script ends with: what the run used, for the server (not shown) */
 const USAGE_MARK = '@@usage '
 /** the run script's stderr lines saying where it is ("step|detail"), for the server (not shown) */
@@ -336,10 +318,6 @@ function upgradePrompt(prompt: string): string {
 const OLD_DEFAULT_PROMPTS = [
   'Work on the to-dos marked Ready for AI in this project’s Nodaro notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.',
 ]
-
-/** Said to a run that is to have its changes reviewed: complete_task is what the commit waits for, so it comes before that. */
-export const REVIEW_NOTE =
-  '\n\nBefore complete_task, if you changed any files, have the changes reviewed: start one subagent (the Agent tool, general-purpose, not in the background), with fresh eyes. Tell it what the to-do asks for and which files you changed, and to read the changes (git diff, and new files in full) and the code around them, looking for bugs, broken existing behaviour, security problems and parts of the to-do that were missed. It reports only real problems, each with its file and line, and changes nothing. Check each one yourself, fix those that hold, and run the tests again if you can. End your complete_task summary with what the review found, in a few words. One review is enough: don\'t review the fixes again.'
 
 /** Said to the second try of a to-do that a smaller model didn't finish. */
 export const RETRY_NOTE =
@@ -394,111 +372,16 @@ export const sessionLabel = (name: string) =>
     .slice(0, 30)}`.replace(/-$/, '')
 
 /**
- * Claude Code's steps as it goes (its stream-json, with --include-partial-messages), readable: what it
- * says, the tools it uses, how it ended. Each line goes to the terminal and to the run's output file
- * (argv[3]). While the model is busy, a live line at the bottom (terminal only, redrawn every second)
- * says what it's doing and for how long – waiting for its first word, thinking, writing, a tool
- * running – so a slow local model never looks stuck. Where it is goes to a state file (argv[4]),
- * "step|detail", which the server reads for the app's "AI working" signs.
- */
-export const FORMATTER = `const fs = require('fs')
-const [usageFile, outFile, stateFile, pidFile] = process.argv.slice(2)
-const rl = require('readline').createInterface({ input: process.stdin })
-const tty = process.stdout.isTTY
-const seen = {}
-const k = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k' : String(n || 0))
-const short = (v, n = 160) => { let s = typeof v === 'string' ? v : JSON.stringify(v); s = String(s).replace(/\\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s }
-const tool = (n) => String(n).replace(/^mcp__(nodaro|reconnotes)__/, 'nodaro: ')
-let model = 'the model', step = '', detail = '', since = Date.now(), last = Date.now(), chars = 0, liveOn = false, wrote = 0, finished = false, stopped = false
-// how long it may say nothing at all before it counts as stuck (shorter once its to-do is finished)
-const QUIET = 10 * 60000, QUIET_AFTER = 3 * 60000
-const state = (s, d = '') => {
-  if (s !== step) { step = s; since = Date.now() }
-  detail = d
-  if (stateFile && Date.now() - wrote > 1500) { wrote = Date.now(); try { fs.writeFileSync(stateFile, (step + '|' + detail).replace(/\\n/g, ' ')) } catch {} }
-}
-const secs = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s' }
-const clear = () => { if (liveOn) { process.stdout.write('\\r\\x1b[K'); liveOn = false } }
-const say = (t) => { clear(); console.log(t); if (outFile) try { fs.appendFileSync(outFile, t + '\\n') } catch {} }
-const live = () => {
-  if (!tty || !step || step === 'Finished') return
-  const quiet = Date.now() - last > 20000 ? ' · no word for ' + secs(last) : ''
-  let t = '⋯ ' + step + (detail ? ' (' + detail + ')' : '') + ' · ' + secs(since) + quiet
-  // one row, never wider than the terminal: a wrapped line can't be redrawn in place, so each second would add a line
-  const w = Math.max(10, (process.stdout.columns || 80) - 1)
-  if ([...t].length > w) t = [...t].slice(0, w - 1).join('') + '…'
-  process.stdout.write('\\r\\x1b[K\\x1b[2m' + t + '\\x1b[0m')
-  liveOn = true
-}
-// stuck (the model stopped answering): Claude Code is stopped, so the run ends instead of waiting for its time limit
-const stuck = () => {
-  if (stopped || !pidFile || step === 'Finished' || Date.now() - last < (finished ? QUIET_AFTER : QUIET)) return
-  let pid = 0
-  try { pid = Number(fs.readFileSync(pidFile, 'utf8')) } catch {}
-  if (!pid) return
-  stopped = true
-  say('\\n' + (finished ? '✓ Its to-do is finished, but ' + model + ' then said nothing for ' + secs(last) + ', so it was stopped here.' : '✗ ' + model + ' said nothing for ' + secs(last) + ', so it was stopped: it seems stuck. Try again, or choose a bigger model.'))
-  if (finished && stateFile) try { fs.writeFileSync(require('path').join(require('path').dirname(stateFile), 'done-stopped'), '1') } catch {}
-  try { process.kill(pid, 'SIGTERM') } catch {}
-}
-const tick = setInterval(() => { live(); stuck(); if (stateFile && step) { wrote = 0; state(step, detail) } }, 1000)
-const waiting = (after) => state('Waiting for ' + model + (after ? ' (after ' + after + ')' : '’s first word'), after ? '' : 'it reads Claude Code’s instructions first')
-rl.on('line', (l) => {
-  last = Date.now()
-  let m
-  try { m = JSON.parse(l) } catch { if (l.trim()) say(l); return }
-  if (m.type === 'system' && m.subtype === 'init') {
-    if (m.model) model = m.model
-    say('Claude Code ' + (m.claude_code_version || '') + (m.model ? ' · ' + m.model : ''))
-    waiting()
-  } else if (m.type === 'stream_event' && m.event) {
-    const e = m.event
-    if (e.type === 'content_block_start') {
-      chars = 0
-      const t = e.content_block && e.content_block.type
-      if (t === 'thinking') state('Thinking')
-      else if (t === 'text') state('Writing')
-      else if (t === 'tool_use') state('Choosing what to run', tool(e.content_block.name))
-    } else if (e.type === 'content_block_delta' && e.delta) {
-      chars += (e.delta.thinking || e.delta.text || e.delta.partial_json || '').length
-      state(step, (step === 'Choosing what to run' ? detail.split(' · ')[0] + ' · ' : '') + k(chars) + ' characters')
-    }
-  } else if (m.type === 'assistant') {
-    for (const c of (m.message && m.message.content) || []) {
-      if (c.type === 'thinking' && c.thinking && c.thinking.trim()) say('💭 ' + short(c.thinking, 220))
-      else if (c.type === 'text' && c.text.trim()) say('\\n' + c.text.trim())
-      else if (c.type === 'tool_use') { const i = c.input || {}; say('→ ' + tool(c.name) + ' ' + short(i.command || i.file_path || i.path || i.pattern || i.query || i.task || i)); state('Running ' + tool(c.name)) }
-    }
-  } else if (m.type === 'user') {
-    let name = step.startsWith('Running ') ? step.slice(8) : ''
-    for (const c of (m.message && m.message.content) || []) {
-      if (c.type === 'tool_result' && !c.is_error && /^nodaro: (complete_task|ask_user|drop_task)$/.test(name)) finished = true
-      if (c.type === 'tool_result' && c.is_error) say('  ✗ ' + short(Array.isArray(c.content) ? c.content.map((x) => x.text || '').join(' ') : c.content, 300))
-    }
-    waiting(name || 'a tool')
-  } else if (m.type === 'rate_limit_event' && m.rate_limit_info) seen.limits = m.rate_limit_info
-  else if (m.type === 'result') {
-    const u = m.usage || {}
-    seen.usage = { model: Object.keys(m.modelUsage || {}).join(', ') || null, turns: m.num_turns ?? null, input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : null }
-    if (m.usage) say('\\nUsed: ' + k(seen.usage.input + seen.usage.cacheWrite) + ' tokens in (+' + k(seen.usage.cacheRead) + ' from the cache), ' + k(seen.usage.output) + ' out' + (seen.usage.turns ? ', ' + seen.usage.turns + ' turns' : ''))
-    say('\\n' + (m.is_error ? '✗ ' : '✓ ') + (m.result || m.subtype || ''))
-    wrote = 0
-    state('Finished')
-  }
-})
-rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usage || seen.limits)) fs.writeFileSync(usageFile, JSON.stringify(seen)) })
-`
-
-/**
  * The shell script that runs an automation: in the project's folder, in a tmux session of its own
  * (killed and made afresh each run; it stays open afterwards to read), waiting for it to end. Claude
- * Code's steps are shown as they happen where node is there to format them. Without tmux: just run.
+ * Code's (or Codex's) steps are shown as they happen where node is there to format them. Without tmux: just run.
  * Prints what it showed; exits as Claude did.
  * Its folder (output, exit code, id) stays until the next run, so one that ended while the connection was down can still
  * be read: with adoptOnly, a run whose id is in `wanted` is picked up also when it has ended ('' is one without an id).
  */
-export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string }; adoptOnly?: boolean; id?: string; wanted?: string[]; repos?: string[] }): string {
+export function runScript(o: { dir: string; command: string; session: string; pull: boolean; title: string; preload?: { url: string; model: string }; agent?: CodingAgent; prepare?: string; adoptOnly?: boolean; id?: string; wanted?: string[]; repos?: string[] }): string {
   const pre = o.preload
+  const agent = o.agent ?? CLAUDE
   const inner = [
     'd="$1"',
     `st() { printf '%s' "$1" > "$d/state"; }`,
@@ -524,14 +407,15 @@ export function runScript(o: { dir: string; command: string; session: string; pu
           'fi',
         ].join('\n')
       : '',
-    `st 'Starting Claude Code'`,
+    o.prepare ?? '',
+    `st ${sh(`Starting ${agent.title}`)}`,
     'if command -v node >/dev/null 2>&1; then',
     // (in the background with its pid kept, so the formatter can stop it when the model is stuck)
-    `  { ${o.command} --output-format stream-json --verbose --include-partial-messages </dev/null 2>&1 & echo $! > "$d/pid"; wait $!; } | node "$d/fmt.js" "$d/usage.json" "$d/out" "$d/state" "$d/pid"; code=\${PIPESTATUS[0]}`,
+    `  { ${o.command} ${agent.stream} <${agent.stdin} 2>&1 & echo $! > "$d/pid"; wait $!; } | node "$d/fmt.js" "$d/usage.json" "$d/out" "$d/state" "$d/pid"; code=\${PIPESTATUS[0]}`,
     // stopped after its to-do was finished: that's a success
     `  [ -f "$d/done-stopped" ] && code=0`,
     'else',
-    `  ${o.command} </dev/null 2>&1 | tee -a "$d/out"; code=\${PIPESTATUS[0]}`,
+    `  ${o.command} <${agent.stdin} 2>&1 | tee -a "$d/out"; code=\${PIPESTATUS[0]}`,
     'fi',
     `st 'Finished'`,
     'echo "$code" > "$d/code"',
@@ -546,7 +430,7 @@ export function runScript(o: { dir: string; command: string; session: string; pu
   const report = `n=$(cat "$d/state" 2>/dev/null); [ "$n" != "$last" ] && { printf '${STATE_MARK}%s\\n' "$n" >&2; last=$n; }`
   return [
     `cd ${sh(o.dir)} || { echo ${sh(`${o.dir} doesn’t exist any more.`)} >&2; exit 3; }`,
-    `command -v claude >/dev/null || { echo 'Claude Code isn’t installed for this user.' >&2; exit 127; }`,
+    `command -v ${agent.program} >/dev/null || { echo ${sh(`${agent.title} isn’t installed for this user.`)} >&2; exit 127; }`,
     'd=$(mktemp -d) || exit 1',
     ...(o.id ? [`echo ${sh(o.id)} > "$d/id"`] : []),
     `log=${runLog(o.session)}; mkdir -p "$(dirname "$log")"`,
@@ -555,7 +439,7 @@ export function runScript(o: { dir: string; command: string; session: string; pu
       : ['mine() { false; }']),
     'last=',
     `printf '%s' ${sh(inner)} > "$d/run.sh"`,
-    `printf '%s' ${sh(FORMATTER)} > "$d/fmt.js"`,
+    `printf '%s' ${sh(agent.formatter)} > "$d/fmt.js"`,
     // A run still going from before the server restarted (the server forgot it, Claude didn't stop): it's picked up and
     // followed to its end, never killed and started over. With adoptOnly, nothing new is started when there's none.
     'if command -v tmux >/dev/null 2>&1; then',
@@ -661,7 +545,7 @@ export class Automations {
       /** an automation started or finished (the jobs list shows what's running) */
       onChange?: () => void
       /** a run found Claude not signed in there ("server" or a machine's id): the Workspace says so at once */
-      signedOut?: (where: string) => void
+      signedOut?: (where: string, agent: CodingAgent['id']) => void
       /** commits what a run changed once its to-do is done (autoCommit.ts); none: never */
       commits?: AutoCommit
       /** your model with room for Claude Code's instructions (tests replace it) */
@@ -695,7 +579,7 @@ export class Automations {
     for (const wake of this.rejoining.values()) wake()
   }
 
-  list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null; limitUntil: number | null })[] {
+  list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null; limitUntil: number | null; codexFull: number | null })[] {
     const all = (this.ctx.store.getSetting<Automation[]>(SETTING) ?? []).map((a) => ({ ...a, pull: a.pull ?? false, prompt: upgradePrompt(a.prompt) }))
     const takers = new Map<string, Automation>()
     for (const a of all) if (!takers.has(a.projectId) && this.takesTodos(a)) takers.set(a.projectId, a)
@@ -704,7 +588,7 @@ export class Automations {
       .filter((a) => !projectId || a.projectId === projectId)
       .map((a) => {
         const taker = takers.get(a.projectId)
-        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null, limitUntil: this.limitUntil(a) }
+        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null, limitUntil: this.limitUntil(a), codexFull: this.codexFull(a) }
       })
   }
 
@@ -713,15 +597,28 @@ export class Automations {
     return a.enabled && a.onReady && !this.agentGone(a)
   }
 
-  private agentGone(a: Automation): boolean {
-    return Boolean(a.engine && a.engine !== 'claude' && !this.ctx.engines?.().some((e) => e.id === a.engine))
+  private agentGone(a: Pick<Automation, 'engine'>): boolean {
+    return Boolean(a.engine && a.engine !== 'claude' && a.engine !== 'codex' && !this.ctx.engines?.().some((e) => e.id === a.engine))
   }
 
   private save(list: Automation[]) {
     this.ctx.store.setSetting(
       SETTING,
-      list.map(({ running: _r, session: _s, todosGoTo: _t, limitUntil: _l, ...a }: Automation & { running?: boolean; session?: string; todosGoTo?: string | null; limitUntil?: number | null }) => a),
+      list.map(({ running: _r, session: _s, todosGoTo: _t, limitUntil: _l, codexFull: _c, ...a }: Automation & { running?: boolean; session?: string; todosGoTo?: string | null; limitUntil?: number | null; codexFull?: number | null }) => a),
     )
+  }
+
+  /**
+   * When your ChatGPT plan's limit stopped it (null: it didn't). Codex tells the reset only in words, so nothing starts
+   * by itself until you start a run, or mark another to-do Ready for AI (that one is tried).
+   */
+  private codexFull(a: Pick<Automation, 'id' | 'engine'>): number | null {
+    return a.engine === 'codex' ? (this.ctx.store.getSetting<Record<string, number>>(CODEX_FULL)?.[a.id] ?? null) : null
+  }
+
+  private setCodexFull(id: string, at: number | null) {
+    const { [id]: was, ...rest } = this.ctx.store.getSetting<Record<string, number>>(CODEX_FULL) ?? {}
+    if (at !== null || was !== undefined) this.ctx.store.setSetting(CODEX_FULL, at === null ? rest : { ...rest, [id]: at })
   }
 
   get(id: string): Automation {
@@ -747,7 +644,11 @@ export class Automations {
     if (!prompt) throw new AutomationError(400, 'Give it something to do.')
     const engine = String(o.engine ?? base?.engine ?? 'claude')
     // checked when it's chosen – never when switching off or editing something else (its agent may be gone)
-    if (o.engine !== undefined && engine !== 'claude' && !this.ctx.engines?.().some((e) => e.id === engine)) throw new AutomationError(400, 'That AI agent isn’t one of yours that Claude Code can run on (an Ollama agent).')
+    if (o.engine !== undefined && engine !== 'claude' && engine !== 'codex' && !this.ctx.engines?.().some((e) => e.id === engine)) throw new AutomationError(400, 'That AI agent isn’t one of yours that Claude Code can run on (an Ollama agent).')
+    const codexModel = String(o.codexModel ?? base?.codexModel ?? '').trim()
+    if (!isCodexModel(codexModel)) throw new AutomationError(400, 'That doesn’t look like a Codex model’s name (like gpt-6.2-sol). Leave it empty for Codex’s default.')
+    const codexEffort = (o.codexEffort ?? base?.codexEffort ?? '') as Effort
+    if (!EFFORTS.includes(codexEffort)) throw new AutomationError(400, 'Choose low, medium, high, xhigh or max effort (or Codex’s default).')
     const pull = o.pull ?? base?.pull ?? true
     const model = (o.model ?? base?.model ?? '') as ClaudeModel
     if (!CLAUDE_MODELS.includes(model)) throw new AutomationError(400, 'Choose Fable, Opus, Sonnet or Haiku (or Claude Code’s default).')
@@ -759,7 +660,7 @@ export class Automations {
     const lowOnSpare = (o.lowOnSpare ?? base?.lowOnSpare ?? false) === true
     const planFirst = (o.planFirst ?? base?.planFirst ?? false) === true
     const autoModel = (o.autoModel ?? base?.autoModel ?? false) === true
-    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, enabled: o.enabled ?? base?.enabled ?? true }
+    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, codexModel, codexEffort, enabled: o.enabled ?? base?.enabled ?? true }
   }
 
   create(o: Partial<Automation>): Automation {
@@ -958,6 +859,7 @@ export class Automations {
       // (a to-do with a model of its own goes by that model's limits, below)
       const held = !again && this.limitUntil(a, now) !== null
       if (held && !a.onReady) continue
+      const full = again ? null : this.codexFull(a)
       let why: string | null = null
       let fresh: (RunTask & QueuedTask)[] = []
       let plan: RunTask[] | null = null
@@ -966,7 +868,7 @@ export class Automations {
         try {
           const ready = this.readyItems(a.projectId)
           const seen = this.seen.get(a.projectId) ?? new Set<string>()
-          fresh = ready.filter((t) => !seen.has(t.ref))
+          fresh = ready.filter((t) => !seen.has(t.ref) && (full === null || (t.at ?? 0) > full))
           // forget what's no longer ready, so marking it again starts a run again
           this.seen.set(a.projectId, new Set(ready.filter((t) => seen.has(t.ref)).map((t) => t.ref)))
           // one of the project's to-do automations is at work: it may take these too, else they start a run once it ends
@@ -979,7 +881,8 @@ export class Automations {
           }
           // plan first: the new ones wait a few minutes for more, then are planned together before the first of them starts
           // (they aren't marked seen, so they start after). Those a plan covers already go on meanwhile
-          const step = a.planFirst && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
+          // (Codex does to-dos, but writes no plans)
+          const step = a.planFirst && a.engine !== 'codex' && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
           if (step?.wait.length) fresh = fresh.filter((t) => !step.wait.includes(t))
           // the planning session runs on the automation's own model: held back, what it would plan waits too
           if (held && step?.plan.length) fresh = fresh.filter((t) => !step.plan.includes(t))
@@ -996,7 +899,7 @@ export class Automations {
         }
       }
       if (this.running.has(a.id)) continue
-      if (!why && !held && a.everyMinutes && (!a.lastRun || now - a.lastRun >= a.everyMinutes * 60_000) && !this.nothingToDo(a, now)) {
+      if (!why && !held && full === null && a.everyMinutes && (!a.lastRun || now - a.lastRun >= a.everyMinutes * 60_000) && !this.nothingToDo(a, now)) {
         why = `every ${a.everyMinutes} minutes`
         // the first one has a model of its own: this run is for that one
         const first = aboutTodos(a.prompt) ? this.unblocked(a, this.startable(a, this.readyItems(a.projectId), now), now)[0] : undefined
@@ -1156,7 +1059,7 @@ export class Automations {
         return
       }
       const short = c.hash.slice(0, 7)
-      const what = c.files.length ? `Committed ${short}${inRepo} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `Claude committed itself${inRepo} (${short})`
+      const what = c.files.length ? `Committed ${short}${inRepo} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `${run.agent?.startsWith('Codex') ? 'Codex' : 'Claude'} committed itself${inRepo} (${short})`
       run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
       if (c.skipped.length) run.output += `\n⚠ Left out (they look like secrets): ${c.skipped.join(', ')}.`
       if (c.named.length) run.output += `\nAlso committed, as the changes refer to them (left uncommitted from before the run): ${c.named.join(', ')}.`
@@ -1496,10 +1399,16 @@ export class Automations {
     const a = this.get(id)
     if (this.running.has(id)) throw new AutomationError(409, 'It’s running already.')
     const p = this.ctx.projects.get(a.projectId)
-    const chosen = a.engine && a.engine !== 'claude' ? (this.ctx.engines?.().find((e) => e.id === a.engine) ?? null) : null
-    if (a.engine && a.engine !== 'claude' && !chosen) throw new AutomationError(409, 'Its AI agent is gone or switched off: choose another in the automation.')
+    // what an earlier run of it (going when Nodaro restarted) was for, in case this one turns out to be picking it up
+    const earlier = this.pending(id)
+    // (picked up: what it was started on, also when you chose another since)
+    const on = (opts.adoptOnly && earlier?.engine) || a.engine || 'claude'
+    const agent = on === 'codex' ? CODEX : CLAUDE
+    const chosen = on !== 'claude' && on !== 'codex' ? (this.ctx.engines?.().find((e) => e.id === on) ?? null) : null
+    if (this.agentGone({ engine: on })) throw new AutomationError(409, 'Its AI agent is gone or switched off: choose another in the automation.')
     const nameOf = (m: ClaudeModel) => (m ? `Claude ${m[0].toUpperCase()}${m.slice(1)}` : 'Claude')
-    // the to-do it's for may have a model of its own
+    const codex = agent === CODEX
+    // the to-do it's for may have a model of its own (a Claude one: not on Codex)
     let model = this.modelFor(a, opts.plan ? undefined : tasks[0])
     const run: AutomationRun = {
       id: crypto.randomBytes(6).toString('hex'),
@@ -1509,7 +1418,7 @@ export class Automations {
       why,
       ok: null,
       output: '',
-      agent: chosen ? chosen.model : nameOf(model),
+      agent: chosen ? chosen.model : codex ? `Codex${a.codexModel ? ` ${a.codexModel}` : ''}` : nameOf(model),
       step: chosen ? `Getting ${chosen.model} ready on Ollama` : 'Starting',
       stepAt: Date.now(),
       ...(tasks.length ? { tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) } : {}),
@@ -1534,14 +1443,12 @@ export class Automations {
     let before: Snapshot | null = null
     let beforeRepos: RepoSnapshots = new Map()
     const commits = Boolean(this.ctx.commits) && a.permission !== 'notes' && p.commitMode !== 'off'
-    // what an earlier run of it (going when Nodaro restarted) was for, in case this one turns out to be picking it up
-    const earlier = this.pending(id)
     if (opts.adoptOnly && earlier) {
       // shown as what it is from the start: its computer may not answer for a while
       run.at = earlier.at
       if (earlier.id) run.id = earlier.id
       if (earlier.tasks.length) run.tasks = earlier.tasks.map((t) => ({ ...t }))
-      if (earlier.model && !chosen) run.agent = nameOf((model = earlier.model))
+      if (earlier.model && !chosen && !codex) run.agent = nameOf((model = earlier.model))
       this.ctx.onChange?.()
     }
     if (commits && !opts.adoptOnly && tasks.length) [before, beforeRepos] = await Promise.all([this.ctx.commits!.snapshot(this.sshOf(p), p.dir), this.snapshotRepos(p)])
@@ -1554,13 +1461,14 @@ export class Automations {
     }
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
     let noBefore = commits && !opts.adoptOnly && tasks.length && !before && !beforeRepos.size ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
-    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), ...(model !== (a.model ?? '') ? { model } : {}), before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: Object.fromEntries([...beforeRepos].map(([k, v]) => [k, saveSnapshot(v)])) } : {}) })
+    if (!opts.adoptOnly) this.setCodexFull(id, null)
+    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), ...(model !== (a.model ?? '') ? { model } : {}), before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: Object.fromEntries([...beforeRepos].map(([k, v]) => [k, saveSnapshot(v)])) } : {}) })
     // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
     let prompt = a.prompt
     const covering = a.planFirst && run.tasks?.length ? planFor(run.tasks[0].ref, this.plans(id)) : null
     const planNote = covering?.noteId ? planLine(covering) : ''
     // (your own model: small ones lose track of a review by a subagent)
-    const reviewNote = a.review && !chosen && a.permission !== 'notes' && run.tasks?.length ? REVIEW_NOTE : ''
+    const reviewNote = a.review && !chosen && a.permission !== 'notes' && run.tasks?.length ? agent.reviewNote : ''
     let planning: PlanRecord | null = (opts.adoptOnly && earlier?.plan) || null
     try {
       if (opts.plan?.length && !opts.adoptOnly) {
@@ -1569,15 +1477,20 @@ export class Automations {
         const made = await (this.ctx.makePlan ?? makePlanNote)(this.ctx.sync, p.folderId ?? null, run.at, opts.plan, known.plans)
         planning = { at: run.at, ...made, refs: [...now] }
         // kept, so a session Nodaro picks up after restarting still counts as this plan
-        this.setPending(id, { at: run.at, id: run.id, tasks: [], plan: planning, before: null })
+        this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: [], plan: planning, before: null })
         prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && !chosen)
       }
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
+      const say = opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + (firstTry ? RETRY_NOTE : '') + reviewNote
+      const dirs = p.repos?.map((r) => r.dir)
+      const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const script = (adoptOnly: boolean, wanted: string[]) =>
         runScript({
           dir: p.dir,
-          command: claudeCommand(opts.plan ? prompt : prompt + (engine ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + (firstTry ? RETRY_NOTE : '') + reviewNote, a.permission, engine, model, { effort: a.effort, fallback: a.fallback, dirs: p.repos?.map((r) => r.dir) }),
+          ...(notes
+            ? { agent, prepare: codexPrepare(say, notes), command: codexCommand(a.permission, notes, { model: a.codexModel, effort: a.codexEffort, dirs }) }
+            : { command: claudeCommand(say, a.permission, engine, model, { effort: a.effort, fallback: a.fallback, dirs }) }),
           session,
           pull: a.pull,
           repos: p.repos?.map((r) => r.dir),
@@ -1654,7 +1567,7 @@ export class Automations {
         // (a plan just begun for a run that turned out to be going already: its note is still empty, and goes)
         if (planning && planning !== earlier?.plan) await this.settlePlan(id, planning)
         planning = earlier?.plan ?? null
-        if (earlier?.model && !chosen) run.agent = nameOf((model = earlier.model))
+        if (earlier?.model && !chosen && !codex) run.agent = nameOf((model = earlier.model))
         if (earlier?.tasks.length) {
           run.tasks = earlier.tasks.map((t) => ({ ...t }))
           if (commits && !before && !beforeRepos.size) noBefore = 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s'
@@ -1690,9 +1603,9 @@ export class Automations {
     run.output = used.output
     if (used.usage) run.usage = used.usage
     // your own model (Ollama) says nothing about your Claude plan
-    if (used.limits && !engine) this.saveLimits(limitsFrom(used.limits, run.ended), p.machineId ?? null)
-    const signedOut = !run.ok && !engine && signInProblem(run.output)
-    const limited = !run.ok && !chosen && !signedOut ? this.cutOff({ ...a, model }, run.output, p.machineId ?? null, run.ended) : null
+    if (used.limits && !engine && !codex) this.saveLimits(limitsFrom(used.limits, run.ended), p.machineId ?? null)
+    const signedOut = !run.ok && !engine && agent.signInProblem(run.output)
+    const limited = !run.ok && !chosen && !codex && !signedOut ? this.cutOff({ ...a, engine: on, model }, run.output, p.machineId ?? null, run.ended) : null
     if (limited) run.limitUntil = limited
     if (run.output.length > MAX_OUTPUT) run.output = '…' + run.output.slice(-MAX_OUTPUT)
     for (const t of run.tasks ?? []) Object.assign(t, this.taskState(t.ref))
@@ -1704,7 +1617,7 @@ export class Automations {
     }
     // finished: a follow-up on it later may be tried again too
     for (const t of run.tasks ?? []) if (t.status === 'done') this.retries.delete(t.ref)
-    const stronger = !engine && !limited && !signedOut ? await this.tryStronger(a, p, run, model, before, beforeRepos) : null
+    const stronger = !engine && !codex && !limited && !signedOut ? await this.tryStronger(a, p, run, model, before, beforeRepos) : null
     if (stronger) run.output += `\n\n↻ ${nameOf(model)} didn’t finish its to-do, so it’s tried once more on ${nameOf(stronger)}.`
     if ((before || beforeRepos.size) && this.ctx.commits) await this.commitRun(p, run, before, beforeRepos)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
@@ -1716,9 +1629,13 @@ export class Automations {
     }
     this.setPending(id, null)
     if (signedOut) {
-      run.output += `\n\n${signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
-      this.ctx.signedOut?.(p.machineId ?? 'server')
+      run.output += `\n\n${agent.signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
+      this.ctx.signedOut?.(p.machineId ?? 'server', agent.id)
     }
+    // when it resets is only in Codex's words, in that computer's time zone: said, not waited for
+    const codexFull = codex && !run.ok ? codexLimit(run.output) : null
+    if (codexFull) this.setCodexFull(id, run.ended)
+    if (codexFull) run.output += `\n\n⏸ Your ChatGPT plan’s limit for Codex is reached, and this doesn’t go on by itself: tap Run now (or Start now on the to-do) once it resets. Codex said: ${codexFull}`
     // cut off by the limit: its to-dos aren't marked as started for, so they start by themselves after the reset (see tick).
     // failed (signed out, offline): the project's other ready to-dos don't each start a run that fails the
     // same way; "Start now" starts them again
@@ -1759,7 +1676,7 @@ export class Automations {
       return run
     }
     this.ctx.notifier.alert({
-      title: run.ok ? `Claude finished: ${a.name}` : `Claude couldn’t finish: ${a.name}`,
+      title: codexFull ? `Codex’s limit is reached: ${a.name}` : run.ok ? `${agent.name} finished: ${a.name}` : `${agent.name} couldn’t finish: ${a.name}`,
       message: `${p.name}: ${run.output.split('\n').filter(Boolean).pop()?.slice(0, 200) ?? (run.ok ? 'done' : 'failed')}`,
       link: null,
       failed: !run.ok,
@@ -1783,3 +1700,6 @@ export function takeUsage(out: string): { output: string; usage?: RunUsage; limi
     return { output }
   }
 }
+
+// (what differs per program lives in codingAgents.ts; from here too, for those that had it from here)
+export { FORMATTER, REVIEW_NOTE, signInHelp, signInProblem } from './codingAgents'

@@ -37,7 +37,8 @@ export interface ClaudeHere {
 export type ClaudeLogin =
   | { state: 'idle' }
   | { state: 'starting' }
-  | { state: 'waiting'; url: string }
+  /** userCode: a code to type on that page (Codex); without one, the page shows a code to bring back (Claude) */
+  | { state: 'waiting'; url: string; userCode?: string }
   | { state: 'finishing' }
   | { state: 'done'; method: string | null }
   | { state: 'failed'; error: string }
@@ -81,7 +82,7 @@ const RECHECK_MS = 60_000
  */
 const REFUSED_MS = 10 * 60_000
 /** how long a sign-in may wait for you */
-const FLOW_MS = 15 * 60_000
+export const FLOW_MS = 15 * 60_000
 /** after the code: how long for the token to show */
 const FINISH_MS = 60_000
 
@@ -121,7 +122,7 @@ export function readStatus(r: ExecResult): ClaudeHere {
 }
 
 /** The last few lines it said, for an error. */
-function lastWords(out: string): string {
+export function lastWords(out: string): string {
   return plain(out)
     .split('\n')
     .map((l) => l.replace(/\s+/g, ' ').trim())
@@ -131,7 +132,7 @@ function lastWords(out: string): string {
     .slice(0, 300)
 }
 
-interface Flow {
+export interface Flow {
   s: ClaudeLogin
   ch: PtyChannel | null
   out: string
@@ -140,16 +141,24 @@ interface Flow {
 }
 
 export class ClaudeSignIn {
+  // (codexSignIn.ts does the same for Codex, with these its own)
+  protected readonly program: string = 'claude'
+  protected readonly statusCommand: string = STATUS
+  protected readonly installCommand: string = INSTALL
+  protected readStatus(r: ExecResult): ClaudeHere {
+    return readStatus(r)
+  }
+
   private known = new Map<string, ClaudeHere>()
   private checking = new Map<string, Promise<ClaudeHere>>()
-  private flows = new Map<string, Flow>()
+  protected flows = new Map<string, Flow>()
   private installs = new Map<string, ClaudeInstall>()
   /** where a run was refused, and when */
   private refused = new Map<string, number>()
 
   /** `where`: "server", or a machine's id. */
   constructor(
-    private sshFor: (where: string) => SignInSsh,
+    protected sshFor: (where: string) => SignInSsh,
     private onChange?: (where: string) => void,
   ) {}
 
@@ -166,8 +175,8 @@ export class ClaudeSignIn {
     const going = this.checking.get(where)
     if (going) return going
     const p = this.sshFor(where)
-      .exec(STATUS, { timeoutMs: 30_000 })
-      .then(readStatus, (e: Error): ClaudeHere => ({ installed: false, loggedIn: false, method: null, error: e.message, at: Date.now() }))
+      .exec(this.statusCommand, { timeoutMs: 30_000 })
+      .then((r) => this.readStatus(r), (e: Error): ClaudeHere => ({ installed: false, loggedIn: false, method: null, error: e.message, at: Date.now() }))
       .then((now) => {
         const was = this.known.get(where)
         // couldn't tell: what was known stays
@@ -190,14 +199,21 @@ export class ClaudeSignIn {
     if (k?.loggedIn !== false) this.onChange?.(where)
   }
 
+  /** Signed in there just now: what a check says next is new (a refusal from before, or a check already going, isn't). */
+  protected async checkAfresh(where: string): Promise<ClaudeHere> {
+    this.refused.delete(where)
+    await this.checking.get(where)?.catch(() => {})
+    return this.check(where)
+  }
+
   /** Install Claude Code there (Anthropic's installer, into ~/.local/bin). */
   async install(where: string): Promise<ClaudeHere> {
-    const r = await this.sshFor(where).exec(INSTALL, { timeoutMs: 5 * 60_000 })
+    const r = await this.sshFor(where).exec(this.installCommand, { timeoutMs: 5 * 60_000 })
     if (r.stdout.includes('NO-DOWNLOADER')) throw new Error(NO_DOWNLOADER)
     if (r.code !== 0) throw new Error(`The installer failed: ${lastWords(r.stdout + r.stderr) || `exit ${r.code}`}`)
     const k = await this.check(where)
     // it said it worked, yet there's no claude: say so, rather than leave the button as it was
-    if (!k.installed) throw new Error(`The installer finished, but claude still isn’t found there${lastWords(r.stdout + r.stderr) ? `: ${lastWords(r.stdout + r.stderr)}` : '.'}`)
+    if (!k.installed) throw new Error(`The installer finished, but ${this.program} still isn’t found there${lastWords(r.stdout + r.stderr) ? `: ${lastWords(r.stdout + r.stderr)}` : '.'}`)
     return k
   }
 
@@ -339,10 +355,7 @@ export class ClaudeSignIn {
       const ssh = this.sshFor(where)
       const w = await ssh.exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > ${TOKEN_FILE} && chmod 600 ${TOKEN_FILE}`, { input: token + '\n', timeoutMs: 20_000 })
       if (w.code !== 0) throw new Error(`Couldn’t save the token there: ${(w.stderr || w.stdout).trim().slice(0, 200)}`)
-      this.refused.delete(where)
-      // (not a check already going: it may have looked before the token was there)
-      await this.checking.get(where)?.catch(() => {})
-      const k = await this.check(where)
+      const k = await this.checkAfresh(where)
       if (this.flows.get(where) !== f) return
       f.s = k.loggedIn ? { state: 'done', method: k.method } : { state: 'failed', error: `The token is saved, but Claude still says it isn’t signed in${k.error ? ` (${k.error})` : ''}.` }
     } catch (e) {

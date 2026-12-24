@@ -749,6 +749,15 @@ export class Projects {
     this.adding.delete(id)
   }
 
+  /** How AI working in a project reaches its notes: the server's MCP address from its computer, and the file with its key. */
+  notesConnection(p: Pick<Project, 'id' | 'machineId'>): { url: string; keyFile: string } {
+    return {
+      // on another machine Claude reaches the notes through the tunnel in its SSH connection (machines.ts)
+      url: p.machineId && this.ctx.machines ? this.ctx.machines.mcpUrl(p.machineId) : this.ctx.mcpUrl,
+      keyFile: `"$HOME/.config/nodaro/${p.id}.key"`,
+    }
+  }
+
   /**
    * Connect Claude Code in the project's folder to its notes: a key of its own (in
    * ~/.config/nodaro, readable only by the user), Nodaro as an MCP server for
@@ -760,14 +769,12 @@ export class Projects {
     if (p.keyId) this.ctx.keys.revoke(p.keyId)
     const { key, token } = this.ctx.keys.add(`Claude – ${p.name}`, { all: false, folders: p.folderId ? [p.folderId] : [], tasks: true, write: true })
     this.patch(id, { keyId: key.id })
-    const keyFile = `$HOME/.config/nodaro/${p.id}.key`
-    // on another machine Claude reaches the notes through the tunnel in its SSH connection (machines.ts)
-    const mcpUrl = p.machineId && this.ctx.machines ? this.ctx.machines.mcpUrl(p.machineId) : this.ctx.mcpUrl
-    const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > "${keyFile}"`, { input: token })
+    const { url: mcpUrl, keyFile } = this.notesConnection(p)
+    const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > ${keyFile}`, { input: token })
     if (w.code !== 0) return [`Couldn’t save Claude’s key: ${w.stderr.trim()}`]
 
     // the hook: what to know, as each session starts
-    const hook = `curl -fsS -H "Authorization: Bearer $(cat "${keyFile}")" ${mcpUrl}/context`
+    const hook = `curl -fsS -H "Authorization: Bearer $(cat ${keyFile})" ${mcpUrl}/context`
     const settingsFile = inside(p.dir, '.claude/settings.local.json')
     const existing = (await this.sshOf(p).read(settingsFile, 1024 * 1024).catch(() => Buffer.from(''))).toString('utf8')
     await this.sshOf(p).exec(`mkdir -p ${sh(inside(p.dir, '.claude'))}`)
@@ -780,7 +787,7 @@ export class Projects {
 
     // Nodaro as an MCP server, for this folder only
     const mcp = await this.sshOf(p).exec(
-      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local nodaro >/dev/null 2>&1; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local nodaro ${sh(mcpUrl)} --header "Authorization: Bearer $(cat "${keyFile}")"`,
+      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local nodaro >/dev/null 2>&1; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local nodaro ${sh(mcpUrl)} --header "Authorization: Bearer $(cat ${keyFile})"`,
       { timeoutMs: 60_000 },
     )
     if (mcp.code === 42) out.push('Claude Code isn’t installed for this user yet: install it in a terminal tab (curl -fsSL https://claude.ai/install.sh | bash), then “Connect Claude” again.')

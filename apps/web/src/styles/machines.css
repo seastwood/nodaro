@@ -189,6 +189,11 @@
   flex: 1;
   min-width: 0;
 }
+.ws-user-code {
+  font-size: 1.15em;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
 .ws-claude-ok {
   display: flex;
   align-items: center;

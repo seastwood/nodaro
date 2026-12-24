@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, ClipboardPaste, Download, ExternalLink, Loader2, LogIn, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Check, ClipboardPaste, Copy, Download, ExternalLink, Loader2, LogIn, RefreshCw } from 'lucide-react'
 import { wapi } from '../../lib/workspaceApi'
 import { useLive } from '../../lib/useLive'
 import { WsSheet, WsWarning } from './WsWarning'
@@ -13,6 +13,10 @@ import { WsSheet, WsWarning } from './WsWarning'
  * `claude setup-token` there; you open claude.ai's page, approve, and tap Paste
  * for the code it shows. The server saves the token on that computer itself.
  * On a Mac this is what makes Claude work over SSH (the Keychain is shut there).
+ *
+ * The same for Codex (`agent="codex"`, server: codexSignIn.ts), for automations
+ * that run on it: there the code goes the other way (you type it on OpenAI's
+ * page), or you give an OpenAI API key.
  */
 
 export interface ClaudeHere {
@@ -22,7 +26,7 @@ export interface ClaudeHere {
   error: string | null
   at: number
 }
-type Login = { state: 'idle' } | { state: 'starting' } | { state: 'waiting'; url: string } | { state: 'finishing' } | { state: 'done'; method: string | null } | { state: 'failed'; error: string }
+type Login = { state: 'idle' } | { state: 'starting' } | { state: 'waiting'; url: string; userCode?: string } | { state: 'finishing' } | { state: 'done'; method: string | null } | { state: 'failed'; error: string }
 
 type Install = { state: 'idle' } | { state: 'installing' } | { state: 'failed'; error: string }
 /** What the server says of Claude there. Installing and signing in go on by themselves there: asked for until they end. */
@@ -35,6 +39,11 @@ interface Now {
 /** Claude needs something there. (With an error it couldn't be checked: that says nothing about its sign-in.) */
 export const claudeNeeds = (c: ClaudeHere | null | undefined) => Boolean(c && !c.error && (!c.installed || !c.loggedIn))
 
+const AGENTS = {
+  claude: { name: 'Claude', title: 'Claude Code', what: 'Automations and Ready for AI to-dos' },
+  codex: { name: 'Codex', title: 'Codex', what: 'automations on Codex' },
+}
+
 /** warnings closed by you, per computer: they stay closed until Claude works there again (or the app restarts) */
 const closed = new Set<string>()
 
@@ -45,6 +54,7 @@ const closed = new Set<string>()
  * (`onOpen(false)`: closed); `onShown`, whether its line shows.
  */
 export function ClaudeSetup({
+  agent = 'claude',
   where,
   name,
   claude,
@@ -55,6 +65,7 @@ export function ClaudeSetup({
   onOpen,
   onShown,
 }: {
+  agent?: keyof typeof AGENTS
   where: string
   name: string
   claude: ClaudeHere | null
@@ -65,12 +76,14 @@ export function ClaudeSetup({
   onOpen?: (open: boolean) => void
   onShown?: (shown: boolean) => void
 }) {
+  const { name: ai, title, what } = AGENTS[agent]
   const [here, setHere] = useState<ClaudeHere | null>(claude)
   const [login, setLogin] = useState<Login>({ state: 'idle' })
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [installing, setInstalling] = useState(false)
   const [code, setCode] = useState('')
+  const [copied, setCopied] = useState(false)
   /** the last check from here said it needs something: the banner shows nothing before that */
   const [confirmed, setConfirmed] = useState(false)
   const [hiddenByYou, setHiddenByYou] = useState(() => closed.has(where))
@@ -80,14 +93,14 @@ export function ClaudeSetup({
   /** look now (it costs no tokens) */
   const look = useCallback(
     () =>
-      wapi<Now & { claude: ClaudeHere }>('POST', `/api/claude/${where}/check`).then((r) => {
+      wapi<Now & { claude: ClaudeHere }>('POST', `/api/${agent}/${where}/check`).then((r) => {
         setHere(r.claude)
         setConfirmed(claudeNeeds(r.claude))
         // a sign-in under way (started before the app was closed, or on another device) goes on here
         if (r.login.state === 'starting' || r.login.state === 'waiting' || r.login.state === 'finishing') setLogin((l) => (l.state === 'idle' ? r.login : l))
         if (r.install?.state === 'installing') setInstalling(true)
       }),
-    [where],
+    [agent, where],
   )
   const needs = claudeNeeds(here)
   // nothing known yet, or the banner is about to warn: look first
@@ -122,7 +135,7 @@ export function ClaudeSetup({
     if ((!loginGoing && !installing) || busy) return
     let live = true
     const t = setInterval(() => {
-      wapi<Now>('GET', `/api/claude/${where}`).then((r) => {
+      wapi<Now>('GET', `/api/${agent}/${where}`).then((r) => {
         if (!live) return
         if (loginGoing) took(r)
         if (installing) tookInstall(r)
@@ -130,7 +143,7 @@ export function ClaudeSetup({
     }, 2000)
     return () => ((live = false), clearInterval(t))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loginGoing, installing, busy, where])
+  }, [loginGoing, installing, busy, agent, where])
 
   // the banner's "signed in" goes away by itself
   useEffect(() => {
@@ -144,17 +157,17 @@ export function ClaudeSetup({
     setError(null)
     p.then(then, (e: Error) => setError(e.message)).finally(() => setBusy(null))
   }
-  const start = () => act('login', wapi<Now>('POST', `/api/claude/${where}/login`), (r) => (setCode(''), took(r)))
+  const start = () => act('login', wapi<Now>('POST', `/api/${agent}/${where}/login`), (r) => (setCode(''), setCopied(false), took(r)))
   const send = (c: string) => {
     if (!c.trim()) return
-    act('code', wapi<Now>('POST', `/api/claude/${where}/login/code`, { code: c }), took)
+    act('code', wapi<Now>('POST', `/api/${agent}/${where}/login/code`, { code: c }), (r) => (setCode(''), took(r)))
   }
   const paste = () =>
     void navigator.clipboard?.readText?.().then(
       (t) => (setCode(t.trim()), send(t)),
       () => setError('The browser didn’t let Nodaro read the clipboard: long-press the box and Paste, then Finish.'),
     )
-  const install = () => act('install', wapi<Now>('POST', `/api/claude/${where}/install`), tookInstall)
+  const install = () => act('install', wapi<Now>('POST', `/api/${agent}/${where}/install`), tookInstall)
   const isInstalling = installing || busy === 'install'
   const starting = login.state === 'starting' || busy === 'login'
 
@@ -173,7 +186,24 @@ export function ClaudeSetup({
           <Loader2 size={14} className="spin" /> Starting the sign-in on {name}…
         </p>
       )}
-      {login.state === 'waiting' && busy !== 'login' && (
+      {login.state === 'waiting' && login.userCode && busy !== 'login' && (
+        <ol className="ws-claude-steps">
+          <li>
+            Copy this code: <code className="ws-user-code">{login.userCode}</code>{' '}
+            <button onClick={() => void navigator.clipboard?.writeText(login.userCode!).then(() => setCopied(true), () => {})}>
+              {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
+            </button>
+          </li>
+          <li>
+            <a className="button primary" href={login.url} target="_blank" rel="noreferrer">
+              <ExternalLink size={14} /> Open OpenAI’s page
+            </a>{' '}
+            <span className="hint">sign in to ChatGPT and enter the code. This then goes on by itself.</span>
+          </li>
+          <li className="hint">Refused? Allow device code sign-in in ChatGPT’s security settings first, then start again.</li>
+        </ol>
+      )}
+      {login.state === 'waiting' && !login.userCode && busy !== 'login' && (
         <ol className="ws-claude-steps">
           <li>
             <a className="button primary" href={login.url} target="_blank" rel="noreferrer">
@@ -208,7 +238,7 @@ export function ClaudeSetup({
       )}
       {login.state === 'done' && (
         <p className="ws-claude-ok">
-          <Check size={14} /> Claude is signed in on {name}. Automations and Ready for AI to-dos can run there now{banner ? ' (Start now on a to-do that was waiting).' : '.'}
+          <Check size={14} /> {ai} is signed in on {name}. {what[0].toUpperCase() + what.slice(1)} can run there now{banner ? ' (Start now on a to-do that was waiting).' : '.'}
         </p>
       )}
       {login.state === 'failed' && busy !== 'login' && (
@@ -225,13 +255,32 @@ export function ClaudeSetup({
   if (!banner && here?.loggedIn && !signingIn)
     return (
       <p className="hint ws-claude-line">
-        Claude ✓ signed in{here.method === 'oauth_token' ? ' (Nodaro’ sign-in)' : ''}{' '}
+        {ai} ✓ signed in{here.method === 'oauth_token' ? ' (Nodaro’ sign-in)' : here.method === 'chatgpt' ? ' (your ChatGPT plan)' : agent === 'codex' && here.method === 'api_key' ? ' (OpenAI API key, billed per use)' : ''}{' '}
         <button className="text" disabled={!!busy} onClick={start}>
           Sign in again
         </button>
         {login.state === 'done' && flow}
       </p>
     )
+
+  // (the box is a password one: the key isn't shown, and goes straight to Codex there)
+  const apiKey = agent === 'codex' && here?.installed && !here.loggedIn && !starting && login.state !== 'finishing' && (
+    <details>
+      <summary>Or use an OpenAI API key (billed per use)</summary>
+      <form
+        className="ws-claude-code"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send(code)
+        }}
+      >
+        <input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="sk-…" aria-label="OpenAI API key" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        <button type="submit" disabled={!!busy || !code.trim()}>
+          Use it
+        </button>
+      </form>
+    </details>
+  )
 
   const recheck = (
     <button disabled={!!busy} onClick={() => act('check', look(), () => {})}>
@@ -243,45 +292,46 @@ export function ClaudeSetup({
       <div>
         {here && !here.error && !here.installed && (
           <p>
-            Claude Code isn’t installed on {name}, so Automations and Ready for AI to-dos can’t run there.{' '}
+            {title} isn’t installed on {name}, so {what} can’t run there.{' '}
             <button className="primary" disabled={!!busy || installing} onClick={install}>
-              {isInstalling ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {isInstalling ? 'Installing (a minute or two)…' : 'Install Claude Code'}
+              {isInstalling ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {isInstalling ? 'Installing (a minute or two)…' : `Install ${title}`}
             </button>
           </p>
         )}
         {here && !here.error && here.installed && !here.loggedIn && login.state === 'idle' && busy !== 'login' && (
           <p>
-            Claude isn’t signed in on {name}
-            {where !== 'server' ? ' for Nodaro (it needs its own sign-in there, even if you use Claude on it yourself)' : ''}, so Automations and Ready for AI to-dos can’t
+            {ai} isn’t signed in on {name}
+            {where !== 'server' && agent === 'claude' ? ' for Nodaro (it needs its own sign-in there, even if you use Claude on it yourself)' : ''}, so {what} can’t
             run there.{' '}
             <button className="primary" disabled={!!busy} onClick={start}>
-              <LogIn size={14} /> Sign in to Claude
+              <LogIn size={14} /> Sign in to {ai}
             </button>
             {banner && <> {recheck}</>}
           </p>
         )}
         {here?.error && !signingIn && (
           <p className="hint">
-            Couldn’t check Claude on {name}: {here.error} {recheck}{' '}
+            Couldn’t check {ai} on {name}: {here.error} {recheck}{' '}
             <button disabled={!!busy} onClick={start}>
-              <LogIn size={14} /> Sign in to Claude
+              <LogIn size={14} /> Sign in to {ai}
             </button>
           </p>
         )}
         {banner && !here && !signingIn && (
           <p className="hint">
-            <Loader2 size={14} className="spin" /> Checking Claude on {name}…
+            <Loader2 size={14} className="spin" /> Checking {ai} on {name}…
           </p>
         )}
         {banner && here?.loggedIn && !here.error && !signingIn && login.state !== 'done' && (
           <p>
-            <Check size={14} /> Claude is signed in on {name}. If its runs are refused anyway:{' '}
+            <Check size={14} /> {ai} is signed in on {name}. If its runs are refused anyway:{' '}
             <button disabled={!!busy} onClick={start}>
               <LogIn size={14} /> Sign in again
             </button>
           </p>
         )}
         {flow}
+        {apiKey}
         {error && <p className="status">❌ {error}</p>}
       </div>
     </div>
@@ -290,16 +340,16 @@ export function ClaudeSetup({
 
   const text =
     login.state === 'done'
-      ? `Claude is signed in on ${name}`
+      ? `${ai} is signed in on ${name}`
       : login.state === 'failed'
-        ? `Claude’s sign-in on ${name} didn’t work`
+        ? `${ai}’s sign-in on ${name} didn’t work`
         : signingIn
-          ? `Signing in to Claude on ${name}…`
+          ? `Signing in to ${ai} on ${name}…`
           : isInstalling
-            ? `Installing Claude Code on ${name}…`
+            ? `Installing ${title} on ${name}…`
             : here?.installed === false
-              ? `Claude Code isn’t installed on ${name}`
-              : `Claude isn’t signed in on ${name}`
+              ? `${title} isn’t installed on ${name}`
+              : `${ai} isn’t signed in on ${name}`
   return (
     <>
       {line && (
@@ -327,7 +377,7 @@ export function ClaudeSetup({
         </WsWarning>
       )}
       {open && (
-        <WsSheet title={`Claude on ${name}`} onClose={closeSheet}>
+        <WsSheet title={`${ai} on ${name}`} onClose={closeSheet}>
           {body}
         </WsSheet>
       )}

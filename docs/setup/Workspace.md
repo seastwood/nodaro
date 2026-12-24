@@ -104,6 +104,25 @@ When your Claude plan's limit is reached (5 hours or weekly), automations on Cla
 
 With **Get the latest from git first** (on for new automations), each run pulls before it starts, so Claude works on the newest code. It only pulls when that needs no merge; otherwise it says so and works on what's there. The Git tab's ⤓ button does the same by hand. Switch any automation off, or delete it, in the Auto tab or in *Settings › Advanced › Workspace*. Switching one off or deleting it needs no password. Switching one on or editing it happens in the workspace.
 
+## Automations on Codex (ChatGPT)
+
+An automation can run on OpenAI's Codex instead of Claude Code: choose it under **Which AI** in the automation. Each automation has its own choice, so one project can use Claude and another Codex.
+
+1. The box under the form (and at the top of the **Auto** tab) installs Codex on the project's computer if it isn't there.
+2. Tap **Sign in to Codex**, copy the code, open OpenAI's page and enter it. This uses your ChatGPT plan. If it's refused, allow device code sign-in in ChatGPT's security settings first. You can also use an OpenAI API key, which is billed per use.
+
+Codex gets the same as Claude: the project's notes tools, your #ai-context notes, its memory and its to-dos. It reads the project's `AGENTS.md`, or `CLAUDE.md` when there is none. Nodaro commits its work in the same way.
+
+What it may do without asking differs a little, because Codex runs its commands in a sandbox:
+
+- **Only your notes:** it can read files on the computer, but change nothing there. Those are all the files its user can read, including saved keys, so use it only on notes you trust.
+- **Notes, and edit the project's files:** it can run commands, such as tests, but they can't change anything outside the project or use the network.
+- **Anything:** no sandbox.
+
+On Linux the sandbox needs user namespaces. Where those are blocked, in some containers for example, Codex's commands fail in the first two.
+
+Not on Codex: **Plan first**, the Claude model chosen for a single to-do, the backup model, and waiting for a limit to reset. When your ChatGPT plan's limit is reached, the run stops and says so, and the automation waits. Tap **Run now** or **Start now** once it resets, or mark another to-do Ready for AI.
+
 ## Claude Code on your own AI
 
 Claude Code can run on your own models instead of Anthropic's, at no cost per use. It needs an Ollama agent in *Settings › AI agents*, on Ollama 0.14 or newer, which speaks the API Claude Code uses.

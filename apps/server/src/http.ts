@@ -48,6 +48,8 @@ import { ProjectError, Projects } from './projects'
 import { MachineError, Machines } from './machines'
 import { GithubLogins } from './githubLogin'
 import { ClaudeSignIn } from './claudeSignIn'
+import { CodexSignIn } from './codexSignIn'
+import { CODEX_MODELS } from './codingAgents'
 import { TmuxSetup } from './tmuxSetup'
 import { checkWorkspace } from './workspaceCheck'
 import { AutoCommit } from './autoCommit'
@@ -164,6 +166,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   machines.start()
   // Claude signed in on the server and each computer, and signing it in from the app (claudeSignIn.ts)
   const claudeSignIn = new ClaudeSignIn((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
+  // the same for Codex, for automations that run on it (codexSignIn.ts)
+  const codexSignIn = new CodexSignIn((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
   // tmux where a project is, so runs can be watched live: installing it from the app (tmuxSetup.ts)
   const tmuxSetup = new TmuxSetup((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
   // your own AI for Claude Code: Ollama (0.14+) speaks the API Claude Code uses, so Claude Code runs on your models
@@ -174,7 +178,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // the address as the terminal's user reaches it: a Docker-only name means this machine
       .map((a) => ({ id: a.id, name: a.name, model: a.model, apiUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, ''), baseUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/\/(host\.docker\.internal|gateway\.docker\.internal)(?=[:/]|$)/, '//127.0.0.1') }))
   const commits = new AutoCommit({ store, sync })
-  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, commits, onChange: () => jobs.poke(), signedOut: (where) => claudeSignIn.signedOut(where), held: (): boolean => autoUpdate.holding() })
+  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() })
   automations.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
@@ -357,7 +361,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const r = await machines.check(id)
     json(res, 200, { ...r, claude: await claudeSignIn.check(id).catch(() => null) })
   })
-  // --- Claude on the server ("server") or a computer: signed in? Sign it in (claude setup-token, run there) or install it (claudeSignIn.ts)
+  // --- Claude (or Codex) on the server ("server") or a computer: signed in? Sign it in (claude setup-token, run there) or install it (claudeSignIn.ts)
   const WHERE = '(server|[a-z0-9]{8,64})'
   const where = (w: string) => (w === 'server' ? w : machines.get(w).id)
   // installing and signing in can take minutes, and a proxy in front gives up on a request long before (504): they go
@@ -366,43 +370,46 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     let t: NodeJS.Timeout
     return Promise.race([p, new Promise((r) => (t = setTimeout(r, 5_000)))]).finally(() => clearTimeout(t))
   }
-  const claudeAt = (w: string) => ({ claude: claudeSignIn.status(w), login: claudeSignIn.login(w), install: claudeSignIn.installing(w) })
-  route('GET', `/api/claude/${WHERE}`, (req, res, [w]) => {
-    unlocked(req)
-    json(res, 200, claudeAt(where(w)))
-  })
-  route('POST', `/api/claude/${WHERE}/check`, async (req, res, [w]) => {
-    unlocked(req)
-    const claude = await claudeSignIn.check(where(w))
-    json(res, 200, { ...claudeAt(w), claude })
-  })
-  route('POST', `/api/claude/${WHERE}/install`, async (req, res, [w]) => {
-    unlocked(req)
-    await soon(claudeSignIn.beginInstall(where(w)))
-    json(res, 200, claudeAt(w))
-  })
-  route('POST', `/api/claude/${WHERE}/login`, async (req, res, [w]) => {
-    unlocked(req)
-    await soon(claudeSignIn.beginLogin(where(w)))
-    json(res, 200, claudeAt(w))
-  })
-  route('POST', `/api/claude/${WHERE}/login/code`, async (req, res, [w]) => {
-    unlocked(req)
-    const b = await readJson<{ code?: string }>(req)
-    const going = claudeSignIn.code(where(w), String(b.code ?? ''))
-    going.catch(() => {})
-    try {
-      await soon(going)
-    } catch (e) {
-      throw new HttpError(409, (e as Error).message)
-    }
-    json(res, 200, claudeAt(w))
-  })
-  route('DELETE', `/api/claude/${WHERE}/login`, (req, res, [w]) => {
-    unlocked(req)
-    claudeSignIn.cancel(w)
-    json(res, 200, { login: claudeSignIn.login(w) })
-  })
+  for (const [agent, signIn] of [['claude', claudeSignIn], ['codex', codexSignIn]] as const) {
+    // (Codex's answers have the same shape, `claude` being what's known of Codex there)
+    const at = (w: string) => ({ claude: signIn.status(w), login: signIn.login(w), install: signIn.installing(w) })
+    route('GET', `/api/${agent}/${WHERE}`, (req, res, [w]) => {
+      unlocked(req)
+      json(res, 200, at(where(w)))
+    })
+    route('POST', `/api/${agent}/${WHERE}/check`, async (req, res, [w]) => {
+      unlocked(req)
+      const claude = await signIn.check(where(w))
+      json(res, 200, { ...at(w), claude })
+    })
+    route('POST', `/api/${agent}/${WHERE}/install`, async (req, res, [w]) => {
+      unlocked(req)
+      await soon(signIn.beginInstall(where(w)))
+      json(res, 200, at(w))
+    })
+    route('POST', `/api/${agent}/${WHERE}/login`, async (req, res, [w]) => {
+      unlocked(req)
+      await soon(signIn.beginLogin(where(w)))
+      json(res, 200, at(w))
+    })
+    route('POST', `/api/${agent}/${WHERE}/login/code`, async (req, res, [w]) => {
+      unlocked(req)
+      const b = await readJson<{ code?: string }>(req)
+      const going = signIn.code(where(w), String(b.code ?? ''))
+      going.catch(() => {})
+      try {
+        await soon(going)
+      } catch (e) {
+        throw new HttpError(409, (e as Error).message)
+      }
+      json(res, 200, at(w))
+    })
+    route('DELETE', `/api/${agent}/${WHERE}/login`, (req, res, [w]) => {
+      unlocked(req)
+      signIn.cancel(w)
+      json(res, 200, { login: signIn.login(w) })
+    })
+  }
   // --- tmux on the server or a computer: there? Install it (tmuxSetup.ts)
   route('POST', `/api/tmux/${WHERE}/check`, async (req, res, [w]) => {
     unlocked(req)
@@ -695,8 +702,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       runs: automations.runs(),
       limits: automations.limits(),
       // (limits: of the computer it runs on, which may be signed in to another Claude account)
-      projects: projects.list().map((p) => ({ id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null) })),
+      // (codex: is it signed in there; only looked at for a project with an automation on it)
+      projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p) })),
       engines: engines().map(({ id, name, model }) => ({ id, name, model })),
+      // automations can run on Codex too: models to suggest
+      codexModels: CODEX_MODELS,
       defaultPrompt: DEFAULT_PROMPT,
     }),
   )
@@ -2257,6 +2267,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     userSsh.close()
     machines.close()
     claudeSignIn.close()
+    codexSignIn.close()
     server.closeAllConnections()
     secure?.closeAllConnections()
   }

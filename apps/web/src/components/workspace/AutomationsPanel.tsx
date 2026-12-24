@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { navigateToNote, useRunningAutomations } from '../../lib/jobs'
 import { useWorkspace } from '../../lib/workspace'
 import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, SquareTerminal, Trash2, Zap } from 'lucide-react'
 import { api } from '../../lib/api'
 import { wapi } from '../../lib/workspaceApi'
+import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import { safeLocalGet, safeLocalSet } from '../../lib/store'
 
 /** the automations opened up to show everything (the rest show one line); folded by default */
@@ -24,7 +25,7 @@ export interface Automation {
   onReady: boolean
   everyMinutes: number | null
   permission: Permission
-  /** 'claude', or one of your own AI agents (Ollama) Claude Code runs on */
+  /** 'claude', 'codex' (ChatGPT), or one of your own AI agents (Ollama) Claude Code runs on */
   engine?: string
   enabled: boolean
   lastRun: number | null
@@ -47,10 +48,15 @@ export interface Automation {
   lowOnSpare?: boolean
   /** with planFirst: the planning session chooses each to-do's Claude model */
   autoModel?: boolean
+  /** on Codex: its model and effort ('' = Codex's default) */
+  codexModel?: string
+  codexEffort?: Effort
   /** it starts on Ready for AI, but another of the project's automations takes the to-dos (its name): this one stands in while that one is off */
   todosGoTo?: string | null
   /** the Claude plan's limit holds it back until then (ms) */
   limitUntil?: number | null
+  /** your ChatGPT plan's limit stopped it then (ms): it waits for you to start it */
+  codexFull?: number | null
 }
 export type Effort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 const EFFORTS: Record<Effort, string> = {
@@ -120,7 +126,10 @@ export interface AutomationList {
   automations: Automation[]
   runs: AutomationRun[]
   limits?: ClaudeLimits | null
-  projects: { id: string; name: string; limits?: ClaudeLimits | null }[]
+  /** codex: Codex there, for a project with an automation on it. where: the computer its runs are on ("server" or a machine's id), and that computer's name (null: the server) */
+  projects: { id: string; name: string; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null }[]
+  /** Codex's models, to suggest (none: a server that can't run Codex yet) */
+  codexModels?: string[]
   engines?: { id: string; name: string; model: string }[]
   defaultPrompt: string
 }
@@ -129,6 +138,13 @@ export const PERMISSIONS: Record<Permission, { label: string; hint: string }> = 
   notes: { label: 'Only your notes', hint: 'Nodaro’ tools: read notes, work on to-dos, write results. Nothing on the server.' },
   edit: { label: 'Notes, and edit the project’s files', hint: 'Also change files in the project’s folder. No commands.' },
   all: { label: 'Anything (commands too)', hint: 'Runs commands without asking – tests, git, installs. Also on the other computers you let it use (Edit project › Claude can also use). Only for a project you trust it with.' },
+}
+
+/** Codex keeps its commands in a sandbox, where Claude Code runs none. */
+const CODEX_HINTS: Record<Permission, string> = {
+  notes: 'Nodaro’ tools: read notes, work on to-dos, write results. It can also read files on the computer (all that its user can, so keys too), but change nothing there.',
+  edit: 'Also change files in the project’s folder. It can run commands (tests, say), but they can’t change anything outside it or use the network.',
+  all: PERMISSIONS.all.hint,
 }
 
 /**
@@ -268,7 +284,9 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
   const limits = own?.limits === undefined ? data?.limits : own.limits
   const act = (p: Promise<unknown>) => p.then(load, (e: Error) => setError(e.message))
 
-  if (editing) return <Editor value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
+  /** Codex on the computer this project runs on: installed and signed in, or the steps to do so */
+  const codexSetup = own?.where ? <ClaudeSetup key={own.where} agent="codex" where={own.where} name={own.computer ?? 'the server'} claude={own.codex ?? null} onChanged={() => void load()} /> : null
+  if (editing) return <Editor value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} codexModels={data?.codexModels} setup={codexSetup} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
 
   return (
     <div className="ws-auto">
@@ -281,9 +299,10 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
         </button>
       </div>
       <div className="ws-side-body">
-        <p className="ws-tree-note">Claude, run on the server by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
+        <p className="ws-tree-note">Claude (or Codex), run on the server by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
         {error && <p className="ws-tree-note">❌ {error}</p>}
-        {data && <Limits project={project} limits={limits} runs={data.runs} onChecked={() => void load()} />}
+        {mine.some((a) => a.engine === 'codex') && codexSetup}
+        {data && (!mine.length || mine.some((a) => a.engine !== 'codex')) && <Limits project={project} limits={limits} runs={data.runs} onChecked={() => void load()} />}
         {mine.map((a) => {
           const runs = data!.runs.filter((r) => r.automationId === a.id).slice(0, 5)
           const now = runs.find((r) => r.ok === null)
@@ -309,13 +328,14 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
                 </p>
               )}
               {a.enabled && !a.running && a.limitUntil && a.limitUntil > Date.now() ? <p className="ws-auto-brief">⏸ Limit reached, continues {resets(a.limitUntil / 1000)}</p> : null}
+              {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}: tap Run now once it resets</p> : null}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
               {open && (
               <p>
                 {whenText} · {PERMISSIONS[a.permission].label}
-                {a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
+                {a.engine === 'codex' ? ` · on Codex${a.codexModel ? ` (${a.codexModel})` : ''}${a.codexEffort ? ` · ${EFFORTS[a.codexEffort].split(' – ')[0].toLowerCase()} effort` : ''}` : a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
                 {a.review && a.permission !== 'notes' ? ' · reviews before it commits' : ''}
-                {a.lowOnSpare && a.onReady ? ' · low priority on spare limit' : ''}
+                {a.lowOnSpare && a.onReady && a.engine !== 'codex' ? ' · low priority on spare limit' : ''}
                 {a.running ? '' : a.lastRun ? ` · last ran ${ago(a.lastRun)}` : ''}
               </p>
               )}
@@ -404,12 +424,16 @@ function Editor({
   value,
   defaultPrompt,
   engines,
+  codexModels,
+  setup,
   onCancel,
   onSaved,
 }: {
   value: Partial<Automation>
   defaultPrompt: string
   engines: { id: string; name: string; model: string }[]
+  codexModels?: string[]
+  setup: ReactNode
   onCancel: () => void
   onSaved: () => void
 }) {
@@ -418,8 +442,10 @@ function Editor({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const onClaude = (a.engine ?? 'claude') === 'claude'
+  const onCodex = a.engine === 'codex'
   const set = (p: Partial<Automation>) => setA((x) => ({ ...x, ...p }))
   return (
+    <>
     <form
       className="ws-auto-edit"
       onSubmit={(e) => {
@@ -437,7 +463,7 @@ function Editor({
         <input value={a.name ?? ''} onChange={(e) => set({ name: e.target.value })} placeholder="Work on Ready for AI to-dos" />
       </label>
       <label>
-        What Claude does
+        What {onCodex ? 'Codex' : 'Claude'} does
         <textarea rows={6} wrap="soft" value={a.prompt ?? ''} onChange={(e) => set({ prompt: e.target.value })} />
       </label>
       <fieldset>
@@ -446,7 +472,7 @@ function Editor({
           <input type="checkbox" checked={a.onReady ?? true} onChange={(e) => set({ onReady: e.target.checked })} />
           <span>When a to-do in the project’s notes is marked Ready for AI</span>
         </label>
-        {(a.onReady ?? true) && (
+        {(a.onReady ?? true) && !onCodex && (
           <label className="ws-check">
             <input type="checkbox" checked={a.planFirst ?? false} onChange={(e) => set({ planFirst: e.target.checked })} />
             <span>
@@ -498,6 +524,7 @@ function Editor({
         Which AI
         <select value={a.engine ?? 'claude'} onChange={(e) => set({ engine: e.target.value })}>
           <option value="claude">Claude (your Claude account)</option>
+          {(codexModels || onCodex) && <option value="codex">Codex (your ChatGPT plan, or an OpenAI key)</option>}
           {engines.map((e) => (
             <option key={e.id} value={e.id}>
               {e.name} – {e.model} (your own AI, free)
@@ -513,43 +540,52 @@ function Editor({
             ))}
           </select>
         )}
-        {(a.engine ?? 'claude') !== 'claude' && (
+        {onCodex && (
+          <>
+            <input value={a.codexModel ?? ''} onChange={(e) => set({ codexModel: e.target.value })} list="codex-models" placeholder="Codex’s default model" aria-label="Which Codex model" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+            <datalist id="codex-models">{codexModels?.map((m) => <option key={m} value={m} />)}</datalist>
+            <small>The model you choose for a single to-do (Fable, Opus, Sonnet, Haiku) is for Claude only: Codex uses this one for all of them. When your ChatGPT plan’s limit is reached, the run stops and says so, and you start it again once it resets.</small>
+          </>
+        )}
+        {!onClaude && !onCodex && (
           <small>Your model needs to call tools: qwen3, qwen3-coder, gpt-oss and devstral can. qwen2.5-coder and gemma can’t (they only answer in words, so nothing gets done).</small>
         )}
         {!engines.length && <small>Your own AI can run Claude Code too: add an Ollama agent (Ollama 0.14 or newer) in Settings › AI agents.</small>}
       </label>
-      {onClaude && (
+      {(onClaude || onCodex) && (
         <>
           <label>
             Effort
-            <select value={a.effort ?? ''} onChange={(e) => set({ effort: e.target.value as Effort })}>
+            <select value={(onCodex ? a.codexEffort : a.effort) ?? ''} onChange={(e) => set(onCodex ? { codexEffort: e.target.value as Effort } : { effort: e.target.value as Effort })}>
               {(Object.keys(EFFORTS) as Effort[]).map((x) => (
                 <option key={x} value={x}>
-                  {EFFORTS[x]}
+                  {onCodex && !x ? 'Codex’s default' : EFFORTS[x]}
                 </option>
               ))}
             </select>
           </label>
-          <label>
-            Backup model
-            <select value={a.fallback ?? ''} onChange={(e) => set({ fallback: e.target.value as ClaudeModel })}>
-              <option value="">None</option>
-              {(Object.keys(MODELS) as ClaudeModel[])
-                .filter((m) => m && (m !== a.model || m === a.fallback))
-                .map((m) => (
-                  <option key={m} value={m}>
-                    {m[0].toUpperCase() + m.slice(1)}
-                  </option>
-                ))}
-            </select>
-            <small>Steps in while the model above is overloaded or unavailable. It doesn’t help when your limit is reached.</small>
-          </label>
+          {onClaude && (
+            <label>
+              Backup model
+              <select value={a.fallback ?? ''} onChange={(e) => set({ fallback: e.target.value as ClaudeModel })}>
+                <option value="">None</option>
+                {(Object.keys(MODELS) as ClaudeModel[])
+                  .filter((m) => m && (m !== a.model || m === a.fallback))
+                  .map((m) => (
+                    <option key={m} value={m}>
+                      {m[0].toUpperCase() + m.slice(1)}
+                    </option>
+                  ))}
+              </select>
+              <small>Steps in while the model above is overloaded or unavailable. It doesn’t help when your limit is reached.</small>
+            </label>
+          )}
           {(a.permission ?? 'edit') !== 'notes' && (
             <label className="ws-check">
               <input type="checkbox" checked={a.review ?? false} onChange={(e) => set({ review: e.target.checked })} />
               <span>
                 Review before it commits
-                <small> – a second Claude with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. Uses more of your limit.</small>
+                <small> – a second {onCodex ? 'Codex' : 'Claude'} with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. Uses more of your limit.</small>
               </span>
             </label>
           )}
@@ -569,7 +605,7 @@ function Editor({
             <input type="radio" name="perm" checked={(a.permission ?? 'edit') === p} onChange={() => set({ permission: p })} />
             <span>
               {PERMISSIONS[p].label}
-              <small> – {PERMISSIONS[p].hint}</small>
+              <small> – {onCodex ? CODEX_HINTS[p] : PERMISSIONS[p].hint}</small>
             </span>
           </label>
         ))}
@@ -584,5 +620,8 @@ function Editor({
         </button>
       </div>
     </form>
+    {/* (not in the form: it has buttons and a form of its own) */}
+    {onCodex && setup}
+    </>
   )
 }
