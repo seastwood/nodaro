@@ -13,6 +13,8 @@ import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
 import { useDragFromHandle } from './nodeCommon'
 import { useMakers } from '../lib/makers'
+import { topLayer } from '../lib/layers'
+import { padFocus, padIsIn, registerPad, type PadAction } from '../lib/controller'
 import { copyBlock } from './blockClipboard'
 
 /**
@@ -194,12 +196,49 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
     setFlipped(false)
   }
 
+  // a controller: A turns the card over; then the D-pad says how well you knew it (← Again, ↓ Hard,
+  // → Good, ↑ Easy). Before that it moves between the buttons, as everywhere.
+  const box = useRef<HTMLDivElement>(null)
+  const pad = useRef<(a: PadAction, held: boolean) => boolean>(() => false)
+  pad.current = (a, held) => {
+    if (a === 'back') return (done(), true)
+    if (!card) return false
+    const grade = flipped ? ({ left: 'again', down: 'hard', right: 'good', up: 'easy' } as Partial<Record<PadAction, Grade>>)[a] : undefined
+    if (a === 'press') {
+      const onCard = box.current?.querySelector<HTMLElement>('.fc-card') ?? null
+      if (padIsIn(box.current) && !padIsIn(onCard)) return false
+      setFlipped((f) => !f)
+    } else if (grade) {
+      // (held down: only the one card)
+      if (held) return true
+      padFocus(null)
+      mark(grade)
+    } else if (/^(up|down|left|right)$/.test(a) && !padIsIn(box.current)) padFocus(box.current?.querySelector<HTMLElement>(a === 'down' ? '.fc-show' : '.fc-study-tools button') ?? null)
+    else if (a === 'next') setFlipped(true)
+    else if (a === 'previous') setFlipped(false)
+    else if (a === 'more') reshuffle()
+    else return false
+    return true
+  }
+  useEffect(() => registerPad({ el: () => box.current, on: (a, held) => pad.current(a, held) }), [])
+
+  // started from its button: onto the card, so space turns it (and doesn't press Stop)
+  useEffect(() => {
+    const deck = box.current?.closest('.fc-deck')
+    if (document.activeElement?.closest('button') && deck?.contains(document.activeElement)) box.current?.querySelector<HTMLElement>('.fc-card')?.focus({ preventScroll: true })
+  }, [])
+
   // keys: space/enter turns over, 1–4 Again/Hard/Good/Easy (← Again, → Good), s shuffles
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
-      if (!card) return
+      if (!card || e.defaultPrevented) return
+      // (in a list, or a window over the note: not for the cards)
+      const layer = topLayer()
+      if (t?.closest?.('[data-row]') || (layer && !layer.contains(box.current))) return
+      // (a button you went to with Tab is pressed by them, not the card)
+      if ((e.key === ' ' || e.key === 'Enter') && t?.closest?.('button, a[href]') && !t.closest('.fc-card')) return
       if (e.key === ' ' || e.key === 'Enter') (e.preventDefault(), setFlipped((f) => !f))
       else if (flipped && /^[1-4]$/.test(e.key)) (e.preventDefault(), mark(GRADES[Number(e.key) - 1]))
       else if (flipped && e.key === 'ArrowLeft') (e.preventDefault(), mark('again'))
@@ -214,7 +253,7 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   if (!card) {
     const left = cards.filter((c) => isDue(known(c))).length
     return (
-      <div className="fc-study fc-finished" onMouseDown={(e) => e.preventDefault()}>
+      <div ref={box} className="fc-study fc-finished" onMouseDown={(e) => e.preventDefault()}>
         <p>
           <strong>Done!</strong> {tally.right + tally.wrong > 0 && `${tally.right} got right, ${tally.wrong} missed along the way.`}
         </p>
@@ -240,7 +279,7 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   const shown = backSide ? card.back || (pics.length ? '' : '(no back)') : card.front || (pics.length ? '' : '(no front)')
   return (
     // a press anywhere while studying mustn't move the caret into the note (it opens the keyboard on phones)
-    <div className="fc-study" onMouseDown={(e) => e.preventDefault()}>
+    <div ref={box} className="fc-study" onMouseDown={(e) => e.preventDefault()}>
       <div className="fc-progress">
         <span>
           {Math.max(0, total.current - live.length) + 1} of {Math.max(total.current, live.length)}

@@ -1,4 +1,5 @@
 // The Ask chat (AskChat.tsx): every chat, grouped and searchable, and the New chat menu.
+import { row as rowKeys } from '../lib/keyboardNav'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpDown, MessagesSquare, ChevronLeft, FileText, Folder, Library, Loader2, MessageCircleQuestion, Search, SquarePen, Trash2, X } from 'lucide-react'
 import { isFinished, useJobs, type Job } from '../lib/jobs'
@@ -142,7 +143,7 @@ export function ChatBrowser({ docked, current }: { docked: boolean; current: { n
   const row = (c: ChatBrief, subject: AskChatTarget, withSubject: boolean) => {
     const answering = busyIds.has(c.id)
     return (
-      <div key={c.id} className={`ask-chat-row${c.unread ? ' unread' : ''}`} onClick={() => openChatAt(subject, c.id)}>
+      <div key={c.id} {...rowKeys()} className={`ask-chat-row${c.unread ? ' unread' : ''}`} onClick={() => openChatAt(subject, c.id)}>
         <div className="ask-chat-row-text">
           <div className="ask-chat-row-top">
             <span className="ask-chat-row-q">{c.question}</span>

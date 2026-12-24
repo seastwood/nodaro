@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { row } from '../lib/keyboardNav'
 import { ChevronDown, ChevronRight, Repeat as RepeatIcon } from 'lucide-react'
 import { REPEAT_LABELS, completeDue, dailyAgenda, formatDue, formatTime, isoDate, noteDocName } from '@nodaro/core'
 import { findTextFor } from '../lib/findText'
@@ -52,7 +53,7 @@ export function DailyAgenda({ noteId, onOpen }: { noteId: string; onOpen: (noteI
         (items.length ? (
           <ul>
             {items.map((r) => (
-              <li key={r.id} className={r.overdue ? 'overdue' : ''} onClick={() => onOpen(r.noteId, findTextFor(r.text))}>
+              <li key={r.id} {...row('note')} className={r.overdue ? 'overdue' : ''} onClick={() => onOpen(r.noteId, findTextFor(r.text))}>
                 <input
                   type="checkbox"
                   aria-label="Mark done"

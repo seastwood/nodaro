@@ -17,6 +17,12 @@ export function useTheme() {
     if (w) document.documentElement.style.setProperty('--note-max-w', w)
     else document.documentElement.style.removeProperty('--note-max-w')
   }, [noteWidth])
+  const textSize = useSettings((s) => s.textSize)
+  useEffect(() => {
+    // read by .note-content (editor.css) and .rt-page (read-order.css)
+    if (textSize && textSize !== 100) document.documentElement.style.setProperty('--note-text-scale', String(textSize / 100))
+    else document.documentElement.style.removeProperty('--note-text-scale')
+  }, [textSize])
   useEffect(() => {
     document.documentElement.classList.toggle('checklist-bubbles', checklistStyle !== 'plain')
   }, [checklistStyle])

@@ -1,5 +1,6 @@
 import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
 import type { PenPressure } from '@nodaro/core'
+import type { PadSettings } from './controller'
 
 export type PencilInTextMode = 'draw' | 'scribble'
 export type Theme = 'system' | 'light' | 'dark'
@@ -69,6 +70,10 @@ export interface Settings {
   checklistStyle?: 'bubbles' | 'plain'
   /** how wide a note's text may run: readable (the default, ~820px), wide (~1200px) or the whole pane */
   noteWidth?: NoteWidth
+  /** how large a note's text is, in percent (lib/textSize.ts); unset: 100 */
+  textSize?: number
+  /** a game controller: off, its scrolling speed, and buttons of your own choice (lib/controller.ts) */
+  controller?: PadSettings
   /** the Ask chat beside the note: on its right (the default) or its left, handy for writing right-handed */
   askSide?: AskSide
   /** a notification when a job started on this device finishes while the app isn't on screen */

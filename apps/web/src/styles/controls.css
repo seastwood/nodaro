@@ -1,0 +1,112 @@
+/* Without a mouse: where the keyboard is, the ring a controller moves, and the window that lists what
+   the keys and buttons do (lib/keyboardNav, lib/controller, ControlsHelp, ControllerSection). */
+
+/* (:where: a part with an outline of its own keeps it) */
+:where(:is(button, a, summary, select, input, [tabindex='0'], [role='button']):not([contenteditable]):focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+/* rows fill their list, which would cut an outline around them off */
+[data-row]:focus-visible,
+.menu :is(button, a):focus-visible,
+.move-row:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+/* what only shows under the mouse shows for the row you're on as well */
+.note-row:is(:focus-visible, :focus-within) .row-more,
+.folder-row:is(:focus-visible, :focus-within) .row-menu {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* over whatever is open, a picture at full size too */
+.dialog-backdrop:has(> .controls-help),
+.dialog-backdrop.palette-backdrop-k {
+  z-index: 450;
+}
+
+.pad-ring {
+  position: fixed;
+  z-index: 2000;
+  pointer-events: none;
+  border: 3px solid var(--accent);
+  border-radius: 10px;
+  /* seen on any background, the accent's own colour too */
+  box-shadow:
+    0 0 0 1.5px var(--paper),
+    0 0 0 3px var(--text),
+    inset 0 0 0 1px var(--paper);
+}
+
+.controls-help {
+  width: min(860px, 100%);
+}
+.controls-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 4px 32px;
+  align-items: start;
+}
+.controls-help h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.controls-help h4 {
+  margin: 16px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.controls-help dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  align-items: baseline;
+  margin: 6px 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.controls-help dl > div {
+  display: contents;
+}
+.controls-help dd {
+  margin: 0;
+}
+.controls-help kbd {
+  display: inline-block;
+  font: 12px/1.2 var(--font);
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--fill-soft);
+  white-space: nowrap;
+}
+
+.pad-buttons {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.pad-buttons li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 5px 0;
+  font-size: 14px;
+}
+.pad-buttons li + li {
+  border-top: 1px solid var(--line);
+}
+.pad-buttons button {
+  flex: none;
+  min-width: 96px;
+  min-height: 34px;
+  padding: 6px 12px;
+  background: var(--fill);
+}
+.pad-buttons button.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}

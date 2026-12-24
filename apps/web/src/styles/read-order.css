@@ -116,7 +116,7 @@
   max-width: 740px;
   margin: 0 auto;
   padding: 20px 24px calc(40vh + env(safe-area-inset-bottom));
-  font-size: 17px;
+  font-size: calc(17px * var(--note-text-scale, 1));
   line-height: 1.6;
   overflow-wrap: anywhere;
 }

@@ -1,4 +1,5 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { row } from '../lib/keyboardNav'
 import { ArrowUpDown, FileText, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
 import { buildTree, effectiveFolderId, folderPaths, foldersNamedIn, type FolderData, type NoteData, type TreeNode } from '@nodaro/core'
 import { localText, searchNotes, type SearchResult } from '../lib/search'
@@ -272,6 +273,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
       <ul className="notes search-results">
         {parsed.text.length > 2 && !asked && (
           <li
+            {...row()}
             className="note-row ask-row"
             onClick={() => {
               askedFor.add(q)
@@ -291,7 +293,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
           </Suspense>
         )}
         {results?.slice(0, shown.limit).map((r) => (
-          <li key={r.noteId} className={`note-row${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => (addRecentSearch(q), onOpen(r.noteId, findTermFor(r, parsed)))}>
+          <li key={r.noteId} {...row('note')} className={`note-row${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => (addRecentSearch(q), onOpen(r.noteId, findTermFor(r, parsed)))}>
             <div className="note-title">
               {r.title || 'Untitled'}
               {r.meaning && (
@@ -467,7 +469,7 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
         <>
           <div className="section-label">Saved searches</div>
           {savedList.map((s) => (
-            <div key={s.id} className="suggestion" onClick={() => onPick(s.query, s.folders)}>
+            <div key={s.id} {...row()} className="suggestion" onClick={() => onPick(s.query, s.folders)}>
               <Star size={14} fill="currentColor" className="suggestion-icon" />
               <span className="suggestion-text">
                 {s.query}
@@ -507,7 +509,7 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
           <>
             <div className="section-label">Opened recently</div>
             {notes.map((n) => (
-              <div key={n.id} className="suggestion" onClick={() => onOpenNote(n.id)}>
+              <div key={n.id} {...row()} className="suggestion" onClick={() => onOpenNote(n.id)}>
                 <FileText size={14} className="suggestion-icon" />
                 <span className="suggestion-text">{n.title || 'Untitled'}</span>
               </div>
@@ -524,7 +526,7 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
             </button>
           </div>
           {recent.map((q) => (
-            <div key={q} className="suggestion" onClick={() => onPick(q)}>
+            <div key={q} {...row()} className="suggestion" onClick={() => onPick(q)}>
               <History size={14} className="suggestion-icon" />
               <span className="suggestion-text">{q}</span>
             </div>

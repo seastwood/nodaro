@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { byKeyboard } from '../lib/keyboardNav'
+import { controlsIn, isTextBox } from '../lib/layers'
 
 /**
  * A dropdown menu rendered on top of everything (in a portal on <body>), so
@@ -75,6 +77,17 @@ export function Popover({
       ro?.disconnect()
     }
   }, [anchorRef, align])
+
+  // opened with the keyboard: onto its first item, and back to its button when it closes
+  useLayoutEffect(() => {
+    const menu = ref.current
+    const button = anchorRef.current
+    if (menu && byKeyboard() && !isTextBox(document.activeElement)) controlsIn(menu)[0]?.focus({ preventScroll: true })
+    return () => {
+      if (byKeyboard() && menu?.contains(document.activeElement) && button?.isConnected) button.focus({ preventScroll: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {

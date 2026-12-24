@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode, type Ref } from 'react'
+import { row } from '../../lib/keyboardNav'
 import { ArrowDown, ArrowUp, ArrowUpToLine, Check, FastForward, MoreHorizontal, Pause, Play } from 'lucide-react'
 import { Popover } from '../Popover'
 import { PriorityMark } from '../PriorityMark'
@@ -40,7 +41,7 @@ export function JobRow({
   rowRef?: Ref<HTMLLIElement>
 }) {
   return (
-    <li ref={rowRef} className={`wjob${onOpen ? ' opens' : ''} ${className}`.trimEnd()} title={title} onClick={onOpen}>
+    <li ref={rowRef} {...(onOpen ? row() : {})} className={`wjob${onOpen ? ' opens' : ''} ${className}`.trimEnd()} title={title} onClick={onOpen}>
       {lead}
       <div className="wjob-main">
         <div className="wjob-text">{text || '(empty to-do)'}</div>

@@ -62,8 +62,13 @@ import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { sync } from './lib/sync'
 import { useMedia } from './lib/media'
+import { topLayer } from './lib/layers'
 import { type Column, useSideSwipe, type Pane, usePaneSwipe } from './appSwipe'
 import { useTheme } from './useTheme'
+import { controlsHelp, startKeyboardNav } from './lib/keyboardNav'
+import { ringIn, setPadApp, startController, toList } from './lib/controller'
+import { noteBesideInList } from './lib/stepNote'
+import { stepTextSize } from './lib/textSize'
 import { startMeeting } from './lib/meeting'
 
 // opened now and then: loaded the first time they are (a smaller app to start)
@@ -105,6 +110,7 @@ const Board = lazy(() => import('./components/Board').then((m) => ({ default: m.
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
 const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.Tour })))
+const ControlsHelp = lazy(() => import('./components/ControlsHelp').then((m) => ({ default: m.ControlsHelp })))
 const ServerGuideDialog = lazy(() => import('./components/ServerGuide').then((m) => ({ default: m.ServerGuideDialog })))
 
 interface Nav {
@@ -728,6 +734,50 @@ export function App() {
     }
     return registerCommands('tabs', cmds)
   }, [openTabs, nav.noteId, narrow, splitLayout.place])
+  // a controller, and the keyboard without a mouse (lib/controller, lib/keyboardNav)
+  const helpOpen = useStore(controlsHelp, (s) => s.open)
+  /** the next or previous tab, when more than one is open; else the note after or before this one in its list */
+  const stepNote = (dir: 1 | -1, list = false) => {
+    const to = (list ? null : nextTab(tabsStore.get(), nav.noteId, dir)) ?? noteBesideInList(nav.noteId, dir)
+    if (to) openNote(to)
+    else showToast(dir === 1 ? 'That was the last note in the list' : 'That was the first note in the list')
+  }
+  const padBack = () => {
+    if (narrow && chatOnScreen) return closeChatScreen()
+    if (backTo.length && noteShown) return goBackTo()
+    if (narrow) return pane === 'folders' ? undefined : pane === 'note' && step('back') ? undefined : openNext()
+    if (ringIn('.panel-sidebar')) return
+    if (ringIn('.panel-list')) return void toList('.panel-sidebar')
+    if (step('back')) return
+    // out of the note: onto its list, brought back if it was put away
+    if (toList() || toList('.panel-sidebar')) return
+    openNext()
+    setTimeout(() => toList(), 320)
+  }
+  const inputRef = useRef({ stepNote, padBack, cyclePanels, openNext, narrow, noteShown })
+  inputRef.current = { stepNote, padBack, cyclePanels, openNext, narrow, noteShown }
+  useEffect(() => {
+    const stop = [
+      startKeyboardNav(),
+      startController(),
+      setPadApp({
+        back: () => inputRef.current.padBack(),
+        step: (dir) => inputRef.current.stepNote(dir),
+        contents: () => (inputRef.current.narrow ? inputRef.current.openNext() : inputRef.current.cyclePanels()),
+        besideList: () => !inputRef.current.narrow && inputRef.current.noteShown,
+      }),
+    ]
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !/^Page(Up|Down)$/.test(e.key) || topLayer()) return
+      e.preventDefault()
+      inputRef.current.stepNote(e.key === 'PageDown' ? 1 : -1, true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      stop.forEach((f) => f())
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
   useEffect(() => setJobNavigator({ openNote: (id) => appRef.current.openNote(id), showJobs: () => appRef.current.showView({ kind: 'jobs' }) }), [])
   const templatesKey = ws.notes.filter((n) => n.template && !n.trashedAt).map((n) => `${n.id}:${n.title}`).join('|')
   // (not those in a locked folder)
@@ -830,6 +880,11 @@ export function App() {
       { id: 'theme-system', label: 'Match system appearance', section: 'App', keywords: 'theme auto', run: () => a().setTheme('system') },
       { id: 'theme-recon-dark', label: 'Recon Dark theme', section: 'App', keywords: 'theme dark colors yellow warm', run: () => settings.set({ darkTheme: 'recon' }) },
       { id: 'theme-nodaro-dark', label: 'Nodaro Dark theme', section: 'App', keywords: 'theme dark colors navy gold blue', run: () => settings.set({ darkTheme: 'nodaro' }) },
+      { id: 'note-next', label: 'Next note in the list', section: G, shortcut: '⌥PgDn', keywords: 'switch down after', run: () => inputRef.current.stepNote(1, true) },
+      { id: 'note-prev', label: 'Previous note in the list', section: G, shortcut: '⌥PgUp', keywords: 'switch up before', run: () => inputRef.current.stepNote(-1, true) },
+      { id: 'text-larger', label: 'Larger text in notes', section: 'App', keywords: 'zoom in font size bigger accessibility', run: () => stepTextSize(1) },
+      { id: 'text-smaller', label: 'Smaller text in notes', section: 'App', keywords: 'zoom out font size accessibility', run: () => stepTextSize(-1) },
+      { id: 'controls', label: 'Keyboard and controller', section: 'App', shortcut: '?', keywords: 'shortcuts keys gamepad joystick buttons xbox playstation accessibility help', run: () => controlsHelp.set({ open: true }) },
       { id: 'back', label: 'Back to the previous note', section: G, shortcut: '⌘[', run: () => void stepRef.current('back') },
       { id: 'forward', label: 'Forward', section: G, shortcut: '⌘]', run: () => void stepRef.current('forward') },
     ]
@@ -1113,6 +1168,7 @@ export function App() {
       <ReferencesHost onOpen={followLink} />
       <Suspense fallback={null}>
         {tourOpen && <Tour onClose={() => setTourOpen(false)} onSettings={() => setSettingsOpen('sync')} onGuide={() => setGuideOpen(true)} />}
+        {helpOpen && <ControlsHelp onClose={() => controlsHelp.set({ open: false })} />}
         {guideOpen && <ServerGuideDialog onClose={() => setGuideOpen(false)} onSettings={(tab) => setSettingsOpen(tab ?? true)} />}
         {webImport && <WebImportDialog key={webImport.url ?? ''} folderId={webImport.folderId} startOn={webImport.startOn} initialUrl={webImport.url} onClose={() => setWebImport(null)} onOpen={(id) => openNote(id)} />}
       </Suspense>

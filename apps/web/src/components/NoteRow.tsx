@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react'
+import { row } from '../lib/keyboardNav'
 
 interface Props {
   id: string
@@ -19,7 +20,7 @@ interface Props {
  */
 export function NoteRow({ className, selecting, selected, draggable, todoDrop, onClick, children, liProps }: Props) {
   return (
-    <li {...liProps} className={`${className} swipe-row${selected ? ' selected' : ''}`} draggable={draggable} data-todo-drop={todoDrop} onClick={onClick}>
+    <li {...liProps} {...row('note')} aria-current={/\bactive\b/.test(className) || undefined} className={`${className} swipe-row${selected ? ' selected' : ''}`} draggable={draggable} data-todo-drop={todoDrop} onClick={onClick}>
       <div className="swipe-content">
         {selecting && (
           <span className={`select-tick${selected ? ' on' : ''}`} aria-hidden="true">

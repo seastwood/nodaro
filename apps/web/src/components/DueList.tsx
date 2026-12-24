@@ -1,4 +1,5 @@
 import { Suspense, lazy, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { row } from '../lib/keyboardNav'
 import { createPortal } from 'react-dom'
 import * as Y from 'yjs'
 import { findTextFor } from '../lib/findText'
@@ -225,7 +226,7 @@ function DueGroups({ rows, switcher, activeNoteId, onOpen }: { rows: Row[]; swit
             </div>
             <ul>
               {items.map((r) => (
-                <li key={r.id} className={`note-row due-row movable${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => onOpen(r.noteId, findTextFor(r.text))} {...drag.handle(r)}>
+                <li key={r.id} {...row('note')} className={`note-row due-row movable${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => onOpen(r.noteId, findTextFor(r.text))} {...drag.handle(r)}>
                   <input
                     type="checkbox"
                     aria-label="Mark done"
@@ -285,6 +286,7 @@ function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; active
   const item = (r: Row, d: string) => (
     <li
       key={`${r.id}-${d}`}
+      {...row('note')}
       className={`note-row due-row${r.noteId === activeNoteId ? ' active' : ''}${r.date === d ? ' movable' : ''}`}
       onClick={() => open(r)}
       {...(r.date === d ? drag.handle(r) : {})}
@@ -624,6 +626,7 @@ function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; ac
         {items.map((r) => (
           <li
             key={`${r.id}-${picked}`}
+            {...row('note')}
             className={`note-row due-row${r.noteId === activeNoteId ? ' active' : ''}${r.date === picked ? ' movable' : ''}`}
             onClick={() => open(r)}
             {...(r.date === picked ? drag.handle(r) : {})}

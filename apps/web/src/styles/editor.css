@@ -382,7 +382,7 @@
   margin: 0 auto;
   padding: 24px 28px calc(40vh + 120px + env(safe-area-inset-bottom));
   line-height: 1.55;
-  font-size: 17px;
+  font-size: calc(17px * var(--note-text-scale, 1));
   caret-color: var(--accent);
 }
 @media (max-width: 699px) {

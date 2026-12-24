@@ -23,6 +23,7 @@ import {
   type ReadingPlace,
 } from '../lib/books'
 import { registerCommands } from '../lib/commands'
+import { padFocus, padIsIn, registerPad, type PadUser } from '../lib/controller'
 import { jumpTo, noteInUse, pageKeyTaken, setNoteInUse } from '../editor/noteJump'
 import { writeTextClipboard } from '../editor/blockClipboard'
 import { addToOpenNote, noteBeside } from '../lib/itemJump'
@@ -799,6 +800,56 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       { id: 'book-close', label: 'Close the book', section: S, keywords: 'back to the note', run: () => commandRef.current.onClose() },
     ])
   }, [secondary, status, turn, resize])
+
+  // A controller: the D-pad and the shoulder buttons turn pages, the triggers change the size. A goes
+  // to the buttons (the bars, or an open panel), where the D-pad moves between them; B leaves again.
+  const pad = useRef<Omit<PadUser, 'el'>>({ on: () => false })
+  const toButtons = (sel: string) => setTimeout(() => padFocus(root.current?.querySelector<HTMLElement>(sel) ?? null), 60)
+  pad.current = {
+    on: (a) => {
+      const view = viewRef.current
+      const inButtons = padIsIn(root.current)
+      if (a === 'back') {
+        if (picked) letGo()
+        else if (panel) setPanel(null)
+        else if (looks) setLooks(false)
+        else if (inButtons) setBars(false)
+        else onClose()
+        padFocus(null)
+        return true
+      }
+      if (!view || status !== 'ready') return false
+      if (a === 'next' || a === 'previous') void turn(a === 'next' ? 1 : -1)
+      else if (a === 'zoomIn' || a === 'zoomOut') resize(a === 'zoomIn' ? 1 : -1)
+      else if (a === 'more') {
+        showToast(here.length ? 'Bookmark removed' : 'Page bookmarked')
+        toggleBookmark()
+      } else if (a === 'contents') {
+        setLooks(false)
+        setPanel((p) => (p ? null : 'contents'))
+        if (panel) padFocus(null)
+        else toButtons('.book-list .book-toc.on, .book-list button, .book-tabs button')
+      } else if (inButtons) return false
+      else if (a === 'press') {
+        setBars(true)
+        toButtons(picked ? '.book-act button' : panel ? '.book-list button, .book-tabs button' : looks ? '.book-look button' : '.book-top button:nth-of-type(2)')
+      } else if (a === 'left' || a === 'right') void side(a)
+      else if (a === 'up' || a === 'down') onKey.current(new KeyboardEvent('keydown', { key: a === 'up' ? 'ArrowUp' : 'ArrowDown' }))
+      else return false
+      return true
+    },
+    scroll: (dx, dy, flick) => {
+      if (padIsIn(root.current)) return false
+      const r = viewRef.current?.renderer
+      // a page larger than the screen (a comic, zoomed in) moves about
+      if (viewRef.current?.isFixedLayout && r?.hasAttribute('zoom')) r.scrollBy(dx, dy)
+      else if (look.get().flow === 'scroll' && !viewRef.current?.isFixedLayout) r?.drag?.(dy)
+      else if (flick === 'left' || flick === 'right') void side(flick)
+      else if (flick) void turn(flick === 'down' ? 1 : -1)
+      return true
+    },
+  }
+  useEffect(() => registerPad({ el: () => root.current, on: (a, held) => pad.current.on(a, held), scroll: (...by) => pad.current.scroll!(...by) }), [])
 
   // --- drawing it -----------------------------------------------------------------------
   const [drag, setDrag] = useState<number | null>(null)

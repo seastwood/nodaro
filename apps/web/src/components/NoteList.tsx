@@ -41,6 +41,8 @@ import { addFilesToFolder, fileKind, formatSize } from '../lib/files'
 import { getDrag, setDrag, type View } from './Sidebar'
 import { SORT_LABELS, SortChoices, sortDirection } from './SortChoices'
 import { NoteRow } from './NoteRow'
+import { row } from '../lib/keyboardNav'
+import { setListedNotes } from '../lib/stepNote'
 import { RecentStrip } from './RecentStrip'
 import { isLocalSort, setLocalSort, sortByFolder, sortByViewed, useLocalSort, type ListSort } from '../lib/listSort'
 import { useNoteViews, viewedAt } from '../lib/recentNotes'
@@ -301,6 +303,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   // an empty library (no notes anywhere, not just here): the guide to what the server adds, in All Notes
   const firstRun = view.kind === 'all' && ws.loaded && !guideHidden && !ws.allNotes.some((n) => !n.trashedAt && !n.template)
   // big folders: rows in pieces as you scroll (the open note always shown)
+  // "next note" (a controller, the keyboard) goes through the list as it's shown here
+  useEffect(() => {
+    if (notes.length && view.kind !== 'trash' && view.kind !== 'templates') setListedNotes(notes.map((n) => n.id))
+  }, [notes, view.kind])
   const shown = useProgressive(notes.length, JSON.stringify(view), notes.findIndex((n) => n.id === noteId))
   const canSelect = notes.length > 0 && view.kind !== 'due' && view.kind !== 'tasks'
   const ids = [...selected].filter((id) => notes.some((n) => n.id === id))
@@ -569,6 +575,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             return (
               <li
                 key={f.id}
+                {...row('folder')}
                 className={`note-row subfolder-row${f.kind === 'binder' ? ' binder-row' : ''}${dropOn === f.id ? ' drop-into' : ''}`}
                 onClick={() => onOpenFolder?.(f.id)}
                 onDragOver={(e) => (e.preventDefault(), setDropOn(f.id))}

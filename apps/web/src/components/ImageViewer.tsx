@@ -9,6 +9,7 @@ import { UndoContext } from '../editor/undo'
 import { attachmentBlob } from '../lib/attachments'
 import { saveBlob } from '../lib/files'
 import { settings } from '../lib/settings'
+import { padIsIn, registerPad, type PadUser } from '../lib/controller'
 
 /**
  * Full-screen picture viewer
@@ -203,6 +204,23 @@ function ImageViewer({ target, onClose }: { target: ViewerTarget; onClose: () =>
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  // a controller: the triggers zoom, a stick or the D-pad moves the picture
+  const root = useRef<HTMLDivElement>(null)
+  const padUse = useRef<Omit<PadUser, 'el'>>({ on: () => false })
+  const panBy = (dx: number, dy: number) => setView((v) => clamp({ z: v.z, tx: v.tx - dx, ty: v.ty - dy }))
+  padUse.current = {
+    on: (a) => {
+      if (marking) return false
+      if (a === 'zoomIn' || a === 'zoomOut') zoomAt(size.w / 2, size.h / 2, viewRef.current.z * (a === 'zoomIn' ? 1.5 : 1 / 1.5))
+      else if (a === 'back') onClose()
+      else if (viewRef.current.z > 1 && !padIsIn(root.current) && /^(up|down|left|right)$/.test(a)) panBy(a === 'left' ? -80 : a === 'right' ? 80 : 0, a === 'up' ? -80 : a === 'down' ? 80 : 0)
+      else return false
+      return true
+    },
+    scroll: (dx, dy) => (panBy(dx, dy), true),
+  }
+  useEffect(() => registerPad({ el: () => root.current, on: (a, held) => padUse.current.on(a, held), scroll: (...by) => padUse.current.scroll!(...by) }), [])
+
   // closing the viewer ends mark-up
   useEffect(
     () => () => {
@@ -222,7 +240,7 @@ function ImageViewer({ target, onClose }: { target: ViewerTarget; onClose: () =>
   }
 
   return (
-    <div className="image-viewer" role="dialog" aria-label="Picture" style={dismiss ? { background: `rgba(0,0,0,${Math.max(0.2, 0.92 - dismiss / 400)})` } : undefined}>
+    <div ref={root} className="image-viewer" role="dialog" aria-label="Picture" style={dismiss ? { background: `rgba(0,0,0,${Math.max(0.2, 0.92 - dismiss / 400)})` } : undefined}>
       <div
         ref={stage}
         className={`viewer-stage${marking ? ' marking' : ''}`}

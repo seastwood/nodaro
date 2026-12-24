@@ -55,6 +55,12 @@ It's built for one person's daily notes, and anyone can run it.
   in the book's note, so they sync and are encrypted with it. Your place follows you: another device opens the book there,
   and one that's behind offers to go on from where you were. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
+- **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left
+  stick moves a ring from button to button, A presses, B goes back, the right stick scrolls, the
+  shoulder buttons go to the next page, note or tab, and the triggers zoom. Flash cards and books can
+  be used with it entirely. Choose other buttons in *Settings › General › Controller & keyboard*.
+  Without a mouse, Tab, the arrows and Enter work in the lists and menus, F6 goes to the next part of
+  the screen, and `?` lists every key and button. *Text size in notes* is in the same settings.
 - **Undo** is always one tap away, in the toolbar and in the drawing tools. Text and ink share one
   undo history.
 - **Search everything.** One search covers typed text, handwriting (recognised automatically),

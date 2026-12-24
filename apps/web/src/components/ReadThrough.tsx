@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { topLayer } from '../lib/layers'
 import { BookOpenText, Download, List, Lock, Pencil, X } from 'lucide-react'
 import type { NoteData } from '@nodaro/core'
 import { useFolderAccess } from '../lib/folderLock'
@@ -87,8 +88,8 @@ export function ReadThrough({ folderId, at, onOpenNote }: { folderId: string; at
   useEffect(() => {
     close.current?.focus()
     const onKey = (e: KeyboardEvent) => {
-      // (an open menu closes first)
-      if (e.key !== 'Escape' || document.querySelector('.menu.floating')) return
+      // (a menu or window open over it closes first)
+      if (e.key !== 'Escape' || !topLayer()?.matches('.read-through')) return
       e.stopPropagation()
       if (contentsOpen.current) setContents(false)
       else closeReading()

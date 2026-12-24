@@ -31,10 +31,12 @@ import { deviceSpeechAvailable } from '../lib/speech'
 import { SETTINGS_TABS, searchSettings, type SettingsEntry, type SettingsTab } from './settingsTabs'
 import { openComputers } from '../lib/terminal'
 import { useFeature } from '../lib/features'
+import { TEXT_SIZES } from '../lib/textSize'
 
 export { SETTINGS_TABS, type SettingsTab } from './settingsTabs'
 
 // each category's sections load when it's first opened, so Settings opens quickly
+const ControllerSection = lazy(() => import('./ControllerSection').then((m) => ({ default: m.ControllerSection })))
 const PromptsSection = lazy(() => import('./PromptsSection').then((m) => ({ default: m.PromptsSection })))
 const FeaturesSection = lazy(() => import('./FeaturesSection').then((m) => ({ default: m.FeaturesSection })))
 const AiAgentsSection = lazy(() => import('./AiAgentsSection').then((m) => ({ default: m.AiAgentsSection })))
@@ -277,6 +279,16 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
               </div>
               <p className="hint">Tints the whole app. Your colour is kept pale in light mode and deep in dark mode, so text stays easy to read.</p>
               <label>
+                Text size in notes
+                <select value={s.textSize ?? 100} onChange={(e) => settings.set({ textSize: Number(e.target.value) === 100 ? undefined : Number(e.target.value) })}>
+                  {TEXT_SIZES.map((n) => (
+                    <option key={n} value={n}>
+                      {n}%{n === 100 ? ' (normal)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
                 Note width
                 <select value={s.noteWidth ?? 'readable'} onChange={(e) => settings.set({ noteWidth: e.target.value as NoteWidth })}>
                   <option value="readable">Readable (recommended)</option>
@@ -310,6 +322,8 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 Show to-do items as boxes to write in (off: plain lines)
               </label>
             </section>
+
+            <ControllerSection />
 
             <FeaturesSection />
 

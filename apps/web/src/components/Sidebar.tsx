@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { row } from '../lib/keyboardNav'
 import { LookDialog, type LookTarget } from './LookDialog'
 import { FolderGlyph, colorProps, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
@@ -349,6 +350,8 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
       return (
         <li key={f.id}>
           <div
+            {...row('folder')}
+            aria-current={active || undefined}
             className={`folder-row${active ? ' active' : ''}${hint ? ` drop-${hint}` : ''}${renaming === f.id ? ' renaming' : ''}`}
             data-folder={f.id}
             style={{ paddingLeft: 8 + depth * 16 }}
@@ -722,12 +725,12 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
         </div>
       ) : (
       <nav className="folders" ref={folderList}>
-        <div className={`folder-row special${view.kind === 'all' ? ' active' : ''}`} onClick={() => onView({ kind: 'all' })}>
+        <div {...row()} className={`folder-row special${view.kind === 'all' ? ' active' : ''}`} onClick={() => onView({ kind: 'all' })}>
           <Inbox size={16} /> <span className="folder-name">All Notes</span>
           <span className="count">{liveCount}</span>
         </div>
         <div
-          className={`folder-row special${view.kind === 'due' || (dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily) ? ' active' : ''}`}
+          {...row()} className={`folder-row special${view.kind === 'due' || (dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily) ? ' active' : ''}`}
           onClick={() => onView({ kind: 'due' })}
           title={dailyOn ? 'Every day: what’s due, and each day’s note – today’s at the top' : 'Every day and what’s due on it'}
         >
@@ -739,20 +742,20 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
           )}
         </div>
         {(unfiledCount > 0 || view.kind === 'unfiled') && (
-          <div className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
+          <div {...row()} className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
             <FolderMinus size={16} /> <span className="folder-name">Not in a folder</span>
             <span className="count">{unfiledCount}</span>
           </div>
         )}
         {isSyncConfigured() && (
-          <div className={`folder-row special${view.kind === 'tasks' ? ' active' : ''}`} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
+          <div {...row()} className={`folder-row special${view.kind === 'tasks' ? ' active' : ''}`} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
             <ListChecks size={16} /> <span className="folder-name">Tasks</span>
             <WaitingOnYou />
           </div>
         )}
         {isSyncConfigured() && <JobsRow active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />}
         {isSyncConfigured() && chatOn && (
-          <div className={`folder-row special${chatsOpen ? ' active' : ''}`} onClick={() => (chatsOpen ? closeAskChat() : browseChats())} title="Every chat with your AI – about all your notes, a folder or a note">
+          <div {...row()} className={`folder-row special${chatsOpen ? ' active' : ''}`} onClick={() => (chatsOpen ? closeAskChat() : browseChats())} title="Every chat with your AI – about all your notes, a folder or a note">
             <MessagesSquare size={16} /> <span className="folder-name">Chats</span>
             <UnreadChats />
           </div>
@@ -766,6 +769,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
             {pinnedNotes.map((n) => (
               <div
                 key={n.id}
+                {...row('note')}
                 className={`folder-row special pinned-note${n.id === activeNoteId ? ' active' : ''}`}
                 onClick={() => onOpenResult(n.id, '')}
                 title={n.title || 'Untitled'}
@@ -781,6 +785,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
             {smart.map((s) => (
               <div
                 key={s.id}
+                {...row()}
                 className="folder-row special"
                 onClick={() => {
                   setSearchFolders(s.folders)
@@ -838,6 +843,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 {shownTags.map(([tag, count]) => (
                   <li
                     key={tag}
+                    {...row()}
                     className={`folder-row tag-row${view.kind === 'tag' && view.tag === tag ? ' active' : ''}`}
                     onClick={() => onView({ kind: 'tag', tag })}
                   >
@@ -846,7 +852,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                   </li>
                 ))}
                 {tags.length > TOP_TAGS && (
-                  <li className="folder-row tag-more" onClick={() => setAllTags(!allTags)}>
+                  <li {...row()} className="folder-row tag-more" onClick={() => setAllTags(!allTags)}>
                     <span className="folder-name">{allTags ? 'Show fewer' : `Show all ${tags.length} tags`}</span>
                   </li>
                 )}
@@ -855,13 +861,13 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
           </>
         )}
         {templateCount > 0 && (
-          <div className={`folder-row special${view.kind === 'templates' ? ' active' : ''}`} onClick={() => onView({ kind: 'templates' })}>
+          <div {...row()} className={`folder-row special${view.kind === 'templates' ? ' active' : ''}`} onClick={() => onView({ kind: 'templates' })}>
             <LayoutTemplate size={16} /> <span className="folder-name">Templates</span>
             <span className="count">{templateCount}</span>
           </div>
         )}
         <div
-          className={`folder-row special${view.kind === 'trash' ? ' active' : ''}`}
+          {...row()} className={`folder-row special${view.kind === 'trash' ? ' active' : ''}`}
           onClick={() => onView({ kind: 'trash' })}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -900,7 +906,7 @@ function JobsRow({ active, onClick }: { active: boolean; onClick: () => void }) 
   }
   const waiting = counts.queued + counts.paused + counts.running
   return (
-    <div className={`folder-row special${active ? ' active' : ''}`} onClick={onClick}>
+    <div {...row()} className={`folder-row special${active ? ' active' : ''}`} onClick={onClick}>
       {counts.running ? <Loader2 size={16} className="spin" /> : <Activity size={16} />} <span className="folder-name">Jobs</span>
       {waiting > 0 ? (
         <span className="count" title={`${counts.running} running, ${counts.queued} waiting${counts.paused ? `, ${counts.paused} paused` : ''}`}>
@@ -968,7 +974,7 @@ function WorkspaceRow() {
     : 'Your projects: code, terminals that keep running, git and notes – with Claude connected to your notes'
   return (
     <div
-      className="folder-row special"
+      {...row()} className="folder-row special"
       onClick={() => (running.length === 1 ? watchAutomation(running[0]) : openWorkspace())}
       title={title}
     >
