@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ANSWER_MARK, NEEDS_YOU_MARK, WORKSPACE_DOC, needsYouIn, createFolder, createNote, dayLabel, extractNote, listFolders, listNotes, moveNote, updateFolder, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
+import { ANSWER_MARK, NEEDS_YOU_MARK, REPLY_AT, WORKSPACE_DOC, needsYouIn, createFolder, createNote, dayLabel, extractNote, listFolders, listNotes, moveNote, updateFolder, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -193,6 +193,12 @@ export function resultBlocks(md: string, link?: { id: string; title: string }, i
   )
 }
 
+/** The same blocks, marked with when they were written (the app shows it above the reply, see REPLY_AT). */
+function stamped(blocks: Y.XmlElement[], at = Date.now()): Y.XmlElement[] {
+  for (const b of blocks) if (b.nodeName === 'paragraph') b.setAttribute(REPLY_AT, at as unknown as string)
+  return blocks
+}
+
 /**
  * Only paragraphs go under a to-do, so lists, headings and quotes would be
  * lost (a question like "I need two things:\n1. …\n2. …" showed only its
@@ -295,11 +301,13 @@ export async function writeOutcome(
       const head = markdownToNodes(`# ${title}`, { attach: () => null, noteFor: () => null })
       // a result always leads back to the to-do it came from (opens its note at that to-do), and to that note
       const from = note.title || 'Untitled'
-      const body = markdownToNodes(`${clipText(details, 200_000)}\n\n*Written by ${o.by} for the to-do* [[${note.id}:${aiId}]] *in* [[${from}]]`, {
+      const body = markdownToNodes(`${clipText(details, 200_000)}\n\n*${o.status === 'question' ? 'Asked' : 'Written'} by ${o.by} for the to-do* [[${note.id}:${aiId}]] *in* [[${from}]]`, {
         attach,
         noteFor: (t) => (t === from ? note.id : (o.noteFor?.(t) ?? null)),
         itemFor: (n, a) => (n === note.id && a === aiId ? { noteId: note.id, title: from, text: item } : (o.itemFor?.(n, a) ?? null)),
       })
+      // (its last line: when it was finished, shown under the title)
+      stamped(body.slice(-1))
       getContent(doc).insert(0, [...head, ...body])
     })
     left.push(...attach.left)
@@ -313,20 +321,21 @@ export async function writeOutcome(
   await changeTask(ctx, note.id, aiId, (t) => {
     o.guard(t)
     asked = t.ask
+    const now = Date.now()
     // an answer to your question about it: it's back with you to decide anyway
     if (asked) needs = null
     if (t.ask && o.status !== 'question') {
       // only a question about it (ASK_PREFIX): the answer goes under it, and it's back with the user, undecided
       setAiAttrs(t.el, { status: null, ask: null, at: null, lease: null, note: null, key: null, seen: null, needs: null, by: o.by })
     } else {
-      setAiAttrs(t.el, { status: o.status, at: Date.now(), lease: null, note: null, by: o.by, key: o.key, needs: needs ?? null })
+      setAiAttrs(t.el, { status: o.status, at: now, lease: null, note: null, by: o.by, key: o.key, needs: needs ?? null })
       if (o.status === 'done') t.el.setAttribute('checked', true as unknown as string)
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – nodaro"), so every answer says so
-    t.el.push(resultBlocks(`${mark} *${o.by}:* ${notContext(linkQuoted(o.words, o.noteFor))}`, link, o.itemFor, o.noteFor))
+    t.el.push(stamped(resultBlocks(`${mark} *${o.by}:* ${notContext(linkQuoted(o.words, o.noteFor))}`, link, o.itemFor, o.noteFor), now))
     // its own line (and not only when the AI said it apart): what's over to you can't hide in a long summary
-    if (needs) t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(linkQuoted(needs, o.noteFor))}`, undefined, o.itemFor, o.noteFor))
+    if (needs) t.el.push(stamped(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(linkQuoted(needs, o.noteFor))}`, undefined, o.itemFor, o.noteFor), now))
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(
@@ -352,6 +361,6 @@ export async function addNeedsYou(ctx: Pick<Ctx, 'sync'>, noteId: string, aiId: 
   await changeTask(ctx as Ctx, noteId, aiId, (t) => {
     if (t.status !== 'done') return
     setAiAttrs(t.el, { needs: t.needs ? `${t.needs} · ${line}`.slice(0, 600) : line })
-    t.el.push(resultBlocks(`${NEEDS_YOU_MARK} ${line}`))
+    t.el.push(stamped(resultBlocks(`${NEEDS_YOU_MARK} ${line}`)))
   }).catch(() => {})
 }

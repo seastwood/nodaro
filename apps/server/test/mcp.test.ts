@@ -321,6 +321,9 @@ describe('tasks for AI', () => {
     const footer = getContent(app.sync.getDoc(noteDocName(resultNote.id))!).toArray().at(-1)!.toString()
     expect(footer).toContain('item="aitask0000001"')
     expect(footer).toContain('noteId="notemcptasks0001"')
+    // both say when: the app shows it above the reply, and under the result note's title
+    const stamp = /replyat="(\d+)"/i
+    for (const x of [footer, it.text]) expect(Math.abs(Date.now() - Number(stamp.exec(x)?.[1]))).toBeLessThan(60_000)
     // explaining the tag doesn't make the result a context note (sent to every session after it)
     expect(resultNote.tags).not.toContain('ai-context')
     expect(text(await tool(worker, 'read_note', { note: resultNote.id }))).toContain('#\u2060ai-context')

@@ -12,6 +12,7 @@ import { arrivingAtItem, clearItemOpener, openItem, openPassage, openResultSourc
 import { showToast } from '../lib/toast'
 import { TableKit } from '@tiptap/extension-table'
 import { JobTag } from './jobTag'
+import { ReplyTime } from './replyTime'
 import { BlockIndent } from './indent'
 import { Uncertain } from './uncertain'
 import { ChecklistClipboard } from './checklistCopy'
@@ -171,6 +172,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         ItemAddRow,
         BlockIndent,
         JobTag,
+        ReplyTime.configure({ noteId }),
         Uncertain,
         ChecklistClipboard.configure({ doc }),
         BlockClipboard.configure({ doc }),

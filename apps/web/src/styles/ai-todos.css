@@ -40,6 +40,27 @@
   color: var(--muted);
   font-size: 0.9em;
 }
+/* when it was written, above the bubble (replyTime.ts) */
+.ai-reply-when {
+  margin: 10px 0 -3px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 0.76em;
+  line-height: 1.4;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ai-reply-when.mine {
+  text-align: right;
+}
+/* a result note: when it was finished, under its title */
+.result-when {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.85em;
+  user-select: none;
+  -webkit-user-select: none;
+}
 /* 👉 For you: what an AI left you to do, marked until you mark it handled (then it's a plain reply) */
 .ai-reply.theirs.needs:not(.handled) {
   --bubble: color-mix(in srgb, var(--attention) 14%, var(--bg));

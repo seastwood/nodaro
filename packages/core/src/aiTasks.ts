@@ -58,6 +58,9 @@ export const AI_ATTRS = {
   pick: 'aiPick',
 } as const
 
+/** On each line written under a to-do (a reply, your answer or message) and a result note's last line: when, in ms. Not shown as text. */
+export const REPLY_AT = 'replyAt'
+
 /**
  * The right model for each to-do
  * ------------------------------

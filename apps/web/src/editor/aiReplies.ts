@@ -4,6 +4,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
 import { onTap } from './noteButton'
+import { fullWhen, noteMadeAt, replyAt, whenLabel } from './replyTime'
 
 /**
  * The lines under an AI's to-do (its ✅ result, ❓ question, 🚫 reason, your 💬 answers) can run long: each shows two
@@ -15,6 +16,53 @@ const MINE = /^(💬|❔)/
 export const side = (t: string) => (MINE.test(t) ? 'mine' : t.startsWith('↩') ? 'context' : 'theirs')
 /** 👉 For you: what the AI left you to do – always in full, and marked, so it isn't missed among the replies */
 const NEEDS = /^👉/
+
+/**
+ * When each reply line of an item was written, by its index: its own time; for one from before they were kept, that of
+ * the result note it links to, or (the last reply on a finished to-do) when the to-do finished. Else not known.
+ */
+function replyTimes(item: PMNode): Map<number, number> {
+  const out = new Map<number, number>()
+  const mark = item.attrs.aiStatus === 'done' ? '✅' : item.attrs.aiStatus === 'dropped' ? '🚫' : item.attrs.aiStatus === 'question' ? '❓' : null
+  let lastMarked = -1
+  // the reply the lines being read belong to (a long one goes on in the paragraphs after it)
+  let reply = -1
+  item.forEach((child, _o, i) => {
+    if (i === 0 || child.type.name !== 'paragraph') return
+    const text = child.textContent.trim()
+    if (REPLY.test(text)) {
+      reply = i
+      const at = replyAt(child)
+      if (at) out.set(i, at)
+      if (mark && text.startsWith(mark)) lastMarked = i
+    }
+    if (reply < 0 || replyAt(item.child(reply)) || !/^(✅|🚫|💡|❓)/.test(item.child(reply).textContent.trim())) return
+    // its own result note is what it ends with ("… → [[Result: …]]", then maybe its commit), not one it mentions
+    const own = child.childCount && /→\s*\ufffc(\s*·\s*committed .*)?\s*$/.test(child.textBetween(0, child.content.size, '', '\ufffc'))
+    if (!own) return
+    let link: PMNode | null = null
+    child.forEach((c) => {
+      if (c.type.name === 'noteLink') link = c
+    })
+    const { noteId, title, item: todo } = (link as PMNode | null)?.attrs ?? {}
+    const made = !todo && String(title ?? '').startsWith('Result: ') ? noteMadeAt(noteId as string) : null
+    if (made) out.set(reply, made)
+  })
+  const at = Number(item.attrs.aiAt)
+  if (lastMarked > 0 && !out.has(lastMarked) && at > 0) out.set(lastMarked, at)
+  return out
+}
+
+/** The small line above a bubble: "Today 02:43". */
+function timeLine(text: string, title: string, whose: string): HTMLElement {
+  const el = document.createElement('div')
+  el.className = `ai-reply-when ${whose}`
+  el.contentEditable = 'false'
+  el.textContent = text
+  el.title = title
+  return el
+}
+
 const repliesKey = new PluginKey<{ opened: Set<string>; decos: DecorationSet }>('aiReplies')
 
 export function replies(doc: PMNode, sel: { from: number; to: number }, opened: Set<string>): DecorationSet {
@@ -28,6 +76,9 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
     node.forEach((child, _o, i) => {
       if (i > 0 && child.type.name === 'paragraph' && NEEDS.test(child.textContent.trim())) lastNeeds = i
     })
+    const times = replyTimes(node)
+    // (said once for lines of the same side written together: a ✅ and its 👉)
+    let said = ''
     node.forEach((child, offset, i) => {
       const text = child.textContent.trim()
       if (i === 0 || child.type.name !== 'paragraph' || !REPLY.test(text)) return
@@ -37,6 +88,16 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const needs = NEEDS.test(text)
       const open = needs || inside || opened.has(`${aiId}:${i}`)
       decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && !node.attrs.aiNeeds ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
+      const at = times.get(i)
+      const whose = side(text)
+      if (at && whose !== 'context') {
+        const when = whenLabel(at)
+        if (said !== `${whose} ${when}`) {
+          const title = fullWhen(at)
+          decos.push(Decoration.widget(from, () => timeLine(when, title, whose), { side: -1, ignoreSelection: true, key: `ai-when:${aiId}:${i}:${whose}:${when}` }))
+        }
+        said = `${whose} ${when}`
+      } else said = ''
       // still over to you, on a finished to-do: answer right here, in the box at the bottom of this to-do
       if (i === lastNeeds && node.attrs.aiNeeds && node.attrs.aiStatus === 'done')
         decos.push(Decoration.widget(to - 1, replyButton, { side: 1, ignoreSelection: true, key: `ai-needs-reply:${aiId}` }))
@@ -88,7 +149,7 @@ export function repliesPlugin() {
       init: (_, state) => ({ opened: new Set(), decos: replies(state.doc, state.selection, new Set()) }),
       apply: (tr, old, _, state) => {
         const toggle = tr.getMeta(repliesKey) as string | undefined
-        if (!toggle && !tr.docChanged && !tr.selectionSet) return old
+        if (toggle === undefined && !tr.docChanged && !tr.selectionSet) return old
         let opened = old.opened
         if (toggle) {
           opened = new Set(opened)
@@ -97,6 +158,17 @@ export function repliesPlugin() {
         }
         return { opened, decos: replies(state.doc, state.selection, opened) }
       },
+    },
+    // a note left open past midnight: "Today" becomes "Yesterday"
+    view: (view) => {
+      let day = new Date().toDateString()
+      const timer = setInterval(() => {
+        const now = new Date().toDateString()
+        if (now === day || view.composing) return
+        day = now
+        view.dispatch(view.state.tr.setMeta(repliesKey, ''))
+      }, 60_000)
+      return { destroy: () => clearInterval(timer) }
     },
     props: {
       decorations: (state) => repliesKey.getState(state)?.decos,

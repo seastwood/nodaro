@@ -10,7 +10,11 @@ vi.mock('../lib/sync', async () => {
 })
 vi.mock('../lib/putAway', () => ({ putAwayFinished: vi.fn(), countFinished: () => 0 }))
 
+import { createNote } from '@nodaro/core'
 import { AiTaskItem } from './aiTask'
+import { followUp } from './aiActions'
+import { ReplyTime, fullWhen, whenLabel } from './replyTime'
+import { workspaceDoc } from '../lib/workspace'
 
 /** A stand-in for the note-link chip (noteLink.tsx needs the workspace). */
 const NoteLink = Node.create({
@@ -37,13 +41,13 @@ const aiItem = (title: string, attrs: Record<string, unknown>, lines: string[] =
   content: [p(title), ...lines.map((l) => p(l))],
 })
 
-function make(content: object[], editable = true) {
+function make(content: object[], editable = true, noteId: string | null = null) {
   const element = document.createElement('div')
   document.body.append(element)
   editor = new Editor({
     element,
     editable,
-    extensions: [StarterKit.configure({ undoRedo: false }), TaskList, AiTaskItem.configure({ nested: true }), NoteLink],
+    extensions: [StarterKit.configure({ undoRedo: false }), TaskList, AiTaskItem.configure({ nested: true }), NoteLink, ReplyTime.configure({ noteId })],
     content: { type: 'doc', content },
   })
   return editor
@@ -343,5 +347,63 @@ describe('the header of an AI card', () => {
     expect(got[1]).toEqual(['ai-pill', { aiId: 'aih1', order: true }])
     // the position just inside the item
     expect(got[2][1]).toMatchObject({ item: posIn('Fix it') - 1 })
+  })
+})
+
+describe('when replies were written', () => {
+  const at = new Date(2026, 11, 20, 14, 43).getTime()
+  const line = (t: string, replyAt: number | null, extra: object[] = []) => ({ ...p(t, extra), attrs: { replyAt } })
+  const item = (attrs: Record<string, unknown>, lines: object[]) => [{ type: 'taskList', content: [{ type: 'taskItem', attrs, content: [p('Fix'), ...lines] }] }]
+  const times = () => [...dom().querySelectorAll<HTMLElement>('.ai-reply-when')].map((e) => [e.textContent, e.classList.contains('mine') ? 'mine' : 'theirs'])
+
+  it('says it above each, once for lines written together', () => {
+    make(item(DONE, [line('✅ Done', at), line('👉 For you: try it', at), line('💬 Follow-up: more', at + 120_000)]))
+    expect(times()).toEqual([[whenLabel(at), 'theirs'], [whenLabel(at + 120_000), 'mine']])
+    expect(dom().querySelector('.ai-reply-when')!.nextElementSibling!.textContent).toBe('✅ Done')
+  })
+
+  it('older replies: the result note’s date, or when the to-do finished; else nothing', () => {
+    const id = createNote(workspaceDoc, { title: 'Result: Fix' })
+    const made = (workspaceDoc.getMap('notes').get(id) as { get(k: string): number }).get('createdAt')
+    const link = { type: 'noteLink', attrs: { noteId: id, title: 'Result: Fix' } }
+    make(item({ ...DONE, aiAt: at }, [p('✅ First'), p('💬 Follow-up: x'), p('✅ Second'), p('and more → ', [link]), p('💬 Follow-up: y'), p('✅ Third')]))
+    expect(times()).toEqual([[whenLabel(made), 'theirs'], [whenLabel(at), 'theirs']])
+  })
+
+  it('an older reply that only mentions a result note doesn’t take its date; its commit after its own link is fine', () => {
+    const id = createNote(workspaceDoc, { title: 'Result: Fix' })
+    const link = { type: 'noteLink', attrs: { noteId: id, title: 'Result: Fix' } }
+    make(item(DONE, [p('✅ Builds on → ', [link, text(' from before')])]))
+    expect(times()).toEqual([])
+    editor!.destroy()
+    make(item(DONE, [p('✅ Done → ', [link, text(' · committed 96fbbd9 pushed to main')])]))
+    expect(times()).toHaveLength(1)
+  })
+
+  it('your own follow-up gets the time it was sent', () => {
+    make(item(DONE, [p('✅ Done')]))
+    followUp(editor!, 'ai1', 'one more thing')
+    expect(times()).toEqual([[whenLabel(Date.now()), 'mine']])
+  })
+
+  it('names today and yesterday', () => {
+    const now = new Date(2026, 11, 24, 9).getTime()
+    expect(whenLabel(new Date(2026, 11, 24, 2, 43).getTime(), now)).toMatch(/^Today /)
+    expect(whenLabel(new Date(2026, 11, 23, 23, 59).getTime(), now)).toMatch(/^Yesterday /)
+    expect(whenLabel(at, now)).not.toContain('2026')
+    expect(whenLabel(new Date(2025, 11, 24).getTime(), now)).toContain('2025')
+  })
+
+  it('a result note says when it was finished under its title; another note doesn’t', () => {
+    const h = { type: 'heading', attrs: { level: 1 }, content: [text('Result: Fix')] }
+    const link = { type: 'noteLink', attrs: { noteId: 'n', title: 'Prompts' } }
+    make([h, p('What I did'), line('Written by Claude for the to-do ', at, [link])])
+    expect(dom().querySelector('h1')!.nextElementSibling!.textContent).toBe(`Finished ${fullWhen(at)}`)
+    editor!.destroy()
+    make([h, p('Which one?'), line('Asked by Claude for the to-do ', at, [link])])
+    expect(dom().querySelector('.result-when')!.textContent).toBe(`Asked ${fullWhen(at)}`)
+    editor!.destroy()
+    make([h, p('What I did')])
+    expect(dom().querySelector('.result-when')).toBeNull()
   })
 })

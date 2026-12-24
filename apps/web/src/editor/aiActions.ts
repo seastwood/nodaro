@@ -1,7 +1,7 @@
 // AI to-dos (aiTask.tsx): what the pill menu and the box do to the item – hand it to AI, answer, follow up, order it.
 import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { AI_ATTRS, ASK_PREFIX, FOLLOW_UP_PREFIX, MESSAGE_PREFIX, YOUR_AI, newId } from '@nodaro/core'
+import { AI_ATTRS, ASK_PREFIX, FOLLOW_UP_PREFIX, MESSAGE_PREFIX, REPLY_AT, YOUR_AI, newId } from '@nodaro/core'
 import { api } from '../lib/api'
 import { showToast } from '../lib/toast'
 export { startNow } from '../lib/aiStart'
@@ -98,7 +98,7 @@ export function answerItem(editor: Editor, aiId: string, answer: string, picture
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text('💬 Answer: '), ...lines(state.schema, answer || '(what’s below)')])
+  const para = state.schema.nodes.paragraph.create({ [REPLY_AT]: Date.now() }, [state.schema.text('💬 Answer: '), ...lines(state.schema, answer || '(what’s below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
   // an AI asking back about your question: still only a question
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiAsk: node.attrs.aiAsk ?? null })
@@ -116,7 +116,7 @@ export function messageItem(editor: Editor, aiId: string, text: string, pictures
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${MESSAGE_PREFIX} `), ...lines(state.schema, text || '(what’s below)')])
+  const para = state.schema.nodes.paragraph.create({ [REPLY_AT]: Date.now() }, [state.schema.text(`${MESSAGE_PREFIX} `), ...lines(state.schema, text || '(what’s below)')])
   editor.view.dispatch(state.tr.insert(found + node.nodeSize - 1, [para, ...pictures]))
 }
 
@@ -134,7 +134,7 @@ export function askItem(editor: Editor, aiId: string, question: string, pictures
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${ASK_PREFIX} `), ...lines(state.schema, question || '(what’s below)')])
+  const para = state.schema.nodes.paragraph.create({ [REPLY_AT]: Date.now() }, [state.schema.text(`${ASK_PREFIX} `), ...lines(state.schema, question || '(what’s below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiAsk: '1', aiFor: node.attrs.aiFor ?? null })
   editor.view.dispatch(tr)
@@ -169,7 +169,7 @@ export function followUp(editor: Editor, aiId: string, reply: string, pictures: 
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${FOLLOW_UP_PREFIX} `), ...lines(state.schema, reply || '(what’s below)')])
+  const para = state.schema.nodes.paragraph.create({ [REPLY_AT]: Date.now() }, [state.schema.text(`${FOLLOW_UP_PREFIX} `), ...lines(state.schema, reply || '(what’s below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiFor: node.attrs.aiFor ?? null })
   editor.view.dispatch(tr.scrollIntoView())
