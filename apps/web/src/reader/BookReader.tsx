@@ -53,6 +53,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     if (!view.isFixedLayout) {
       set('margin', '34px')
       set('gap', m.gap)
+      set('gap-small', m.small)
+      set('max-inline-size-portrait', m.upright)
       set('max-inline-size', m.width)
       set('flow', s.flow === 'scroll' ? 'scrolled' : 'paginated')
       r.toggleAttribute('animated', s.turn !== 'none' && !calm())
@@ -555,7 +557,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     setDrag(null)
   }
   return (
-    <div className={`book-reader${shown ? ' bars' : ''}`} data-page={l.page} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
+    <div className={`book-reader${shown ? ' bars' : ''}${atEdge ? ' at-edge' : ''}`} data-page={l.page} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
       <div className="book-page" ref={host} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
       {atEdge && <div className="book-edge" ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />}
       <div className="book-sheet" ref={sheet} hidden aria-hidden />

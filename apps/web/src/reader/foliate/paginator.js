@@ -433,8 +433,8 @@ class View {
 // NOTE: everything here assumes the so-called "negative scroll type" for RTL
 export class Paginator extends HTMLElement {
     static observedAttributes = [
-        'flow', 'gap', 'margin',
-        'max-inline-size', 'max-block-size', 'max-column-count',
+        'flow', 'gap', 'gap-small', 'margin',
+        'max-inline-size', 'max-inline-size-portrait', 'max-block-size', 'max-column-count',
     ]
     #root = this.attachShadow({ mode: 'closed' })
     #observer = new ResizeObserver(() => this.render())
@@ -477,20 +477,26 @@ export class Paginator extends HTMLElement {
         }
         #top {
             --_gap: 7%;
+            /* Nodaro: less space beside the text on a phone, and a wider
+               column on an upright screen, where there is only one */
+            --_gap-small: var(--_gap);
+            --_gap-used: var(--_gap);
+            --_max-inline-size-portrait: var(--_max-inline-size);
+            --_max-inline-size-used: var(--_max-inline-size);
             --_margin: 48px;
             --_max-inline-size: 720px;
             --_max-block-size: 1440px;
             --_max-column-count: 2;
             --_max-column-count-portrait: 1;
             --_max-column-count-spread: var(--_max-column-count);
-            --_half-gap: calc(var(--_gap) / 2);
-            --_max-width: calc(var(--_max-inline-size) * var(--_max-column-count-spread));
+            --_half-gap: calc(var(--_gap-used) / 2);
+            --_max-width: calc(var(--_max-inline-size-used) * var(--_max-column-count-spread));
             --_max-height: var(--_max-block-size);
             display: grid;
             grid-template-columns:
                 minmax(var(--_half-gap), 1fr)
                 var(--_half-gap)
-                minmax(0, calc(var(--_max-width) - var(--_gap)))
+                minmax(0, calc(var(--_max-width) - var(--_gap-used)))
                 var(--_half-gap)
                 minmax(var(--_half-gap), 1fr);
             grid-template-rows:
@@ -505,9 +511,16 @@ export class Paginator extends HTMLElement {
             @container (orientation: portrait) {
                 & {
                     --_max-column-count-spread: var(--_max-column-count-portrait);
+                    --_max-inline-size-used: var(--_max-inline-size-portrait);
                 }
                 &.vertical {
                     --_max-column-count-spread: var(--_max-column-count);
+                    --_max-inline-size-used: var(--_max-inline-size);
+                }
+            }
+            @container (max-width: 600px) or (max-height: 460px) {
+                & {
+                    --_gap-used: var(--_gap-small);
                 }
             }
         }
@@ -660,6 +673,8 @@ export class Paginator extends HTMLElement {
                 this.render()
                 break
             case 'gap':
+            case 'gap-small':
+            case 'max-inline-size-portrait':
             case 'margin':
             case 'max-block-size':
             case 'max-column-count':
@@ -717,12 +732,12 @@ export class Paginator extends HTMLElement {
         const size = vertical ? height : width
 
         const style = getComputedStyle(this.#top)
-        const maxInlineSize = parseFloat(style.getPropertyValue('--_max-inline-size'))
+        const maxInlineSize = parseFloat(style.getPropertyValue('--_max-inline-size-used'))
         const maxColumnCount = parseInt(style.getPropertyValue('--_max-column-count-spread'))
         const margin = parseFloat(style.getPropertyValue('--_margin'))
         this.#margin = margin
 
-        const g = parseFloat(style.getPropertyValue('--_gap')) / 100
+        const g = parseFloat(style.getPropertyValue('--_gap-used')) / 100
         // The gap will be a percentage of the #container, not the whole view.
         // This means the outer padding will be bigger than the column gap. Let
         // `a` be the gap percentage. The actual percentage for the column gap

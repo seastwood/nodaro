@@ -31,11 +31,11 @@ const FONTS: Record<Exclude<Look['font'], 'book'>, string> = {
   sans: "-apple-system, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
   round: "ui-rounded, 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Quicksand, Nunito, sans-serif",
 }
-/** the space beside the text, and how wide a column may get */
-export const MARGINS: Record<Look['margin'], { gap: string; width: string }> = {
-  narrow: { gap: '4%', width: '820px' },
-  normal: { gap: '8%', width: '680px' },
-  wide: { gap: '15%', width: '560px' },
+/** the space beside the text (and on a phone), and how wide a column may get (and on an upright screen, which has just one) */
+export const MARGINS: Record<Look['margin'], { gap: string; small: string; width: string; upright: string }> = {
+  narrow: { gap: '3%', small: '2.5%', width: '820px', upright: '1200px' },
+  normal: { gap: '6%', small: '4.5%', width: '680px', upright: '820px' },
+  wide: { gap: '13%', small: '9%', width: '560px', upright: '620px' },
 }
 
 /** The styles put into each chapter: [before the book's own, after them]. */
@@ -43,12 +43,13 @@ export function chapterCss(l: Look, c: { page: string; text: string; link: strin
   // (<font size="4">: the old way of naming a size)
   const old = [0.625, 0.8125, 1, 1.125, 1.5, 2, 3].map((rem, i) => `font[size="${i + 1}"] { font-size: ${rem}rem; }`).join(' ')
   const before = `html { font-size: ${(16 * l.size) / 100}px; line-height: ${l.spacing}; } ${old}`
+  // (punctuation hangs only when scrolling: a page would cut it off at its edge, in Safari)
   const after = `
 html { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; color-scheme: ${c.dark ? 'dark' : 'light'}; font-size: ${(16 * l.size) / 100}px !important; background: ${c.page} !important; color: ${c.text} !important; }
 body { background: none !important; color: inherit !important; }
 ${c.own ? '' : `body *:not(a):not(a *):not(svg):not(svg *) { color: inherit !important; background-color: transparent !important; border-color: currentColor; }`}
 a:any-link { color: ${c.link}; }
-p, li, blockquote, dd { line-height: ${l.spacing} !important; hanging-punctuation: allow-end last; widows: 2; orphans: 2; }
+p, li, blockquote, dd { line-height: ${l.spacing} !important;${l.flow === 'scroll' ? ' hanging-punctuation: allow-end last;' : ''} widows: 2; orphans: 2; }
 ${l.justify ? `p, li, blockquote, dd { text-align: justify; -webkit-hyphens: auto; hyphens: auto; }` : `p, li, blockquote, dd { text-align: start !important; -webkit-hyphens: manual; hyphens: manual; }`}
 [align="left"] { text-align: left; } [align="right"] { text-align: right; } [align="center"] { text-align: center; }
 ${l.font === 'book' ? '' : `body, body *:not(pre):not(code):not(pre *):not(code *):not(svg *):not(math *) { font-family: ${FONTS[l.font]} !important; }`}

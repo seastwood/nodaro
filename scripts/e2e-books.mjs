@@ -187,7 +187,7 @@ try {
   await p.waitForTimeout(500)
   check((await p.evaluate(() => window.hacked)) === undefined, 'scripts in the book don’t run')
   // whatever the window's size, nothing is cut off at the edges of a page
-  const cut = () => p.evaluate(() => {
+  const cut = (q = p) => q.evaluate(() => {
     const r = document.querySelector('foliate-view').renderer
     const d = r.getContents()[0].doc
     const [a, z] = [r.start - r.size, r.start]
@@ -201,6 +201,11 @@ try {
       for (const q of g.getClientRects()) if (q.width > 1 && q.right > a + 0.6 && q.left < z - 0.6 && (q.left < a - 0.6 || q.right > z + 0.6 || q.bottom > high + 1)) n++
     }
     return n
+  })
+  // how much of the page's width the text takes
+  const used = (q) => q.evaluate(() => {
+    const d = document.querySelector('foliate-view').renderer.getContents()[0].doc
+    return Math.max(...[...d.querySelectorAll('p')].flatMap((x) => [...x.getClientRects()].map((c) => c.width))) / document.querySelector('.book-page').clientWidth
   })
   const whole = await at(p)
   for (const [width, height] of [[1301, 777], [1173, 821], [1511, 863]]) {
@@ -233,6 +238,24 @@ try {
   await until(async () => Math.abs((await at(phone)) - mine) < 0.05, 'another device opens at the same place')
   await phone.waitForTimeout(500)
   await shot(phone, '10-phone')
+  check((await used(phone)) > 0.89, 'the text takes nearly the whole width of a phone')
+  check((await cut(phone)) === 0, 'with nothing cut off')
+  // the book alone on a wider screen, without the lists beside it
+  const tab = await phone.context().newPage()
+  tab.on('pageerror', (e) => errors.push(e.stack || e.message))
+  await phone.evaluate(() => localStorage.setItem('nodaro.layout', JSON.stringify({ v: 1 })))
+  await tab.setViewportSize({ width: 820, height: 1180 })
+  await tab.goto(`http://127.0.0.1:${PORT}/`)
+  await reading(tab)
+  await until(async () => (await at(tab)) > 0, 'the book opens on an upright tablet')
+  for (const [width, height, least, name] of [[820, 1180, 0.86, '10b-tablet'], [844, 390, 0, '10c-phone-sideways']]) {
+    await tab.setViewportSize({ width, height })
+    await tab.waitForTimeout(600)
+    await shot(tab, name)
+    check((await tab.locator('.book-page').boundingBox()).width > 800 && (await used(tab)) > least, `the text uses the width at ${width} × ${height}`)
+    check((await cut(tab)) === 0, 'with nothing cut off')
+  }
+  await tab.close()
   const ph = await at(phone)
   await phone.touchscreen.tap(360, 400)
   await until(async () => (await at(phone)) > ph, 'a tap at the side turns the page')

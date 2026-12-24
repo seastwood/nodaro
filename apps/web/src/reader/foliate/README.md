@@ -10,7 +10,7 @@ Changed (marked "Nodaro" in the code):
 - `paginator.js`: turning past either end of a book no longer locks it; a tap no longer snaps back to the page it was on;
   a chapter isn't loaded in a `display: none` frame (in Safari it would ignore the browser's zoom, and be cut off);
   pages, columns and gaps are whole pixels; a new look lays the pages out again at once; nothing is laid out
-  before its chapter is there; two fingers don't drag the page, and a touch the system takes away settles.
+  before its chapter is there; `gap-small` (phones) and `max-inline-size-portrait` (upright screens) use more of the width; two fingers don't drag the page, and a touch the system takes away settles.
 - `fixed-layout.js`: pages left behind are unloaded; a zoomed page can be scrolled to all its edges;
   no `display: none` while loading, as above.
 - `comic-book.js`: SVG pages show.

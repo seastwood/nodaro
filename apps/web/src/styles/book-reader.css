@@ -56,6 +56,12 @@
 .book-page {
   position: absolute;
   inset: 0 0 calc(24px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  /* a phone on its side: clear of the notch (the page's own margin does the rest) */
+  padding-right: max(0px, env(safe-area-inset-right) - 24px);
+}
+.book-reader.at-edge .book-page {
+  padding-left: max(0px, env(safe-area-inset-left) - 24px);
 }
 .book-page foliate-view {
   display: block;
@@ -70,8 +76,9 @@
   width: 28px;
   touch-action: none;
 }
+/* (no wider than the page's margin, so it doesn't cover the text) */
 .app.narrow .book-edge {
-  width: 24px;
+  width: min(24px, 4.5%);
 }
 @media (any-pointer: coarse) {
   .book-edge {
