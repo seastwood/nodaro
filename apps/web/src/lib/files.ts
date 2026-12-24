@@ -1,9 +1,7 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { updateNote } from '@nodaro/core'
 import { attachmentBlob } from './attachments'
 import { attachTo, fillNewNote, placeFor } from './newItem'
-import { sync } from './sync'
 import { isMarkdownFile } from './markdownFile'
 import { bookLabel, isBookFile } from './bookFile'
 
@@ -122,9 +120,7 @@ export async function addFilesToFolder(files: File[], folderId: string | null, r
       el.setAttribute('mime', mime)
       el.setAttribute('size', f.size as unknown as string)
     }
-    const id = await fillNewNote({ folderId, title: f.name, place }, (content) => content.insert(0, [title, el, new Y.XmlElement('paragraph')]))
-    // (the note list's details about the file are readable: not for an encrypted folder)
-    if (!place) updateNote(sync.workspace.doc, id, { file: { name: f.name, mime, size: f.size } })
+    const id = await fillNewNote({ folderId, title: f.name, place, file: { name: f.name, mime, size: f.size } }, (content) => content.insert(0, [title, el, new Y.XmlElement('paragraph')]))
     ids.push(id)
   }
   return ids

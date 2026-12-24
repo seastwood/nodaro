@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Mic, Square } from 'lucide-react'
 import { stopRecording, useRecording } from '../lib/recorder'
-import { getNotes, readNote } from '@nodaro/core'
-import { workspaceDoc } from '../lib/workspace'
+import { useWorkspace } from '../lib/workspace'
 
 /**
  * A recording keeps going when you leave its note: this shows it (and stops
- * it) from anywhere. Tapping it goes back to the note.
+ * it) from anywhere – also when the note's folder locks while it's open. Tapping it goes back to
+ * the note.
  */
 export function RecordingPill({ shownNoteId, onOpen }: { shownNoteId: string | null; onOpen: (id: string) => void }) {
   const active = useRecording()
+  const ws = useWorkspace()
   const [, tick] = useState(0)
   useEffect(() => {
     if (!active) return
@@ -18,8 +19,9 @@ export function RecordingPill({ shownNoteId, onOpen }: { shownNoteId: string | n
   }, [active])
   if (!active || active.noteId === shownNoteId) return null
   const secs = Math.max(0, Math.floor((Date.now() - active.startedAt) / 1000))
-  const meta = getNotes(workspaceDoc).get(active.noteId)
-  const title = (meta && readNote(meta).title) || 'Untitled'
+  // (a locked folder's notes aren't in `notes`: no title then)
+  const note = ws.notes.find((n) => n.id === active.noteId)
+  const title = note ? note.title || 'Untitled' : 'Locked note'
   return (
     <div className="recording-pill" role="status">
       <button className="recording-pill-open" onClick={() => onOpen(active.noteId)} title="Go to the note">

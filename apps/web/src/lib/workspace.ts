@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as Y from 'yjs'
-import { effectiveFolderId, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, openMeta, readNote, workspaceFolderId, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
+import { ENCRYPTED_TITLE, effectiveFolderId, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, openMeta, readNote, workspaceFolderId, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
 import { sync } from './sync'
 import { Store } from './store'
 import { folderKey, folderKeys } from './folderKeys'
@@ -48,7 +48,7 @@ function readNotes(): NoteData[] {
 }
 
 /**
- * Encrypted notes' details (title, preview, tags, links, dates), opened with
+ * Encrypted notes' details (title, preview, tags, links, dates, its file's name), opened with
  * their folder's key while it's unlocked here – kept by the sealed bytes, so
  * a change opens them again. Only in memory.
  */
@@ -62,7 +62,7 @@ function withOpened(n: NoteData): NoteData {
   const have = opened.get(n.id)
   if (have && have.d === s.d) {
     const m = have.meta
-    return { ...n, title: m.title, snippet: m.snippet, tags: (m.tags ?? []).filter(isTag), links: m.links ?? [], due: (m.due ?? []) as NoteData['due'] }
+    return { ...n, title: m.title, snippet: m.snippet, tags: (m.tags ?? []).filter(isTag), links: m.links ?? [], due: (m.due ?? []) as NoteData['due'], file: m.file ?? n.file }
   }
   if (!opening.has(n.id)) {
     opening.add(n.id)
@@ -150,6 +150,14 @@ export function useWorkspace(): WorkspaceSnapshot {
 export const getWorkspace = (): WorkspaceSnapshot => snapshot
 
 export const workspaceDoc = doc
+
+/** A note's details as shown here now: an encrypted one's opened while its folder is unlocked ('' for a title that can't be). */
+export function noteDetails(noteId: string): NoteData | null {
+  const m = getNotes(doc).get(noteId)
+  if (!m) return null
+  const n = withOpened(readNote(m))
+  return n.sealedMeta && n.title === ENCRYPTED_TITLE ? { ...n, title: '' } : n
+}
 
 /** Open a note document for the lifetime of a component. */
 export function useNoteDoc(noteId: string | null): { doc: Y.Doc; ready: boolean; provider: unknown } | null {

@@ -1,7 +1,7 @@
 import * as Y from 'yjs'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer' // (jsdom's can't be read back)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SEALED_FILE_MIME, createFolder, getContent, getNotes, listFolders, listNotes, newFolderKey, noteDocName, updateFolder } from '@nodaro/core'
+import { AI_ATTRS, SEALED_FILE_MIME, createFolder, createNote, openMeta, getContent, getNotes, listFolders, listNotes, newFolderKey, noteDocName, updateFolder } from '@nodaro/core'
 globalThis.Blob = NodeBlob as unknown as typeof Blob
 globalThis.File = NodeFile as unknown as typeof File
 
@@ -12,6 +12,8 @@ const fake = vi.hoisted(() => ({
   blobs: new Map<string, { id: string; blob: Blob; name: string }>(),
   mode: null as null | (() => { kind: string; folder?: string; unlocked?: boolean }),
   server: false,
+  /** encrypted notes' details, as opened while unlocked */
+  opened: new Map<string, object>(),
 }))
 vi.mock('./sync', async () => {
   const Y = await import('yjs')
@@ -22,8 +24,9 @@ vi.mock('./sync', async () => {
       },
       open(name: string) {
         if (!fake.docs.has(name)) fake.docs.set(name, new Y.Doc())
-        return { handle: { doc: fake.docs.get(name)!, loaded: Promise.resolve(), mode: fake.mode?.() ?? { kind: 'plain' }, sealed: null }, close: () => {} }
+        return { handle: { doc: fake.docs.get(name)!, loaded: Promise.resolve(), synced: true, mode: fake.mode?.() ?? { kind: 'plain' }, sealed: null }, close: () => {} }
       },
+      modeFor: () => ({ kind: 'plain' }),
     },
   }
 })
@@ -35,6 +38,7 @@ vi.mock('./workspace', async () => {
       return fake.ws
     },
     useWorkspace: () => ({}),
+    noteDetails: (id: string) => listNotes(fake.ws).map((n) => ({ ...n, ...fake.opened.get(id) })).find((n) => n.id === id) ?? null,
     onWorkspaceChange: () => () => {},
     unlockedFolders: quiet,
   }
@@ -48,10 +52,13 @@ vi.mock('./db', () => ({
 }))
 vi.mock('./settings', async (orig) => ({ ...(await orig<object>()), isSyncConfigured: () => fake.server, apiUrl: (p: string) => p, authHeaders: () => ({}) }))
 
+const { duplicateNote, newNoteFromTemplate, saveAsTemplate } = await import('./templates')
+const { moveToNote } = await import('./moveToNote')
+const { startMeeting } = await import('./meeting')
 const { addFilesToFolder } = await import('./files')
 const { importFiles } = await import('./importFiles')
 const { noteFromMarkdown } = await import('./markdownNotes')
-const { setFolderKey, clearFolderKeys } = await import('./folderKeys')
+const { setFolderKey, clearFolderKeys, folderKey } = await import('./folderKeys')
 const { makeZip: zipOf } = await import('./zip')
 const makeZip = (files: Record<string, string>) => zipOf(Object.entries(files).map(([name, data]) => ({ name, data }))) as Uint8Array<ArrayBuffer>
 
@@ -68,6 +75,7 @@ const fetched = vi.fn(async (..._a: unknown[]) => new Response(JSON.stringify({ 
 beforeEach(async () => {
   fake.ws = new Y.Doc()
   fake.docs.clear()
+  fake.opened.clear()
   fake.blobs.clear()
   fake.mode = null
   fake.server = false
@@ -190,5 +198,79 @@ describe('added to a locked encrypted folder', () => {
     fake.mode = () => ({ kind: 'sealed', folder: vault, unlocked: true })
     await expect(addFilesToFolder([file('a.pdf', 'x')], vault)).rejects.toThrow(/locked/)
     expect(listNotes(fake.ws)).toEqual([])
+  })
+})
+
+describe('titles and copies', () => {
+  const plainNote = (title: string, folderId: string | null = null) => {
+    const id = createNote(fake.ws, { title, folderId })
+    const doc = new Y.Doc()
+    fake.docs.set(noteDocName(id), doc)
+    const p = new Y.XmlElement('paragraph')
+    p.insert(0, [new Y.XmlText(title)])
+    const item = new Y.XmlElement('taskItem')
+    item.setAttribute(AI_ATTRS.id, 'todo1')
+    item.insert(0, [new Y.XmlElement('paragraph')])
+    const list = new Y.XmlElement('taskList')
+    list.insert(0, [item])
+    getContent(doc).insert(0, [p, list])
+    return id
+  }
+  const details = async (id: string) => {
+    const n = listNotes(fake.ws).find((x) => x.id === id)!
+    return n.sealedMeta && (await openMeta(folderKey(vault)!, id, n.sealedMeta))
+  }
+  const only = (not: string[]) => listNotes(fake.ws).find((n) => !not.includes(n.id))!.id
+
+  it('of a note made for moved to-dos are sealed', async () => {
+    await unlock()
+    const from = plainNote('Prompts')
+    expect(await moveToNote(from, ['todo1'], { newTitle: 'Secret backlog', folderId: vault })).toBe(1)
+    expect(await readable()).not.toMatch(/Secret/)
+    const id = only([from])
+    expect((await details(id))?.title).toBe('Secret backlog')
+    expect(contentOf(id)).toContain('Secret backlog')
+  })
+  it('leave the to-dos where they are when the folder is locked', async () => {
+    const from = plainNote('Prompts')
+    expect(await moveToNote(from, ['todo1'], { newTitle: 'Secret backlog', folderId: vault })).toBe(0)
+    expect(contentOf(from)).toContain('todo1')
+    expect(listNotes(fake.ws)).toHaveLength(1)
+  })
+  it('of a meeting and a note from a template are sealed', async () => {
+    await unlock()
+    const t = plainNote('Secret form')
+    const made = await newNoteFromTemplate(t, vault)
+    fake.ws.getMap('notes').delete(t)
+    const meeting = await startMeeting(vault)
+    expect(await readable()).not.toMatch(/Secret|Meeting/)
+    expect((await details(made))?.title).toBe('Secret form')
+    expect((await details(meeting))?.title).toMatch(/^Meeting/)
+  })
+  it('a copy of a file note keeps the file’s details, sealed', async () => {
+    await unlock()
+    const [id] = await addFilesToFolder([file('payslip.pdf', 'salary', 'application/pdf')], vault)
+    const was = (await details(id))!
+    expect(was.file).toEqual({ name: 'payslip.pdf', mime: 'application/pdf', size: 6 })
+    fake.opened.set(id, was)
+    const copy = await duplicateNote(id)
+    expect((await details(copy))?.file).toEqual(was.file)
+    expect(await readable()).not.toMatch(/payslip|application.pdf/)
+  })
+  it('a template made from an encrypted note stays encrypted, and so does a note made from it', async () => {
+    await unlock()
+    const [id] = await addFilesToFolder([file('payslip.pdf', 'salary', 'application/pdf')], vault)
+    fake.opened.set(id, (await details(id))!)
+    const t = await saveAsTemplate(id)
+    expect(listNotes(fake.ws).find((n) => n.id === t)).toMatchObject({ template: true, folderId: vault })
+    const n = await newNoteFromTemplate(t, null)
+    expect(listNotes(fake.ws).find((x) => x.id === n)?.folderId).toBe(vault)
+    expect(await readable()).not.toMatch(/payslip/)
+  })
+  it('a plain copy is as before', async () => {
+    const [id] = await addFilesToFolder([file('tax.pdf', 'x', 'application/pdf')], null)
+    const c = await duplicateNote(id)
+    expect(listNotes(fake.ws).find((n) => n.id === c)).toMatchObject({ title: 'tax.pdf', file: { name: 'tax.pdf', size: 1 } })
+    await expect(newNoteFromTemplate(id, vault)).rejects.toThrow(/locked/)
   })
 })

@@ -257,7 +257,11 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const moreBtn = useRef<HTMLButtonElement>(null)
   const fromTemplate = async (templateId: string) => {
     setTemplateMenu(false)
-    onOpen(await newNoteFromTemplate(templateId, view.kind === 'folder' ? view.folderId : null))
+    try {
+      onOpen(await newNoteFromTemplate(templateId, view.kind === 'folder' ? view.folderId : null))
+    } catch (e) {
+      showToast((e as Error).message) // (into a locked folder)
+    }
   }
 
   const onDropNote = (e: React.DragEvent, target: NoteData, index: number) => {
@@ -423,7 +427,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               </button>
             )}
             {view.kind !== 'templates' && (
-              <button className="icon lh-extra" onClick={() => void startMeeting(view.kind === 'folder' ? view.folderId : null).then(onOpen)} aria-label="New meeting" title="New meeting – records, then writes a summary, decisions and action items">
+              <button className="icon lh-extra" onClick={() => void startMeeting(view.kind === 'folder' ? view.folderId : null).then(onOpen, (e: Error) => showToast(e.message))} aria-label="New meeting" title="New meeting – records, then writes a summary, decisions and action items">
                 <Users size={19} />
               </button>
             )}
@@ -465,7 +469,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                       </button>
                     )}
                     {view.kind !== 'templates' && (
-                      <button onClick={() => void startMeeting(view.kind === 'folder' ? view.folderId : null).then(onOpen)}>
+                      <button onClick={() => void startMeeting(view.kind === 'folder' ? view.folderId : null).then(onOpen, (e: Error) => showToast(e.message))}>
                         <Users size={16} /> New meeting
                       </button>
                     )}
@@ -823,7 +827,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               >
                 <Hash size={16} /> Tag
               </button>
-              <button disabled={!ids.length} onClick={() => void Promise.all(ids.map(duplicateNote)).then(stopSelecting)} title="Make a copy of each">
+              <button disabled={!ids.length} onClick={() => void Promise.all(ids.map(duplicateNote)).then(stopSelecting, (e: Error) => showToast(e.message))} title="Make a copy of each">
                 <Copy size={16} /> Duplicate
               </button>
               <button className="danger" disabled={!ids.length} onClick={() => (trashNotes(ids), stopSelecting())}>

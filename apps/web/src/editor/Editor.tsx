@@ -395,7 +395,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         { id: 'share', label: 'Share a read-only link', section: S, keywords: 'public url send', run: () => setShareOpen(true) },
         { id: 'print', label: 'Print or save as PDF', section: S, keywords: 'share pdf export', run: () => void printNote(editor, doc, noteId) },
         { id: 'compile', label: 'Compile into a clean document with AI', section: S, keywords: 'ai tidy', run: () => void compileNote(editor, noteId).then((id) => onOpenNoteRef.current(id)).catch((e) => errorText(e) && alert(errorText(e))) },
-        { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId) },
+        { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId).catch((e: Error) => showToast(e.message)) },
       ])
     return registerCommands('editor', [
       toggleRo,
@@ -420,7 +420,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'todos', label: 'Extract to-dos with AI', section: S, keywords: 'tasks ai', run: () => void noteAction(editor, noteId, 'todos').catch((e) => errorText(e) && alert(errorText(e))) },
       { id: 'suggest-title', label: 'Suggest a title and tags with AI', section: S, keywords: 'name tag ai', run: () => void suggestTitle(noteId).catch((e) => errorText(e) && alert(errorText(e))) },
       { id: 'compile', label: 'Compile into a clean document with AI', section: S, keywords: 'ai tidy', run: () => void compileNote(editor, noteId).then((id) => onOpenNoteRef.current(id)).catch((e) => errorText(e) && alert(errorText(e))) },
-      { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId) },
+      { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId).catch((e: Error) => showToast(e.message)) },
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, noteId, doc, readOnly, ro.folderId, secondary, encrypted, isReading])

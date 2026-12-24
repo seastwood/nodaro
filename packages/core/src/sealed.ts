@@ -35,8 +35,8 @@ import { CONTENT_FIELD, TRANSCRIPTS_FIELD } from './schema'
  *   The move replays the same Yjs items, so two devices doing it at once
  *   give the same result, not two copies.
  *
- * - The note's title, preview, tags, links and dates are sealed in its
- *   workspace entry (`sealedMeta`); the readable fields only say
+ * - The note's title, preview, tags, links, dates and (for a note made from a
+ *   file) the file's name, type and size are sealed in its workspace entry (`sealedMeta`); the readable fields only say
  *   "Encrypted note".
  *
  * - Its photos, files and recordings are sealed files (`sealFile`): the
@@ -78,7 +78,10 @@ export interface OpenMeta {
   tags: string[]
   links: string[]
   due: unknown[]
+  /** a note made from a file: that file (left out when it isn't one) */
+  file?: FileDetails
 }
+export type FileDetails = { name: string; mime: string; size: number }
 
 const SEAL_ITERATIONS = 310_000
 const ID_LEN = 8
@@ -169,6 +172,26 @@ export async function openMeta(key: CryptoKey, noteId: string, sealed: SealedMet
   } catch {
     return null
   }
+}
+
+/**
+ * The file a note was made from, read from the note itself: its first line is the file's name and
+ * the file comes right after (as files added to a folder are kept). Null when it doesn't look so.
+ * For when the details don't say: an app version from before they were sealed left them out.
+ */
+export function fileNoteOf(doc: Y.Doc): FileDetails | null {
+  const [first, block] = doc.getXmlFragment(CONTENT_FIELD).toArray()
+  if (!(first instanceof Y.XmlElement) || first.nodeName !== 'paragraph' || !(block instanceof Y.XmlElement)) return null
+  const line = first.toArray()
+  if (line.length !== 1 || !(line[0] instanceof Y.XmlText)) return null
+  const name = (line[0].toDelta() as { insert: unknown }[]).map((d) => (typeof d.insert === 'string' ? d.insert : '')).join('')
+  const attr = (k: string) => block.getAttribute(k) as unknown
+  if (!name || !attr('attachmentId')) return null
+  const ext = /\.([^.]+)$/.exec(name)?.[1].toLowerCase()
+  if (block.nodeName === 'file' && attr('name') === name) return { name, mime: String(attr('mime') || 'application/octet-stream'), size: Number(attr('size')) || 0 }
+  if (block.nodeName === 'audio' && attr('name') === name && ext) return { name, mime: `audio/${ext}`, size: 0 }
+  if (block.nodeName === 'image' && ext && attr('alt') === name.slice(0, -ext.length - 1)) return { name, mime: `image/${ext === 'jpg' ? 'jpeg' : ext}`, size: 0 }
+  return null
 }
 
 // --- the stored document -------------------------------------------------

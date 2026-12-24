@@ -4,11 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import Database from 'better-sqlite3'
+import * as Y from 'yjs'
 
 /**
  * End-to-end check of adding files to an encrypted folder: the real server and a browser, with
  * everything the page sends (requests and sync messages) looked through. No file's name, title or
- * content may leave it readable, not even for a moment.
+ * content may leave it readable, not even for a moment – nor a copy's or a meeting's title, or a
+ * recording, also when the folder locks while it runs.
  *
  *   npm run build && node scripts/e2e-encrypted-files.mjs [screenshot-dir]
  */
@@ -36,7 +39,7 @@ const row = (p, name) => p.locator('.folder-row', { has: p.locator('.folder-name
 async function folderMenu(p, name, item) {
   await row(p, name).hover()
   await row(p, name).locator('.row-menu').click()
-  await p.click(`.popover >> text=${item}`).catch(() => p.click(`text=${item}`))
+  await p.click(`[role="menu"] >> text=${item}`)
 }
 async function newFolder(p, name) {
   await p.click('button[aria-label="New folder"]')
@@ -58,6 +61,22 @@ async function passwordDialog(p, { current, fresh, encrypt } = {}) {
   await d.waitFor({ state: 'detached', timeout: 20000 })
 }
 
+/** the notes' entries in the note list, as the server has it */
+function entries() {
+  const db = new Database(path.join(DATA, 'nodaro.db'), { readonly: true })
+  try {
+    const doc = new Y.Doc()
+    for (const r of db.prepare("SELECT state FROM documents WHERE name = 'workspace'").all()) Y.applyUpdate(doc, new Uint8Array(r.state))
+    return Object.values(doc.getMap('notes').toJSON())
+  } finally {
+    db.close()
+  }
+}
+async function until(fn, ms = 15000) {
+  for (const t = Date.now(); Date.now() - t < ms; await new Promise((r) => setTimeout(r, 250))) if (await fn()) return true
+  return false
+}
+
 let failed = false
 const check = (ok, msg) => {
   console.log(`${ok ? '✓' : '✗'} ${msg}`)
@@ -65,7 +84,10 @@ const check = (ok, msg) => {
 }
 
 try {
-  browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
+  browser = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+  })
   const p = await (await browser.newContext({ viewport: { width: 1180, height: 820 } })).newPage()
   p.setDefaultTimeout(15000)
   p.on('pageerror', (e) => errors.push(e.message))
@@ -113,18 +135,56 @@ try {
   await pick([['hushnote.md', 'text/markdown', '# hushtitle\n\nhushwords']])
   await p.locator('.note-content', { hasText: 'hushwords' }).waitFor()
   check(true, 'a Markdown file becomes a note there')
+  // a copy of it, and a meeting
+  const noteRow = (text) => p.locator('li', { has: p.locator('.note-title', { hasText: text }) }).first()
+  const noteMenu = async (text, item) => {
+    await noteRow(text).hover()
+    await noteRow(text).locator('.row-more').click()
+    await p.locator('[role="menu"]').getByText(item, { exact: true }).click()
+  }
+  await noteMenu('hushfile.bin', 'Duplicate')
+  check(await until(async () => (await p.locator('.note-title', { hasText: 'hushfile.bin' }).count()) === 2), 'a copy of the file note is listed')
+  // a file note moved in: its file's details go from the note list on the server, and still show here
+  await row(p, 'Plain').click()
+  await noteMenu('openfile.bin', 'Move to folder…')
+  await p.locator('.move-row', { hasText: 'Vault' }).click()
+  check(await until(() => entries().every((n) => !n.file) && !JSON.stringify(entries()).includes('openfile')), 'a file note moved in leaves no file details readable on the server')
+  await row(p, 'Vault').click()
+  check(await until(async () => /BIN/.test(await noteRow('openfile.bin').locator('.note-snippet').innerText())), 'and its details still show in the list here')
   await p.waitForTimeout(12000) // past the wait for readable files, and the sync of the note's details
   check(sent.slice(before).some((s) => s.startsWith('PUT') && s.includes('/api/attachments/')), 'the encrypted file was uploaded')
   check(sentWith('hush').length === 0, `nothing readable was sent (found: ${sentWith('hush').join(' | ') || 'nothing'})`)
   await p.screenshot({ path: path.join(SHOTS, 'vault.png') })
 
-  // locked: nothing can be added
+  // a recording that's running as the folder locks
+  await noteRow('hushnote').click()
+  await p.locator('.note-content', { hasText: 'hushwords' }).waitFor()
+  await p.click('button[aria-label="Record"]')
+  await p.click('[role="menu"] >> text=Record audio')
+  await p.locator('.tb.recording').waitFor()
+  await p.waitForTimeout(2500)
+  const uploads = () => sent.filter((s) => s.startsWith('PUT') && s.includes('/api/attachments/')).length
+  const had = uploads()
   await folderMenu(p, 'Vault', 'Lock now')
   await p.waitForTimeout(500)
-  check((await p.getByText('hushtitle').count()) === 0, 'locked: the title is gone from the screen')
+  check((await p.getByText('hushnote').count()) === 0, 'locked: the title is gone from the screen')
+  await p.locator('.recording-pill-stop, .tb.recording').first().click()
+  check(await until(() => uploads() > had), 'the recording is uploaded')
+  await p.getByText('kept on this device, encrypted').waitFor()
+  check(true, 'and waits for its folder to be unlocked')
+  check(!sent.some((s) => /audio\/webm|audio\/mp4|Recording \d|webmB/.test(s)), 'nothing of it was sent readable')
+  await row(p, 'Vault').click()
+  await p.locator('input[type="password"]').first().fill(PASSWORD)
+  await p.keyboard.press('Enter')
+  await noteRow('hushnote').click()
+  await p.locator('.audio-block').waitFor()
+  await p.waitForTimeout(3000)
+  check((await p.locator('.audio-block').count()) === 1, 'unlocked: the recording is in its note, once')
+  await p.screenshot({ path: path.join(SHOTS, 'recording.png') })
 } catch (e) {
   failed = true
   console.error(e)
+  await browser?.contexts()[0]?.pages()[0]?.screenshot({ path: path.join(SHOTS, 'failed.png') }).catch(() => {})
 } finally {
   if (errors.length) console.log('page errors:\n' + errors.join('\n'))
   console.log(`screenshots in ${SHOTS}`)

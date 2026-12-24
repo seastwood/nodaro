@@ -1,14 +1,14 @@
 import * as Y from 'yjs'
-import { attendeeNames, attendeesText, createNote, getContent, noteDocName } from '@nodaro/core'
+import { attendeeNames, attendeesText, getContent, noteDocName } from '@nodaro/core'
 import { flushNote } from './ai'
 import { flushUploads } from './attachments'
+import { fillNewNote, placeFor } from './newItem'
 import { Store } from './store'
 import { submitJob } from './jobs'
 import { isSyncConfigured } from './settings'
 import { deviceCanDecode, transcribeOnDevice, useDeviceSpeech } from './speech'
 import { sync } from './sync'
 import { showToast } from './toast'
-import { workspaceDoc } from './workspace'
 
 /**
  * Meeting mode
@@ -32,13 +32,9 @@ export async function startMeeting(folderId: string | null): Promise<string> {
   const now = new Date()
   const when = now.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
   const title = `Meeting – ${when}`
-  const id = createNote(workspaceDoc, { folderId, title })
-  const { handle, close } = sync.open(noteDocName(id))
-  await handle.loaded
-  handle.doc.transact(() => {
-    getContent(handle.doc).insert(0, [block('heading', title, { level: 1 }), block('paragraph', 'Attendees: '), block('heading', 'Notes', { level: 2 }), block('paragraph')])
-  })
-  setTimeout(close, 3000)
+  const id = await fillNewNote({ folderId, title, place: placeFor(folderId) }, (content) =>
+    content.insert(0, [block('heading', title, { level: 1 }), block('paragraph', 'Attendees: '), block('heading', 'Notes', { level: 2 }), block('paragraph')]),
+  )
   // the note opens with its setup (who's there, the agenda – all optional), then records
   meetingSetup.set({ noteId: id })
   return id
@@ -148,8 +144,16 @@ export const splitNames = (text: string) => [
   ),
 ]
 
+/** The server writes meeting notes, and it can't read an encrypted note (nor may it be sent one's transcript). */
+function refuseEncrypted(noteId: string): boolean {
+  if (sync.modeFor(noteDocName(noteId)).kind !== 'sealed') return false
+  showToast('This note is encrypted, so the server can’t read the recording and no meeting notes are written.', undefined, 9000)
+  return true
+}
+
 /** The meeting's recording is in the note: write the meeting notes (a job). */
 export async function writeMeetingNotes(noteId: string, attachmentId: string, blob: Blob) {
+  if (refuseEncrypted(noteId)) return
   if (!isSyncConfigured()) return showToast('Connect your Nodaro server in Settings to get meeting notes written for you.')
   showToast('Writing the meeting notes – they’ll appear at the end of the note (see Jobs)')
   try {
@@ -159,6 +163,7 @@ export async function writeMeetingNotes(noteId: string, attachmentId: string, bl
     if (useDeviceSpeech() && deviceCanDecode(blob.type)) ({ text: transcript, words } = await transcribeOnDevice(blob).catch(() => ({ text: '', words: null })))
     await flushUploads()
     await flushNote(noteId)
+    if (refuseEncrypted(noteId)) return // (encrypted meanwhile)
     await submitJob({ kind: 'meeting', noteId, input: { attachmentId, transcript, ...(words ? { words } : {}), tzOffset: new Date().getTimezoneOffset() } })
   } catch (e) {
     showToast(`Couldn’t write the meeting notes: ${(e as Error).message}`)
@@ -170,6 +175,7 @@ export async function writeMeetingNotes(noteId: string, attachmentId: string, bl
  * or uses the transcript it already has. Notes it wrote before are replaced (the server finds them).
  */
 export async function meetingNotesFor(noteId: string, attachmentId: string, opts: { fresh?: boolean; redo?: boolean } = {}) {
+  if (refuseEncrypted(noteId)) return
   if (!isSyncConfigured()) return showToast('Connect your Nodaro server in Settings to get meeting notes written for you.')
   await flushUploads()
   await flushNote(noteId)

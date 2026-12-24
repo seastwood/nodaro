@@ -9,6 +9,7 @@ import {
   hasPlainContent,
   newFolderKey,
   openMeta,
+  fileNoteOf,
   sealMeta,
   sealedBy,
   resealNote,
@@ -252,5 +253,24 @@ describe('encrypted files', async () => {
     replaceFileIds(doc, new Map([['pic00001', 'other001']]))
     expect(updates).toBe(1)
     expect(broken.getAttribute('cards')).toBe('[{')
+  })
+})
+
+describe('the file a note was made from', () => {
+  const note = (line: string, kind: string, attrs: Record<string, unknown>) => {
+    const doc = new Y.Doc()
+    const p = new Y.XmlElement('paragraph')
+    p.insert(0, [new Y.XmlText(line)])
+    const b = new Y.XmlElement(kind)
+    for (const [k, v] of Object.entries({ attachmentId: 'a1', ...attrs })) b.setAttribute(k, v as string)
+    getContent(doc).insert(0, [p, b])
+    return fileNoteOf(doc)
+  }
+  it('is read from its block when the first line is its name', () => {
+    expect(note('tax.pdf', 'file', { name: 'tax.pdf', mime: 'application/pdf', size: 7 })).toEqual({ name: 'tax.pdf', mime: 'application/pdf', size: 7 })
+    expect(note('cat.JPG', 'image', { alt: 'cat' })).toEqual({ name: 'cat.JPG', mime: 'image/jpeg', size: 0 })
+    expect(note('Taxes', 'file', { name: 'tax.pdf' })).toBeNull()
+    expect(note('My cat', 'image', { alt: 'cat' })).toBeNull()
+    expect(fileNoteOf(new Y.Doc())).toBeNull()
   })
 })

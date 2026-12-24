@@ -1,6 +1,5 @@
 import * as Y from "yjs";
 import {
-  createNote,
   getContent,
   getNotes,
   itemsById,
@@ -10,7 +9,8 @@ import {
   updateNote,
 } from "@nodaro/core";
 import { sync } from "./sync";
-import { workspaceDoc } from "./workspace";
+import { fillNewNote, placeFor } from "./newItem";
+import { noteDetails, workspaceDoc } from "./workspace";
 import { refuseIfReadOnly } from "./readOnly";
 import { showToast } from "./toast";
 
@@ -39,15 +39,26 @@ export async function moveToNote(
   let toId: string;
   if ("noteId" in dest) toId = dest.noteId;
   else {
-    toId = createNote(workspaceDoc, {
-      folderId: dest.folderId,
-      title: dest.newTitle.trim() || "Backlog",
-    });
+    try {
+      toId = await fillNewNote(
+        {
+          folderId: dest.folderId,
+          title: dest.newTitle.trim() || "Backlog",
+          place: placeFor(dest.folderId),
+        },
+        () => {}, // (its title goes in with the to-dos)
+      );
+    } catch (e) {
+      showToast(`Couldn’t move it: ${(e as Error).message}`);
+      return 0;
+    }
     madeId = toId;
   }
   if (toId === fromId) return 0;
   if (!madeId && refuseIfReadOnly(toId)) return 0;
-  const to = readNote(getNotes(workspaceDoc).get(toId)!);
+  const to = noteDetails(toId)!;
+  const toTitle =
+    "newTitle" in dest ? dest.newTitle.trim() || "Backlog" : to.title;
   const src = sync.open(noteDocName(fromId));
   const dst = sync.open(noteDocName(toId));
   const undos: Y.UndoManager[] = [];
@@ -61,6 +72,9 @@ export async function moveToNote(
   };
   try {
     await Promise.all([src.handle.loaded, dst.handle.loaded]);
+    // locked: what's put in one would be lost
+    if ([src, dst].some((n) => n.handle.mode.kind === "sealed" && !n.handle.sealed))
+      throw new Error("That note is in a locked folder. Unlock it first.");
     const items = itemsById(src.handle.doc, ids);
     if (!items.length) {
       closeAll();
@@ -81,7 +95,7 @@ export async function moveToNote(
     );
     const n = moveItems(
       { doc: src.handle.doc, id: fromId, title: from.title },
-      { doc: dst.handle.doc, id: toId, title: to.title },
+      { doc: dst.handle.doc, id: toId, title: toTitle },
       items,
       why,
       ORIGIN,
@@ -89,7 +103,7 @@ export async function moveToNote(
     let undone = false;
     const timer = setTimeout(closeAll, 30_000);
     showToast(
-      `Moved ${n === 1 ? "the to-do" : `${n} to-dos`} to “${to.title || "Untitled"}”`,
+      `Moved ${n === 1 ? "the to-do" : `${n} to-dos`} to “${toTitle || "Untitled"}”`,
       () => {
         if (undone) return;
         undone = true;
@@ -103,6 +117,7 @@ export async function moveToNote(
     return n;
   } catch (e) {
     closeAll();
+    if (madeId) updateNote(workspaceDoc, madeId, { trashedAt: Date.now() });
     showToast(`Couldn’t move it: ${(e as Error).message}`);
     return 0;
   }

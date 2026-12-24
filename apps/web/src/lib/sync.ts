@@ -9,6 +9,7 @@ import {
   encryptedFolderOf,
   extractDue,
   extractNote,
+  fileNoteOf,
   getNotes,
   hasPlainContent,
   listFolders,
@@ -22,6 +23,8 @@ import {
   taskNodes,
   unsealNote,
   updateNote,
+  type FileDetails,
+  type OpenMeta,
 } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet } from './store'
 import { isSyncConfigured, settings, syncUrl } from './settings'
@@ -95,6 +98,16 @@ const modeKey = (m: NoteMode) => (m.kind === 'plain' ? 'plain' : `sealed:${m.fol
 
 /** The ids of the to-dos in a note. */
 const itemIds = (doc: Y.Doc) => taskNodes(doc).map((t) => t.id)
+
+/** What's sealed of a note in the note list (the same order every time: compared as text). */
+const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDetails | null): OpenMeta => ({
+  title: ex.title,
+  snippet: ex.snippet,
+  tags: ex.tags,
+  links: ex.links,
+  due: extractDue(doc) as unknown[],
+  ...(file ? { file: { name: file.name, mime: file.mime, size: file.size } } : {}),
+})
 
 class DocHandle {
   /** the document as stored here and on the server */
@@ -428,7 +441,11 @@ export class SyncManager {
         const due = extractDue(h.doc)
         if (JSON.stringify(meta.get('due') ?? []) !== JSON.stringify(due)) patch.due = due
         if (touched) patch.updatedAt = Date.now()
-        if (meta.get('sealedMeta')) patch.sealedMeta = null
+        if (meta.get('sealedMeta')) {
+          patch.sealedMeta = null
+          const file = meta.get('file') ? null : fileNoteOf(h.doc)
+          if (file) patch.file = file
+        }
         updateNote(ws, noteId, patch)
       }
       void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.doc) })
@@ -452,7 +469,16 @@ export class SyncManager {
     })
   }
 
-  /** An encrypted note's title, preview, tags, links and dates: sealed in its workspace entry. */
+  /** The file a note was made from, as the note list has it: readable, or sealed under a key that's here. */
+  private async fileOf(noteId: string): Promise<FileDetails | null> {
+    const m = getNotes(this.workspace.doc).get(noteId)
+    if (!m) return null
+    const { file, sealedMeta } = readNote(m)
+    const key = folderKey(sealedMeta?.k)
+    return file ?? (sealedMeta && key ? (await openMeta(key, noteId, sealedMeta))?.file : null) ?? null
+  }
+
+  /** An encrypted note's title, preview, tags, links, dates and file details: sealed in its workspace entry. */
   private async sealDetails(h: DocHandle, noteId: string, ex: ReturnType<typeof extractNote>, touched: boolean) {
     if (h.mode.kind !== 'sealed') return
     const folder = h.mode.folder
@@ -460,14 +486,18 @@ export class SyncManager {
     const ws = this.workspace.doc
     const m = getNotes(ws).get(noteId)
     if (!key || !m) return
-    const details = { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.doc) as unknown[] }
+    const rebuilt = fileNoteOf(h.doc)
+    const details = detailsOf(h.doc, ex, null)
+    const file = (await this.fileOf(noteId)) ?? rebuilt
+    if (file) details.file = { name: file.name, mime: file.mime, size: file.size }
     const now = readNote(m).sealedMeta
     const same = now?.k === folder && JSON.stringify(await openMeta(key, noteId, now)) === JSON.stringify(details)
     // searchable on this device while it's unlocked – never written to its storage
     void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc) })
-    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE) return
+    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file')) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
     if (m.get('titleColor')) patch.titleColor = null
+    if (m.get('file')) patch.file = null
     if (!same) patch.sealedMeta = await sealMeta(key, folder, noteId, details)
     if (touched) patch.updatedAt = Date.now()
     updateNote(ws, noteId, patch)
@@ -488,10 +518,11 @@ export class SyncManager {
       await h.settle()
       if (!h.synced) return
     }
+    const file = await this.fileOf(noteId)
     if (h.retired || !(await unsealNote(h.stored, key, noteId))) return
     await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
-    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
+    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file: file ?? fileNoteOf(h.stored), sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
     void convertPlaces(this.workspace.doc, noteId, null).catch(() => undefined)
     // its photos, files and recordings readable too
@@ -516,6 +547,7 @@ export class SyncManager {
       await h.settle()
       if (!h.synced) return false
     }
+    const file = (await this.fileOf(noteId)) ?? fileNoteOf(h.doc)
     // stop keeping the open note in step first (it would mark the note as its folder's again)
     h.files?.destroy()
     h.files = null
@@ -525,12 +557,12 @@ export class SyncManager {
       if (target) {
         if (!(await resealNote(h.stored, fromKey, toKey!, target, noteId))) return false
         const ex = extractNote(h.doc)
-        updateNote(this.workspace.doc, noteId, { sealedMeta: await sealMeta(toKey!, target, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.doc) as unknown[] }) })
+        updateNote(this.workspace.doc, noteId, { file: null, sealedMeta: await sealMeta(toKey!, target, noteId, detailsOf(h.doc, ex, file)) })
       } else {
         if (!(await unsealNote(h.stored, fromKey, noteId))) return false
         await storeState(h.idb, true).catch(() => undefined)
         const ex = extractNote(h.stored)
-        updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), sealedMeta: null })
+        updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, sealedMeta: null })
         void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
       }
       await convertPlaces(this.workspace.doc, noteId, target).catch(() => undefined)
@@ -569,7 +601,8 @@ export class SyncManager {
           if (n.trashedAt && !n.sealedMeta) return
           const actual = n.sealedMeta?.k ?? null
           const target = this.targetFolder(id)
-          if (actual === target) return
+          // (sealed already, but its file's name still readable: from before that was sealed too)
+          if (actual === target && !(n.file && folderKey(actual))) return
           // sealing: needs the target's key; anything else needs the key it's under now (and the new one)
           const ok = actual ? Boolean(folderKey(actual) && (!target || folderKey(target))) : Boolean(folderKey(target))
           todo.push({ id, ok })
@@ -588,6 +621,7 @@ export class SyncManager {
               // sealing happens on opening; wait for the server's copy so all of it is sealed
               await handle.settle()
               await handle.sealed?.flush()
+              if (handle.sealed && getNotes(ws).get(id)?.get('file')) await this.sealDetails(handle, id, extractNote(handle.doc), false)
             }
           } catch {
             left++

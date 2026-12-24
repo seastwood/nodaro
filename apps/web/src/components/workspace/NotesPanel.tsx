@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import * as Y from 'yjs'
 import { Bot, Brain, FileText, ListTodo, Plus, Sparkles } from 'lucide-react'
-import { createNote, extractTags, getContent, noteDocName, updateNote, type FolderData } from '@nodaro/core'
+import { extractTags, updateNote, type FolderData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../../lib/workspace'
-import { sync } from '../../lib/sync'
+import { fillNewNote, placeFor } from '../../lib/newItem'
+import { showToast } from '../../lib/toast'
 import type { Project } from '../../lib/workspaceApi'
 
 /**
@@ -20,15 +21,15 @@ const block = (name: string, text: string, attrs: Record<string, unknown> = {}) 
 }
 
 async function makeNote(folderId: string | null, title: string, body: string[]): Promise<string> {
-  const id = createNote(workspaceDoc, { folderId, title })
-  const { handle, close } = sync.open(noteDocName(id))
-  await handle.loaded
-  handle.doc.transact(() => getContent(handle.doc).insert(0, [block('heading', title, { level: 1 }), ...body.map((t) => block('paragraph', t))]))
-  setTimeout(close, 3000)
-  const tags = extractTags(body.join('\n'))
+  const place = placeFor(folderId)
+  const id = await fillNewNote({ folderId, title, place }, (content) => content.insert(0, [block('heading', title, { level: 1 }), ...body.map((t) => block('paragraph', t))]))
+  // (an encrypted note's tags are sealed with its other details)
+  const tags = place ? [] : extractTags(body.join('\n'))
   if (tags.length) updateNote(workspaceDoc, id, { tags })
   return id
 }
+
+const failed = (e: Error) => showToast(e.message)
 
 function inFolder(folders: FolderData[], root: string | null): Set<string | null> {
   const out = new Set<string | null>([root])
@@ -101,7 +102,7 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
                     void makeNote(project.folderId, `${project.name} – context`, [
                       'What Claude should always know about this project: conventions, how to test, where things live, what not to touch.',
                       '#ai-context',
-                    ]).then(onOpenNote)
+                    ]).then(onOpenNote, failed)
                   }
                 >
                   <Plus size={14} /> <span>A context note for Claude</span>
@@ -118,7 +119,7 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
             const t = title.trim()
             if (!t) return
             setTitle('')
-            void makeNote(project.folderId, t, ['']).then(onOpenNote)
+            void makeNote(project.folderId, t, ['']).then(onOpenNote, (e: Error) => (setTitle(t), failed(e)))
           }}
         >
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New note in this project" />

@@ -1,6 +1,10 @@
 import * as Y from 'yjs'
-import { createNote, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
+import { noteDocName, updateNote } from '@nodaro/core'
+import { encryptedFolder, fillNewNote, placeFor } from './newItem'
+import { unsealFiles } from './sealFiles'
 import { sync } from './sync'
+import { showToast } from './toast'
+import { noteDetails } from './workspace'
 
 /**
  * Templates
@@ -9,6 +13,8 @@ import { sync } from './sync'
  * A template is an ordinary note marked `template` – edited like any note,
  * listed under Templates. A new note from a template gets a full copy of it
  * (text, drawings, pictures), with {{date}} and {{time}} filled in.
+ *
+ * A copy of an encrypted note stays in its encrypted folder unless you choose another one.
  */
 
 /** Wait until a note's content is on this device (downloading it if needed). */
@@ -60,35 +66,50 @@ export function fillPlaceholders(doc: Y.Doc, day?: Date) {
   doc.transact(() => walk(doc.getXmlFragment('content')))
 }
 
-/** A new note from a template; returns its id. */
-export async function newNoteFromTemplate(templateId: string, folderId: string | null): Promise<string> {
-  const ws = sync.workspace.doc
-  const meta = getNotes(ws).get(templateId)
-  const t = meta ? readNote(meta) : null
-  const id = createNote(ws, { folderId, title: t?.title ?? '' })
-  await copyContent(templateId, id, true)
-  return id
+/** A new note in a folder with a copy of another's content; returns its id. */
+async function copyToNew(fromId: string, folderId: string | null, title: string, opts: { file?: boolean; fill?: boolean } = {}): Promise<string> {
+  const place = placeFor(folderId)
+  const from = await loadNoteDoc(fromId)
+  try {
+    if (from.handle.mode.kind === 'sealed' && !from.handle.sealed) throw new Error('This note is in a locked folder. Unlock it first.')
+    const file = opts.file ? noteDetails(fromId)?.file : null
+    const id = await fillNewNote({ folderId, title, place, file }, (content) => {
+      Y.applyUpdate(content.doc!, Y.encodeStateAsUpdate(from.handle.doc))
+      if (opts.fill) fillPlaceholders(content.doc!)
+    })
+    // from an encrypted note into a folder you chose that isn't: its files readable too, like its text
+    if (!place && from.handle.sealed) {
+      const { handle, close } = sync.open(noteDocName(id))
+      await unsealFiles(handle.doc).finally(close)
+    }
+    return id
+  } finally {
+    from.close()
+  }
 }
 
-/** Save a copy of a note as a template; returns the template's id. */
+/** A new note from a template; returns its id. (With no folder chosen, one from an encrypted template goes next to it.) */
+export async function newNoteFromTemplate(templateId: string, folderId: string | null): Promise<string> {
+  const t = noteDetails(templateId)
+  const encrypted = t && (t.sealedMeta || encryptedFolder(t.folderId))
+  return copyToNew(templateId, folderId ?? (encrypted ? t.folderId : null), t?.title ?? '', { fill: true })
+}
+
+/** Save a copy of a note as a template; returns the template's id. One of an encrypted note stays in its folder, encrypted. */
 export async function saveAsTemplate(noteId: string): Promise<string> {
-  const ws = sync.workspace.doc
-  const meta = getNotes(ws).get(noteId)
-  const n = meta ? readNote(meta) : null
-  const id = createNote(ws, { folderId: null, title: n?.title ?? 'Template' })
-  updateNote(ws, id, { template: true })
-  await copyContent(noteId, id, false)
+  const n = noteDetails(noteId)
+  // (its folder says so too: a note there may not be sealed yet)
+  const encrypted = n && (n.sealedMeta || encryptedFolder(n.folderId))
+  const id = await copyToNew(noteId, encrypted ? n.folderId : null, n?.title ?? 'Template')
+  updateNote(sync.workspace.doc, id, { template: true })
+  if (encrypted) showToast('Saved as a template. It’s encrypted like the note, so it’s only listed while that folder is unlocked.', undefined, 9000)
   return id
 }
 
 /** A copy of a note (text, drawings, pictures, recordings) next to it; returns the copy's id. */
 export async function duplicateNote(noteId: string): Promise<string> {
-  const ws = sync.workspace.doc
-  const meta = getNotes(ws).get(noteId)
-  const n = meta ? readNote(meta) : null
-  const id = createNote(ws, { folderId: n?.folderId ?? null, title: n?.title ?? '' })
-  if (n?.color) updateNote(ws, id, { color: n.color })
-  if (n?.file) updateNote(ws, id, { file: n.file })
-  await copyContent(noteId, id, false)
+  const n = noteDetails(noteId)
+  const id = await copyToNew(noteId, n?.folderId ?? null, n?.title ?? '', { file: true })
+  if (n?.color) updateNote(sync.workspace.doc, id, { color: n.color })
   return id
 }

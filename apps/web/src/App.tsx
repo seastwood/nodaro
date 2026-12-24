@@ -8,10 +8,10 @@ import { setJobNavigator, useRunningAutomations } from './lib/jobs'
 import { PhoneNav, type PhoneTab } from './components/PhoneNav'
 import { watchAutomation } from './lib/terminal'
 import { isFeatureOn, setFeature, useFeature } from './lib/features'
-import { showActionToast } from './lib/toast'
+import { showActionToast, showToast } from './lib/toast'
 import { SETTINGS_ENTRIES, SETTINGS_TABS, type SettingsTab } from './components/settingsTabs'
 import type { MoveTarget } from './components/MoveDialog'
-import { useNoteDoc, useWorkspace, workspaceDoc } from './lib/workspace'
+import { getWorkspace, useNoteDoc, useWorkspace, workspaceDoc } from './lib/workspace'
 import { isSyncConfigured, settings } from './lib/settings'
 import { usePencilInteractions } from './drawing/pencilInteractions'
 import { safeLocalGet, safeLocalSet, useStore } from './lib/store'
@@ -49,7 +49,7 @@ import { SideNote } from './components/SideNote'
 import { SplitResizer } from './components/SplitResizer'
 import { PaneDropLayer } from './components/PaneDrag'
 import { registerCommands, type Command } from './lib/commands'
-import { createFolder, createNote, listNotes } from '@nodaro/core'
+import { createFolder, createNote } from '@nodaro/core'
 import { pinNotes, trashNotes } from './lib/noteActions'
 import { newNoteFromTemplate } from './lib/templates'
 import { openToday } from './lib/daily'
@@ -745,7 +745,7 @@ export function App() {
       { id: 'cols-chat', feature: 'chat', label: 'Stack the chat under the notes list', section: N, keywords: 'columns layout panels split cramped ask', run: () => moveColumns(stackPanel(columnLayout.get(), 'chat', 'notes', 'below'), 'The chat is under the notes list now') },
       { id: 'cols-reset', label: 'Put the columns side by side again', section: N, keywords: 'columns layout panels unstack reset', run: () => moveColumns(DEFAULT_LAYOUT, 'The columns are side by side again') },
       { id: 'chats', feature: 'chat', label: 'All chats', section: N, keywords: 'ask ai history conversations', run: () => browseChats() },
-      { id: 'new-meeting', feature: 'meetings', label: 'New meeting', section: N, keywords: 'record minutes agenda action items', run: () => void startMeeting(folderNow()).then((id) => a().openNote(id)) },
+      { id: 'new-meeting', feature: 'meetings', label: 'New meeting', section: N, keywords: 'record minutes agenda action items', run: () => void startMeeting(folderNow()).then((id) => a().openNote(id), (e: Error) => showToast(e.message)) },
       {
         id: 'new-folder',
         label: 'New folder',
@@ -755,9 +755,10 @@ export function App() {
           if (name) a().showView({ kind: 'folder', folderId: createFolder(workspaceDoc, { name }) })
         },
       },
-      ...listNotes(workspaceDoc)
+      // (as shown: an encrypted one by its title, and only while its folder is unlocked)
+      ...getWorkspace().notes
         .filter((n) => n.template && !n.trashedAt)
-        .map((t) => ({ id: `tpl-${t.id}`, label: `New note from template: ${t.title || 'Untitled'}`, section: N, run: () => void newNoteFromTemplate(t.id, folderNow()).then((id) => a().openNote(id)) })),
+        .map((t) => ({ id: `tpl-${t.id}`, label: `New note from template: ${t.title || 'Untitled'}`, section: N, run: () => void newNoteFromTemplate(t.id, folderNow()).then((id) => a().openNote(id), (e: Error) => showToast(e.message)) })),
       { id: 'import', label: 'Import or paste…', section: N, keywords: 'paste clipboard text markdown csv table file document drop', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'auto' } }) },
       { id: 'web-import', label: 'Import a web page…', section: N, keywords: 'website url guide manual article download save link', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'web' } }) },
       { id: 'recipe-photos', feature: 'recipes', label: 'Recipe from photos…', section: N, keywords: 'hello fresh meal kit card cookbook scan picture camera', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos', kind: 'recipe' } }) },
@@ -1098,7 +1099,7 @@ export function App() {
       <UpdateBanner />
       <DemoBanner onTour={() => setTourOpen(true)} />
       <HideKeyboardButton />
-      <RecordingPill shownNoteId={editorVisible ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />
+      <RecordingPill shownNoteId={editorVisible && !noteLockedBy ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />
       <ImageViewerHost />
 
       <ReferencesHost onOpen={followLink} />

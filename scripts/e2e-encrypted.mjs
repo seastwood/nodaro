@@ -74,7 +74,7 @@ const row = (p, name) => p.locator('.folder-row', { has: p.locator('.folder-name
 async function folderMenu(p, name, item) {
   await row(p, name).hover()
   await row(p, name).locator('.row-menu').click()
-  await p.click(`.popover >> text=${item}`).catch(() => p.click(`text=${item}`))
+  await p.click(`[role="menu"] >> text=${item}`)
 }
 async function newFolder(p, name) {
   await p.click('button[aria-label="New folder"]')
