@@ -31,6 +31,14 @@ import { showToast } from './toast'
 
 const ORIGIN = { putAway: true }
 
+/** The open note's editor: shows the to-dos going, and keeps your place in the note (editor/holdPlace.ts). */
+export interface PutAwayView {
+  /** show these to-dos leaving, then `change` the note */
+  leave: (ids: string[], change: () => void) => Promise<void>
+  /** `change` the note, keeping your place */
+  keep: (change: () => void) => void
+}
+
 /** How many finished AI to-dos (done or dropped) the note has. */
 export function countFinished(doc: Y.Doc): number {
   return finishedAiTasks(doc).length
@@ -39,8 +47,9 @@ export function countFinished(doc: Y.Doc): number {
 /**
  * Put away the note's finished AI to-dos (`ids`: just these). Returns how many went.
  * Putting one away also marks its 👉 For you step handled (Undo brings it back).
+ * They leave the note only once the notes they go to have loaded.
  */
-export async function putAwayFinished(noteId: string, ids?: string[]): Promise<number> {
+export async function putAwayFinished(noteId: string, ids?: string[], view?: PutAwayView): Promise<number> {
   if (refuseIfReadOnly(noteId)) return 0
   const meta = getNotes(workspaceDoc).get(noteId)
   if (!meta) return 0
@@ -73,50 +82,73 @@ export async function putAwayFinished(noteId: string, ids?: string[]): Promise<n
     const madeFolder = !foldersBefore.has(folderId)
     const doc = src.handle.doc
     undos.push(new Y.UndoManager(getContent(doc), { trackedOrigins: new Set([ORIGIN]), captureTimeout: 0 }))
-    // put away = handled: no "For you" left on it, here or in the day note
-    doc.transact(() => {
-      for (const t of tasks) if (t.el.getAttribute(AI_ATTRS.needs)) t.el.removeAttribute(AI_ATTRS.needs)
-    }, ORIGIN)
     // a note per day: the day each was finished
-    const days = new Map<string, { at: number; tasks: AiTask[] }>()
-    for (const t of tasks) {
-      const at = t.at ?? Date.now()
-      const k = dayKey(at)
-      if (!days.has(k)) days.set(k, { at, tasks: [] })
-      days.get(k)!.tasks.push(t)
-    }
-    const links: { noteId: string; title: string; label: string }[] = []
+    const now = Date.now()
+    const dayOf = (t: AiTask) => dayKey(t.at ?? now)
+    const days = new Map<string, { at: number; id: string; title: string; doc: Y.Doc }>()
     const made: string[] = []
-    for (const { at, tasks: group } of days.values()) {
+    for (const t of tasks) {
+      const at = t.at ?? now
+      if (days.has(dayOf(t))) continue
       const title = dayNoteTitle(at)
       const { id, made: isNew } = dayNote(workspaceDoc, folderId, title)
       if (isNew) made.push(id)
       const day = sync.open(noteDocName(id))
       opened.push(day.close)
       await day.handle.loaded
-      const doc = day.handle.doc
-      undos.push(new Y.UndoManager(getContent(doc), { trackedOrigins: new Set([ORIGIN]), captureTimeout: 0 }))
-      doc.transact(() => appendPutAway(doc, title, { id: noteId, title: note.title }, group.map((t) => t.el)), ORIGIN)
-      links.push({ noteId: id, title, label: dayLabel(at, new Date(at).getFullYear() !== new Date().getFullYear()) })
+      undos.push(new Y.UndoManager(getContent(day.handle.doc), { trackedOrigins: new Set([ORIGIN]), captureTimeout: 0 }))
+      days.set(dayOf(t), { at, id, title, doc: day.handle.doc })
     }
-    doc.transact(() => removePutAway(doc, tasks.map((t) => t.el), links), ORIGIN)
+    const undoNotes = () =>
+      workspaceDoc.transact(() => {
+        made.forEach((id) => updateNote(workspaceDoc, id, { trashedAt: Date.now() }))
+        if (madeFolder) trashFolder(workspaceDoc, folderId)
+      })
+
+    const wanted = tasks.map((t) => t.id)
+    let n = 0
+    const move = () => {
+      // as they are now: the note can have changed while the day notes loaded and the to-dos were shown leaving
+      const going = finishedAiTasks(doc, wanted).filter((t) => days.has(dayOf(t)))
+      n = going.length
+      if (!n) return
+      doc.transact(() => {
+        // put away = handled: no "For you" left on it, here or in the day note
+        for (const t of going) if (t.el.getAttribute(AI_ATTRS.needs)) t.el.removeAttribute(AI_ATTRS.needs)
+        const links: { noteId: string; title: string; label: string }[] = []
+        for (const [key, day] of days) {
+          const group = going.filter((t) => dayOf(t) === key)
+          if (!group.length) continue
+          day.doc.transact(() => appendPutAway(day.doc, day.title, { id: noteId, title: note.title }, group.map((t) => t.el)), ORIGIN)
+          links.push({ noteId: day.id, title: day.title, label: dayLabel(day.at, new Date(day.at).getFullYear() !== new Date().getFullYear()) })
+        }
+        removePutAway(doc, going.map((t) => t.el), links)
+      }, ORIGIN)
+    }
+    if (view) await view.leave(wanted, move)
+    else move()
+    // gone meanwhile (put away on another device, or handed back to AI)
+    if (!n) {
+      undoNotes()
+      closeAll()
+      return 0
+    }
 
     let undone = false
     const timer = setTimeout(closeAll, 30_000)
-    const n = tasks.length
     showToast(
       `Put away ${n === 1 ? '1 finished to-do' : `${n} finished to-dos`} in “${FINISHED_FOLDER}”`,
       () => {
         if (undone) return
         undone = true
         clearTimeout(timer)
-        undos.forEach((u) => {
-          while (u.canUndo()) u.undo()
-        })
-        workspaceDoc.transact(() => {
-          made.forEach((id) => updateNote(workspaceDoc, id, { trashedAt: Date.now() }))
-          if (madeFolder) trashFolder(workspaceDoc, folderId)
-        })
+        const back = () =>
+          undos.forEach((u) => {
+            while (u.canUndo()) u.undo()
+          })
+        if (view) view.keep(back)
+        else back()
+        undoNotes()
         // let the notes write their changes before they close
         setTimeout(closeAll, 2000)
       },

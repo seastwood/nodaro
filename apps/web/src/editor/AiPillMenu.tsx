@@ -47,6 +47,7 @@ import { putAwayFinished } from "../lib/putAway";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { openItem } from "../lib/itemJump";
 import { closeKeyboard, holdCaretScroll, keyboard } from "../lib/keyboard";
+import { putAwayView } from "./holdPlace";
 import { flashItem } from "./itemFlash";
 import { addAttachment, fitsUpload } from "../lib/attachments";
 import {
@@ -199,7 +200,7 @@ export function AiPillMenu({
       if (act === "handled") patchItem(editor, aiId, { aiNeeds: null });
       else {
         puttingAway.current.add(aiId);
-        void putAwayFinished(noteId, [aiId]).finally(() =>
+        void putAwayFinished(noteId, [aiId], putAwayView(editor)).finally(() =>
           puttingAway.current.delete(aiId),
         );
       }
@@ -641,7 +642,7 @@ export function AiPillMenu({
               <button
                 onClick={() => (
                   close(),
-                  void putAwayFinished(noteId, [open.aiId])
+                  void putAwayFinished(noteId, [open.aiId], putAwayView(editor))
                 )}
                 title={`${a.aiNeeds ? "Marks its For you step handled and moves" : "Moves"} it, with everything under it, to “${FINISHED_FOLDER}”; a link stays here`}
               >
@@ -653,7 +654,7 @@ export function AiPillMenu({
               (status === "done" || status === "dropped") &&
               finished > 1 && (
                 <button
-                  onClick={() => (close(), void putAwayFinished(noteId))}
+                  onClick={() => (close(), void putAwayFinished(noteId, undefined, putAwayView(editor)))}
                   title={`Moves every done or dropped AI to-do in this note to “${FINISHED_FOLDER}”${needsYou ? ", marking their For you steps handled" : ""}`}
                 >
                   <Archive size={16} /> Put away all {finished} finished

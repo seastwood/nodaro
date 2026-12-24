@@ -167,6 +167,22 @@ describe('putting away finished AI to-dos (app side)', () => {
     expect(fake.closed.length).toBe(3) // the note and its two day notes
   })
 
+  it('taken back while it was shown leaving: it stays, and no empty day note is left', async () => {
+    const { noteId, doc } = setUp()
+    const view = {
+      keep: (change: () => void) => change(),
+      leave: async (ids: string[], change: () => void) => {
+        expect(ids).toEqual(['a'])
+        findAiTasks(doc).find((t) => t.id === 'a')!.el.setAttribute(AI_ATTRS.status, 'ready')
+        change()
+      },
+    }
+    expect(await putAwayFinished(noteId, ['a'], view)).toBe(0)
+    expect(findAiTasks(doc).map((t) => t.id)).toEqual(['a', 'b', 'c'])
+    expect(finished()).toBeUndefined()
+    expect(fake.closed.length).toBe(2)
+  })
+
   it('nothing finished: says so and changes nothing', async () => {
     const { noteId, doc } = setUp()
     getContent(doc).delete(0, getContent(doc).length)

@@ -26,6 +26,7 @@ import { insertFiles } from './nodes'
 import { copyNoteMarkdown, exportNoteMarkdown } from '../lib/noteBundle'
 import { handAllToAi, startNow } from './aiTask'
 import { putAwayFinished } from '../lib/putAway'
+import { putAwayView } from './holdPlace'
 import { useYourAi } from '../lib/aiApps'
 import { checkForUpdates } from '../lib/webImport'
 import { cleanUpSelection, compileNote, convertAllHandwriting, noteAction } from '../lib/ai'
@@ -711,7 +712,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                   </button>
                 )}
                 {hasFinishedAi(editor.state.doc) && (
-                  <button onClick={() => (setMenu(null), void putAwayFinished(noteId))} title="Moves done and dropped AI to-dos to “Finished AI prompts” (a note per day); a line with links stays here">
+                  <button onClick={() => (setMenu(null), void putAwayFinished(noteId, undefined, putAwayView(editor)))} title="Moves done and dropped AI to-dos to “Finished AI prompts” (a note per day); a line with links stays here">
                     <Archive size={16} /> Put away finished AI to-dos
                   </button>
                 )}

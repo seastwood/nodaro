@@ -1,6 +1,7 @@
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { holdWhile } from './holdPlace'
 
 /**
  * Long to-do items fold
@@ -102,11 +103,31 @@ function toggle(view: EditorView, shut: boolean): HTMLElement {
           tr.setSelection(TextSelection.create(tr.doc, firstEnd - 1))
         }
       }
-      view.dispatch(tr)
+      if (shut) view.dispatch(tr)
+      else foldInPlace(view, pos, () => view.dispatch(tr))
       return
     }
   }
   return b
+}
+
+/**
+ * Folding from the end of an item that starts above the screen: its end stays where you tapped, so you're
+ * still at that item, with the same one after it (not somewhere further down the note).
+ */
+function foldInPlace(view: EditorView, pos: number, fold: () => void) {
+  const scroller = view.dom.closest<HTMLElement>('.editor-scroll')
+  const rect = () => {
+    const el = view.isDestroyed ? null : view.nodeDOM(pos)
+    return el instanceof HTMLElement ? el.getBoundingClientRect() : null
+  }
+  const before = rect()
+  const top = scroller?.getBoundingClientRect().top ?? 0
+  if (!scroller || !before || before.top >= top) return fold()
+  let folded: PMNode | null = null
+  const end = () => (folded && folded !== view.state.doc ? null : (rect()?.bottom ?? null))
+  // (low enough to see its first lines)
+  holdWhile(scroller, end, () => (fold(), (folded = view.state.doc)), Math.max(before.bottom, top + 180))
 }
 
 export function itemFoldPlugin(isEditable: () => boolean) {
