@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { row } from '../lib/keyboardNav'
 import { LookDialog, type LookTarget } from './LookDialog'
-import { FolderGlyph, colorProps, folderColor } from '../lib/folderLook'
+import { FolderGlyph, TintIcon, TintText, WORKSPACE_COLOR, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
 import { SortChoices } from './SortChoices'
 import { SearchResults, SearchSuggestions } from './SearchResults'
@@ -345,7 +345,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
       const open = !collapsed[f.id] && !locked
       // a binder open in the notes list: the folder it's in
       const active = view.kind === 'folder' && panelFolder(ws.folders, view.folderId) === f.id
-      const tint = colorProps(folderColor(f, ws.workspaceFolder))
+      const tint = folderColor(f, ws.workspaceFolder)
       const hint = dropHint?.id === f.id ? dropHint.where : null
       return (
         <li key={f.id}>
@@ -384,9 +384,9 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
             </button>
             {f.lock ? (
               locked ? (
-                <Lock size={16} className={`folder-icon${tint.className}`} style={tint.style} aria-label={f.lock.seal && !f.lock.seal.off ? 'Locked and encrypted' : 'Locked'} />
+                <TintIcon icon={Lock} color={tint} size={16} className="folder-icon" aria-label={f.lock.seal && !f.lock.seal.off ? 'Locked and encrypted' : 'Locked'} />
               ) : (
-                <LockOpen size={16} className={`folder-icon${tint.className}`} style={tint.style} aria-label="Unlocked" />
+                <TintIcon icon={LockOpen} color={tint} size={16} className="folder-icon" aria-label="Unlocked" />
               )
             ) : (
               <FolderGlyph folder={f} className="folder-icon" />
@@ -416,8 +416,8 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                 }}
               />
             ) : (
-              <span className={`folder-name${tint.className}`} style={tint.style} onDoubleClick={() => setRenaming(f.id)}>
-                {f.name}
+              <span className="folder-name" onDoubleClick={() => setRenaming(f.id)}>
+                <TintText color={tint}>{f.name}</TintText>
               </span>
             )}
             {f.id === ws.workspaceFolder && (
@@ -978,7 +978,10 @@ function WorkspaceRow() {
       onClick={() => (running.length === 1 ? watchAutomation(running[0]) : openWorkspace())}
       title={title}
     >
-      {busy ? <Loader2 size={16} className="spin" /> : <FolderCode size={16} />} <span className="folder-name">Workspace</span>
+      {busy ? <Loader2 size={16} className="spin" /> : <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={16} />}{' '}
+      <span className="folder-name">
+        <TintText color={WORKSPACE_COLOR}>Workspace</TintText>
+      </span>
       {busy && (
         <span className="count" aria-label={`${running.length} automation${running.length === 1 ? '' : 's'} running`}>
           {running.length}

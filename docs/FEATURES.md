@@ -23,7 +23,9 @@ It's built for one person's daily notes, and anyone can run it.
 - **Where a note is.** A frosted glass bar over the top of the note shows its folders; the note blurs
   behind it as you scroll. Tap a folder to go there, or fold the bar away.
 - **Colours and icons.** Give a folder its own colour and icon, and a note's title a colour, from their
-  ⋯ menus. A title coloured in the note itself shows in that colour in the notes list too. *Settings › General* has an accent colour and a background colour for the whole app.
+  ⋯ menus: a single colour, or a gradient of two. The Workspace has the colours of a to-do an AI
+  is working on (its folder too, until you pick others). A title coloured in the note itself shows in
+  that colour in the notes list too. *Settings › General* has an accent colour and a background colour for the whole app.
 - **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Eraser that removes
   whole strokes or pixels. Lasso to select, move, recolour or delete ink. Palm rejection (once a
   Pencil is used, fingers scroll). Pencil **double-tap** follows your iPad setting (switch to

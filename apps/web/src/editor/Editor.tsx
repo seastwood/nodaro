@@ -1,6 +1,6 @@
 import { errorText, warmUpAi } from '../lib/jobs'
 import { useWorkspace } from '../lib/workspace'
-import { colorValue } from '../lib/folderLook'
+import { colorValue, shownEnds } from '../lib/folderLook'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -49,6 +49,7 @@ import { FindInNote } from './find'
 import { FindBar } from './FindBar'
 import { jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump'
 import { Hashtags } from './hashtags'
+import { TitleEmoji } from './titleEmoji'
 import { CodeCopy } from './codeCopy'
 import { MeetingSetup } from './MeetingSetup'
 import { DailyAgenda } from './DailyAgenda'
@@ -138,7 +139,13 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   // read only (the note, or a folder it's in): nothing in it changes by accident
   const ro = useNoteReadOnly(noteId)
   const ws = useWorkspace()
-  const titleColor = useMemo(() => colorValue(ws.notes.find((n) => n.id === noteId)?.color), [ws.notes, noteId])
+  const titleLook = useMemo(() => {
+    const color = ws.notes.find((n) => n.id === noteId)?.color
+    const plain = colorValue(color)
+    if (plain) return { cls: ' has-title-color', style: { '--note-title-color': plain } as React.CSSProperties }
+    const ends = shownEnds(color)
+    return ends && { cls: ' has-title-grad', style: { '--grad-a': ends[0], '--grad-b': ends[1] } as React.CSSProperties }
+  }, [ws.notes, noteId])
   const readOnly = ro.readOnly
   const readOnlyRef = useRef(readOnly)
   readOnlyRef.current = readOnly
@@ -181,6 +188,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           },
           onTrigger: (range) => openLinkPicker(range),
         }),
+        TitleEmoji,
         Hashtags.configure({ onTagClick: (tag, rect) => setTagChip({ tag, x: rect.left, y: rect.bottom }) }),
         FindInNote.configure({
           // drawings, pictures and recordings are found by their recognised text
@@ -623,7 +631,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   return (
     <NoteContext.Provider value={ctx}>
       <UndoContext.Provider value={undoManager}>
-        <div className={`editor${titleColor ? ' has-title-color' : ''}${reading ? ' reading' : ''}`} style={titleColor ? ({ '--note-title-color': titleColor } as React.CSSProperties) : undefined} ref={rootRef} onPointerDownCapture={() => setNoteInUse(scrollRef.current)} onFocusCapture={() => setNoteInUse(scrollRef.current)}>
+        <div className={`editor${titleLook?.cls ?? ''}${reading ? ' reading' : ''}`} style={titleLook?.style} ref={rootRef} onPointerDownCapture={() => setNoteInUse(scrollRef.current)} onFocusCapture={() => setNoteInUse(scrollRef.current)}>
           <EditorToolbar
             editor={editor}
             noteId={noteId}

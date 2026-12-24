@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, History } from 'lucide-react'
 import { openInNewTab } from '../lib/noteTabs'
-import { colorProps } from '../lib/folderLook'
+import { TintText } from '../lib/folderLook'
 import { useRecentNotes } from '../lib/recentNotes'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useWorkspace } from '../lib/workspace'
@@ -40,7 +40,6 @@ export function RecentStrip({ noteId, onOpen }: { noteId: string | null; onOpen:
       {!closed && (
         <div className="recent-strip-notes">
           {notes.map((n) => {
-            const tint = colorProps(n.titleColor ?? n.color)
             return (
               <button
                 key={n.id}
@@ -51,7 +50,9 @@ export function RecentStrip({ noteId, onOpen }: { noteId: string | null; onOpen:
                 // middle click: in a new tab, as in the list
                 onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openInNewTab(n.id))}
               >
-                <span className={`recent-strip-title${tint.className ? ` ${tint.className}` : ''}`} style={tint.style}>{n.title || 'New Note'}</span>
+                <span className="recent-strip-title">
+                  <TintText color={n.titleColor ?? n.color}>{n.title || 'New Note'}</TintText>
+                </span>
                 {folderName(n.folderId) && <span className="recent-strip-folder">{folderName(n.folderId)}</span>}
               </button>
             )

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { FolderCode, ListChecks, MessagesSquare, NotebookText, Search } from 'lucide-react'
+import { TintIcon, WORKSPACE_COLOR } from '../lib/folderLook'
 import { Store, useStore } from '../lib/store'
 import { useKeyboardOpen } from '../lib/keyboard'
 import { useUnreadChats } from '../lib/chatList'
@@ -70,7 +71,7 @@ export function PhoneNav({
       ? [{ id: 'chats' as const, label: 'Chats', icon: <MessagesSquare size={22} strokeWidth={1.9} />, badge: unread ? <span className="phone-nav-badge">{unread > 9 ? '9+' : unread}</span> : null, go: () => onTab('chats') }]
       : []),
     ...(workspace
-      ? [{ id: 'workspace' as const, label: 'Workspace', icon: <FolderCode size={22} strokeWidth={1.9} />, badge: running ? <span className="phone-nav-dot" title="An automation is running" /> : null, go: () => onTab('workspace') }]
+      ? [{ id: 'workspace' as const, label: 'Workspace', icon: <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={22} strokeWidth={1.9} />, badge: running ? <span className="phone-nav-dot" title="An automation is running" /> : null, go: () => onTab('workspace') }]
       : []),
   ]
   const current = tabs.find((t) => t.id === active) ?? tabs[0]

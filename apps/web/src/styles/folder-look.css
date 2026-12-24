@@ -10,14 +10,28 @@
 .look-preview svg {
   flex: none;
 }
-.look-preview span {
+.look-preview > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.look-dialog .accent-swatches label.accent-swatch {
+.look-dialog :is(.accent-swatches, .look-own) label.accent-swatch {
   margin: 0;
+}
+/* a gradient of your own: its two colours, each opening the system's picker */
+.look-own {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+.look-own.on {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 .look-icons {
   display: grid;
@@ -51,4 +65,42 @@
 /* the note's title in its own colour (set by editor/Editor.tsx) */
 .has-title-color .note-content > :is(h1, h2, h3, p):first-child {
   color: var(--note-title-color);
+}
+/* A gradient on text (lib/folderLook.tsx sets its two colours): the letters are see-through and show the
+   background, which is cut to their shape. What hides or drops backgrounds gets the first colour instead. */
+.grad-text,
+.has-title-grad .note-content:not(.is-empty *) > :is(h1, h2, h3, p):first-child {
+  color: transparent;
+  background: linear-gradient(90deg, var(--grad-a), var(--grad-b));
+  background-clip: text;
+  -webkit-background-clip: text;
+  caret-color: var(--grad-a);
+  text-decoration-color: var(--grad-a);
+}
+.has-title-grad .note-content:not(.is-empty *) > :is(h1, h2, h3, p):first-child {
+  /* as wide as its words, so a short title shows both colours */
+  width: fit-content;
+  max-width: 100%;
+}
+.has-title-grad .note-content > :first-child::selection,
+.has-title-grad .note-content > :first-child ::selection {
+  color: var(--text);
+  /* (a colour alone would drop the browser's own highlight) */
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* these have a background of their own, which covers the title's */
+.has-title-grad .note-content > :first-child :is(mark, code, .find-match:not(.current)) {
+  color: var(--grad-a);
+}
+/* emoji stay pictures (see-through, they'd be blobs of the gradient) */
+.grad-text .emoji,
+.has-title-grad .note-content > :first-child .emoji {
+  color: var(--grad-a);
+}
+@media print {
+  .grad-text,
+  .has-title-grad .note-content > :is(h1, h2, h3, p):first-child {
+    color: var(--grad-a) !important;
+    background: none !important;
+  }
 }

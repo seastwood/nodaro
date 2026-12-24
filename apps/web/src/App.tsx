@@ -12,6 +12,7 @@ import { isFeatureOn, setFeature, useFeature } from './lib/features'
 import { showActionToast, showToast } from './lib/toast'
 import { SETTINGS_ENTRIES, SETTINGS_TABS, type SettingsTab } from './components/settingsTabs'
 import type { MoveTarget } from './components/MoveDialog'
+import { TintIcon, WORKSPACE_COLOR } from './lib/folderLook'
 import { getWorkspace, useNoteDoc, useWorkspace, workspaceDoc } from './lib/workspace'
 import { isSyncConfigured, settings } from './lib/settings'
 import { usePencilInteractions } from './drawing/pencilInteractions'
@@ -1164,7 +1165,7 @@ export function App() {
         {!narrow && wsOn && (workspace === 'hidden' || workspace === 'closed') && !wsPillOff && (
           <div className={`ws-back-pill${backTo.length > 0 && nav.noteId && editorVisible ? ' above-link' : ''}`}>
             <button className="ws-back-go" onClick={() => setWorkspace('open')} title="Open the workspace again (Ctrl+`)">
-              <FolderCode size={16} /> {workspace === 'hidden' ? 'Back to the workspace' : 'Workspace'}
+              <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={16} /> {workspace === 'hidden' ? 'Back to the workspace' : 'Workspace'}
             </button>
             <button className="icon" aria-label="Hide this button (the workspace is still in the folders list)" title="Hide" onClick={() => setWsPillOff(true)}>
               <X size={14} />

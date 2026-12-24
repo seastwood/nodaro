@@ -3,10 +3,16 @@ import { createPortal } from 'react-dom'
 import { Folder, NotebookTabs, X } from 'lucide-react'
 import { createFolder, updateFolder, updateNote } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
-import { FOLDER_ICONS, LOOK_COLORS, WORKSPACE_COLOR, colorProps } from '../lib/folderLook'
+import { FOLDER_ICONS, LOOK_COLORS, LOOK_GRADIENTS, TintIcon, TintText, WORKSPACE_COLOR, gradient, gradientEnds, shownEnds } from '../lib/folderLook'
 
 /** what's being edited: a folder, a new folder in another one, or a note's title colour */
 export type LookTarget = { kind: 'folder'; id: string } | { kind: 'new'; parentId: string | null } | { kind: 'note'; id: string }
+
+/** a colour as #rrggbb, for the system's colour picker */
+const asHex = (color: string) => {
+  const name = /^var\((--[\w-]+)\)$/.exec(color)?.[1]
+  return name ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#808080' : color
+}
 
 /** A folder's name, colour and icon, or the colour of a note's title. */
 export function LookDialog({ target, onClose }: { target: LookTarget; onClose: () => void }) {
@@ -17,12 +23,17 @@ export function LookDialog({ target, onClose }: { target: LookTarget; onClose: (
   const isWorkspace = Boolean(folder && folder.id === ws.workspaceFolder)
   const [name, setName] = useState(folder?.name ?? '')
   const [color, setColor] = useState<string | null>((isNote ? note?.color : folder?.color) ?? null)
+  const [mode, setMode] = useState<'solid' | 'gradient'>(gradientEnds(color) ? 'gradient' : 'solid')
   const [icon, setIcon] = useState<string | null>(folder?.icon ?? null)
   if ((target.kind === 'folder' && !folder) || (isNote && !note)) return null
 
   const own = color?.startsWith('#') ? color : null
   const title = isNote ? 'Title colour' : target.kind === 'new' ? 'New subfolder' : folder?.kind === 'binder' ? 'Edit binder' : 'Edit folder'
-  const shown = colorProps(color ?? (isWorkspace ? WORKSPACE_COLOR : null))
+  const shown = color ?? (isWorkspace ? WORKSPACE_COLOR : null)
+  const ends = gradientEnds(color)
+  const ownGradient = Boolean(ends && !LOOK_GRADIENTS.some((g) => g.color === color))
+  // where a gradient of your own starts from: the one picked, or the single colour picked
+  const from: [string, string] = ends ?? [color ?? 'var(--tc-purple)', color === 'var(--tc-blue)' ? 'var(--tc-teal)' : 'var(--tc-blue)']
   const Default = folder?.kind === 'binder' ? NotebookTabs : Folder
   const Icon = (icon && FOLDER_ICONS[icon]) || Default
 
@@ -53,9 +64,11 @@ export function LookDialog({ target, onClose }: { target: LookTarget; onClose: (
             <X size={20} />
           </button>
         </header>
-        <div className={`look-preview${shown.className}`} style={shown.style}>
-          {!isNote && <Icon size={22} />}
-          <span>{isNote ? note!.title || 'New Note' : name.trim() || 'New Folder'}</span>
+        <div className="look-preview">
+          {!isNote && <TintIcon icon={Icon} color={shown} size={22} />}
+          <span>
+            <TintText color={shown}>{isNote ? note!.title || 'New Note' : name.trim() || 'New Folder'}</TintText>
+          </span>
         </div>
         {!isNote && (
           <label>
@@ -68,11 +81,18 @@ export function LookDialog({ target, onClose }: { target: LookTarget; onClose: (
         )}
         <div className="accent-pick">
           <span>Colour</span>
+          <div className="segmented" role="group" aria-label="Kind of colour">
+            {(['solid', 'gradient'] as const).map((m) => (
+              <button key={m} type="button" aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>
+                {m === 'solid' ? 'Solid' : 'Gradient'}
+              </button>
+            ))}
+          </div>
           <div className="accent-swatches" role="radiogroup" aria-label="Colour">
             <button type="button" role="radio" aria-checked={!color} className={`accent-own${!color ? ' on' : ''}`} onClick={() => setColor(null)}>
               Default
             </button>
-            {LOOK_COLORS.map((c) => (
+            {(mode === 'solid' ? LOOK_COLORS : LOOK_GRADIENTS).map((c) => (
               <button
                 key={c.color}
                 type="button"
@@ -81,14 +101,31 @@ export function LookDialog({ target, onClose }: { target: LookTarget; onClose: (
                 aria-label={c.label}
                 title={c.label}
                 className={`accent-swatch${color === c.color ? ' on' : ''}`}
-                style={{ background: c.color }}
+                style={{ background: mode === 'solid' ? c.color : `linear-gradient(135deg, ${shownEnds(c.color)?.join(', ')})` }}
                 onClick={() => setColor(c.color)}
               />
             ))}
-            <label className={`accent-swatch accent-custom${own ? ' on' : ''}`} title="Pick any colour">
-              <input type="color" aria-label="Pick any colour" value={own ?? '#2fb3a3'} onChange={(e) => setColor(e.target.value)} />
-            </label>
+            {mode === 'solid' && (
+              <label className={`accent-swatch accent-custom${own ? ' on' : ''}`} title="Pick any colour">
+                <input type="color" aria-label="Pick any colour" value={own ?? '#2fb3a3'} onChange={(e) => setColor(e.target.value)} />
+              </label>
+            )}
           </div>
+          {mode === 'gradient' && (
+            <div className={`look-own${ownGradient ? ' on' : ''}`}>
+              <span>Your own</span>
+              {(['First colour', 'Second colour'] as const).map((label, i) => (
+                <label key={label} className="accent-swatch accent-custom" title={label} style={{ background: from[i] }}>
+                  <input
+                    type="color"
+                    aria-label={label}
+                    value={asHex(from[i])}
+                    onChange={(e) => setColor(i === 0 ? gradient(e.target.value, from[1]) : gradient(from[0], e.target.value))}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
         </div>
         {!isNote && (
           <div className="accent-pick">

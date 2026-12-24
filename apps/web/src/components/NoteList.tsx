@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 import { useFeature } from '../lib/features'
 import { LookDialog, type LookTarget } from './LookDialog'
-import { FolderGlyph, colorProps, folderColor } from '../lib/folderLook'
+import { FolderGlyph, TintText, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
@@ -224,7 +224,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 ? 'Tasks'
               : (folder?.name ?? 'Folder')
 
-  const titleTint = colorProps(folder && !selecting ? folderColor(folder, ws.workspaceFolder) : null)
+  const titleTint = folder && !selecting ? folderColor(folder, ws.workspaceFolder) : null
 
   const setSort = (m: ListSort, turned: boolean) => {
     if (isLocalSort(m)) return setLocalSort(m, turned)
@@ -539,9 +539,9 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         </button>
       )}
       {/* the folder's name on a line of its own, under the buttons – not squeezed between them */}
-      <h2 className={`list-title${titleTint.className}`} style={titleTint.style}>
+      <h2 className="list-title">
         {!selecting && folder && (folder.icon || folder.kind === 'binder') && <FolderGlyph folder={folder} size={20} className="title-glyph" />}
-        {selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}
+        <TintText color={titleTint}>{selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}</TintText>
       </h2>
 
       {ordered && folder && !lockedBy && !selecting && (notes.length > 0 || subfolders.length > 0) && (
@@ -571,7 +571,6 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             const notesIn = inFolder.get(f.id) ?? 0
             const foldersIn = inFolder.get(`/${f.id}`) ?? 0
             const locked = access.lockedFolder(f.id)
-            const tint = colorProps(folderColor(f, ws.workspaceFolder))
             return (
               <li
                 key={f.id}
@@ -590,9 +589,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 <div className="note-title">
                   {numbers.has(f.id) && <span className="order-number">{numbers.get(f.id)}</span>}
                   <FolderGlyph folder={f} size={15} className="file-mark" />{' '}
-                  <span className={tint.className} style={tint.style}>
-                    {f.name}
-                  </span>
+                  <TintText color={folderColor(f, ws.workspaceFolder)}>{f.name}</TintText>
                   {locked && <Lock size={12} className="pin" aria-label="Locked" />}
                 </div>
                 <div className="note-meta">
@@ -662,9 +659,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 </button>
               )}
               {view.kind !== 'trash' && aiHere.has(n.id) && <NoteAiBadge here={aiHere.get(n.id)!} running={runningAutos.some((a) => a.projectId === aiHere.get(n.id)!.project.projectId)} />}
-              <span {...colorProps(n.titleColor ?? n.color)}>
-                {n.title || 'New Note'}
-              </span>
+              <TintText color={n.titleColor ?? n.color}>{n.title || 'New Note'}</TintText>
             </div>
             <div className="note-meta">
               <span className="note-date">{sort === 'viewed' ? viewedText(viewedAt(views, n.id), Boolean(views[n.id])) : formatDate(n.updatedAt)}</span>{' '}
