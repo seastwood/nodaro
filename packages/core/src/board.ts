@@ -2,6 +2,7 @@ import * as Y from 'yjs'
 import { getContent, type FolderData, type FolderProject } from './schema'
 import { plainOf, readAiTask, type AiStatus, type AiTask, type Priority } from './aiTasks'
 import { extractTasks, type Repeat } from './due'
+import { startOf } from './timeline'
 
 /**
  * The board
@@ -66,6 +67,8 @@ export interface BoardCard {
   /** what the card shows, when that isn't `text`: your own lines, without the AI's replies under them */
   label?: string
   column: BoardColumn
+  /** the day it starts (see timeline.ts) */
+  start?: string
   due?: string
   repeat?: Repeat | null
   /** its id, when it has one (handed to AI, or linked to) */
@@ -149,11 +152,13 @@ export function boardCards(doc: Y.Doc, now = Date.now()): BoardCard[] {
     const id = el.getAttribute('aiId') as unknown
     const says = ai && aiSays(ai)
     const label = labelOf(el, Boolean(id))
+    const start = startOf(el)
     out.push({
       i: t.i,
       text: t.text,
       ...(label && label !== t.text ? { label } : {}),
       column: ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : 'todo',
+      ...(start ? { start } : {}),
       ...(t.due ? { due: t.due } : {}),
       ...(t.repeat ? { repeat: t.repeat } : {}),
       ...(typeof id === 'string' && id ? { id } : {}),

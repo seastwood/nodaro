@@ -136,6 +136,11 @@ It's built for one person's daily notes, and anyone can run it.
   coloured edge and label say how it's going, in the same colours as in the notes. Cards start closed: tap one for its full
   text, what the AI says or what it waits for, and *Open in note*. Tap a column's heading to fold it (*Done* starts folded).
   On a phone the columns are stacked, with their counts on top: tap one to go to it.
+- **Timeline.** For a project with dates that depend on each other: *Use a timeline* in the project folder's *⋯* menu adds a
+  timeline (Gantt chart) beside its board, for that project and its subfolders only. Each to-do is a bar from its start to
+  its due date, in the board's colours; to-dos without dates are in a list beside the chart. Tap one to set its dates and
+  what it *comes after*, which draws an arrow between them; with a mouse, drag a bar or one of its ends. An arrow is red
+  when a to-do starts before one it comes after is finished. Switching it off keeps the dates and links.
 - **Notes in order.** For a book, a song, a course or a script in parts: *Read in order* in a folder's (or binder's) *⋯* menu
   numbers its notes, and its subfolders become its parts (they come before the notes beside them). Drag notes into order, or use
   *Move up*, *Move down* and *New note after this* in a note's *⋯* menu; new notes go to the end. *Read as one page* shows

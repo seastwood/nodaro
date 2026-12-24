@@ -311,29 +311,40 @@ export function addDueItem(doc: Y.Doc, text: string, date: string, id: string): 
   })
 }
 
+/** A repeating to-do's start (timeline.ts) once its due date moved from `was` to `next`: as many days before it. Null without one. */
+export function startMoved(start: unknown, was: string, next: string): string | null {
+  if (typeof start !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return null
+  return addDays(start, Math.round((Date.parse(next) - Date.parse(was)) / 86_400_000))
+}
+
 /**
  * Finish a due item: a repeating one moves on to its next date (and stays
  * unticked); any other is ticked. Returns the next date for a repeating item.
  */
 export function completeDue(doc: Y.Doc, dueId: string, now = new Date()): string | null {
   let next: string | null = null
-  const walk = (el: Y.XmlElement | Y.XmlFragment): boolean => {
+  const walk = (el: Y.XmlElement | Y.XmlFragment, item: Y.XmlElement | null): boolean => {
     for (const c of el.toArray()) {
       if (!(c instanceof Y.XmlElement)) continue
       if (c.nodeName === 'dueDate' && c.getAttribute('id') === dueId) {
         const repeat = c.getAttribute('repeat') as Repeat | undefined
         if (repeat) {
-          next = nextDue(c.getAttribute('date') as string, repeat, isoDate(now))
+          const was = c.getAttribute('date') as string
+          next = nextDue(was, repeat, isoDate(now))
           c.setAttribute('date', next)
+          // its start (timeline.ts) moves along, so it takes as long as before
+          const start = item?.getAttribute('start') as unknown
+          const moved = startMoved(start, was, next)
+          if (moved) item?.setAttribute('start', moved)
         }
         return true
       }
-      if (walk(c)) return true
+      if (walk(c, c.nodeName === 'taskItem' ? c : item)) return true
     }
     return false
   }
   doc.transact(() => {
-    walk(getContent(doc))
+    walk(getContent(doc), null)
     if (!next) setDueDone(doc, dueId, true)
   })
   return next

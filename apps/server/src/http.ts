@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
+import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -73,7 +73,7 @@ import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
 import type * as Y from 'yjs'
-import { Tasks, repeatingDue } from './tasks'
+import { Tasks, repeatingDue, type TaskPlace } from './tasks'
 import { ItemIndex, giveItemId } from './itemLinks'
 import { aiQueue } from './aiQueue'
 import { TaskGraph, forgetNote } from './taskGraph'
@@ -2022,12 +2022,50 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, { ok })
   })
 
-  // a project's board: the to-dos of one note (?note=) or of folders (?folders=; without either, of every note) as cards in columns
+  // a project's board: the to-dos of one note (?note=) or of folders (?folders=; without either, of every note) as cards in columns; &links=1: with what each comes after
   route('GET', '/api/board', (_req, res, _p, url) => {
     const note = url.searchParams.get('note')
     if (note !== null && !/^[a-z0-9]{8,64}$/.test(note)) throw new HttpError(400, 'No such note.')
     const scope = scopeFromQuery(url.searchParams)
-    json(res, 200, tasks.board(noteFilter(sync, { ...scope, ...(note ? { notes: [note] } : {}) }), unlockedFilter(sync, scope.unlocked)))
+    json(res, 200, tasks.board(noteFilter(sync, { ...scope, ...(note ? { notes: [note] } : {}) }), unlockedFilter(sync, scope.unlocked), url.searchParams.get('links') === '1'))
+  })
+  const readOnlyNote = (noteId: string) => {
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    const meta = sync.noteMeta().get(noteId)
+    return Boolean(ws && meta && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly)
+  }
+  const placeOf = (p: unknown): TaskPlace => {
+    const { noteId, i, text } = (p ?? {}) as Partial<TaskPlace>
+    if (typeof noteId !== 'string' || !/^[a-z0-9]{8,64}$/.test(noteId) || typeof i !== 'number' || typeof text !== 'string') throw new HttpError(400, 'noteId, i and text are needed')
+    if (!sync.noteMeta().get(noteId)) throw new HttpError(404, 'No such note.')
+    return { noteId, i, text }
+  }
+  // the timeline: when a to-do starts and is due (null clears one, left out keeps it)
+  route('POST', '/api/board/dates', async (req, res) => {
+    const b = await readJson<{ start?: unknown; due?: unknown }>(req)
+    const at = placeOf(b)
+    if (readOnlyNote(at.noteId)) throw new HttpError(403, 'That note is read only.')
+    const day = (v: unknown): string | null | undefined => {
+      if (v !== undefined && v !== null && !isDay(v)) throw new HttpError(400, 'A date is YYYY-MM-DD.')
+      return v
+    }
+    const r = await tasks.setDates(at, { start: day(b.start), due: day(b.due) })
+    if (r === 'order') throw new HttpError(400, 'It can’t start after it’s due.')
+    if (r === 'changed') throw new HttpError(409, 'That to-do has changed – refresh and try again.')
+    json(res, 200, { ok: true })
+  })
+  // …and what it comes after: another to-do (`after`, by its place), or not any more (`remove`, its "noteId:aiId")
+  route('POST', '/api/board/after', async (req, res) => {
+    const b = await readJson<{ after?: unknown; remove?: unknown }>(req)
+    const at = placeOf(b)
+    if (readOnlyNote(at.noteId)) throw new HttpError(403, 'That note is read only.')
+    const after = b.remove === undefined ? placeOf(b.after) : null
+    if (b.remove !== undefined && (typeof b.remove !== 'string' || !/^[a-z0-9]{8,64}:[a-z0-9]{6,64}$/.test(b.remove))) throw new HttpError(400, 'No such to-do.')
+    const r = after ? await tasks.linkAfter(at, after, readOnlyNote(after.noteId)) : await tasks.unlinkAfter(at, b.remove as string)
+    if (r === 'readonly') throw new HttpError(403, 'The note that one is in is read only.')
+    if (r === 'loop') throw new HttpError(409, 'That one already comes after this one, so they would wait for each other.')
+    if (r === 'changed') throw new HttpError(409, 'That to-do has changed – refresh and try again.')
+    json(res, 200, { ok: true })
   })
   route('POST', '/api/board/move', async (req, res) => {
     const b = await readJson<{ noteId?: string; i?: number; text?: string; column?: string }>(req)

@@ -21,6 +21,7 @@
     "e2e:controller": "node scripts/e2e-controller.mjs",
     "e2e:put-away": "node scripts/e2e-put-away.mjs",
     "e2e:order": "node scripts/e2e-read-order.mjs",
+    "e2e:timeline": "node scripts/e2e-timeline.mjs",
     "e2e:encrypted": "node scripts/e2e-encrypted.mjs",
     "e2e:encrypted-files": "node scripts/e2e-encrypted-files.mjs",
     "e2e:encrypted-moves": "node scripts/e2e-encrypted-moves.mjs",

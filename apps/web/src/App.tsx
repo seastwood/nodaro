@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { ArrowLeft, FolderCode, PanelLeft, X } from 'lucide-react'
-import { getNotes, readNote } from '@nodaro/core'
+import { getNotes, hasTimeline, readNote } from '@nodaro/core'
 import { Sidebar, type View } from './components/Sidebar'
 import { NoteList } from './components/NoteList'
 import { setJobNavigator, useRunningAutomations } from './lib/jobs'
@@ -110,7 +110,7 @@ const TerminalView = lazy(() => import('./components/TerminalView').then((m) => 
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
-const Board = lazy(() => import('./components/Board').then((m) => ({ default: m.Board })))
+const ProjectView = lazy(() => import('./components/ProjectView').then((m) => ({ default: m.ProjectView })))
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
 const Tour = lazy(() => import('./components/Tour').then((m) => ({ default: m.Tour })))
@@ -860,6 +860,7 @@ export function App() {
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
       // (each project's board; only folders made a project have one)
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
+      ...projects.filter((f) => hasTimeline(ws.folders, f.id)).map((f) => ({ id: `timeline-${f.id}`, label: `Timeline: ${f.name}`, section: G, keywords: 'gantt project management schedule dates plan start due after', run: () => openBoard({ folderId: f.id }, 'timeline') })),
       // (folders whose notes are read in order)
       ...inOrder.map((f) => ({ id: `read-${f.id}`, label: `Read as one page: ${f.name}`, section: G, keywords: 'in order book chapters song script export', run: () => openReading(f.id) })),
       {
@@ -1179,7 +1180,7 @@ export function App() {
         )}
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} onClose={() => setSettingsOpen(false)} />}
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
-        {boardOf && synced && <Board target={boardOf} onOpenNote={openNote} />}
+        {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>
       {/* the way back from a link: centred on the whole screen, where "Back to chat" sits (above it when both show) */}

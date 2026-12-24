@@ -4,7 +4,7 @@ import { useFeature } from '../lib/features'
 import { showActionToast, showToast } from '../lib/toast'
 import { copyNoteLink } from '../lib/copyNoteLink'
 import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
-import { openBoard, useProjectOf } from '../lib/board'
+import { openBoard, useHasTimeline, useProjectOf } from '../lib/board'
 import { canIndentAt } from './indent'
 import { jumpFrom, jumpTo } from './noteJump'
 import { Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
@@ -16,7 +16,7 @@ import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban } from 'lucide-react'
+import { ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -167,6 +167,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
   const refCount = useRefs(noteId).length
   // in a project: it has a board
   const project = useProjectOf(meta ? readNote(meta).folderId : null)
+  const timeline = useHasTimeline(meta ? readNote(meta).folderId : null)
   const isTemplate = meta ? readNote(meta).template : false
   /** the web page it was imported from */
   const saved = meta ? readNote(meta).source : null
@@ -628,6 +629,11 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
             {isSyncConfigured() && project && (
               <button onClick={() => (setMenu(null), openBoard({ noteId }))} title={`This note’s to-dos as cards, in the columns of “${project.name}”`}>
                 <SquareKanban size={16} /> Board…
+              </button>
+            )}
+            {isSyncConfigured() && timeline && (
+              <button onClick={() => (setMenu(null), openBoard({ noteId }, 'timeline'))} title="This note’s to-dos as bars from their start to their due date">
+                <ChartGantt size={16} /> Timeline…
               </button>
             )}
             <button onClick={() => updateNote(workspaceDoc, noteId, { pinned: !pinned })}>

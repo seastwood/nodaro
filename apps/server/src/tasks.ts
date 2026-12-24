@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, boardCards, completeDue, extractTasks, getContent, itemLabel, listFolders, folderPaths, effectiveFolderId, noteDocName, setBoardColumn, setTaskDone, type BoardCard, type BoardColumn, type Repeat, type TaskItem } from '@nodaro/core'
+import { WORKSPACE_DOC, boardCards, completeDue, extractTasks, getContent, itemLabel, listFolders, folderPaths, effectiveFolderId, noteDocName, setBoardColumn, setTaskDone, setTaskDates, setAfter, taskAt, idOf, type BoardCard, type BoardColumn, type Repeat, type TaskItem } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
-import { TaskGraph } from './taskGraph'
+import { TaskGraph, forgetNote } from './taskGraph'
 
 /**
  * Tasks across all notes
@@ -29,6 +29,15 @@ export interface NoteCard extends BoardCard {
   folder: string[]
   /** the unfinished to-dos it comes after, by their text ('' for one in a locked note) */
   waits?: string[]
+  /** for the timeline: every to-do it comes after, also finished ones (`text` is '' for one in a locked note) */
+  after?: { ref: string; text: string; done: boolean }[]
+}
+
+/** A to-do as the board knows it: its place among its note's checklist items, and its text. */
+export interface TaskPlace {
+  noteId: string
+  i: number
+  text: string
 }
 
 /** The most finished cards sent for a board, the last edited notes' first: a long-lived folder has thousands. */
@@ -93,14 +102,16 @@ export class Tasks {
   /**
    * A board's cards (core/board.ts), the last edited note first; `done` counts the finished ones, also those not sent.
    * `visible`: whose text may be told where a card waits for it (it can be outside the board).
+   * `links`: with what each comes `after`, for the timeline.
    */
-  board(allowed: (noteId: string) => boolean, visible: (noteId: string) => boolean = allowed): { cards: NoteCard[]; done: number } {
+  board(allowed: (noteId: string) => boolean, visible: (noteId: string) => boolean = allowed, links = false): { cards: NoteCard[]; done: number } {
     const ws = this.sync.getDoc(WORKSPACE_DOC)
     const paths = folderPaths(ws ? listFolders(ws) : [])
     const live = new Set(paths.keys())
     const cards: NoteCard[] = []
     let done = 0
     let graph: TaskGraph | null = null
+    const words = (b: { noteId: string; text: string }) => (visible(b.noteId) ? itemLabel(b.text) : '')
     const notes = [...this.sync.noteMeta().values()].filter((m) => !m.trashedAt && !m.template && allowed(m.id)).sort((a, b) => b.updatedAt - a.updatedAt)
     // (the notes with to-dos, from the list kept per note: only those are read again)
     const withTasks = new Set(this.list(allowed).map((t) => t.noteId))
@@ -112,8 +123,9 @@ export class Tasks {
       const folder = f ? (paths.get(f) ?? []) : []
       for (const c of boardCards(doc)) {
         if (c.column === 'done' && ++done > DONE_CARDS) continue
-        const waits = c.column === 'todo' && c.id ? (graph ??= TaskGraph.build(this.sync)).blockers(`${m.id}:${c.id}`).map((b) => (visible(b.noteId) ? itemLabel(b.text) : '')) : []
-        cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}) })
+        const waits = c.column === 'todo' && c.id ? (graph ??= TaskGraph.build(this.sync)).blockers(`${m.id}:${c.id}`).map(words) : []
+        const after = links && c.id ? (graph ??= TaskGraph.build(this.sync)).comesAfter(`${m.id}:${c.id}`).map((b) => ({ ref: b.ref, text: words(b), done: b.done })) : []
+        cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}), ...(after.length ? { after } : {}) })
       }
     }
     return { cards, done }
@@ -129,6 +141,55 @@ export class Tasks {
       if (r === 'ok' && repeats) completeDue(doc, repeats)
     })
     this.cache.delete(noteId)
+    return r
+  }
+
+  /** Set or clear when a to-do starts and is due (core/timeline.ts). */
+  async setDates(at: TaskPlace, dates: { start?: string | null; due?: string | null }): Promise<'ok' | 'changed' | 'order'> {
+    let r: 'ok' | 'changed' | 'order' = 'changed'
+    await this.sync.change(noteDocName(at.noteId), (doc) => void (r = setTaskDates(doc, at.i, at.text, dates)))
+    this.cache.delete(at.noteId)
+    return r
+  }
+
+  /** Make a to-do come after another. Both get an id if they have none; neither is handed to AI by it. `readOnly`: the other one's note is, so it can't get one. */
+  async linkAfter(at: TaskPlace, on: TaskPlace, readOnly = false): Promise<'ok' | 'changed' | 'loop' | 'readonly'> {
+    if (at.noteId === on.noteId && at.i === on.i) return 'loop'
+    const now = (p: TaskPlace) => {
+      const doc = this.sync.getDoc(noteDocName(p.noteId))
+      const el = doc && taskAt(doc, p.i, p.text)
+      return el ? { id: (el.getAttribute('aiId') as string | undefined) || null } : null
+    }
+    const [a, b] = [now(at), now(on)]
+    if (!a || !b) return 'changed'
+    // (one without an id has no links yet, so it can't be in a loop)
+    if (a.id && b.id && TaskGraph.build(this.sync).wouldLoop(`${at.noteId}:${a.id}`, [`${on.noteId}:${b.id}`])) return 'loop'
+    if (!b.id && readOnly) return 'readonly'
+    let id = b.id
+    if (!id) {
+      await this.sync.change(noteDocName(on.noteId), (doc) => {
+        const el = taskAt(doc, on.i, on.text)
+        if (el) id = idOf(el)
+      })
+      forgetNote(this.sync, on.noteId)
+    }
+    if (!id) return 'changed'
+    return this.changeAfter(at, `${on.noteId}:${id}`, true)
+  }
+
+  /** It doesn't come after that one ("noteId:aiId") any more. */
+  unlinkAfter = (at: TaskPlace, ref: string) => this.changeAfter(at, ref, false)
+
+  private async changeAfter(at: TaskPlace, ref: string, on: boolean): Promise<'ok' | 'changed'> {
+    let r: 'ok' | 'changed' = 'changed'
+    await this.sync.change(noteDocName(at.noteId), (doc) => {
+      const el = taskAt(doc, at.i, at.text)
+      if (!el) return
+      if (on) idOf(el)
+      setAfter(el, at.noteId, ref, on)
+      r = 'ok'
+    })
+    forgetNote(this.sync, at.noteId)
     return r
   }
 

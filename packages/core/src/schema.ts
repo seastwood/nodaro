@@ -74,6 +74,8 @@ export interface FolderData {
 /** `off`: not a project any more; its columns are kept for when it's one again. */
 export interface FolderProject {
   columns?: { id: string; name: string }[]
+  /** its to-dos can be seen on a timeline too, with start dates and what comes after what – see timeline.ts */
+  timeline?: boolean
   off?: boolean
 }
 

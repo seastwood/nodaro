@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { CalendarDays, Repeat as RepeatIcon, X } from 'lucide-react'
 import { Plugin } from '@tiptap/pm/state'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
-import { REPEAT_LABELS, daysUntil, formatDue, formatTime, isoDate, newId, nextDue, parseDue, parseRepeat, parseTime, type Repeat } from '@nodaro/core'
+import { REPEAT_LABELS, daysUntil, formatDue, formatTime, isoDate, newId, nextDue, parseDue, parseRepeat, parseTime, startMoved, type Repeat } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { Popover } from '../components/Popover'
 
@@ -111,15 +111,18 @@ export const DueDate = Node.create({
           state.doc.descendants((node, pos) => {
             if (node.type.name !== 'taskItem' || !node.attrs.checked) return true
             let changed = false
+            // its start on the timeline moves along
+            let start = node.attrs.start as string | null
             node.descendants((child, offset) => {
               if (child.type !== type || !child.attrs.repeat) return true
               const next = nextDue(child.attrs.date, child.attrs.repeat, today)
               tr.setNodeMarkup(pos + 1 + offset, undefined, { ...child.attrs, date: next })
               moved = next
+              if (!changed) start = startMoved(start, child.attrs.date, next) ?? start
               changed = true
               return false
             })
-            if (changed) tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: false })
+            if (changed) tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: false, start })
             return false
           })
           if (!moved) return null

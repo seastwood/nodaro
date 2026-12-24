@@ -89,6 +89,11 @@ export class TaskGraph {
     return (this.items.get(ref)?.after ?? []).map((r) => this.items.get(r)).filter((b): b is GraphItem => Boolean(b && !b.done))
   }
 
+  /** Everything it comes after, finished or not. */
+  comesAfter(ref: string): GraphItem[] {
+    return (this.items.get(ref)?.after ?? []).map((r) => this.items.get(r)).filter((b): b is GraphItem => Boolean(b))
+  }
+
   blocked(ref: string): boolean {
     return this.blockers(ref).length > 0
   }

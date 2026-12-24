@@ -1,6 +1,6 @@
 import { itemFlashPlugin } from './itemFlash'
 import { TaskItem } from '@tiptap/extension-task-item'
-import { BOARD_ATTR } from '@nodaro/core'
+import { BOARD_ATTR, START_ATTR } from '@nodaro/core'
 import { itemFoldPlugin } from './itemFold'
 import { ATTR_NAMES } from './aiShared'
 import { pillPlugin } from './aiPills'
@@ -26,6 +26,8 @@ export const AiTaskItem = TaskItem.extend({
     extra.folded = { default: null, rendered: false, keepOnSplit: false }
     // its column on the board, when that's Doing or Waiting (core/board.ts)
     extra[BOARD_ATTR] = { default: null, rendered: false, keepOnSplit: false }
+    // the day it starts on the timeline (core/timeline.ts)
+    extra[START_ATTR] = { default: null, rendered: false, keepOnSplit: false }
     return { ...this.parent?.(), ...extra }
   },
   addProseMirrorPlugins() {

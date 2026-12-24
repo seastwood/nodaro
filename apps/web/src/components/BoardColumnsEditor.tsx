@@ -23,7 +23,7 @@ export function BoardColumnsEditor({ project, onClose }: { project: FolderData; 
   const save = () => {
     // (one of yours left without a name isn't kept)
     const columns = cols.map((c) => ({ id: c.id, name: c.name.trim() })).filter((c) => c.name || (BOARD_COLUMNS as readonly string[]).includes(c.id))
-    updateFolder(workspaceDoc, project.id, { project: { columns } })
+    updateFolder(workspaceDoc, project.id, { project: { ...project.project, columns } })
     onClose()
   }
   return (

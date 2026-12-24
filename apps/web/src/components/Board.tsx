@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { topLayer } from '../lib/layers'
 import { ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, GripVertical, MoreHorizontal, Repeat as RepeatIcon, Settings2, SquareKanban, X } from 'lucide-react'
-import { daysUntil, formatDue, projectColumns, projectsOf, shownColumn, type BoardCard, type BoardColumn, type ProjectColumn } from '@nodaro/core'
+import { daysUntil, formatDue, projectColumns, projectsOf, shownColumn, type BoardColumn, type ProjectColumn } from '@nodaro/core'
 import { api } from '../lib/api'
 import { closeBoard, openBoard, useProjectOf, type BoardTarget } from '../lib/board'
+import { lastingKeys, useCards, type Card } from '../lib/boardCards'
 import { CARD_STATES, cardColor, cardState, columnColor } from '../lib/boardStates'
 import { findTextFor } from '../lib/findText'
 import { useFolderAccess } from '../lib/folderLock'
@@ -15,14 +16,7 @@ import { useWorkspace } from '../lib/workspace'
 import { BoardColumnsEditor } from './BoardColumnsEditor'
 import { Popover } from './Popover'
 import { PriorityMark } from './PriorityMark'
-
-interface Card extends BoardCard {
-  noteId: string
-  title: string
-  folder: string[]
-  /** the unfinished to-dos it comes after ('' for one in a locked note) */
-  waits?: string[]
-}
+import { ViewSwitch } from './ViewSwitch'
 
 /** columns are stacked, not side by side (as in board.css) */
 const STACKED = '(max-width: 700px)'
@@ -31,19 +25,6 @@ const DONE_SHOWN = 20
 const keyOf = (c: Card) => `${c.noteId}:${c.i}:${c.text}`
 /** which columns are folded, by id, on this device: all boards alike. Done starts folded */
 const FOLDED_KEY = 'board-folded'
-
-/** A key per card that lasts while its note is edited (its place in the note changes), so an open card stays open. */
-function lastingKeys(cards: Card[]): Map<Card, string> {
-  const seen = new Map<string, number>()
-  return new Map(
-    cards.map((c) => {
-      const k = `${c.noteId}:${c.id ?? `=${c.text}`}`
-      const n = seen.get(k) ?? 0
-      seen.set(k, n + 1)
-      return [c, n ? `${k}#${n}` : k]
-    }),
-  )
-}
 
 /**
  * A project's board: its to-dos as cards in the project's columns (core/board.ts), read by the server from the notes.
@@ -67,8 +48,6 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
   const [editing, setEditing] = useState(false)
   const editingRef = useRef(editing)
   editingRef.current = editing
-  const [data, setData] = useState<{ cards: Card[]; done: number } | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const [allDone, setAllDone] = useState(false)
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [folded, setFolded] = useState(() => ({ done: true, ...safeLocalGet<Record<string, boolean>>(FOLDED_KEY, {}) }) as Record<string, boolean>)
@@ -82,31 +61,13 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
   const dragged = useRef(false)
   const columns = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
-  /** a list asked for before the last move would put the card back for a moment */
-  const turn = useRef(0)
 
   const query = `${noteId ? `note=${noteId}` : `folders=${folderId}`}&unlocked=${encodeURIComponent(unlocked)}`
-  const load = useCallback(async () => {
-    const mine = ++turn.current
-    try {
-      const r = await api<{ cards: Card[]; done: number }>('GET', `/api/board?${query}`)
-      if (mine !== turn.current) return
-      setData(r)
-      setError(null)
-    } catch (e) {
-      if (mine === turn.current) setError(`Couldn’t get the board: ${(e as Error).message}`)
-    }
-  }, [query])
+  const { data, setData, error, load, outdate } = useCards(query, 'the board', () => Boolean(press.current))
   useEffect(() => {
-    setData(null)
     setAllDone(false)
     setEditing(false)
-    void load()
-    const again = () => !document.hidden && !press.current && void load()
-    document.addEventListener('visibilitychange', again)
-    const t = setInterval(again, 10_000)
-    return () => (turn.current++, document.removeEventListener('visibilitychange', again), clearInterval(t))
-  }, [load])
+  }, [query])
 
   useEffect(() => {
     close.current?.focus()
@@ -123,7 +84,7 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
 
   const move = async (card: Card, column: BoardColumn) => {
     if (card.ai || column === shownColumn(card.column, cols) || refuseIfReadOnly(card.noteId)) return
-    turn.current++
+    outdate()
     const repeats = column === 'done' && card.repeat && card.due
     setData((d) => d && { done: d.done + (column === 'done' && !repeats ? 1 : 0) - (card.column === 'done' ? 1 : 0), cards: d.cards.map((c) => (keyOf(c) === keyOf(card) ? { ...c, column: repeats ? 'todo' : column } : c)) })
     try {
@@ -242,6 +203,7 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
       <header className="board-head">
         <SquareKanban size={20} aria-hidden />
         <h2>{name}</h2>
+        <ViewSwitch target={target} view="board" folderId={noteId ? note?.folderId : folderId} />
         {up && (
           <button className="board-up" onClick={() => openBoard({ folderId: up.id })} title={`The board of everything in “${up.name}”`}>
             All of {up.name}

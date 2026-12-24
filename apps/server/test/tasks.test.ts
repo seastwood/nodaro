@@ -116,6 +116,50 @@ describe('board', () => {
     expect((await api('POST', '/api/board/move', { noteId: gate.noteId, i: gate.i, text: gate.text, column: 'todo' })).status).toBe(200)
   })
 
+  it('sets dates and what comes after what, for the timeline', async () => {
+    const [one, two] = ['notetimeline00001', 'notetimeline00002']
+    await app.sync.change(WORKSPACE_DOC, (ws) => [one, two].forEach((id) => createNote(ws, { id, title: id })))
+    const fill = (id: string, ...items: Y.XmlElement[]) =>
+      app.sync.change(noteDocName(id), (doc) => {
+        const list = new Y.XmlElement('taskList')
+        list.insert(0, items)
+        getContent(doc).insert(0, [list])
+      })
+    await fill(one, item('Design', false), item('Build', false))
+    await fill(two, item('Drive', false))
+    type C = { noteId: string; i: number; text: string; id?: string; start?: string; due?: string; ai?: unknown; waits?: string[]; after?: { ref: string; text: string; done: boolean }[] }
+    const get = async (note: string, text: string) => ((await api('GET', `/api/board?note=${note}&links=1`)).body.cards as C[]).find((c) => c.text === text)!
+    const at = (noteId: string, i: number, text: string) => ({ noteId, i, text })
+    const post = async (p: string, body: unknown) => (await api('POST', `/api/board/${p}`, body)).status
+    const [design, build, drive] = [at(one, 0, 'Design'), at(one, 1, 'Build'), at(two, 0, 'Drive')]
+
+    expect(await post('dates', { ...design, start: '2026-03-02', due: '2026-03-06' })).toBe(200)
+    expect(await get(one, 'Design')).toMatchObject({ start: '2026-03-02', due: '2026-03-06' })
+    expect(await post('dates', { ...design, due: '2026-03-01' })).toBe(400)
+    expect(await post('dates', { ...design, due: '2026-02-30' })).toBe(400)
+    expect(await post('dates', { ...design, text: 'Else', due: null })).toBe(409)
+
+    expect(await post('after', { ...build, after: design })).toBe(200)
+    expect(await post('after', { ...drive, after: build })).toBe(200)
+    const [d, b] = [await get(one, 'Design'), await get(one, 'Build')]
+    expect(b.after).toEqual([{ ref: `${one}:${d.id}`, text: 'Design', done: false }])
+    expect((await get(two, 'Drive')).after).toEqual([{ ref: `${one}:${b.id}`, text: 'Build', done: false }])
+    // neither is with AI by it
+    expect([d.ai, b.ai]).toEqual([undefined, undefined])
+    // no loops, however long, nor after itself
+    expect(await post('after', { ...design, after: drive })).toBe(409)
+    expect(await post('after', { ...design, after: design })).toBe(409)
+    expect(await post('after', { ...build, remove: 'nonsense' })).toBe(400)
+    expect(await post('after', { ...build, remove: b.after![0].ref })).toBe(200)
+    expect((await get(one, 'Build')).after).toBeUndefined()
+
+    // a read-only note stays as it is, also as the one another comes after
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, one, { readOnly: true }))
+    expect(await post('dates', { ...design, due: null })).toBe(403)
+    expect(await post('after', { ...build, after: drive })).toBe(403)
+    await app.sync.change(WORKSPACE_DOC, (ws) => [one, two].forEach((id) => updateNote(ws, id, { trashedAt: Date.now() })))
+  })
+
   it('sends a repeating one that is done to its next date, back in To do', async () => {
     const before = await card('Water plants')
     await api('POST', '/api/board/move', { noteId: before.noteId, i: before.i, text: before.text, column: 'done' })
