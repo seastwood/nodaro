@@ -47,7 +47,7 @@ import { noteHasContent } from '../lib/workspace'
 import { useInputDebugLog } from './debugInput'
 import { FindInNote } from './find'
 import { FindBar } from './FindBar'
-import { jumpInUse, jumpKey, setNoteInUse } from './noteJump'
+import { jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump'
 import { Hashtags } from './hashtags'
 import { CodeCopy } from './codeCopy'
 import { MeetingSetup } from './MeetingSetup'
@@ -352,10 +352,13 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   }, [])
 
   // ⌘↓ / ⌘↑ when you're not typing: the bottom and top of the note (side by side: the one last used).
+  // Page Up / Page Down: a screen at a time.
   // The open note listens for both.
   useEffect(() => {
     if (secondary) return
     const onKey = (e: KeyboardEvent) => {
+      const way = pageKey(e)
+      if (way) return void (pageInUse(scrollRef.current, way, e.repeat) && e.preventDefault())
       const end = jumpKey(e)
       if (!end) return
       e.preventDefault()

@@ -16,9 +16,13 @@ const XLINK = 'http://www.w3.org/1999/xlink'
 export const CHAPTER_POLICY =
   "default-src 'none'; img-src blob: data:; media-src blob: data:; font-src blob: data:; style-src blob: data: 'unsafe-inline'; form-action 'none'; base-uri 'none'"
 
-/** Sizes in px and pt follow the reader's text size (they'd stay put otherwise). */
+/** What browsers make of the sizes with a name, at the usual 16px. */
+const NAMED: Record<string, number> = { 'xx-small': 0.5625, 'x-small': 0.625, small: 0.8125, medium: 1, large: 1.125, 'x-large': 1.5, 'xx-large': 2, 'xxx-large': 3 }
+// (nothing in it may run on for long: a book could be made to hang the app)
+const FIXED_SIZE = /(?<![\w-])(font-size\s*:\s*|font\s*:[^:;{}"',/]*?(?<![\w.-]))(?:(\d{0,6}\.?\d{1,6})(px|pt)|((?:xx?-)?small|medium|(?:xx?x?-)?large))(?![\w-])/gi
+/** Sizes in px and pt, and those with a name (medium, large), follow the reader's text size (they'd stay put otherwise). */
 export const scalableSizes = (css: string) =>
-  css.replace(/(font-size\s*:\s*)(\d*\.?\d+)(px|pt)\b/gi, (_, p: string, n: string, unit: string) => `${p}${+(Number(n) / (unit.toLowerCase() === 'pt' ? 12 : 16)).toFixed(4)}rem`)
+  css.replace(FIXED_SIZE, (_, p: string, n: string | undefined, unit: string | undefined, name: string | undefined) => `${p}${name ? NAMED[name.toLowerCase()] : +(Number(n) / (unit!.toLowerCase() === 'pt' ? 12 : 16)).toFixed(4)}rem`)
 
 /** Take out of a chapter what could run, load something from outside, or leave the page. */
 function strip(root: Element) {
@@ -52,7 +56,7 @@ function strip(root: Element) {
       }
     }
     const style = el.getAttribute('style')
-    if (style && /font-size/i.test(style)) el.setAttribute('style', scalableSizes(style))
+    if (style && /font/i.test(style)) el.setAttribute('style', scalableSizes(style))
   }
 }
 

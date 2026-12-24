@@ -216,6 +216,7 @@ class View {
     #vertical = false
     #rtl = false
     #column = true
+    #ready = false
     #size
     #layout = {}
     constructor({ container, onExpand }) {
@@ -236,7 +237,11 @@ class View {
         Object.assign(this.#iframe.style, {
             overflow: 'hidden',
             border: '0',
-            display: 'none',
+            // Nodaro: not `display: none` while it loads. In Safari such a
+            // page ignores the browser's zoom from then on, so on a zoomed
+            // window the chapter came out larger than its pages, cut off
+            // at the right and the bottom
+            visibility: 'hidden',
             width: '100%', height: '100%',
         })
         // `allow-scripts` is needed for events because of WebKit bug
@@ -257,19 +262,17 @@ class View {
                 const doc = this.document
                 afterLoad?.(doc)
 
-                // it needs to be visible for Firefox to get computed style
-                this.#iframe.style.display = 'block'
                 const { vertical, rtl } = getDirection(doc)
                 const background = getBackground(doc)
-                this.#iframe.style.display = 'none'
 
                 this.#vertical = vertical
                 this.#rtl = rtl
 
                 this.#contentRange.selectNodeContents(doc.body)
                 const layout = beforeRender?.({ vertical, rtl, background })
-                this.#iframe.style.display = 'block'
+                this.#ready = true
                 this.render(layout)
+                this.#iframe.style.visibility = 'visible'
                 this.#observer.observe(doc.body)
 
                 // the resize observer above doesn't work in Firefox
@@ -281,6 +284,10 @@ class View {
             }, { once: true })
             this.#iframe.src = src
         })
+    }
+    // Nodaro: whether the chapter is there and has been laid out
+    get ready() {
+        return this.#ready && !!this.document?.documentElement
     }
     render(layout) {
         if (!layout) return
@@ -360,6 +367,7 @@ class View {
         }
     }
     expand() {
+        if (!this.ready) return
         const { documentElement } = this.document
         if (this.#column) {
             const side = this.#vertical ? 'height' : 'width'
@@ -371,7 +379,8 @@ class View {
             const contentStart = this.#vertical ? 0
                 : this.#rtl ? rootRect.right - contentRect.right : contentRect.left - rootRect.left
             const contentSize = contentStart + contentRect[side]
-            const pageCount = Math.ceil(contentSize / this.#size)
+            // Nodaro: a stray fraction of a pixel isn't another page
+            const pageCount = Math.max(1, Math.ceil((contentSize - 1) / this.#size))
             const expandedSize = pageCount * this.#size
             this.#element.style.padding = '0'
             this.#iframe.style[side] = `${expandedSize}px`
@@ -416,6 +425,7 @@ class View {
         return this.#overlayer
     }
     destroy() {
+        this.#ready = false
         if (this.document) this.#observer.unobserve(this.document.body)
     }
 }
@@ -448,6 +458,8 @@ export class Paginator extends HTMLElement {
     #scrollBounds
     #touchState
     #touchScrolled
+    #pinching = false
+    #moved = false // Nodaro: scrolled by hand, and the anchor isn't there yet
     #lastVisibleRange
     constructor() {
         super()
@@ -507,11 +519,22 @@ export class Paginator extends HTMLElement {
             grid-column: 2 / 5;
             grid-row: 2;
             overflow: hidden;
+            /* Nodaro: whole pixels, and an even number of them for two
+               columns. Safari scrolls by whole pixels only, so with a
+               fraction the text and the page edge don't line up */
+            width: 100%;
+            width: round(down, 100%, 2px);
+            height: 100%;
+            height: round(down, 100%, 2px);
+            justify-self: center;
         }
         :host([flow="scrolled"]) #container {
             grid-column: 1 / -1;
             grid-row: 1 / -1;
             overflow: auto;
+            width: auto;
+            height: auto;
+            justify-self: stretch;
         }
         #header {
             grid-column: 3 / 4;
@@ -556,8 +579,12 @@ export class Paginator extends HTMLElement {
         this.#footer = this.#root.getElementById('footer')
 
         this.#observer.observe(this.#container)
-        this.#container.addEventListener('scroll', () => this.dispatchEvent(new Event('scroll')))
+        this.#container.addEventListener('scroll', () => {
+            if (!this.#justAnchored) this.#moved = true
+            this.dispatchEvent(new Event('scroll'))
+        })
         this.#container.addEventListener('scroll', debounce(() => {
+            this.#moved = false
             if (this.scrolled) {
                 if (this.#justAnchored) this.#justAnchored = false
                 else this.#afterScroll('scroll')
@@ -568,10 +595,12 @@ export class Paginator extends HTMLElement {
         this.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
         this.addEventListener('touchmove', this.#onTouchMove.bind(this), opts)
         this.addEventListener('touchend', this.#onTouchEnd.bind(this))
+        this.addEventListener('touchcancel', this.#onTouchEnd.bind(this))
         this.addEventListener('load', ({ detail: { doc } }) => {
             doc.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
             doc.addEventListener('touchmove', this.#onTouchMove.bind(this), opts)
             doc.addEventListener('touchend', this.#onTouchEnd.bind(this))
+            doc.addEventListener('touchcancel', this.#onTouchEnd.bind(this))
         })
 
         this.addEventListener('relocate', ({ detail }) => {
@@ -711,7 +740,8 @@ export class Paginator extends HTMLElement {
         //     f(x) = x / (1 + x).
         // But we want to keep the outer padding, and make the inner gap bigger.
         // So we apply the inverse, f⁻¹ = -x / (x - 1) to the column gap.
-        const gap = -g / (g - 1) * size
+        // Nodaro: an even number of whole pixels, as half of it goes on each side
+        const gap = Math.round(-g / (g - 1) * size / 2) * 2
 
         const flow = this.getAttribute('flow')
         if (flow === 'scrolled') {
@@ -752,7 +782,8 @@ export class Paginator extends HTMLElement {
         return { height, width, margin, gap, columnWidth }
     }
     render() {
-        if (!this.#view) return
+        // Nodaro: not while a chapter is still loading (it's laid out once it has)
+        if (!this.#view?.ready) return
         this.#view.render(this.#beforeRender({
             vertical: this.#vertical,
             rtl: this.#rtl,
@@ -801,6 +832,11 @@ export class Paginator extends HTMLElement {
         element[scrollProp] = Math.max(min, Math.min(max,
             element[scrollProp] + delta))
     }
+    // Nodaro: scrolls by a finger that isn't on the chapter itself (the
+    // strip at the screen's edge, BookReader.tsx)
+    drag(dy) {
+        if (this.scrolled && !this.#vertical) this.#container.scrollTop += dy
+    }
     snap(vx, vy) {
         const velocity = this.#vertical ? vy : vx
         const [offset, a, b] = this.#scrollBounds
@@ -821,6 +857,17 @@ export class Paginator extends HTMLElement {
         })
     }
     #onTouchStart(e) {
+        // Nodaro: two fingers change the text size (BookReader.tsx): a page
+        // the first one had begun to drag goes back to its place
+        if (e.touches.length > 1) {
+            this.#pinching = true
+            if (this.#touchScrolled) {
+                this.#touchScrolled = false
+                this.#scrollToAnchor(this.#anchor)
+            }
+            return
+        }
+        this.#pinching = false
         const touch = e.changedTouches[0]
         this.#touchState = {
             x: touch?.screenX, y: touch?.screenY,
@@ -829,8 +876,9 @@ export class Paginator extends HTMLElement {
         }
     }
     #onTouchMove(e) {
+        if (this.#pinching) return
         const state = this.#touchState
-        if (state.pinched) return
+        if (!state || state.pinched) return
         state.pinched = globalThis.visualViewport.scale > 1
         if (this.scrolled || state.pinched) return
         if (e.touches.length > 1) {
@@ -850,7 +898,11 @@ export class Paginator extends HTMLElement {
         this.#touchScrolled = true
         this.scrollBy(dx, dy)
     }
-    #onTouchEnd() {
+    #onTouchEnd(e) {
+        if (this.#pinching) {
+            if (!e.touches.length) this.#pinching = false
+            return
+        }
         // Nodaro: only a drag settles on a page. After a tap this would undo
         // the page turn the tap itself started
         const dragged = this.#touchScrolled
@@ -862,7 +914,9 @@ export class Paginator extends HTMLElement {
         // anything that doesn't work
         requestAnimationFrame(() => {
             if (globalThis.visualViewport.scale === 1)
-                this.snap(this.#touchState.vx, this.#touchState.vy)
+                // Nodaro: a touch the system took away settles where it is
+                e.type === 'touchcancel' ? this.snap(0, 0)
+                    : this.snap(this.#touchState.vx, this.#touchState.vy)
         })
     }
     // allows one to process rects as if they were LTR and horizontal
@@ -897,6 +951,8 @@ export class Paginator extends HTMLElement {
         if (element[scrollProp] === offset) {
             this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
             this.#afterScroll(reason)
+            // Nodaro: nothing scrolled, so the next scroll is the reader's own
+            this.#justAnchored = false
             return
         }
         // FIXME: vertical-rl only, not -lr
@@ -1111,6 +1167,12 @@ export class Paginator extends HTMLElement {
         const $$styles = this.#styleMap.get(this.#view?.document)
         if (!$$styles) return
         const [$beforeStyle, $style] = $$styles
+        const was = $beforeStyle.textContent + $style.textContent
+        // Nodaro: scrolled a moment ago: stay here, not where that began
+        if (this.scrolled && this.#moved && this.#view.ready) {
+            this.#moved = false
+            this.#anchor = this.#getVisibleRange()
+        }
         if (Array.isArray(styles)) {
             const [beforeStyle, style] = styles
             $beforeStyle.textContent = beforeStyle
@@ -1118,11 +1180,17 @@ export class Paginator extends HTMLElement {
         } else $style.textContent = styles
 
         // NOTE: needs `requestAnimationFrame` in Chromium
-        requestAnimationFrame(() =>
-            this.#background.style.background = getBackground(this.#view.document))
+        requestAnimationFrame(() => {
+            if (this.#view?.ready)
+                this.#background.style.background = getBackground(this.#view.document)
+        })
+
+        // Nodaro: another text size, font or spacing: lay the pages out again
+        // now, at the same passage, instead of waiting for the size observer
+        if ($beforeStyle.textContent + $style.textContent !== was) this.render()
 
         // needed because the resize observer doesn't work in Firefox
-        this.#view?.document?.fonts?.ready?.then(() => this.#view.expand())
+        this.#view?.document?.fonts?.ready?.then(() => this.#view?.expand())
     }
     focusView() {
         this.#view.document.defaultView.focus()

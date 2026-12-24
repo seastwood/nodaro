@@ -22,7 +22,9 @@ export function setLook(patch: Partial<Look>) {
 }
 
 export const SIZES = { min: 60, max: 260, step: 10 }
-export const resize = (by: 1 | -1) => setLook({ size: Math.min(SIZES.max, Math.max(SIZES.min, look.get().size + by * SIZES.step)) })
+/** the nearest size there is */
+export const sizeNear = (size: number) => Math.min(SIZES.max, Math.max(SIZES.min, Math.round(size / SIZES.step) * SIZES.step))
+export const resize = (by: 1 | -1) => setLook({ size: sizeNear(look.get().size + by * SIZES.step) })
 
 const FONTS: Record<Exclude<Look['font'], 'book'>, string> = {
   serif: "'Iowan Old Style', Charter, Georgia, 'Times New Roman', serif",
@@ -38,9 +40,11 @@ export const MARGINS: Record<Look['margin'], { gap: string; width: string }> = {
 
 /** The styles put into each chapter: [before the book's own, after them]. */
 export function chapterCss(l: Look, c: { page: string; text: string; link: string; dark: boolean; own: boolean }): [string, string] {
-  const before = `html { font-size: ${(16 * l.size) / 100}px; line-height: ${l.spacing}; }`
+  // (<font size="4">: the old way of naming a size)
+  const old = [0.625, 0.8125, 1, 1.125, 1.5, 2, 3].map((rem, i) => `font[size="${i + 1}"] { font-size: ${rem}rem; }`).join(' ')
+  const before = `html { font-size: ${(16 * l.size) / 100}px; line-height: ${l.spacing}; } ${old}`
   const after = `
-html { color-scheme: ${c.dark ? 'dark' : 'light'}; font-size: ${(16 * l.size) / 100}px !important; background: ${c.page} !important; color: ${c.text} !important; }
+html { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; color-scheme: ${c.dark ? 'dark' : 'light'}; font-size: ${(16 * l.size) / 100}px !important; background: ${c.page} !important; color: ${c.text} !important; }
 body { background: none !important; color: inherit !important; }
 ${c.own ? '' : `body *:not(a):not(a *):not(svg):not(svg *) { color: inherit !important; background-color: transparent !important; border-color: currentColor; }`}
 a:any-link { color: ${c.link}; }

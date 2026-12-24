@@ -46,8 +46,8 @@ It's built for one person's daily notes, and anyone can run it.
   drop it on a folder or into a note. The book is a file in a note of its own, so it sits in your folders,
   opens beside another note, works offline and can be encrypted like the rest; the note under it is for
   your own notes. Tap the sides (with a mouse, the edges), swipe, or use the arrow keys, Page Up/Down,
-  space or the wheel to turn; tap the middle for the bars. *Aa* has light, sepia and dark pages, text size, font,
-  line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
+  space or the wheel to turn; tap the middle for the bars. *Aa* has light, sepia and dark pages, text size (or pinch the
+  page), font, line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
   of contents, search (⌘F) and bookmarks. Your place follows you: another device opens the book there,
   and one that's behind offers to go on from where you were. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
@@ -177,7 +177,7 @@ It's built for one person's daily notes, and anyone can run it.
 - **A key per device.** *Settings › Devices*: give each device its own key and switch a lost one
   off on its own. Setup links connect a new device in one tap.
 - **Quick and versatile.** ⌘K runs any command or opens any note. In long notes, ⋯ has *Go to
-  the bottom*, or *Back to the top* once you're there (also ⌘↓ and ⌘↑ when you aren't typing). You can select several notes, or
+  the bottom*, or *Back to the top* once you're there (also ⌘↓ and ⌘↑ when you aren't typing). Page Up and Page Down move a screen at a time. You can select several notes, or
   swipe a note for Move, Pin or Delete, and Undo is offered after each. Notes can have tables,
   due dates with a time for the reminder (`!friday 3pm`), repeating ones (`!every monday`) and a
   calendar. Folders can be *kept offline*, and a single

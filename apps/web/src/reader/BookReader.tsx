@@ -5,11 +5,12 @@ import { newId } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from '../lib/attachments'
 import { bookKey, bookmarksOf, listBookmarks, onPlaces, readPlaces, savePlace, type Bookmark, type ReadingPlace } from '../lib/books'
 import { registerCommands } from '../lib/commands'
+import { noteInUse, pageKeyTaken, setNoteInUse } from '../editor/noteJump'
 import { useStore } from '../lib/store'
 import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
 import { collapse, compare } from './foliate/epubcfi.js'
 import { openBookFile, plain } from './openBook'
-import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, type Look } from './look'
+import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, sizeNear, type Look } from './look'
 
 type PanelTab = 'contents' | 'bookmarks' | 'search'
 const pct = (f: number) => `${Math.round(f * 100)}%`
@@ -21,7 +22,7 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
  * chapters out as pages, keeps the place when the size changes, and finds text.
  *
  * Tap the sides to turn (a mouse: the edges), the middle for the bars; swipe, arrow keys, Page
- * Up/Down, space and the wheel turn too. The ⌘K commands below are also what a controller can use.
+ * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. The ⌘K commands below are also what a controller can use.
  */
 export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null)
@@ -143,7 +144,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     const view = viewRef.current
     const r = view?.renderer
     if (!view?.isFixedLayout || !r) return resizeText(by)
-    const frame = r.getContents().map((c) => c.doc?.defaultView?.frameElement as HTMLElement | null).find((f) => f && f.offsetWidth)
+    const frame = r.getContents().map((c) => c.doc?.defaultView?.frameElement as HTMLElement | null).find((f) => f && f.offsetWidth && f.style.visibility !== 'hidden')
     if (!frame) return
     const now = frame.getBoundingClientRect().width / frame.offsetWidth
     // the first step starts from the whole page: going back to it, it fits again whatever the size
@@ -153,6 +154,99 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     else r.setAttribute('zoom', String(to))
   }, [])
   const fit = useRef(1)
+
+  // --- pinching: larger or smaller text, as it goes -------------------------------------
+  const [pinched, setPinched] = useState(false)
+  const pinch = useRef<{ from: number; by: number; raw: number; at: number; timer?: ReturnType<typeof setTimeout>; end?: ReturnType<typeof setTimeout> } | null>(null)
+  /** `by`: how far apart the fingers are now, against where they started (1: the same) */
+  const pinchTo = useCallback(
+    (by: number) => {
+      const view = viewRef.current
+      if (!view || !Number.isFinite(by) || by <= 0) return
+      const p = (pinch.current ??= { from: look.get().size, by: 1, raw: 1, at: 0 })
+      p.raw = by
+      if (view.isFixedLayout) {
+        // a comic, or a laid-out book: its zoom has steps
+        if (by / p.by > 1.2 || by / p.by < 1 / 1.2) {
+          resize(by > p.by ? 1 : -1)
+          p.by = by
+        }
+        return
+      }
+      p.by = by
+      setPinched(true)
+      // (each step lays the chapter out again: not more often than a phone can keep up with)
+      const apply = () => {
+        p.timer = undefined
+        p.at = Date.now()
+        const size = sizeNear(p.from * p.by)
+        if (size !== look.get().size) setLook({ size })
+      }
+      p.timer ??= setTimeout(apply, Math.max(0, 120 - (Date.now() - p.at)))
+    },
+    [resize],
+  )
+  const pinchEnd = useCallback(() => {
+    const p = pinch.current
+    if (!p) return
+    pinch.current = null
+    clearTimeout(p.timer)
+    clearTimeout(p.end)
+    setPinched(false)
+    if (!viewRef.current?.isFixedLayout) {
+      const size = sizeNear(p.from * p.by)
+      if (size !== look.get().size) setLook({ size })
+    }
+  }, [])
+  /** two fingers on a screen, or a trackpad (Safari: gesture events; elsewhere: the wheel with Ctrl) */
+  const listenPinch = useCallback(
+    (on: Document | HTMLElement) => {
+      let start = 0
+      let ended = 0
+      const apart = (e: TouchEvent) => Math.hypot(e.touches[0].screenX - e.touches[1].screenX, e.touches[0].screenY - e.touches[1].screenY)
+      const listen = (type: string, f: (e: never) => void) => on.addEventListener(type, f as EventListener, { passive: false })
+      listen('touchstart', (e: TouchEvent) => {
+        if (e.touches.length !== 2) return
+        if (e.cancelable) e.preventDefault()
+        start = apart(e)
+      })
+      listen('touchmove', (e: TouchEvent) => {
+        if (!start || e.touches.length !== 2) return
+        if (e.cancelable) e.preventDefault()
+        pinchTo(apart(e) / start)
+      })
+      const up = (e: TouchEvent) => {
+        if (!start || e.touches.length > 1) return
+        start = 0
+        ended = Date.now()
+        pinchEnd()
+      }
+      listen('touchend', up)
+      listen('touchcancel', up)
+      // (iPhone and iPad send these for two fingers on the screen as well: those are dealt with above)
+      const touch = () => start > 0 || Date.now() - ended < 500
+      listen('gesturestart', (e: Event) => e.preventDefault())
+      listen('gesturechange', (e: Event & { scale: number }) => {
+        e.preventDefault()
+        if (!touch()) pinchTo(e.scale)
+      })
+      listen('gestureend', (e: Event) => {
+        e.preventDefault()
+        if (!touch()) pinchEnd()
+      })
+      listen('wheel', (e: WheelEvent) => {
+        if (!e.ctrlKey) return
+        e.preventDefault()
+        // (a mouse wheel's notch counts as one step)
+        pinchTo((pinch.current?.raw ?? 1) * Math.exp(-Math.max(-10, Math.min(10, e.deltaY)) / 100))
+        const p = pinch.current
+        if (!p) return
+        clearTimeout(p.end)
+        p.end = setTimeout(pinchEnd, 350)
+      })
+    },
+    [pinchTo, pinchEnd],
+  )
 
   // --- keys, taps, the wheel --------------------------------------------------------
   const onKey = useRef<(e: KeyboardEvent) => void>(() => undefined)
@@ -187,8 +281,12 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     const key = (e: KeyboardEvent) => {
       const at = document.activeElement as HTMLElement | null
       const here = Boolean(at && root.current?.contains(at))
+      // nothing has the focus, with two notes side by side: the one last used
+      const used = noteInUse()?.closest('.editor')
+      const mine = used ? used.contains(root.current) : !secondary
       // the open note's reader also listens when nothing has the focus; typing in the note beside it stays typing
-      if (!here && (secondary || (at && at !== document.body))) return
+      // – but Page Up and Page Down turn the page wherever you are, unless something there needs them
+      if (!here && (at && at !== document.body ? secondary || !(/^Page(Up|Down)$/.test(e.key) && !pageKeyTaken()) : !mine)) return
       const t = e.target as HTMLElement
       const typing = t.closest?.('input, textarea, select, [contenteditable="true"]')
       const find = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f'
@@ -231,6 +329,43 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     [turn],
   )
 
+  useEffect(() => {
+    if (host.current) listenPinch(host.current)
+  }, [listenPinch])
+
+  // The screen's left edge belongs to the swipe back to your notes (appSwipe.ts). The chapter's frame
+  // would keep that touch for turning the page, so a strip over it takes it there.
+  const [atEdge, setAtEdge] = useState(false)
+  useEffect(() => {
+    const el = root.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const o = new ResizeObserver(() => setAtEdge(Boolean(el.closest('.app.narrow')) || el.getBoundingClientRect().left < 28))
+    o.observe(el)
+    return () => o.disconnect()
+  }, [])
+
+  // (up and down on it still scrolls the text)
+  const edgeStrip = useCallback((el: HTMLDivElement | null) => {
+    let from: { x: number; y: number } | null = null
+    let last: number | null = null
+    el?.addEventListener('touchstart', (e) => {
+      from = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+      last = null
+    }, { passive: true })
+    el?.addEventListener('touchmove', (e) => {
+      const t = e.touches[0]
+      if (!from || e.touches.length !== 1) return
+      if (last === null) {
+        const [dx, dy] = [Math.abs(t.clientX - from.x), Math.abs(t.clientY - from.y)]
+        if (dx >= 10 && dx > dy) from = null
+        else if (dy > 10) last = from.y
+      }
+      if (last === null) return
+      viewRef.current?.renderer.drag?.(last - t.clientY)
+      last = t.clientY
+    }, { passive: true })
+  }, [])
+
   // --- the book -----------------------------------------------------------------------
   useEffect(() => {
     let live = true
@@ -272,7 +407,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
 
       view.addEventListener('load', (e) => {
         const d = (e as CustomEvent<{ doc: Document }>).detail.doc
-        d.addEventListener('pointerdown', (ev) => (pointer.current = ev.pointerType))
+        d.addEventListener('pointerdown', (ev) => {
+          pointer.current = ev.pointerType
+          setNoteInUse(root.current?.closest('.editor')?.querySelector<HTMLElement>(':scope > .editor-scroll') ?? null)
+        })
         d.addEventListener('click', (ev) => {
           if (ev.defaultPrevented || !d.getSelection()?.isCollapsed) return
           const frame = d.defaultView?.frameElement as HTMLElement | null
@@ -280,6 +418,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
           if (box) tapAt(box.left + ev.clientX * (box.width / (frame!.offsetWidth || box.width)))
         })
         d.addEventListener('wheel', onWheel, { passive: true })
+        listenPinch(d)
         d.addEventListener('keydown', (ev) => {
           onKey.current(ev)
           // the app's own shortcuts (⌘K…) don't come out of the frame by themselves
@@ -346,6 +485,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
       stopPlaces()
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', save)
+      pinchEnd()
       viewRef.current = null
       try {
         view?.close()
@@ -415,9 +555,15 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     setDrag(null)
   }
   return (
-    <div className={`book-reader${shown ? ' bars' : ''}`} data-page={l.page} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
+    <div className={`book-reader${shown ? ' bars' : ''}`} data-page={l.page} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
       <div className="book-page" ref={host} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
+      {atEdge && <div className="book-edge" ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />}
       <div className="book-sheet" ref={sheet} hidden aria-hidden />
+      {pinched && (
+        <div className="book-size" role="status">
+          {l.size}%
+        </div>
+      )}
       {status === 'loading' && (
         <div className="book-message">
           <Loader2 className="spin" size={22} aria-label="Opening the book" />

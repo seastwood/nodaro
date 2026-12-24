@@ -101,6 +101,8 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
       if (ev.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
       const s = askChat.get()
       const showing = Boolean((s.target && !s.hidden) || s.browsing)
+      // (over a book, a swipe from the right edge turns the page)
+      if (!showing && (ev.target as Element).closest?.('.book-reader[data-swipes]')) return
       if (dockedRef.current) {
         // beside the note: a plain swipe shows or hides the panel
         if (!showing && !askLeft() && t.clientX > innerWidth - EDGE) {

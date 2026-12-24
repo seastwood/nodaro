@@ -41,6 +41,8 @@ export interface Renderer extends HTMLElement {
   next: (distance?: number) => Promise<void>
   prev: (distance?: number) => Promise<void>
   getContents: () => { doc: Document; index?: number }[]
+  /** pages of text, scrolling: moves them by this much */
+  drag?: (dy: number) => void
   readonly start?: number
   readonly end?: number
   readonly viewSize?: number

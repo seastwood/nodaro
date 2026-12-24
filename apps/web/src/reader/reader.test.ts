@@ -67,6 +67,15 @@ describe('a chapter made safe', () => {
   it('text sizes in px and pt follow the reader’s', () => {
     expect(scalableSizes('p{font-size:8px;margin:8px} b{font-size: 12pt}')).toBe('p{font-size:0.5rem;margin:8px} b{font-size: 1rem}')
   })
+  it('and so do sizes with a name, and those in the font shorthand', () => {
+    expect(scalableSizes('p{font-size: medium} b{FONT-SIZE:x-large!important} i{font-size:\tsmall;}')).toBe('p{font-size: 1rem} b{FONT-SIZE:1.5rem!important} i{font-size:\t0.8125rem;}')
+    expect(scalableSizes('p{font:italic small-caps bold 12px/18px "Large Print", serif}')).toBe('p{font:italic small-caps bold 0.75rem/18px "Large Print", serif}')
+    const same = 'p{font-size:1.2em;font-family:Small Fonts;font-variant:small-caps} .font-size-small{color:red} b{font-size:smaller;font-size:larger}'
+    expect(scalableSizes(same)).toBe(same)
+    const t = performance.now()
+    for (const hang of ['font: ', 'font-size:', '1', 'font:1']) scalableSizes(hang.repeat(40_000))
+    expect(performance.now() - t).toBeLessThan(1500)
+  })
 })
 
 describe('book files', () => {

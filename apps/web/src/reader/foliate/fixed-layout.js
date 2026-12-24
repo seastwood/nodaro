@@ -78,7 +78,9 @@ export class FixedLayout extends HTMLElement {
         element.append(iframe)
         Object.assign(iframe.style, {
             border: '0',
-            display: 'none',
+            // Nodaro: not `display: none` while it loads (see paginator.js)
+            visibility: 'hidden',
+            position: 'absolute',
             overflow: 'hidden',
         })
         // `allow-scripts` is needed for events because of WebKit bug
@@ -143,6 +145,8 @@ export class FixedLayout extends HTMLElement {
                 transform: onZoom ? 'none' : `scale(${scale})`,
                 transformOrigin: 'top left',
                 display: blank ? 'none' : 'block',
+                visibility: 'visible',
+                position: 'static',
             })
             Object.assign(element.style, {
                 width: `${(width ?? blankWidth) * scale}px`,

@@ -47,6 +47,7 @@ let lastUsed: HTMLElement | null = null
 export const setNoteInUse = (el: HTMLElement | null) => {
   lastUsed = el
 }
+export const noteInUse = () => usable(lastUsed)
 const usable = (el: HTMLElement | null) => (el?.isConnected && el.clientHeight ? el : null)
 
 /** Scroll the note you're in (`open`, the open one, when you haven't been in either). */
@@ -67,4 +68,40 @@ function keysTaken() {
 export function jumpKey(e: KeyboardEvent): End | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.defaultPrevented || keysTaken()) return null
   return e.key === 'ArrowDown' ? 'bottom' : e.key === 'ArrowUp' ? 'top' : null
+}
+
+/** Page Up / Page Down are something else's: typing, a menu, a window, the chat or the workspace. */
+export function pageKeyTaken() {
+  if (keysTaken() || document.querySelector('.menu')) return true
+  return Boolean(document.activeElement?.closest('.side-note, .ask-chat, [role="menu"], [role="listbox"], [role="slider"], iframe'))
+}
+const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+
+/**
+ * Page Up / Page Down: which way, if the note should scroll. When you're not typing the browser has
+ * nothing to scroll (the page itself doesn't). In the note's own text the browser does it, except on
+ * Apple devices, where it isn't reliable: there the note scrolls and the cursor stays, as in Notes.
+ */
+export function pageKey(e: KeyboardEvent): 1 | -1 | null {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return null
+  const way = e.key === 'PageDown' ? 1 : e.key === 'PageUp' ? -1 : null
+  if (!way) return null
+  const at = document.activeElement
+  if (apple && at?.closest('.editor-scroll') && (at as HTMLElement).isContentEditable && !document.querySelector('.dialog-backdrop, .menu')) return way
+  return pageKeyTaken() ? null : way
+}
+
+let going: { el: HTMLElement; to: number; at: number } | null = null
+/** One screen up or down in the note you're in (`open`: the open one), a little of the last one staying in sight. */
+export function pageInUse(open: HTMLElement | null, way: 1 | -1, held = false): boolean {
+  const typing = document.activeElement?.closest<HTMLElement>('.editor-scroll')
+  const el = usable(typing ?? null) ?? usable(lastUsed) ?? open
+  if (!el || el.closest('.editor.reading')) return false
+  // pressed again on the way: from where it was going
+  const from = going?.el === el && performance.now() - going.at < 400 ? going.to : el.scrollTop
+  const to = Math.max(0, Math.min(room(el), from + way * el.clientHeight * 0.88))
+  going = { el, to, at: performance.now() }
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  el.scrollTo({ top: to, behavior: held || still ? 'instant' : 'smooth' })
+  return true
 }

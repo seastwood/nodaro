@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 /**
  * The book reader, end to end: the real server and a browser, with a book made here. Covers
- * importing, turning pages (tap, keys, the page flip), contents, search, bookmarks, look, the
+ * importing, turning pages (tap, keys, the page flip), text size (buttons, pinch), nothing cut off, contents, search, bookmarks, look, the
  * place carried to a second device, and that a script in a book doesn't run.
  *
  *   npm run build && npm run e2e:books [screenshot-dir]
@@ -68,7 +68,7 @@ const epub = zip([
   ['META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="o/b.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'],
   ['o/b.opf', `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">x</dc:identifier><dc:title>The Quiet Harbour</dc:title><dc:creator>Ada Writer</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="cover" href="cover.svg" media-type="image/svg+xml" properties="cover-image"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="s" href="s.css" media-type="text/css"/>${Array.from({ length: N }, (_, i) => `<item id="c${i + 1}" href="c${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest><spine>${Array.from({ length: N }, (_, i) => `<itemref idref="c${i + 1}"/>`).join('')}</spine></package>`],
   ['o/nav.xhtml', `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>${Array.from({ length: N }, (_, i) => `<li><a href="c${i + 1}.xhtml">Chapter ${i + 1}</a></li>`).join('')}</ol></nav></body></html>`],
-  ['o/s.css', 'p{font-size:16px;color:#000} h1{color:#800}'],
+  ['o/s.css', 'p{font-size:medium;color:#000} h1{font-size:x-large;color:#800}'],
   ['o/cover.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 90" width="60" height="90"><rect width="60" height="90" fill="#25506b"/><circle cx="30" cy="35" r="14" fill="#f2c14e"/></svg>'],
   ...Array.from({ length: N }, (_, i) => [`o/c${i + 1}.xhtml`, chapter(i + 1)]),
 ])
@@ -143,7 +143,10 @@ try {
   await p.click('[aria-label="Text and page"]')
   await p.click('[data-choice=sepia]')
   await p.click('[data-choice=flip]')
+  const size = () => p.evaluate(() => { const d = document.querySelector('foliate-view').renderer.getContents()[0].doc; return ['p', 'h1'].map((t) => parseFloat(d.defaultView.getComputedStyle(d.querySelector(t)).fontSize)) })
+  const small = await size()
   await p.click('[aria-label="Larger text"]')
+  await until(async () => (await size()).every((n, i) => n > small[i] * 1.05), 'larger text makes sizes with a name larger too')
   await p.waitForTimeout(500)
   await shot(p, '3-look-sepia')
   const before = await at(p)
@@ -183,6 +186,31 @@ try {
   await p.click('[data-choice=pages]')
   await p.waitForTimeout(500)
   check((await p.evaluate(() => window.hacked)) === undefined, 'scripts in the book don’t run')
+  // whatever the window's size, nothing is cut off at the edges of a page
+  const cut = () => p.evaluate(() => {
+    const r = document.querySelector('foliate-view').renderer
+    const d = r.getContents()[0].doc
+    const [a, z] = [r.start - r.size, r.start]
+    const high = d.defaultView.frameElement.getBoundingClientRect().height
+    let n = r.size % 2 || r.start % r.size ? 1 : 0
+    const walk = d.createTreeWalker(d.body, 4)
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!t.data.trim()) continue
+      const g = d.createRange()
+      g.selectNodeContents(t)
+      for (const q of g.getClientRects()) if (q.width > 1 && q.right > a + 0.6 && q.left < z - 0.6 && (q.left < a - 0.6 || q.right > z + 0.6 || q.bottom > high + 1)) n++
+    }
+    return n
+  })
+  const whole = await at(p)
+  for (const [width, height] of [[1301, 777], [1173, 821], [1511, 863]]) {
+    await p.setViewportSize({ width, height })
+    await p.waitForTimeout(400)
+    check((await cut()) === 0, `no text is cut off at ${width} × ${height}`)
+  }
+  await p.setViewportSize({ width: 1300, height: 820 })
+  await p.waitForTimeout(400)
+  check(Math.abs((await at(p)) - whole) < 0.04, 'and the place is kept')
   // kept, and on another device
   await p.waitForTimeout(3500)
   const mine = await at(p)
@@ -216,6 +244,27 @@ try {
     if ((await at(phone)) === was) throw new Error(`check failed: tap ${i} didn’t turn the page`)
   }
   console.log('✓ every time')
+  // two fingers: larger text, on the same page of the story; the left edge is the swipe back's, not the page's
+  const cdp = await phone.context().newCDPSession(phone)
+  const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
+  const lookNow = () => phone.evaluate(() => JSON.parse(localStorage.getItem('nodaro.readerLook') ?? '{}').size ?? 100)
+  const [was, spot] = [await lookNow(), await at(phone)]
+  await touch('touchStart', [150, 400], [240, 400])
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [150 - i * 5, 400], [240 + i * 5, 400])
+  await until(() => phone.locator('.book-size').count(), 'pinching shows the text size')
+  await touch('touchEnd')
+  await until(async () => (await lookNow()) >= was + 40, 'and makes the text larger')
+  await phone.waitForTimeout(500)
+  check(Math.abs((await at(phone)) - spot) < 0.05, 'at the same place')
+  const still = await phone.evaluate(() => document.querySelector('foliate-view').renderer.start)
+  await touch('touchStart', [8, 400])
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [8 + i * 12, 400])
+  check((await phone.evaluate(() => document.querySelector('foliate-view').renderer.start)) === still, 'a swipe from the left edge doesn’t drag the page')
+  check(await phone.evaluate(() => /translateX/.test(document.querySelector('.panel-editor').style.transform)), 'it goes back to the notes')
+  await touch('touchMove', [10, 400])
+  await phone.waitForTimeout(150)
+  await touch('touchMove', [9, 400])
+  await touch('touchEnd')
   await phone.waitForTimeout(700)
   await shot(phone, '11-phone-reading')
   await phone.keyboard.press('PageDown')

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { jumpFrom, jumpInUse, jumpKey, setNoteInUse } from './noteJump'
+import { jumpFrom, jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump'
 
 function note(scrollHeight: number, scrollTop = 0) {
   const el = document.createElement('div')
@@ -60,5 +60,26 @@ describe('two notes side by side', () => {
     side.remove()
     jumpInUse(open, 'top')
     expect(open.scrollTo).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Page Up and Page Down', () => {
+  const press = (k: string, init: KeyboardEventInit = {}) => pageKey(new KeyboardEvent('keydown', { key: k, ...init }))
+  it('are the note’s, unless something else needs them', () => {
+    expect([press('PageDown'), press('PageUp'), press('a')]).toEqual([1, -1, null])
+    expect(press('PageDown', { ctrlKey: true })).toBeNull()
+    const box = document.createElement('input')
+    document.body.append(box)
+    box.focus()
+    expect(press('PageDown')).toBeNull()
+  })
+  it('go a screen at a time, further when pressed again on the way', () => {
+    const el = note(3000)
+    pageInUse(el, 1)
+    expect(el.scrollTo).toHaveBeenLastCalledWith({ top: 440, behavior: 'smooth' })
+    pageInUse(el, 1, true)
+    expect(el.scrollTo).toHaveBeenLastCalledWith({ top: 880, behavior: 'instant' })
+    pageInUse(note(3000, 2400), 1)
+    expect((document.body.lastElementChild as HTMLElement).scrollTo).toHaveBeenLastCalledWith({ top: 2500, behavior: 'smooth' })
   })
 })
