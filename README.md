@@ -47,6 +47,8 @@ docker compose up -d
 grep NODARO_TOKEN .env        # the key your devices sign in with
 ```
 
+This runs the published image, `ghcr.io/seastwood/nodaro` (Intel/AMD and ARM). Every other setting is optional and explained in `.env`. To update: `git pull && docker compose pull && docker compose up -d`.
+
 Then:
 
 1. Open `http://<your-server>:8787` in a browser and enter the token under **Settings**.

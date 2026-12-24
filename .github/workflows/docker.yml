@@ -1,0 +1,120 @@
+name: Docker
+
+# Publishes the server's Docker image to ghcr.io/<owner>/<repo>, for Intel/AMD
+# and ARM, from commits on main that passed CI. Tags: latest and the commit.
+#
+# Kept apart from CI (ci.yml) so the slow ARM half never holds up main's CI
+# runs. The server's auto-update ignores this check (apps/server/src/autoUpdate.ts,
+# ciState): a server that updates itself doesn't use the image.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+
+jobs:
+  image:
+    # the auto-update goes by this name
+    name: Docker image
+    # a pull request's branch can be called main too: only this repo's own pushes
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    # one at a time. On the job, not the workflow: a run that's skipped (failed CI) would
+    # otherwise push out a good commit waiting its turn
+    concurrency:
+      group: docker-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Names and version
+        id: meta
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v4
+      - name: Build for this machine
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: ghcr.io/seastwood/nodaro:latest
+          build-args: |
+            NODARO_BUILD_COMMIT=${{ github.event.workflow_run.head_sha }}
+            NODARO_BUILD_DATE=${{ steps.meta.outputs.date }}
+            NODARO_BUILD_BRANCH=main
+            NODARO_BUILD_REPO=${{ github.repository }}
+          cache-from: type=gha
+      - name: Start it as the README says, with no data folder yet
+        run: |
+          cp apps/server/.env.example .env
+          sed -i "s|^NODARO_TOKEN=.*|NODARO_TOKEN=$(openssl rand -base64 24)|" .env
+          docker compose up -d --no-build
+          for i in $(seq 30); do
+            curl -fsS http://localhost:8787/api/health && ok=1 && break
+            sleep 2
+          done
+          if [ -z "$ok" ]; then docker compose ps -a; docker compose logs; exit 1; fi
+          curl -fsS http://localhost:8787/ | grep -qi '<html'
+          docker compose exec -T nodaro sh -c 'touch /data/.w /backups/.w && rm /data/.w /backups/.w'
+          docker compose exec -T nodaro node dist/index.js https-setup localhost
+          docker compose exec -T nodaro grep -q "$COMMIT" dist/index.js
+          docker compose down
+      - name: Tags
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.run_number }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          # an old CI run that's run again must not take latest back to its older commit
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=20" --jq '[.workflow_runs[].run_number] | max // 0')
+          {
+            echo 'list<<END'
+            echo "$IMAGE:$COMMIT"
+            if [ "$RUN" -ge "$newest" ]; then echo "$IMAGE:latest"; fi
+            echo END
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build for Intel/AMD and ARM, and publish
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          build-args: |
+            NODARO_BUILD_COMMIT=${{ github.event.workflow_run.head_sha }}
+            NODARO_BUILD_DATE=${{ steps.meta.outputs.date }}
+            NODARO_BUILD_BRANCH=main
+            NODARO_BUILD_REPO=${{ github.repository }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.date }}
+            org.opencontainers.image.title=Nodaro
+            org.opencontainers.image.description=Self-hosted notes server and web app
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,15 +1,23 @@
 # docker compose up -d
-# Put NODARO_TOKEN (and optionally ANTHROPIC_API_KEY / NODARO_OLLAMA_URL) in a .env file next to this one.
+# Settings (NODARO_TOKEN at least) go in a .env file next to this one: start from apps/server/.env.example.
+#
+# Update:             docker compose pull && docker compose up -d
+# Build it yourself:  docker compose up -d --build   (from a clone of the repo)
 services:
   nodaro:
+    # or a fixed version: ghcr.io/seastwood/nodaro:<commit>
+    image: ghcr.io/seastwood/nodaro:latest
     build: .
-    image: nodaro:latest
     restart: unless-stopped
+    depends_on:
+      folders:
+        condition: service_completed_successfully
+    # NODARO_DOCKER_BIND in .env, e.g. 127.0.0.1: (with the colon), closes these to other machines
     ports:
-      - "8787:8787"
+      - "${NODARO_DOCKER_BIND-}8787:8787"
       # shared folders and notes only (see docs/setup/Sharing folders.md)
-      - "8790:8790"
-      - "8443:8443"   # https, after: docker compose exec nodaro node dist/index.js https-setup <address>
+      - "${NODARO_DOCKER_BIND-}8790:8790"
+      - "${NODARO_DOCKER_BIND-}8443:8443"   # https, after: docker compose exec nodaro node dist/index.js https-setup <address>
     env_file: .env
     environment:
       NODARO_DATA_DIR: /data
@@ -20,3 +28,17 @@ services:
     # If Ollama runs on the Docker host, use http://host.docker.internal:11434
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # Runs once before the server, then stops. Docker makes missing ./data and ./backups folders
+  # as root, and the server (user 1000) couldn't write to them: this hands those over.
+  # Folders that already belong to someone else than root are left alone.
+  folders:
+    image: busybox:stable
+    network_mode: none
+    volumes:
+      - ./data:/data
+      - ./backups:/backups
+    command:
+      - sh
+      - -c
+      - for d in /data /backups; do [ "$$(stat -c %u $$d)" != 0 ] || chown 1000:1000 $$d; done; true

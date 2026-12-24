@@ -42,6 +42,8 @@ export interface AutoUpdateStatus {
   waitingFor?: string[] | null
   installCommand: string
   manualCommand: string
+  /** it runs in Docker: a newer image is the update (left out by older servers) */
+  docker?: boolean
 }
 
 interface State {

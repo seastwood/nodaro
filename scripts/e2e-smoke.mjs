@@ -117,7 +117,7 @@ try {
 
   // image paste via file input
   const png = fs.readFileSync(path.join(ROOT, 'apps/web/public/icon-180.png'))
-  await p.setInputFiles('input[accept="image/*"]:not([capture])', { name: 'shot.png', mimeType: 'image/png', buffer: png })
+  await p.setInputFiles('input[accept="image/*,video/*"]', { name: 'shot.png', mimeType: 'image/png', buffer: png })
   await p.waitForSelector('.image-block img', { timeout: 5000 })
   await p.waitForTimeout(1500)
   await p.screenshot({ path: `${SHOTS}/2-ipad-note.png` })

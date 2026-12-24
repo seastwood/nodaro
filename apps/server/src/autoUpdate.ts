@@ -75,6 +75,8 @@ export interface AutoUpdateStatus {
   waitingFor: string[] | null
   installCommand: string
   manualCommand: string
+  /** in a container there's no helper: manualCommand gets the newer image */
+  docker: boolean
 }
 
 const MIN = 60_000
@@ -271,6 +273,7 @@ export class AutoUpdater {
       waitingFor: this.waiting ? this.busy() : null,
       installCommand: `sudo bash ${codeDir()}/scripts/install-autoupdate.sh`,
       manualCommand: u.command,
+      docker: u.docker,
     }
   }
 
@@ -349,12 +352,13 @@ interface CheckRun {
 }
 
 /** Checks that say nothing about what the server installs: the iOS build (.github/workflows/ios.yml)
- * waits on GitHub's scarce macOS runners and can fail for want of one. */
-const ignoredCheck = (r: CheckRun) => /^iOS\b/.test(r.name ?? '')
+ * waits on GitHub's scarce macOS runners and can fail for want of one. The Docker image (docker.yml)
+ * is only built once CI has passed. */
+const ignoredCheck = (r: CheckRun) => /^(iOS|Docker)\b/.test(r.name ?? '')
 
 const settled = (s: CiState) => s === 'green' || s === 'failed' || s === 'cancelled'
 
-/** All check runs (but the iOS build) finished and none failed: green. Stopped (cancelled) without a failure: cancelled. */
+/** All check runs (but the iOS and Docker builds) finished and none failed: green. Stopped (cancelled) without a failure: cancelled. */
 export function ciState(all: CheckRun[]): CiState {
   const runs = all.filter((r) => !ignoredCheck(r))
   if (!runs.length) return 'none'

@@ -231,9 +231,8 @@ function VpsSteps() {
         <strong>Keep it private, with HTTPS.</strong> Your notes are on the internet now, so don’t leave port 8787 open. Two ways:
         <ul>
           <li>
-            <strong>Tailscale</strong> (simplest, nothing public): install it there and on your devices, then <code>tailscale serve --bg 8787</code>, and close the ports: in{' '}
-            <code>docker-compose.yml</code> put <code>127.0.0.1:</code> in front of each one under <code>ports</code> (<code>"8787:8787"</code> becomes <code>"127.0.0.1:8787:8787"</code>, and the same for 8790 and 8443),
-            then run <code>docker compose up -d</code> again.
+            <strong>Tailscale</strong> (simplest, nothing public): install it there and on your devices, then <code>tailscale serve --bg 8787</code>, and close the ports: add the line{' '}
+            <code>NODARO_DOCKER_BIND=127.0.0.1:</code> (with the colon at the end) to <code>.env</code>, then run <code>docker compose up -d</code> again.
           </li>
           <li>
             <strong>Your own domain</strong>: point a name (say <code>notes.example.com</code>) at the server, make the same <code>127.0.0.1</code> change, and put{' '}

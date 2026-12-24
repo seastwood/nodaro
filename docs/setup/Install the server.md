@@ -33,13 +33,28 @@ sudo systemctl daemon-reload && sudo systemctl enable --now nodaro
 ## Option B: Docker
 
 ```bash
+git clone https://github.com/seastwood/nodaro && cd nodaro
 cp apps/server/.env.example .env      # set NODARO_TOKEN
 docker compose up -d
 ```
 
+This runs the published image, `ghcr.io/seastwood/nodaro` (Intel/AMD and ARM). `.env` lists every setting with what it does and its default; only `NODARO_TOKEN` is required. Your notes are in the `data` folder next to `docker-compose.yml`, and backups in `backups`.
+
+To update, run this in the same folder:
+
+```bash
+git pull && docker compose pull && docker compose up -d
+```
+
+If `git pull` stops because you changed `docker-compose.yml`: `git stash`, pull, `git stash pop`. To only open the ports to the machine itself, you don't need to change that file: set `NODARO_DOCKER_BIND=127.0.0.1:` in `.env`.
+
+To build the image yourself instead: `docker compose up -d --build`.
+
 Docker is the quickest way to try Nodaro. But a server in a container can't log in to its own machine, so **the terminal and the [[Workspace]] need option A**. Everything else works the same.
 
 ## Updating
+
+This is for option A. With Docker, use the command above.
 
 ```bash
 sudo nodaro-update
@@ -65,7 +80,7 @@ sudo bash /opt/nodaro/scripts/install-autoupdate.sh      # --remove takes it awa
 
 It adds `nodaro-autoupdate.service` (runs `scripts/auto-update.sh`), a `.path` unit that starts it as soon as the app asks, and a `.timer` that runs it every 5 minutes so the app knows it's there. An update only ever installs a commit that is on `origin/main` and whose CI checks all passed. The running build (its commit, `dist` folders and, if the lockfile changes, `node_modules`) is kept in `/opt/nodaro/.previous-build`. If the new build fails or doesn't answer `/api/health` within 60 seconds, the previous build goes back by itself, and *Automatically* doesn't try that commit again. *Roll back* in the app (or `sudo nodaro-autoupdate --rollback`) goes back to it by hand. Its log: `journalctl -u nodaro-autoupdate`. For a private GitHub repo, set `NODARO_GITHUB_TOKEN` (a token that can read checks) in `/etc/nodaro.env` so the server can see CI.
 
-Your notes live in `/var/lib/nodaro` (Docker: the `nodaro-data` volume) and are untouched by updates.
+Your notes live in `/var/lib/nodaro` (Docker: the `data` folder next to `docker-compose.yml`) and are untouched by updates.
 
 ### A server installed when the app was called Reconnotes
 

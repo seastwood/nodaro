@@ -72,7 +72,7 @@ export function ServerVersionSection() {
                 {s.behind} update{s.behind === 1 ? '' : 's'} behind ({short(s.latest)}, {ci}).
               </strong>
             )}
-            {s.behind !== null && s.behind > 0 && s.ci !== 'green' && (
+            {!s.docker && s.behind !== null && s.behind > 0 && s.ci !== 'green' && (
               <>
                 {' '}
                 {target
@@ -85,17 +85,19 @@ export function ServerVersionSection() {
             {s.behind === null && s.error}
           </p>
 
-          <label>
-            Update the server
-            <select value={s.mode} disabled={busy} onChange={(e) => void run(() => setUpdateMode(e.target.value as UpdateMode))}>
-              {MODES.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {mode && <p className="hint">{mode.hint}</p>}
+          {!s.docker && (
+            <label>
+              Update the server
+              <select value={s.mode} disabled={busy} onChange={(e) => void run(() => setUpdateMode(e.target.value as UpdateMode))}>
+                {MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!s.docker && mode && <p className="hint">{mode.hint}</p>}
 
           {!following && !!s.waitingFor?.length && (
             <div className="row">
@@ -132,6 +134,7 @@ export function ServerVersionSection() {
               )}
             </div>
           ) : (
+            !s.docker &&
             s.mode !== 'off' &&
             s.commit && (
               <>
@@ -141,7 +144,18 @@ export function ServerVersionSection() {
             )
           )}
 
-          {s.commit && (s.behind === null || s.behind > 0) && !s.helper.installed && s.mode === 'off' && (
+          {s.docker && s.behind !== 0 && (
+            <>
+              <p className="hint">The server runs in Docker. To update it, run this on the server, in the folder with docker-compose.yml:</p>
+              <CopyCommand command={s.manualCommand} />
+              <p className="hint">
+                It gets the newest published version (one is made after each change that passed CI) and restarts the server. Your notes aren’t touched. If you build the image yourself, get the newest code and run{' '}
+                <code>docker compose up -d --build</code> instead.
+              </p>
+            </>
+          )}
+
+          {!s.docker && s.commit && (s.behind === null || s.behind > 0) && !s.helper.installed && s.mode === 'off' && (
             <>
               <p className="hint">On the server, run:</p>
               <CopyCommand command={s.manualCommand} />

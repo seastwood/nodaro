@@ -11,11 +11,19 @@ const github = (answer: () => Response) => {
 describe('is the server up to date', () => {
   it('compares its commit with the branch on GitHub', async () => {
     const gh = github(() => Response.json({ ahead_by: 2, commits: [{ sha: 'b' }, { sha: 'ccccccc' }] }))
-    const s = await new UpdateCheck(true, build, gh.fn).status()
+    const s = await new UpdateCheck(true, build, gh.fn, false).status()
     expect(gh.asked[0]).toBe(`https://api.github.com/repos/sam/nodaro/compare/${build.commit}...main`)
     expect(s).toMatchObject({ behind: 2, latest: 'ccccccc', error: null, command: 'sudo nodaro-update' })
     expect(updateLine(s)).toContain('2 commits behind')
     expect(updateLine(s)).toContain('sudo nodaro-update')
+  })
+
+  it('gives Docker’s own update command in a container', async () => {
+    const gh = github(() => Response.json({ ahead_by: 1, commits: [{ sha: 'b' }] }))
+    const s = await new UpdateCheck(true, build, gh.fn, true).status()
+    expect(s).toMatchObject({ docker: true, command: 'docker compose pull && docker compose up -d' })
+    expect(updateLine(s)).toContain('in the folder with docker-compose.yml')
+    expect((await new UpdateCheck(true, build, gh.fn, false).status()).command).toBe('sudo nodaro-update')
   })
 
   it('asks GitHub at most hourly, unless told to look again', async () => {

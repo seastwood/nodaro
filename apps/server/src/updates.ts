@@ -1,4 +1,5 @@
 import { log } from './log'
+import { inDocker } from './workspaceCheck'
 
 /**
  * Is this server up to date?
@@ -18,9 +19,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { commit: nu
 
 /** the command that updates a server installed from git (scripts/update.sh, linked by its first run) */
 export const UPDATE_COMMAND = 'sudo nodaro-update'
+/** and one that runs the published Docker image (in the folder with docker-compose.yml) */
+export const DOCKER_UPDATE_COMMAND = 'docker compose pull && docker compose up -d'
 
 export interface UpdateStatus {
-  /** the commit this server runs, its date and branch (null: built without git, e.g. in Docker) */
+  /** the commit this server runs, its date and branch (null: built without git, e.g. a Docker image you built yourself) */
   commit: string | null
   date: string | null
   branch: string | null
@@ -33,6 +36,8 @@ export interface UpdateStatus {
   /** why it couldn't tell */
   error: string | null
   command: string
+  /** it runs in a container: updated by getting a newer image, not by the helper (autoUpdate.ts) */
+  docker: boolean
 }
 
 const HOUR = 3_600_000
@@ -45,6 +50,7 @@ export class UpdateCheck {
     private enabled = true,
     private build = BUILD,
     private fetchFn: typeof fetch = fetch,
+    private docker = inDocker(),
   ) {}
 
   /** What's known without asking GitHub (the last answer, if any). */
@@ -60,9 +66,9 @@ export class UpdateCheck {
 
   private async check(): Promise<UpdateStatus> {
     const { commit, date, branch, repo } = this.build
-    const base = { commit, date, branch, latest: null, behind: null, checkedAt: null, command: UPDATE_COMMAND }
+    const base = { commit, date, branch, latest: null, behind: null, checkedAt: null, command: this.docker ? DOCKER_UPDATE_COMMAND : UPDATE_COMMAND, docker: this.docker }
     const done = (s: UpdateStatus) => ((this.last = { at: Date.now(), status: s }), s)
-    if (!commit || !repo) return done({ ...base, error: 'This server was built without its git history (for example in Docker), so it can’t tell which version it is.' })
+    if (!commit || !repo) return done({ ...base, error: 'This server was built without its git history (for example a Docker image you built yourself), so it can’t tell which version it is.' })
     if (!this.enabled) return done({ ...base, error: 'Checking for updates is switched off (NODARO_UPDATE_CHECK=false).' })
     const want = branch && branch !== 'HEAD' ? branch : 'main'
     try {
@@ -88,5 +94,5 @@ export function updateLine(s: UpdateStatus | null): string {
   const v = `${s.commit.slice(0, 7)}${s.date ? ` (${s.date.slice(0, 10)})` : ''}`
   if (s.behind === null) return `The Nodaro server runs ${v}.`
   if (s.behind === 0) return `The Nodaro server runs ${v}, the newest version.`
-  return `The Nodaro server runs ${v} and is ${s.behind} commit${s.behind === 1 ? '' : 's'} behind GitHub: features you read about in its code may not be live yet. The user updates it with \`${s.command}\` on the server.`
+  return `The Nodaro server runs ${v} and is ${s.behind} commit${s.behind === 1 ? '' : 's'} behind GitHub: features you read about in its code may not be live yet. The user updates it with \`${s.command}\` on the server${s.docker ? ', in the folder with docker-compose.yml' : ''}.`
 }

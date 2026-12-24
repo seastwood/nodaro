@@ -25,6 +25,22 @@ cp apps/server/.env.example .env      # set NODARO_TOKEN (and the AI options you
 docker compose up -d
 ```
 
+This runs the published image, `ghcr.io/seastwood/nodaro`, made for Intel/AMD and ARM from each
+commit on `main` that passed CI. `latest` is the newest; every image is also tagged with its full
+commit, to stay on one version. Your notes are in the `data` folder next to `docker-compose.yml`, backups in `backups`.
+
+- **Update:** `docker compose pull && docker compose up -d` (with `git pull` first, to get changes to `docker-compose.yml` too).
+  If `git pull` stops because you changed `docker-compose.yml`: `git stash`, pull, `git stash pop`.
+- **Build it yourself:** `docker compose up -d --build`.
+- **Without a clone:** the two files are enough:
+
+```bash
+mkdir nodaro && cd nodaro
+curl -fsSLO https://raw.githubusercontent.com/seastwood/nodaro/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/seastwood/nodaro/main/apps/server/.env.example -o .env   # set NODARO_TOKEN
+docker compose up -d
+```
+
 The image also serves the web app, so `http://your-server:8787` is the app itself. (The terminal
 and the workspace need option B: a container can't log in to its own machine.)
 

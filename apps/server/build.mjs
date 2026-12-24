@@ -13,12 +13,14 @@ const git = (...args) => {
   }
 }
 const remote = git('remote', 'get-url', 'origin')
+// the Docker image is built without the git history, and is told instead (Dockerfile, .github/workflows/docker.yml)
+const told = (name) => process.env[`NODARO_BUILD_${name}`] || null
 const BUILD = {
-  commit: git('rev-parse', 'HEAD'),
-  date: git('log', '-1', '--format=%cI'),
-  branch: git('rev-parse', '--abbrev-ref', 'HEAD'),
+  commit: told('COMMIT') ?? git('rev-parse', 'HEAD'),
+  date: told('DATE') ?? git('log', '-1', '--format=%cI'),
+  branch: told('BRANCH') ?? git('rev-parse', '--abbrev-ref', 'HEAD'),
   // "owner/name" when it came from GitHub
-  repo: remote?.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/)?.[1] ?? null,
+  repo: told('REPO') ?? remote?.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/)?.[1] ?? null,
 }
 
 await build({

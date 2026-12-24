@@ -72,7 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const ollamaUrl = env.NODARO_OLLAMA_URL || null
   const fallbackProvider: AiProvider = anthropicApiKey ? 'anthropic' : ollamaUrl ? 'ollama' : 'none'
   const provider = (v: string | undefined): AiProvider =>
-    v === 'anthropic' || v === 'ollama' || v === 'none' ? v : ((env.NODARO_AI_PROVIDER as AiProvider) ?? fallbackProvider)
+    v === 'anthropic' || v === 'ollama' || v === 'none' ? v : ((env.NODARO_AI_PROVIDER as AiProvider) || fallbackProvider)
   const ollamaModel = env.NODARO_OLLAMA_MODEL ?? 'HSR-DeepThink/strike-ocr:latest'
   const handwritingProvider = provider(env.NODARO_HANDWRITING_PROVIDER)
   const imageProvider = provider(env.NODARO_IMAGE_PROVIDER)
@@ -96,7 +96,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     compileProvider: provider(env.NODARO_COMPILE_PROVIDER),
     ollamaUrl,
     ollamaModel,
-    ollamaTextModel: env.NODARO_OLLAMA_TEXT_MODEL ?? ollamaModel,
+    ollamaTextModel: env.NODARO_OLLAMA_TEXT_MODEL || ollamaModel,
     ollamaHandwritingPrompt: env.NODARO_OLLAMA_HANDWRITING_PROMPT || null,
     ollamaTimeoutMs: Number(env.NODARO_OLLAMA_TIMEOUT_MS ?? 300_000),
     aiModel: env.NODARO_AI_MODEL ?? 'claude-opus-5-5',
@@ -107,7 +107,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     transcribeUrl: env.NODARO_TRANSCRIBE_URL || null,
     transcribeModel: env.NODARO_TRANSCRIBE_MODEL ?? 'whisper-1',
     transcribeApiKey: env.NODARO_TRANSCRIBE_API_KEY || null,
-    backupDir: path.resolve(env.NODARO_BACKUP_DIR ?? path.join(dataDir, 'backups')),
+    backupDir: path.resolve(env.NODARO_BACKUP_DIR || path.join(dataDir, 'backups')),
     backupIntervalHours: Number(env.NODARO_BACKUP_INTERVAL_HOURS ?? 24),
     backupKeep: Number(env.NODARO_BACKUP_KEEP ?? 14),
     updateCheck: bool(env.NODARO_UPDATE_CHECK, true),
