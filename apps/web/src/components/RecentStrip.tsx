@@ -6,13 +6,13 @@ import { useRecentNotes } from '../lib/recentNotes'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useWorkspace } from '../lib/workspace'
 
-/** a phone shows the first three (note-list.css) */
+/** a short window shows the first three (note-list.css) */
 const SHOWN = 5
 const KEY = 'nodaro.recentClosed'
 
 /**
  * The few notes you had open before this one, to go back and forth between them: a card of its
- * own at the foot of the notes list (on a phone, just above the bar along the bottom). Each names
+ * own at the foot of the notes list (phones have them on the Search screen instead). Each names
  * its folder, as they come from all over. The heading folds it away.
  */
 export function RecentStrip({ noteId, onOpen }: { noteId: string | null; onOpen: (id: string) => void }) {

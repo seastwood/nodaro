@@ -341,9 +341,9 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     if (view.kind !== 'trash') onOpen(n.id)
   }
 
-  // the notes you had open before this one: a card at the foot of the list. On a phone
-  // (where the list is all you see, so the note you just left is offered too)
-  const recentStrip = !selecting && view.kind !== 'trash' ? <RecentStrip noteId={narrow ? null : noteId} onOpen={onOpen} /> : null
+  // the notes you had open before this one: a card at the foot of the list (not on a phone, where
+  // they're on the Search screen and the list keeps the whole height)
+  const recentStrip = !narrow && !selecting && view.kind !== 'trash' ? <RecentStrip noteId={noteId} onOpen={onOpen} /> : null
 
   return (
     <section

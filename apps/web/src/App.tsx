@@ -1202,7 +1202,6 @@ export function App() {
         <PhoneNav
           active={phoneTab}
           where={`${pane}:${nav.view.kind}:${nav.noteId ?? ''}`}
-          inNote={pane === 'note' && Boolean(nav.noteId) && !chatOnScreen}
           tasks={synced}
           chats={synced && chatOn}
           workspace={synced && wsOn}

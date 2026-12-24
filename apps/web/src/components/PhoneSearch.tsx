@@ -12,8 +12,8 @@ export interface PhoneSearchHandle {
 
 /**
  * Phones: the bar's Search tab is a screen of its own, over the folders or the list you were on
- * (which Cancel goes back to). Before you type: saved searches, the notes opened last and recent
- * searches. A result opens over it, and going back returns to it as it was left.
+ * (which Cancel goes back to). Like the iPhone's own search: before you type, the notes opened last
+ * as a card of tiles, then saved and recent searches; once you type, the results have the room. A result opens over it, and going back returns to it as it was left.
  */
 export const PhoneSearch = forwardRef<
   PhoneSearchHandle,
@@ -30,7 +30,7 @@ export const PhoneSearch = forwardRef<
   const ws = useWorkspace()
   const scope = useSearchScope()
   const scopeName = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
-  const label = scope.length === 1 ? `Search in ${scopeName(scope[0])}` : scope.length ? `Search in ${scope.length} folders` : 'Search everything'
+  const label = scope.length === 1 ? `Search in ${scopeName(scope[0])}` : scope.length ? `Search in ${scope.length} folders` : 'Search or ask'
   const box = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(ref, () => ({
     focus: () => {

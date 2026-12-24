@@ -10,6 +10,7 @@ import { useFolderAccess } from '../lib/folderLock'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useWorkspace } from '../lib/workspace'
 import { useRecentNotes } from '../lib/recentNotes'
+import { TintIcon, TintText } from '../lib/folderLook'
 import { useProgressive } from '../lib/progressive'
 import { Popover } from './Popover'
 
@@ -463,8 +464,33 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
   const name = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
   // tapping shouldn't blur the search box first
   const keep = (e: React.PointerEvent) => e.preventDefault()
+  // on the phone's Search screen: two rows of four
+  const tiles = onOpenNote
+    ? recentIds
+        .map((id) => ws.notes.find((n) => n.id === id && !n.trashedAt && !ws.lockedNoteIds.has(n.id)))
+        .filter((n): n is NonNullable<typeof n> => Boolean(n))
+        .slice(0, 8)
+    : []
   return (
     <div className="search-suggestions" onPointerDown={keep}>
+      {tiles.length > 0 && (
+        <nav className="recent-tiles" aria-label="Recently opened notes">
+          {tiles.map((n) => {
+            const folder = ws.folders.find((f) => f.id === n.folderId && !f.trashedAt)
+            return (
+              <div key={n.id} {...row()} className="recent-tile" onClick={() => onOpenNote?.(n.id)}>
+                <span className="recent-tile-icon">
+                  <TintIcon icon={FileText} color={n.titleColor ?? n.color ?? folder?.color} size={26} strokeWidth={1.7} />
+                </span>
+                <span className="recent-tile-title">
+                  <TintText color={n.titleColor ?? n.color}>{n.title || 'Untitled'}</TintText>
+                </span>
+                {folder && <span className="recent-tile-folder">{folder.name}</span>}
+              </div>
+            )
+          })}
+        </nav>
+      )}
       {savedList.length > 0 && (
         <>
           <div className="section-label">Saved searches</div>
@@ -500,23 +526,6 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
           ))}
         </>
       )}
-      {onOpenNote && (() => {
-        const notes = recentIds
-          .map((id) => ws.notes.find((n) => n.id === id && !n.trashedAt && !ws.lockedNoteIds.has(n.id)))
-          .filter((n): n is NonNullable<typeof n> => Boolean(n))
-          .slice(0, 5)
-        return notes.length > 0 ? (
-          <>
-            <div className="section-label">Opened recently</div>
-            {notes.map((n) => (
-              <div key={n.id} {...row()} className="suggestion" onClick={() => onOpenNote(n.id)}>
-                <FileText size={14} className="suggestion-icon" />
-                <span className="suggestion-text">{n.title || 'Untitled'}</span>
-              </div>
-            ))}
-          </>
-        ) : null
-      })()}
       {recent.length > 0 && (
         <>
           <div className="section-label">

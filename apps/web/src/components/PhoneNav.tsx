@@ -1,8 +1,8 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { FolderCode, ListChecks, MessagesSquare, NotebookText, Search } from 'lucide-react'
 import { TintIcon, WORKSPACE_COLOR } from '../lib/folderLook'
 import { Store, useStore } from '../lib/store'
-import { useKeyboardOpen } from '../lib/keyboard'
+import { useKeyboardComing, useKeyboardOpen } from '../lib/keyboard'
 import { useUnreadChats } from '../lib/chatList'
 import { useWaitingOnYou } from '../lib/aiQueue'
 import { useRunningAutomations } from '../lib/jobs'
@@ -11,10 +11,9 @@ export type PhoneTab = 'notes' | 'tasks' | 'search' | 'chats' | 'workspace'
 
 /**
  * Phones: the app's places in a bar along the bottom (instead of pills floating over the note).
- * It floats a little above the edge, frosted, like the tab bars of iOS apps. In a note, which wants
- * the room, scrolling down shrinks it to one round button with the place you're in (scrolling back
- * up brings it back) and a swipe down on it shrinks it until you tap it again; folders, lists and
- * Search keep the whole bar. It steps aside for the keyboard and for drawing.
+ * It floats a little above the edge, frosted, like the tab bars of iOS apps. Scrolling down shrinks
+ * it to one round button with the place you're in (scrolling back up brings it back) and a swipe down
+ * on it shrinks it until you tap it again. It steps aside for the keyboard and for drawing.
  */
 export const phoneNav = new Store<{ min: false | 'scroll' | 'swipe' }>({ min: false })
 const shrink = (how: 'scroll' | 'swipe') => phoneNav.set({ min: how })
@@ -31,7 +30,6 @@ interface Tab {
 export function PhoneNav({
   active,
   where,
-  inNote,
   tasks,
   chats,
   workspace,
@@ -40,8 +38,6 @@ export function PhoneNav({
   active: PhoneTab
   /** the screen showing (folders, a list, a note…): a new one shows the whole bar again */
   where: string
-  /** a note is on screen: the only place the bar shrinks */
-  inNote: boolean
   /** which places there are (Tasks, Chats and the workspace need the server) */
   tasks: boolean
   chats: boolean
@@ -50,16 +46,15 @@ export function PhoneNav({
 }) {
   const min = useStore(phoneNav, (s) => s.min)
   const keyboardOpen = useKeyboardOpen()
+  const keyboardComing = useKeyboardComing()
   const unread = useUnreadChats()
   const forYou = useWaitingOnYou(tasks)
   const running = useRunningAutomations().length > 0
-  const inNoteRef = useRef(inNote)
-  inNoteRef.current = inNote
-  useShrinkOnScroll(inNoteRef)
-  // another screen: the bar comes back (in another note, unless it was swiped away)
+  useShrinkOnScroll()
+  // another screen: the bar comes back (unless it was swiped away)
   useEffect(() => {
-    if (!inNote || phoneNav.get().min === 'scroll') grow()
-  }, [where, inNote])
+    if (phoneNav.get().min === 'scroll') grow()
+  }, [where])
 
   const tabs: Tab[] = [
     { id: 'notes', label: 'Notes', icon: <NotebookText size={22} strokeWidth={1.9} />, go: () => onTab('notes') },
@@ -90,13 +85,13 @@ export function PhoneNav({
     if (dy > 18 && dy > Math.abs(e.clientX - s.x) * 1.5) {
       swipe.current = null
       swiped.current = true
-      if (inNote) shrink('swipe')
+      shrink('swipe')
     }
   }
   const onUp = () => (swipe.current = null)
 
   return (
-    <div className={`phone-nav${min ? ' min' : ''}${keyboardOpen ? ' away' : ''}`}>
+    <div className={`phone-nav${min ? ' min' : ''}${keyboardOpen ? ' away' : keyboardComing ? ' coming' : ''}`}>
       <nav
         className="phone-nav-bar"
         aria-label="Places"
@@ -144,10 +139,10 @@ export function PhoneNav({
 }
 
 /**
- * Scrolling down a note shrinks the bar; scrolling up (or back to the top) brings it back.
+ * Scrolling down a list or a note shrinks the bar; scrolling up (or back to the top) brings it back.
  * One listener for every scrolling box in the app (scroll events don't bubble, but they can be caught).
  */
-function useShrinkOnScroll(inNote: RefObject<boolean>) {
+function useShrinkOnScroll() {
   useEffect(() => {
     const last = new WeakMap<Element, number>()
     let run = 0
@@ -165,10 +160,10 @@ function useShrinkOnScroll(inNote: RefObject<boolean>) {
       if (top <= 4) {
         if (state === 'scroll') grow()
         run = 0
-      } else if (run > 28 && !state && inNote.current) shrink('scroll')
+      } else if (run > 28 && !state) shrink('scroll')
       else if (run < -36 && state === 'scroll') grow()
     }
     document.addEventListener('scroll', on, { capture: true, passive: true })
     return () => document.removeEventListener('scroll', on, { capture: true })
-  }, [inNote])
+  }, [])
 }
