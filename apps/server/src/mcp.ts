@@ -51,6 +51,7 @@ import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
 import { renderDrawingPng } from './ai'
 import { fitForAi } from './images'
+import { isVideo, videoStills } from './videoStills'
 import { TaskError, changeTask, flatLines, refreshMeta, writeOutcome } from './aiTaskWrite'
 import { ITEM_REF, markdownToNodes } from './importNotes'
 import { findItem } from './itemLinks'
@@ -91,6 +92,11 @@ const MAX_IMAGES = 12
 const MAX_TEXT = 200_000
 /** pictures sent with a claimed to-do (those inside the item) */
 const ITEM_IMAGES = 6
+/** stills shown of each video, and of all of them together: on top of the pictures, which they mustn't push out */
+const VIDEO_STILLS = 4
+const ALL_STILLS = 8
+/** making them takes no longer than this in all: the app is waiting for its answer */
+const STILLS_MS = 20_000
 const MAX_BODY = 32 * 1024 * 1024 // room for data: pictures in Markdown (inlineImages.ts)
 
 interface Ctx {
@@ -723,26 +729,50 @@ const FOLLOW_UP_NOTE = (f: string) =>
 
 /**
  * The pictures and drawings inside a note (or one part of it, like a to-do item), in the order they appear, as images
- * for the AI (up to max); shown maps each one's id to its number (#image-1 is the first).
+ * for the AI (up to max); shown maps each one's id to its number (#image-1 is the first). A video is shown as a few
+ * stills (`videos` says which images those are).
  */
-function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragment, max: number): { images: Content[]; shown: Map<string, number>; skipped: number } {
+async function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragment, max: number): Promise<{ images: Content[]; shown: Map<string, number>; skipped: number; videos: string }> {
   const images: Content[] = []
   const shown = new Map<string, number>()
-  const order: { kind: 'image' | 'drawing'; id: string }[] = []
+  const videos: string[] = []
+  const order: { kind: 'image' | 'drawing' | 'video'; id: string; name?: string }[] = []
   const walk = (el: Y.XmlElement | Y.XmlFragment) => {
     for (const c of el.toArray()) {
       if (!(c instanceof Y.XmlElement)) continue
       if (c.nodeName === 'image' && c.getAttribute('attachmentId')) order.push({ kind: 'image', id: c.getAttribute('attachmentId') as string })
       else if (c.nodeName === 'drawing' && c.getAttribute('drawingId')) order.push({ kind: 'drawing', id: c.getAttribute('drawingId') as string })
+      else if (c.nodeName === 'file' && c.getAttribute('attachmentId') && isVideo(String(c.getAttribute('mime') ?? ''), String(c.getAttribute('name') ?? '')))
+        order.push({ kind: 'video', id: c.getAttribute('attachmentId') as string, name: String(c.getAttribute('name') ?? '') })
       walk(c)
     }
   }
   walk(root)
   let skipped = 0
-  for (const o of order) {
-    if (shown.has(o.id)) continue
-    if (images.length >= max) {
+  let pictures = 0
+  let stillsLeft = ALL_STILLS
+  const until = Date.now() + STILLS_MS
+  for (const o of new Map(order.map((x) => [x.id, x])).values()) {
+    if (o.kind !== 'video' && pictures >= max) {
       skipped++
+      continue
+    }
+    if (o.kind === 'video') {
+      const what = o.name ? `“${clipText(o.name, 80)}”` : 'One file'
+      if (!ctx.store.hasBlob(o.id)) {
+        videos.push(`${what} is a video that hasn’t reached the server yet (it may still be uploading), so you haven’t seen it: read the note again in a minute or two.`)
+        continue
+      }
+      const stills = stillsLeft > 0 ? await videoStills(o.id, ctx.store.blobPath(o.id), Math.min(VIDEO_STILLS, stillsLeft), until) : []
+      if (!stills.length) {
+        videos.push(`${what} is a video you can’t see here (no stills of it could be shown).`)
+        continue
+      }
+      stillsLeft -= stills.length
+      const first = images.length + 1
+      shown.set(o.id, first)
+      for (const s of stills) images.push({ type: 'image', data: s.toString('base64'), mimeType: 'image/jpeg' })
+      videos.push(`${what} is a video: ${stills.length === 1 ? `#image-${first} is a still from it` : `#image-${first} to #image-${images.length} are stills from it, in order`}.`)
       continue
     }
     let pic: { data: Buffer; mime: string } | null = null
@@ -754,10 +784,11 @@ function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragment, ma
       if (att && ctx.store.hasBlob(o.id) && /^image\/(png|jpeg|gif|webp)$/.test(att.mime)) pic = fitForAi(fs.readFileSync(ctx.store.blobPath(o.id)), att.mime, 1568)
     }
     if (!pic) continue
+    pictures++
     shown.set(o.id, images.length + 1)
     images.push({ type: 'image', data: pic.data.toString('base64'), mimeType: pic.mime })
   }
-  return { images, shown, skipped }
+  return { images, shown, skipped, videos: videos.join(' ') }
 }
 
 /** A task given by its id ("noteId:aiId"), in a note this app may see. */
@@ -871,7 +902,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const doc = ctx.sync.getDoc(noteDocName(note.id))
       const t = doc ? findAiTasks(doc, now).find((x) => x.id === aiId) : undefined
       // the pictures in the item itself (screenshots the user put under it), so the whole note needn't be read for them
-      const pics = doc && t ? picturesIn(ctx, doc, t.el, ITEM_IMAGES) : { images: [], skipped: 0 }
+      const pics = doc && t ? await picturesIn(ctx, doc, t.el, ITEM_IMAGES) : { images: [], skipped: 0, videos: '' }
       const brief = doc && t ? await taskBrief(ctx, v, graph, { note, doc, el: t.el, aiId, item: r, folder: folderOf(v, note) }, { budget: BRIEF_CHARS, context: true, related: 3 }) : r
       return [
         {
@@ -882,6 +913,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             brief,
             ``,
             pics.images.length ? `The ${pics.images.length === 1 ? 'picture' : `${pics.images.length} pictures`} in the item follow${pics.images.length === 1 ? 's' : ''}${pics.images.length === 1 ? ' as an image' : ' as images'}${pics.skipped ? ` (${pics.skipped} more left out)` : ''}.` : '',
+            pics.videos,
             ``,
             `## When you're done`,
             ``,
@@ -1618,7 +1650,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
       const n = findNote(v, args.note)
       const doc = ctx.sync.getDoc(noteDocName(n.id))
       if (!doc) throw new ToolError('That note couldn’t be opened.')
-      const { images, shown, skipped } = args.images !== false ? picturesIn(ctx, doc, getContent(doc), MAX_IMAGES) : { images: [], shown: new Map<string, number>(), skipped: 0 }
+      const { images, shown, skipped, videos } = args.images !== false ? await picturesIn(ctx, doc, getContent(doc), MAX_IMAGES) : { images: [], shown: new Map<string, number>(), skipped: 0, videos: '' }
       const attName = (id: string) => ctx.store.getAttachment(id)?.name || ''
       let md = noteToMarkdown(doc, {
         attachmentText: true,
@@ -1638,6 +1670,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
         `# ${n.title || 'Untitled'}`,
         `id: ${n.id} · folder: ${folderOf(v, n)} · created ${day(n.createdAt)} · edited ${day(n.updatedAt)}${n.tags.length ? ` · tags: #${n.tags.join(' #')}` : ''}`,
         images.length ? `Its pictures and drawings follow as images, in order: #image-1 is the first.${skipped ? ` (${skipped} more not included.)` : ''}` : '',
+        videos,
       ]
         .filter(Boolean)
         .join('\n')

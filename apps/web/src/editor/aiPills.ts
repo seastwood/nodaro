@@ -7,11 +7,12 @@ import { aiQueueStore } from "../lib/aiQueue";
 import { levelOf } from "../lib/priority";
 import { cardFoot, cardHead, type HeadInfo } from "./aiHead";
 import { isLongItem } from "./itemFold";
+import { fitsUpload } from "../lib/attachments";
 import { onTap } from "./noteButton";
 import {
   by,
   clip,
-  imagesIn,
+  mediaIn,
   knownItems,
   waitsOf,
   waitedOn,
@@ -281,7 +282,7 @@ function chatBox(
   const pic = document.createElement("button");
   pic.type = "button";
   pic.className = "ai-chat-pic";
-  pic.title = "Add a picture or screenshot";
+  pic.title = "Add a picture, screenshot or video";
   pic.setAttribute("aria-label", pic.title);
   pic.innerHTML = ICON_IMAGE;
   const go = document.createElement("button");
@@ -323,12 +324,18 @@ function chatBox(
       const url = URL.createObjectURL(f);
       urls.push(url);
       const s = document.createElement("span");
-      const img = document.createElement("img");
-      img.src = url;
-      img.alt = f.name;
+      const video = f.type.startsWith("video/");
+      const img = document.createElement(video ? "video" : "img");
+      img.src = video ? `${url}#t=0.1` : url;
+      if (img instanceof HTMLImageElement) img.alt = f.name;
+      else {
+        img.muted = img.playsInline = true;
+        img.preload = "metadata";
+        img.setAttribute("aria-label", f.name);
+      }
       const x = document.createElement("button");
       x.type = "button";
-      x.title = "Remove this picture";
+      x.title = video ? "Remove this video" : "Remove this picture";
       x.setAttribute("aria-label", x.title);
       x.textContent = "×";
       onTap(x, () => {
@@ -342,7 +349,8 @@ function chatBox(
       thumbs.append(s);
     });
   };
-  const addPics = (files: File[]) => {
+  const addPics = (picked: File[]) => {
+    const files = fitsUpload(picked);
     if (!files.length) return;
     draftPics.set(aiId, [...(draftPics.get(aiId) ?? []), ...files]);
     chatOpened.add(aiId);
@@ -402,7 +410,7 @@ function chatBox(
   });
   // a pasted picture joins the box (what's typed stays where it is)
   input.addEventListener("paste", (e) => {
-    const files = imagesIn(e.clipboardData?.items);
+    const files = mediaIn(e.clipboardData?.items);
     if (!files.length) return;
     e.preventDefault();
     const t = e.clipboardData?.getData("text/plain") ?? "";
@@ -413,11 +421,11 @@ function chatBox(
   // pick pictures in the tap itself (iOS only opens the picker from a tap), then on to the dialog with them
   const picker = document.createElement("input");
   picker.type = "file";
-  picker.accept = "image/*";
+  picker.accept = "image/*,video/*";
   picker.multiple = true;
   picker.hidden = true;
   picker.addEventListener("change", () => {
-    const files = imagesIn(picker.files);
+    const files = mediaIn(picker.files);
     picker.value = "";
     addPics(files);
   });

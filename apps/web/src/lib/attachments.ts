@@ -3,6 +3,7 @@ import { metaDb } from './db'
 import { folderKey, folderKeys } from './folderKeys'
 import { apiUrl, authHeaders, isSyncConfigured } from './settings'
 import { safeLocalGet, safeLocalSet } from './store'
+import { showToast } from './toast'
 
 /**
  * Attachments (images, audio, files) are stored in IndexedDB first so they
@@ -50,6 +51,31 @@ export const setUploadHold = (fn: () => boolean) => (holdPlain = fn)
 const HOLD_MS = 10_000
 let holdTimer: ReturnType<typeof setTimeout> | null = null
 
+/** The biggest file the server takes (it says so in /api/health; 200 MB unless it was set up otherwise). */
+const MAX_KEY = 'nodaro:maxUpload'
+export const setMaxUpload = (bytes: number | undefined) => {
+  if (bytes) safeLocalSet(MAX_KEY, bytes)
+}
+
+/** The files that can be added; the ones too big for the server (videos, mostly) are left out, with a message. */
+export function fitsUpload(files: File[]): File[] {
+  if (!isSyncConfigured()) return files
+  // (a little room: a file in an encrypted folder grows as it's sealed)
+  const max = safeLocalGet<number>(MAX_KEY, 200 * 1024 * 1024) - 64 * 1024
+  const ok = files.filter((f) => f.size <= max)
+  const big = files.find((f) => f.size > max)
+  if (big) {
+    const mb = (n: number) => `${Math.round(n / 1024 ** 2)} MB`
+    showToast(`${big.name ? `“${big.name}”` : 'That file'} is too big to add (${mb(big.size)}): your server takes files up to ${mb(max)}. A shorter video fits.`)
+  }
+  return ok
+}
+
+/** files the server (or a proxy before it) said are too big: not sent again until the app is opened again */
+const refused = new Set<string>()
+/** a big file that fails doesn't hold up the ones after it */
+const BIG = 20 * 1024 * 1024
+
 let flushing: Promise<void> | null = null
 /** asked to upload while a round was already going: another round after it (a file added since) */
 let again = false
@@ -80,7 +106,7 @@ async function uploadPending(): Promise<boolean> {
   try {
     const db = await metaDb()
     for (const rec of await db.getAll('blobs')) {
-      if (rec.uploaded || rec.pending) continue
+      if (rec.uploaded || rec.pending || refused.has(rec.id)) continue
       const sealed = rec.blob.type === SEALED_FILE_MIME
       if (!sealed && Date.now() - (rec.created ?? 0) < HOLD_MS && holdPlain()) {
         holdTimer ??= setTimeout(() => ((holdTimer = null), void flushUploads()), HOLD_MS)
@@ -94,7 +120,18 @@ async function uploadPending(): Promise<boolean> {
           'X-File-Name': sealed ? '' : encodeURIComponent(rec.name),
         },
         body: rec.blob,
+      }).catch((e) => {
+        // (a file cut off for its size can look like no connection at all)
+        if (rec.blob.size < BIG || !navigator.onLine) throw e
+        return null
       })
+      if (!res) continue
+      // too big for the server: it stays on this device, and doesn't hold up the others
+      if (res.status === 413) {
+        refused.add(rec.id)
+        showToast(`${rec.name && !sealed ? `“${rec.name}”` : 'A file'} is too big for your server, so it stays on this device only`)
+        continue
+      }
       if (!res.ok) return false
       // (sealed meanwhile: its readable record is gone, and stays gone)
       if (await db.get('blobs', rec.id)) await db.put('blobs', { ...rec, uploaded: true })

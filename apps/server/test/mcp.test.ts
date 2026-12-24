@@ -243,7 +243,11 @@ describe('tasks for AI', () => {
     const fix = todo('Fix the login button', { id: 'aitask0000001', status: 'ready' })
     const shot = new Y.XmlElement('image')
     shot.setAttribute('attachmentId', 'mcppicture000001')
-    fix.push([shot])
+    const clip = new Y.XmlElement('file')
+    clip.setAttribute('attachmentId', 'mcpvideo00000001')
+    clip.setAttribute('name', 'IMG_1.MOV')
+    clip.setAttribute('mime', 'video/quicktime')
+    fix.push([shot, clip])
     list.insert(0, [fix, todo('Write release notes', { id: 'aitask0000002', status: 'ready' }), todo('Not for AI')])
     await addNote('notemcptasks0001', F.site, 'Sprint list', [list])
     worker = (await api('POST', '/api/agent-keys', { name: 'Claude Code', folders: [F.work], tasks: true })).body.token
@@ -275,6 +279,8 @@ describe('tasks for AI', () => {
     expect(c.isError).toBeFalsy()
     expect(text(c)).toContain('- [ ] Fix the login button')
     expect(text(c)).toContain('The picture in the item follows as an image')
+    // a video still on its way up: said, not silently left out
+    expect(text(c)).toContain('“IMG_1.MOV” is a video that hasn’t reached the server yet')
     expect(c.content.filter((x: { type: string }) => x.type === 'image')).toHaveLength(1)
     expect(items().aitask0000001).toMatchObject({ aiStatus: 'working', aiBy: 'Claude Code' })
     const again = await tool(other, 'claim_task', { task: 'notemcptasks0001:aitask0000001' })

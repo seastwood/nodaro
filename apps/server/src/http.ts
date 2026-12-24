@@ -253,6 +253,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // to-dos can be handed to the AI on this server
       yourAi: Boolean(yourAi?.available),
       autoHandwriting: ai.autoHandwriting,
+      // the biggest file it takes: the app says so before adding a bigger one (lib/attachments.ts)
+      maxUpload: config.maxUploadBytes,
       transcription: ai.canAudio,
       // the HTTPS port (the workspace needs it), and whether its certificate is from the private CA (/ca.crt):
       // the iPhone/iPad app then trusts that CA for this server by itself, and moves over (lib/secureConnect.ts)

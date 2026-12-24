@@ -26,6 +26,9 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`
 }
 
+/** A video this app plays in the note (by its name when the type isn't known). */
+export const isVideoFile = (name: string, mime: string) => mime.startsWith('video/') || ((!mime || mime === 'application/octet-stream') && /\.(mp4|m4v|mov|webm)$/i.test(name))
+
 /** "PDF", "Word", "Spreadsheet"… from the name and type. */
 export function fileKind(name: string, mime: string): string {
   const ext = name.split('.').pop()?.toLowerCase() ?? ''

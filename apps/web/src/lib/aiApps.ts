@@ -1,3 +1,4 @@
+import { setMaxUpload } from './attachments'
 import type { FolderData } from '@nodaro/core'
 import { api } from './api'
 import { isSyncConfigured } from './settings'
@@ -40,8 +41,9 @@ export async function refreshAiApps(): Promise<void> {
     /* offline, or an older server: as it was */
   }
   try {
-    const health = await api<{ yourAi?: boolean }>('GET', '/api/health')
+    const health = await api<{ yourAi?: boolean; maxUpload?: number }>('GET', '/api/health')
     aiAppsStore.set({ ...aiAppsStore.get(), yourAi: Boolean(health.yourAi) })
+    setMaxUpload(health.maxUpload)
   } catch {
     /* as it was */
   }

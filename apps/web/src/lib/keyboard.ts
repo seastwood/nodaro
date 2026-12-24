@@ -14,6 +14,27 @@ export function hideKeyboard() {
   window.getSelection()?.removeAllRanges()
 }
 
+/** Close the keyboard, and wait until it's gone (the app is its full height again; at most half a second). */
+export function closeKeyboard(): Promise<void> {
+  hideKeyboardIfTyping()
+  if (!keyboard.get().open) return Promise.resolve()
+  return new Promise((done) => {
+    const end = () => {
+      stop()
+      clearTimeout(late)
+      done()
+    }
+    const stop = keyboard.subscribe(() => !keyboard.get().open && end())
+    const late = setTimeout(end, 500)
+  })
+}
+
+let caretHeld = 0
+/** The note is being scrolled to something (a link's to-do): don't scroll it back to the cursor meanwhile. */
+export const holdCaretScroll = (ms = 1200) => void (caretHeld = Date.now() + ms)
+/** …for this much longer (ms; 0: not held) */
+export const caretScrollHeld = () => Math.max(0, caretHeld - Date.now())
+
 /** Close it only when something is being typed in, so a selection elsewhere is left alone. */
 export function hideKeyboardIfTyping() {
   const el = document.activeElement as HTMLElement | null

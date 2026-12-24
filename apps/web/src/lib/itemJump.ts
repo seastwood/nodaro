@@ -1,6 +1,7 @@
 import { getNotes, readNote } from '@nodaro/core'
 import { api } from './api'
 import type { Passage } from './books'
+import { hideKeyboardIfTyping, keyboard } from './keyboard'
 import { localNotesWithItem } from './search'
 import { isSyncConfigured } from './settings'
 import { showToast } from './toast'
@@ -82,6 +83,8 @@ export interface OpenItemOptions {
 /** Go to this to-do, wherever it is now; `noteId`: the note it was in. */
 export async function openItem(noteId: string, aiId: string, o: OpenItemOptions = {}): Promise<void> {
   const mine = ++turn
+  // going to look at something: a keyboard that's up goes now, before anything moves
+  if (keyboard.get().open) hideKeyboardIfTyping()
   let at = noteId
   let sure = Boolean(o.moved)
   if (!sure && !openers.get(noteId)?.has(aiId)) {

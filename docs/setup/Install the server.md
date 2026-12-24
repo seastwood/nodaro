@@ -80,7 +80,7 @@ It moves `/opt/reconnotes` → `/opt/nodaro`, `/var/lib/reconnotes` → `/var/li
 
 The old names stay as aliases, so nothing that still uses them breaks: `/opt/reconnotes` and `/var/lib/reconnotes` become links to the new folders, `systemctl restart reconnotes` restarts `nodaro`, and `sudo reconnotes-update` still runs `nodaro-update`. The old env file and unit are kept as `*.reconnotes-old`. Running the script again does nothing. From then on: `sudo nodaro-update`.
 
-If you'll transcribe recordings with a Home Assistant Whisper server, also install ffmpeg: `sudo apt install ffmpeg`.
+If AI apps should see your videos (as stills), or you'll transcribe recordings with a Home Assistant Whisper server, also install ffmpeg: `sudo apt install ffmpeg`.
 
 To import photos of printed pages (recipe cards, book pages) from a browser – Safari on a phone or a laptop – also install Tesseract: `sudo apt install tesseract-ocr`. It reads the print on your server, exactly and with where each word is, as the iPhone and iPad app does on the device; without it, your AI's vision model reads the photos, which is less exact with small print and fractions. The server finds it by itself (the log says "Tesseract found" when it starts). For pages in other languages, add their packs (e.g. `tesseract-ocr-fra`) and set `NODARO_TESSERACT_LANG=eng+fra`.
 

@@ -525,7 +525,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       <button className="tb" onClick={() => editor.chain().focus().insertDrawing().run()} aria-label="Add drawing" title="Add drawing">
         <PenLine size={20} />
       </button>
-      <button className="tb" onClick={() => photoRef.current?.click()} aria-label="Add photo" title="Add photo or screenshot (or paste)">
+      <button className="tb" onClick={() => photoRef.current?.click()} aria-label="Add photo or video" title="Add photo, screenshot or video (or paste)">
         <ImagePlus size={20} />
       </button>
       {scannerAvailable() && (
@@ -555,7 +555,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       <button className="tb" onClick={() => fileRef.current?.click()} aria-label="Attach file" title="Attach file">
         <Paperclip size={20} />
       </button>
-      <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={onFiles} />
+      <input ref={photoRef} type="file" accept="image/*,video/*" multiple hidden onChange={onFiles} />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} />
       <input ref={fileRef} type="file" multiple hidden onChange={onFiles} />
       </div>

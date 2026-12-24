@@ -1,5 +1,5 @@
 import { type Editor } from '@tiptap/core'
-import { addAttachment } from '../lib/attachments'
+import { addAttachment, fitsUpload } from '../lib/attachments'
 import { asBookFile } from '../lib/bookFile'
 
 /** Store files locally (synced later) and insert the right node for each. */
@@ -7,7 +7,7 @@ import { asBookFile } from '../lib/bookFile'
 export async function insertFiles(editor: Editor, files: File[], pos?: number): Promise<string[]> {
   const nodes = []
   const ids: string[] = []
-  for (const given of files) {
+  for (const given of fitsUpload(files)) {
     const f = asBookFile(given)
     const attachmentId = await addAttachment(f, f.name)
     ids.push(attachmentId)

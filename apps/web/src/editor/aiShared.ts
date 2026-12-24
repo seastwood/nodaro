@@ -324,18 +324,19 @@ export const ATTR_NAMES = Object.values(AI_ATTRS);
 export const clip = (t: string, n: number) =>
   t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
 
-export const imagesIn = (
+/** The pictures and videos in what was pasted, dropped or picked. */
+export const mediaIn = (
   list: FileList | DataTransferItemList | null | undefined,
 ): File[] => {
   if (!list) return [];
   const out: File[] = [];
   for (const x of Array.from(list as ArrayLike<File | DataTransferItem>)) {
     const f = x instanceof File ? x : x.kind === "file" ? x.getAsFile() : null;
-    if (f && f.type.startsWith("image/"))
+    if (f && /^(image|video)\//.test(f.type))
       out.push(
         f.name
           ? f
-          : new File([f], `picture.${f.type.split("/")[1] || "png"}`, {
+          : new File([f], `${f.type.startsWith("video/") ? "video" : "picture"}.${f.type.split("/")[1] || "png"}`, {
               type: f.type,
             }),
       );

@@ -144,7 +144,7 @@ export function followUpOf(el: Y.XmlElement): string | null {
   for (const c of el.toArray()) {
     if (!(c instanceof Y.XmlElement) || c.nodeName !== 'paragraph') continue
     const t = plainOf(c).trim()
-    if (t.startsWith(FOLLOW_UP_PREFIX)) out = t.slice(FOLLOW_UP_PREFIX.length).trim() || '(see the pictures under it)'
+    if (t.startsWith(FOLLOW_UP_PREFIX)) out = t.slice(FOLLOW_UP_PREFIX.length).trim() || '(see the pictures or videos under it)'
     else if (DONE_MARK.test(t)) out = null
   }
   return out

@@ -78,7 +78,11 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
         onPointerUp={(e) => {
           const s0 = start.current
           start.current = null
-          if (e.pointerType !== 'mouse' && s0 && Math.hypot(e.clientX - s0.x, e.clientY - s0.y) < 10) open()
+          if (e.pointerType === 'mouse' || !s0 || Math.hypot(e.clientX - s0.x, e.clientY - s0.y) >= 10) return
+          // the end of this touch would still put the cursor in the note, and open the keyboard. (Listened
+          // for on the button itself: it may be off the page by then, the other note open in its place)
+          if (e.pointerType === 'touch') e.currentTarget.addEventListener('touchend', (t) => t.cancelable && t.preventDefault(), { once: true })
+          open()
         }}
         onPointerCancel={() => (start.current = null)}
         onClick={(e) => {

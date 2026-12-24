@@ -13,8 +13,9 @@ import { isBookFile } from '../lib/bookFile'
 import { onPlaces, readPlaces, setOpenBook } from '../lib/books'
 import { folderKeys } from '../lib/folderKeys'
 import { NoteContext } from '../drawing/DrawingNode'
-import { fileKind, formatSize, openFile, shareFile } from '../lib/files'
+import { fileKind, formatSize, isVideoFile, openFile, shareFile } from '../lib/files'
 import { BlockCopyButtons, useAttachmentUrl, useAttachmentText, tap } from './nodeCommon'
+import { VideoPlayer } from './VideoPlayer'
 
 // --- Generic file (PDF, documents, …) -----------------------------------------
 
@@ -80,6 +81,9 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
   const Icon = isBook ? BookOpen : FileText
   return (
     <NodeViewWrapper className="file-block" data-drag-handle="">
+      {url && isVideoFile(name, mime) && (
+        <VideoPlayer url={url} name={name} fallback={<div className="file-meta">This browser can’t play this video. Open or save it to watch it.</div>} />
+      )}
       <div className={`file-card${isBook ? ' book' : ''}`}>
         {card?.cover ? (
           <img className="book-cover" src={card.cover} alt="" draggable={false} />
@@ -158,7 +162,7 @@ export const FileNode = Node.create({
   },
   addNodeView() {
     return ReactNodeViewRenderer(FileView, {
-      stopEvent: ({ event }) => event.target instanceof Element && Boolean(event.target.closest('button')),
+      stopEvent: ({ event }) => event.target instanceof Element && Boolean(event.target.closest('button, video')),
     })
   },
 })

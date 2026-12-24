@@ -98,7 +98,7 @@ export function answerItem(editor: Editor, aiId: string, answer: string, picture
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text('💬 Answer: '), ...lines(state.schema, answer || '(the pictures below)')])
+  const para = state.schema.nodes.paragraph.create(null, [state.schema.text('💬 Answer: '), ...lines(state.schema, answer || '(what’s below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
   // an AI asking back about your question: still only a question
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiAsk: node.attrs.aiAsk ?? null })
@@ -116,7 +116,7 @@ export function messageItem(editor: Editor, aiId: string, text: string, pictures
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${MESSAGE_PREFIX} `), ...lines(state.schema, text || '(the pictures below)')])
+  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${MESSAGE_PREFIX} `), ...lines(state.schema, text || '(what’s below)')])
   editor.view.dispatch(state.tr.insert(found + node.nodeSize - 1, [para, ...pictures]))
 }
 
@@ -134,7 +134,7 @@ export function askItem(editor: Editor, aiId: string, question: string, pictures
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${ASK_PREFIX} `), ...lines(state.schema, question || '(the pictures below)')])
+  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${ASK_PREFIX} `), ...lines(state.schema, question || '(what’s below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiAsk: '1', aiFor: node.attrs.aiFor ?? null })
   editor.view.dispatch(tr)
@@ -169,7 +169,7 @@ export function followUp(editor: Editor, aiId: string, reply: string, pictures: 
   })
   if (found < 0) return
   const node = state.doc.nodeAt(found)!
-  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${FOLLOW_UP_PREFIX} `), ...lines(state.schema, reply || '(the pictures below)')])
+  const para = state.schema.nodes.paragraph.create(null, [state.schema.text(`${FOLLOW_UP_PREFIX} `), ...lines(state.schema, reply || '(what’s below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiFor: node.attrs.aiFor ?? null })
   editor.view.dispatch(tr.scrollIntoView())

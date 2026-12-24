@@ -8,7 +8,7 @@ import { syncScribbleSetting } from './lib/deviceOcr'
 import { handleConnectHash } from './lib/connectLink'
 import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
-import { keyboard } from './lib/keyboard'
+import { caretScrollHeld, keyboard } from './lib/keyboard'
 import { startIcloudBackup } from './lib/icloudBackup'
 import { startSecureConnect } from './lib/secureConnect'
 import './theme.css'
@@ -67,13 +67,51 @@ function pinToViewport() {
   const vv = window.visualViewport
   /** the tallest the visible area has been at this width (keyboard closed) */
   const full = new Map<number, number>()
+  const touch = matchMedia('(pointer: coarse)')
+  let height = 0
+  let width = 0
+  let frame = 0
+  /** set only what changed: every change lays the whole app out again */
+  const setVar = (name: string, px: number) => {
+    const v = `${px}px`
+    const { style } = document.documentElement
+    if (style.getPropertyValue(name) !== v) style.setProperty(name, v)
+  }
+  /**
+   * The keyboard sliding in or out can report several heights on the way: the app takes the last one, once
+   * it stays the same for a few frames (or after 300 ms), so it's laid out once instead of jumping along.
+   */
+  const settle = () => {
+    if (frame || !vv) return
+    const since = performance.now()
+    let last = vv.height
+    let same = 0
+    const look = () => {
+      same = vv.height === last ? same + 1 : 0
+      last = vv.height
+      if (same < 3 && performance.now() - since < 300) return void (frame = requestAnimationFrame(look))
+      frame = 0
+      apply()
+    }
+    frame = requestAnimationFrame(look)
+  }
+  const changed = () => {
+    const keyboardMoves = vv && touch.matches && width === window.innerWidth && Math.abs(vv.scale - 1) < 0.01 && Math.round(vv.height) !== height
+    if (!keyboardMoves) return apply()
+    // (where the visible area is, at once: or the toolbars would slide out of view meanwhile)
+    setVar('--app-top', Math.max(0, Math.round(vv.offsetTop)))
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
+    settle()
+  }
   const apply = () => {
     // not while pinch-zoomed: then the visible area is smaller on purpose
     if (vv && Math.abs(vv.scale - 1) < 0.01) {
-      document.documentElement.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
+      height = Math.round(vv.height)
+      width = window.innerWidth
+      setVar('--app-height', height)
       // iOS may also slide the visible area down the page as the keyboard
       // opens (and leave it there): keep the app on the visible area
-      document.documentElement.style.setProperty('--app-top', `${Math.max(0, Math.round(vv.offsetTop))}px`)
+      setVar('--app-top', Math.max(0, Math.round(vv.offsetTop)))
       // the keyboard covers the home-indicator area, so bottom toolbars
       // shouldn't keep their safe-area gap above it
       const tallest = Math.max(full.get(window.innerWidth) ?? 0, vv.height, window.innerHeight)
@@ -84,9 +122,9 @@ function pinToViewport() {
     }
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
   }
-  vv?.addEventListener('resize', apply)
-  vv?.addEventListener('scroll', apply)
-  window.addEventListener('scroll', apply, { passive: true })
+  vv?.addEventListener('resize', changed)
+  vv?.addEventListener('scroll', changed)
+  window.addEventListener('scroll', changed, { passive: true })
   window.addEventListener('orientationchange', () => setTimeout(apply, 300))
   // iOS also scrolls the app's fixed frames (which have no scroll bar, so
   // they could never be scrolled back) to show a focused text box: undo it
@@ -100,7 +138,7 @@ function pinToViewport() {
     },
     { capture: true, passive: true },
   )
-  document.addEventListener('focusout', () => setTimeout(apply, 50))
+  document.addEventListener('focusout', () => setTimeout(changed, 50))
   // a text box low in a list ("Add a to-do" under the calendar): once the keyboard is up (and the
   // app has shrunk above it), its list scrolls just enough to show it
   document.addEventListener('focusin', (e) => {
@@ -126,6 +164,8 @@ function pinToViewport() {
 function keepCaretAboveKeyboard() {
   const vv = window.visualViewport
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** a smooth scroll of ours is still going until then: another on top of it would overshoot */
+  let scrolling = 0
   const scroller = (el: HTMLElement | null): HTMLElement | null => {
     for (let p = el; p; p = p.parentElement) {
       const y = getComputedStyle(p).overflowY
@@ -134,6 +174,8 @@ function keepCaretAboveKeyboard() {
     return null
   }
   const check = () => {
+    const wait = Math.max(caretScrollHeld(), scrolling - Date.now())
+    if (wait > 0) return soon(wait)
     const el = document.activeElement
     if (!keyboard.get().open || !(el instanceof HTMLElement) || !el.isContentEditable) return
     const sel = window.getSelection()
@@ -156,7 +198,9 @@ function keepCaretAboveKeyboard() {
     if (r.height > (vv ? vv.height : window.innerHeight) / 2) return
     if (r.bottom <= bottom) return
     const box = scroller(el)
-    box?.scrollBy({ top: r.bottom - bottom + 48, behavior: 'smooth' })
+    if (!box) return
+    scrolling = Date.now() + 350
+    box.scrollBy({ top: r.bottom - bottom + 48, behavior: 'smooth' })
   }
   const soon = (ms = 60) => {
     clearTimeout(timer)

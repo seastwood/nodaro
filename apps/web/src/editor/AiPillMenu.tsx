@@ -46,8 +46,9 @@ import { isSyncConfigured } from "../lib/settings";
 import { putAwayFinished } from "../lib/putAway";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { openItem } from "../lib/itemJump";
+import { closeKeyboard, holdCaretScroll, keyboard } from "../lib/keyboard";
 import { flashItem } from "./itemFlash";
-import { addAttachment } from "../lib/attachments";
+import { addAttachment, fitsUpload } from "../lib/attachments";
 import {
   by,
   knownItems,
@@ -56,7 +57,7 @@ import {
   heldText,
   label,
   clip,
-  imagesIn,
+  mediaIn,
 } from "./aiShared";
 import { type ChatMode, type ChatSend, keepDraft, draftOf } from "./aiPills";
 import {
@@ -178,7 +179,7 @@ export function AiPillMenu({
           } catch {
             // nothing lost: back in the box, to send again
             keepDraft(c.aiId, c.text, files);
-            showToast("Couldn’t add the pictures – they’re back in the box, try again");
+            showToast("Couldn’t add the pictures or videos – they’re back in the box, try again");
           }
         })();
       }
@@ -744,9 +745,21 @@ export function goToItem(editor: Editor, aiId: string, focus = true): boolean {
       .setTextSelection(at + 2)
       .scrollIntoView()
       .run();
-  flashItem(editor.view, at);
-  const dom = editor.view.nodeDOM(at);
-  if (dom instanceof HTMLElement) dom.scrollIntoView({ block: "center", behavior: "smooth" });
+  holdCaretScroll();
+  const show = (pos: number) => {
+    flashItem(editor.view, pos);
+    const dom = editor.view.nodeDOM(pos);
+    if (dom instanceof HTMLElement) dom.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  // reached by a link while typing: the keyboard goes first, then one smooth scroll in the full height
+  // (scrolled at once, the to-do would end up off the middle as the note grows back)
+  if (!focus && keyboard.get().open)
+    void closeKeyboard().then(() => {
+      if (editor.isDestroyed) return;
+      const now = itemPos(editor, aiId);
+      if (now >= 0) show(now);
+    });
+  else show(at);
   return true;
 }
 
@@ -794,13 +807,17 @@ async function sendChat(
   }
 }
 
-/** Pictures for an answer: stored like any picture in a note (synced up later), as image nodes. */
+/** Pictures and videos for an answer: stored like any in a note (synced up later), as its nodes. */
 async function picturesFor(editor: Editor, files: File[]): Promise<PMNode[]> {
   const out: PMNode[] = [];
   const image = editor.state.schema.nodes.image;
   if (!image) return out;
   for (const f of files) {
     const attachmentId = await addAttachment(f, f.name);
+    if (f.type.startsWith("video/")) {
+      out.push(editor.state.schema.nodes.file.create({ attachmentId, name: f.name, mime: f.type, size: f.size }));
+      continue;
+    }
     out.push(
       image.create({
         attachmentId,
@@ -864,12 +881,14 @@ function AnswerDialog({
     () => () => latest.current.forEach((p) => URL.revokeObjectURL(p.url)),
     [],
   );
-  const add = (files: File[]) =>
-    files.length &&
+  const add = (picked: File[]) => {
+    const files = fitsUpload(picked);
+    if (!files.length) return;
     setPics((ps) => [
       ...ps,
       ...files.map((file) => ({ file, url: URL.createObjectURL(file) })),
     ]);
+  };
   const ready = (text.trim() || pics.length) && !sending;
   const goAhead = ask && isGoAhead(text);
   return createPortal(
@@ -890,7 +909,7 @@ function AnswerDialog({
         onPointerDown={(e) => e.stopPropagation()}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
-          const files = imagesIn(e.dataTransfer?.files);
+          const files = mediaIn(e.dataTransfer?.files);
           if (files.length) (e.preventDefault(), add(files));
         }}
         onSubmit={async (e) => {
@@ -955,7 +974,7 @@ function AnswerDialog({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
-            const files = imagesIn(e.clipboardData?.items);
+            const files = mediaIn(e.clipboardData?.items);
             if (!files.length) return;
             e.preventDefault();
             add(files);
@@ -988,10 +1007,14 @@ function AnswerDialog({
           <div className="ai-answer-pics">
             {pics.map((p, i) => (
               <span key={p.url}>
-                <img src={p.url} alt={p.file.name} />
+                {p.file.type.startsWith("video/") ? (
+                  <video src={`${p.url}#t=0.1`} muted playsInline preload="metadata" aria-label={p.file.name} />
+                ) : (
+                  <img src={p.url} alt={p.file.name} />
+                )}
                 <button
                   type="button"
-                  aria-label="Remove this picture"
+                  aria-label={p.file.type.startsWith("video/") ? "Remove this video" : "Remove this picture"}
                   onClick={() => (
                     URL.revokeObjectURL(p.url),
                     setPics((ps) => ps.filter((_, j) => j !== i))
@@ -1025,9 +1048,9 @@ function AnswerDialog({
           <button
             type="button"
             onClick={() => pick.current?.click()}
-            title="Add a picture or screenshot"
+            title="Add a picture, screenshot or video"
           >
-            <ImagePlus size={15} /> Picture
+            <ImagePlus size={15} /> Picture or video
           </button>
           <button type="button" onClick={onClose}>
             Cancel
@@ -1035,11 +1058,11 @@ function AnswerDialog({
           <input
             ref={pick}
             type="file"
-            accept="image/*"
+            accept="image/*,video/*"
             multiple
             hidden
             onChange={(e) => {
-              add(imagesIn(e.target.files));
+              add(mediaIn(e.target.files));
               e.target.value = "";
             }}
           />
