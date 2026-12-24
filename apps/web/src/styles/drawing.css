@@ -516,10 +516,51 @@
   }
 }
 
-/* writing held with a finger: where its menu (InkHoldMenu) hangs from */
+/* writing held with a finger (InkHoldMenu): its words marked, a knob at each end; its menu hangs from it */
 .ink-held {
   position: absolute;
+  z-index: 3;
   pointer-events: none;
+}
+.ink-held-mark {
+  position: absolute;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.ink-knob {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ink-knob::after {
+  content: '';
+  position: absolute;
+  left: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.ink-knob.start::after {
+  top: -10px;
+}
+.ink-knob.end::after {
+  bottom: -10px;
+}
+/* room for a finger, mostly outside the word so a short word's two knobs stay apart */
+.ink-knob::before {
+  content: '';
+  position: absolute;
+  inset: -22px -8px -6px -26px;
+}
+.ink-knob.end::before {
+  inset: -6px -26px -22px -8px;
 }
 /* over the picture viewer too, for writing on a picture */
 .menu.floating.ink-hold-menu {

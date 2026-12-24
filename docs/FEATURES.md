@@ -34,7 +34,8 @@ It's built for one person's daily notes, and anyone can run it.
   can use iPadOS Scribble instead.
 - **Hold a finger on handwriting** (or right-click it) to pick up the word: copy its text, look it up
   in Apple's dictionary (iPhone and iPad app), ask your notes about it, move it, or turn just that into
-  typed text. *Select line* takes the whole line. Handwriting on
+  typed text. For more than a word, slide on without lifting, or drag the knob at either end of the
+  selection; *Select sentence* and *Select line* take those whole. Handwriting on
   a picture works the same once *Mark up* is on.
 - **Typing.** Title, Heading, Subheading, Body and Monospaced styles; bold, italic, underline,
   strikethrough, text colours and a highlighter; bulleted and numbered lists, and block quotes.

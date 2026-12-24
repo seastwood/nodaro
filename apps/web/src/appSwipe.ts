@@ -51,7 +51,7 @@ export function useSideSwipe(
       if (!ref.current.enabled || e.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
       const target = e.target as Element
       // the picture viewer and the chat have their own gestures
-      if (target.closest?.('.image-viewer, .ask-chat, .ask-dock, .dialog, .menu, .cook-mode, .ws-overlay:not(.ws-docked)') || document.querySelector('.ask-chat:not(.docked)')) return
+      if (target.closest?.('.ink-knob, .image-viewer, .ask-chat, .ask-dock, .dialog, .menu, .cook-mode, .ws-overlay:not(.ws-docked)') || document.querySelector('.ask-chat:not(.docked)')) return
       const fromEdge = t.clientX <= EDGE
       const onPanel = Boolean(target.closest?.('.sidebar, .list-col')) && !target.closest?.('input, textarea, [contenteditable="true"]')
       if (!fromEdge && !onPanel) return
@@ -63,6 +63,7 @@ export function useSideSwipe(
       const dx = t.clientX - d.x0
       const dy = t.clientY - d.y0
       if (!d.locked) {
+        if (selectingInk()) return void (d = null)
         if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
         if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return
         const opening = dx > 0
@@ -131,6 +132,9 @@ export function useSideSwipe(
 export type Pane = 'folders' | 'list' | 'note'
 const PANE_CLASS: Record<Pane, string> = { folders: '.panel-sidebar', list: '.panel-list', note: '.panel-editor' }
 
+/** A finger that held handwriting is sliding on to select more of it. */
+const selectingInk = () => Boolean(document.querySelector('.ink-input[data-dragging]'))
+
 /**
  * Phones: the screens – folders › notes › note (› chat, AskChat.tsx) – move with the finger, like
  * iOS: swipe right (from the left edge, or anywhere on the folders or notes) and the screen slides
@@ -181,7 +185,7 @@ export function usePaneSwipe(
       if (!ref.current.enabled || e.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
       const el = e.target as Element
       // the chat, the picture viewer and cook mode have their own gestures
-      if (el.closest?.('.ask-chat, .image-viewer, .cook-mode, .dialog, .menu, .ws-overlay:not(.ws-docked)') || document.querySelector('.ask-chat:not(.docked)')) return
+      if (el.closest?.('.ink-knob, .ask-chat, .image-viewer, .cook-mode, .dialog, .menu, .ws-overlay:not(.ws-docked)') || document.querySelector('.ask-chat:not(.docked)')) return
       const edge = t.clientX <= EDGE ? 'left' : t.clientX >= W() - EDGE ? 'right' : null
       const onPanel = Boolean(el.closest?.('.sidebar, .list-col')) && !el.closest?.('input, textarea, [contenteditable="true"]')
       if (!edge && !onPanel) return
@@ -193,6 +197,7 @@ export function usePaneSwipe(
       const dx = t.clientX - d.x0
       const dy = t.clientY - d.y0
       if (!d.locked) {
+        if (selectingInk()) return void (d = null)
         if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
         if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return
         const dir = dx > 0 ? 'back' : 'fwd'

@@ -141,7 +141,9 @@ export function segmentBoxes(boxes: InkBox[]): BoxLine[] {
       if (gapX > 2 * big) break // sorted by x: everything further is further away
       const overlapY = Math.min(a.b.y + a.b.h, b.b.y + b.b.h) - Math.max(a.b.y, b.b.y)
       const small = Math.max(1, Math.min(a.b.h, b.b.h))
-      if (overlapY / small > 0.4 && Math.abs(a.cy - b.cy) < 0.6 * big) join(order[oi], order[oj])
+      // (a perfectly flat dash has no height to overlap with: it's enough that it runs into the other)
+      const flat = Math.min(a.b.h, b.b.h) < 1 && overlapY >= 0
+      if ((flat || overlapY / small > 0.4) && Math.abs(a.cy - b.cy) < 0.6 * big) join(order[oi], order[oj])
     }
   }
   const byRoot = new Map<number, Item[]>()

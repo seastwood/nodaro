@@ -6,7 +6,7 @@ import {
   getDrawingHeight,
   getDrawingMeta,
   getStrokes,
-  inkSpotAt,
+  inkWords,
   newId,
   recognizeShape,
   shapeInBox,
@@ -15,15 +15,21 @@ import {
   scaleStroke,
   strokeHit,
   strokeInLasso,
+  strokeNear,
   strokeOpacity,
   strokePath,
+  strokesOfWords,
   PEN_PRESSURE,
   translateStroke,
   unionBounds,
+  wordAt,
+  wordNear,
   type DrawnShape,
+  type InkWord,
   type Rect,
   type Stroke,
   type Tool,
+  type WordRange,
 } from '@nodaro/core'
 import { DRAW_ORIGIN } from '../editor/undo'
 import { inkUi, selectTool, toolState, useInkUi, useTools, type DrawTool } from './toolState'
@@ -95,7 +101,8 @@ function displayColor(s: Stroke, bg: RGB | null) {
  *    paste / convert to text, and an undo history
  *    shared with the typed text.
  *  - A finger held still on writing (or a right-click) selects the word and
- *    opens a menu: copy its text, look it up, ask about it, move it.
+ *    opens a menu: copy its text, look it up, ask about it, move it. Sliding on
+ *    selects more words, and so does dragging either end of the selection.
  */
 export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, overlay, highlights }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -135,6 +142,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
 
   /** writing held with a finger: its menu is open */
   const [held, setHeld] = useState<HeldInk | null>(null)
+  const heldRef = useRef(held)
+  heldRef.current = held
   /** "Move" was chosen on held writing: the lasso is on for it, and these tools come back afterwards */
   const moving = useRef<{ tool: DrawTool; previousTool: DrawTool } | null>(null)
 
@@ -402,6 +411,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
       if (e.touches.length === 0) {
         multiTouch.current = false
         pressed.current = false
+        if (slide.current) endSlide()
       }
     }
     el.addEventListener('touchstart', onTouch, { passive: false })
@@ -499,6 +509,9 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         }
       }
       ctx.globalAlpha = 1
+      ctx.setLineDash([])
+      // held writing is marked word by word instead (InkHoldMenu)
+      if (heldRef.current?.range) return
       ctx.setLineDash([6, 6])
       ctx.lineWidth = 1.5 / scale
       ctx.strokeStyle = '#0a84ff'
@@ -587,15 +600,91 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }
   useEffect(() => stopPress, [])
 
-  /** Select the word (or line) at a place and open its menu; false where there's no writing. */
-  const holdInk = (x: number, y: number, slack: number, line = false): boolean => {
-    const spot = inkSpotAt(strokes.toArray(), currentTranscript(doc, drawingId), x, y, slack)
-    if (!spot) return false
-    const chosen = line ? spot.line : spot.word
-    cancelGesture()
+  /** Select some words in a row; their menu opens (once the finger lifts). */
+  const pickWords = (words: InkWord[], range: WordRange) => {
+    const chosen = strokesOfWords(words, range)
     setSelection({ ids: new Set(chosen.map((s) => s.id)), bounds: unionBounds(chosen)! })
-    setHeld({ x, y, slack, line, strokes: chosen })
-    return true
+    setHeld({ words, range, strokes: chosen })
+  }
+
+  /** Select the word at a place (or the sketch, where there's no writing); null where there's no ink. */
+  const holdInk = (x: number, y: number, slack: number): HeldInk | null => {
+    const all = strokes.toArray()
+    const words = inkWords(all, currentTranscript(doc, drawingId))
+    const i = wordAt(words, x, y, slack)
+    const sketch = i < 0 ? strokeNear(all, x, y, slack) : null
+    if (i < 0 && !sketch) return null
+    cancelGesture()
+    if (!sketch) {
+      pickWords(words, [i, i])
+      return { words, range: [i, i], strokes: words[i].strokes }
+    }
+    const now: HeldInk = { words, range: null, strokes: [sketch] }
+    setSelection({ ids: new Set([sketch.id]), bounds: unionBounds([sketch])! })
+    setHeld(now)
+    return now
+  }
+
+  // Selecting more words: the finger that held one slides on, or an end of the selection is dragged.
+  const slide = useRef<{
+    id: number
+    words: InkWord[]
+    /** these stay selected, whichever way it goes */
+    keep: WordRange
+    /** where it began, on screen; and from there to the word it stands for */
+    x: number
+    y: number
+    dx: number
+    dy: number
+    going: boolean
+  } | null>(null)
+  /** a finger is choosing the words: the menu waits until it lifts */
+  const [sliding, setSliding] = useState(false)
+  const slideTo = (e: React.PointerEvent) => {
+    const s = slide.current
+    if (!s || s.id !== e.pointerId) return
+    if (!s.going && Math.hypot(e.clientX - s.x, e.clientY - s.y) <= PRESS_MOVE) return
+    s.going = true
+    const now = heldRef.current
+    if (!now?.range) return // the writing changed meanwhile
+    const { x, y } = toLocal({ clientX: e.clientX + s.dx, clientY: e.clientY + s.dy })
+    const i = wordNear(s.words, x, y)
+    if (i < 0) return
+    const range: WordRange = [Math.min(s.keep[0], i), Math.max(s.keep[1], i)]
+    if (range[0] !== now.range[0] || range[1] !== now.range[1]) pickWords(s.words, range)
+  }
+  const endSlide = () => {
+    slide.current = null
+    if (inputRef.current && activePointer.current === null) delete inputRef.current.dataset.dragging
+    setSliding(false)
+  }
+  // the selection went away meanwhile (its writing was changed or deleted), and the knob with it
+  useEffect(() => {
+    if (!held && slide.current) endSlide()
+  }, [held])
+  /** An end of the selection is taken hold of: the other end stays where it is. */
+  const grabEnd = (e: React.PointerEvent, end: 'start' | 'end') => {
+    const now = heldRef.current
+    if (!now?.range || slide.current || (e.pointerType === 'mouse' && e.button !== 0)) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const [from, to] = now.range
+    const { box } = now.words[end === 'start' ? from : to]
+    const r = inputRef.current!.getBoundingClientRect()
+    const k = screenScale()
+    const other = end === 'start' ? to : from
+    slide.current = {
+      id: e.pointerId,
+      words: now.words,
+      keep: [other, other],
+      x: e.clientX,
+      y: e.clientY,
+      // from the knob, above or below the writing, to just inside the word it is on
+      dx: r.left + (end === 'start' ? box.x + 1 : box.x + box.w - 1) * k - e.clientX,
+      dy: r.top + (box.y + box.h / 2) * k - e.clientY,
+      going: false,
+    }
+    setSliding(true)
+    swallowClick()
   }
 
   /** Lifting the finger that opened the menu must not count as a tap (it would open the drawing). */
@@ -628,13 +717,21 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     if (g === 'move' || g === 'scale' || g === 'erase') return
     const { x, y } = toLocal(e)
     const slack = PRESS_REACH / screenScale()
+    const { pointerId: id, clientX, clientY } = e
     const timer = setTimeout(() => {
       press.current = null
-      if (!holdInk(x, y, slack)) return
+      const now = holdInk(x, y, slack)
+      if (!now) return
       pressed.current = true
+      if (now.range) {
+        slide.current = { id, words: now.words, keep: now.range, x: clientX, y: clientY, dx: 0, dy: 0, going: false }
+        setSliding(true)
+        // neither the picture viewer nor a swipe between screens moves along
+        inputRef.current!.dataset.dragging = ''
+      }
       swallowClick()
     }, PRESS_MS)
-    press.current = { id: e.pointerId, timer, x: e.clientX, y: e.clientY }
+    press.current = { id, timer, x: clientX, y: clientY }
   }
 
   const onContextMenu = (e: React.MouseEvent) => {
@@ -677,7 +774,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   useEffect(() => {
     if (!held) return
     const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.('.ink-hold-menu')) dismissing.current = e
+      if (!(e.target as Element | null)?.closest?.('.ink-hold-menu, .ink-knob')) dismissing.current = e
     }
     window.addEventListener('pointerdown', onDown, true)
     return () => window.removeEventListener('pointerdown', onDown, true)
@@ -689,6 +786,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     dismissing.current = null
     // a second finger while the first drags held writing: a pinch or a scroll
     if (e.pointerType === 'touch' && moving.current && gesture.current && activeType.current === 'touch') cancelGesture()
+    // the "finger" on the writing was a palm, resting there before the Pencil came down
+    if (e.pointerType === 'pen' && slide.current) {
+      endSlide()
+      closeHeld()
+    }
     // (the Pencil may start writing at once; only its tap leaves nothing)
     if (dismisses && e.pointerType !== 'pen') swallowClick()
     else startGesture(e, dismisses)
@@ -820,6 +922,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   const onPointerMove = (e: React.PointerEvent) => {
     const p = press.current
     if (p && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) > PRESS_MOVE) stopPress()
+    if (slide.current?.id === e.pointerId) return slideTo(e)
     if (e.pointerId !== activePointer.current) return
     const g = gesture.current
     if (!g) return
@@ -854,6 +957,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
 
   const finish = (e: React.PointerEvent) => {
     if (press.current?.id === e.pointerId) stopPress()
+    if (slide.current?.id === e.pointerId) return endSlide()
     if (e.pointerId !== activePointer.current) return
     stopHold()
     activePointer.current = null
@@ -1094,8 +1198,13 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
           doc={doc}
           drawingId={drawingId}
           held={held}
-          box={{ x: selection.bounds.x * scale, y: selection.bounds.y * scale, w: selection.bounds.w * scale, h: selection.bounds.h * scale }}
-          onLine={held.line ? null : () => holdInk(held.x, held.y, held.slack, true)}
+          bounds={selection.bounds}
+          scale={scale}
+          choosing={sliding}
+          onPick={pickWords}
+          onGrab={grabEnd}
+          onDrag={slideTo}
+          onDrop={(e) => slide.current?.id === e.pointerId && endSlide()}
           onMove={editable ? startMove : null}
           // (writing on a picture has no text of its own below it)
           onConvert={editable && !overlay ? convertSelection : null}

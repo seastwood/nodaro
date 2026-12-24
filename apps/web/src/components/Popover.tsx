@@ -60,7 +60,9 @@ export function Popover({
       const openUp = h > below && above > below
       // taller than the room there: it scrolls inside
       const maxHeight = Math.max(120, openUp ? above : below)
-      const top = openUp ? Math.max(minTop, a.top - 4 - Math.min(h, maxHeight)) : a.bottom + 4
+      const shown = Math.min(h, maxHeight)
+      // (no room on either side of something tall: over it, rather than off the screen)
+      const top = openUp ? Math.max(minTop, a.top - 4 - shown) : Math.min(a.bottom + 4, maxBottom - shown)
       let left = align === 'right' ? a.right - w : a.left
       // inside the screen; the left edge wins if it's somehow still too wide
       left = Math.max(margin, Math.min(left, innerWidth - w - margin))

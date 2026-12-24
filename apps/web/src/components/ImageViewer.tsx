@@ -88,7 +88,7 @@ export function ImageViewer({ target, onClose }: { target: ViewerTarget; onClose
     type === 'touch' ? !marking || !settings.get().fingerDrawing || pointers.current.size > 1 : type === 'mouse' ? !marking : false
 
   const onDown = (e: React.PointerEvent) => {
-    if ((e.target as Element).closest('.viewer-bar, .ink-toolbar')) return
+    if ((e.target as Element).closest('.viewer-bar, .ink-toolbar, .ink-knob')) return
     if (e.pointerType === 'pen' && !marking && target.editable) {
       // the Pencil on the picture starts marking it up (this touch only opens it)
       startMarkup()
