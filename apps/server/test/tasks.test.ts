@@ -303,6 +303,12 @@ describe('AI queue', () => {
       waitlock1: ['unreachable:waithid1'],
     })
     expect(JSON.stringify((await api('GET', '/api/ai-queue')).body)).not.toContain('Hidden')
+    // the board's cards say what they wait for too, and no more than that
+    const onBoard = await api('GET', `/api/board?note=${id}`)
+    const waits = Object.fromEntries((onBoard.body.cards as { text: string; waits?: string[] }[]).map((c) => [c.text, c.waits]))
+    expect(waits).toMatchObject({ Build: ['Choose'], Ship: ['Build', 'Pay for it'], 'Locked in': [''] })
+    expect(waits.Going).toBeUndefined()
+    expect(JSON.stringify(onBoard.body)).not.toContain('Hidden')
     const unblock = async (noteId: string, aiId: string, how: string) => (await api('POST', '/api/ai-queue/unblock', { noteId, aiId, how })).status
     // a question can't be ticked away from here, nor one an AI has
     expect(await unblock(id, 'waitask1', 'tick')).toBe(409)

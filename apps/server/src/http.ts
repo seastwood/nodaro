@@ -2025,7 +2025,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', '/api/board', (_req, res, _p, url) => {
     const note = url.searchParams.get('note')
     if (note !== null && !/^[a-z0-9]{8,64}$/.test(note)) throw new HttpError(400, 'No such note.')
-    json(res, 200, tasks.board(noteFilter(sync, { ...scopeFromQuery(url.searchParams), ...(note ? { notes: [note] } : {}) })))
+    const scope = scopeFromQuery(url.searchParams)
+    json(res, 200, tasks.board(noteFilter(sync, { ...scope, ...(note ? { notes: [note] } : {}) }), unlockedFilter(sync, scope.unlocked)))
   })
   route('POST', '/api/board/move', async (req, res) => {
     const b = await readJson<{ noteId?: string; i?: number; text?: string; column?: string }>(req)

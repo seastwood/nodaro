@@ -131,8 +131,10 @@ It's built for one person's daily notes, and anyone can run it.
   folders don't have one. Open it with the board symbol beside the folder, or *Board…* in the *⋯* menu of the folder or one
   of its notes. It shows the to-dos as cards in *To do*, *Doing*, *Waiting* and *Done*; the button at the top right renames
   these for the project and adds columns of your own. Drag a card, or use its *⋯*, to move it; *Done* ticks it
-  in its note. To-dos handed to AI are there too and move by themselves as the AI works on them. Tap a card to open
-  it in its note.
+  in its note. To-dos handed to AI are there too and move by themselves as the AI works on them. A card's
+  coloured edge and label say how it's going, in the same colours as in the notes. Cards start closed: tap one for its full
+  text, what the AI says or what it waits for, and *Open in note*. Tap a column's heading to fold it (*Done* starts folded).
+  On a phone the columns are stacked, with their counts on top: tap one to go to it.
 - **Notes in order.** For a book, a song, a course or a script in parts: *Read in order* in a folder's (or binder's) *⋯* menu
   numbers its notes, and its subfolders become its parts (they come before the notes beside them). Drag notes into order, or use
   *Move up*, *Move down* and *New note after this* in a note's *⋯* menu; new notes go to the end. *Read as one page* shows

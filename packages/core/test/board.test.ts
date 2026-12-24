@@ -2,7 +2,7 @@ import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
 import { boardCards, createFolder, getContent, listFolders, projectColumns, projectsOf, readAiTask, setBoardColumn, shownColumn, updateFolder } from '../src'
 
-function item(text: string, attrs: Record<string, unknown> = {}, inside: Y.XmlElement[] = []) {
+function item(text: string, attrs: Record<string, unknown> = {}, inside: Y.XmlElement[] = [], more: string[] = []) {
   const li = new Y.XmlElement('taskItem')
   li.setAttribute('checked', false as unknown as string)
   for (const [k, v] of Object.entries(attrs)) li.setAttribute(k, v as string)
@@ -10,6 +10,11 @@ function item(text: string, attrs: Record<string, unknown> = {}, inside: Y.XmlEl
   p.insert(0, [new Y.XmlText(text)])
   li.insert(0, [p])
   if (inside.length) li.insert(1, [list(inside)])
+  for (const line of more) {
+    const q = new Y.XmlElement('paragraph')
+    q.insert(0, [new Y.XmlText(line)])
+    li.push([q])
+  }
   return li
 }
 function list(items: Y.XmlElement[], kind?: string) {
@@ -47,6 +52,25 @@ describe('board', () => {
       Plain: 'todo', Ticked: 'done', Busy: 'doing', Ready: 'todo', Working: 'doing', 'Went quiet': 'todo',
       Asks: 'waiting', 'For you': 'waiting', Finished: 'done', Dropped: 'done',
     })
+  })
+
+  it('says what is current about one for AI', () => {
+    const doc = make(
+      list([
+        item('Working', ai('aaaaaa1', 'working', { aiLease: 2000, aiNote: 'Halfway' })),
+        item('Went quiet', ai('aaaaaa2', 'working', { aiLease: 500, aiNote: 'Halfway' })),
+        item('Asks', ai('aaaaaa3', 'question', { aiBy: 'Claude' }), [], ['And a second line', '❓ Claude: Red or blue?']),
+        item('Gave up', ai('aaaaaa6', 'dropped', { aiBy: 'Claude' }), [], ['🚫 Dropped: Claude: Not possible']),
+        item('Ticked by me', ai('aaaaaa7', 'working', { aiLease: 2000, aiNote: 'Halfway', checked: true })),
+        item('For you', ai('aaaaaa4', 'done', { aiNeeds: 'Test it', aiNote: 'Halfway', checked: true })),
+        item('Finished', ai('aaaaaa5', 'done', { aiNote: 'Halfway', checked: true })),
+      ]),
+    )
+    expect(boardCards(doc, 1000).map((c) => c.ai?.note)).toEqual(['Halfway', undefined, 'Red or blue?', 'Not possible', undefined, 'Test it', undefined])
+    // the card shows your lines, not the replies; its text (to find it by) stays the whole
+    const asks = boardCards(doc, 1000)[2]
+    expect(asks.label).toBe('Asks\nAnd a second line')
+    expect(asks.text).toContain('Red or blue?')
   })
 
   it('moves one of yours, ticking and unticking it', () => {

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { topLayer } from '../lib/layers'
-import { Bot, Check, GripVertical, MoreHorizontal, Repeat as RepeatIcon, Settings2, SquareKanban, X } from 'lucide-react'
-import { AI_STATUS_LABELS, daysUntil, formatDue, projectColumns, projectsOf, shownColumn, type BoardCard, type BoardColumn, type ProjectColumn } from '@nodaro/core'
+import { ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, GripVertical, MoreHorizontal, Repeat as RepeatIcon, Settings2, SquareKanban, X } from 'lucide-react'
+import { daysUntil, formatDue, projectColumns, projectsOf, shownColumn, type BoardCard, type BoardColumn, type ProjectColumn } from '@nodaro/core'
 import { api } from '../lib/api'
 import { closeBoard, openBoard, useProjectOf, type BoardTarget } from '../lib/board'
+import { CARD_STATES, cardColor, cardState, columnColor } from '../lib/boardStates'
 import { findTextFor } from '../lib/findText'
 import { useFolderAccess } from '../lib/folderLock'
 import { openItem } from '../lib/itemJump'
 import { refuseIfReadOnly } from '../lib/readOnly'
+import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { showToast } from '../lib/toast'
 import { useWorkspace } from '../lib/workspace'
 import { BoardColumnsEditor } from './BoardColumnsEditor'
@@ -18,16 +20,36 @@ interface Card extends BoardCard {
   noteId: string
   title: string
   folder: string[]
+  /** the unfinished to-dos it comes after ('' for one in a locked note) */
+  waits?: string[]
 }
 
+/** columns are stacked, not side by side (as in board.css) */
+const STACKED = '(max-width: 700px)'
 /** finished cards shown at first */
 const DONE_SHOWN = 20
 const keyOf = (c: Card) => `${c.noteId}:${c.i}:${c.text}`
+/** which columns are folded, by id, on this device: all boards alike. Done starts folded */
+const FOLDED_KEY = 'board-folded'
+
+/** A key per card that lasts while its note is edited (its place in the note changes), so an open card stays open. */
+function lastingKeys(cards: Card[]): Map<Card, string> {
+  const seen = new Map<string, number>()
+  return new Map(
+    cards.map((c) => {
+      const k = `${c.noteId}:${c.id ?? `=${c.text}`}`
+      const n = seen.get(k) ?? 0
+      seen.set(k, n + 1)
+      return [c, n ? `${k}#${n}` : k]
+    }),
+  )
+}
 
 /**
  * A project's board: its to-dos as cards in the project's columns (core/board.ts), read by the server from the notes.
  * Drag a card of yours to another column (with a finger: by its grip), or use its ⋯ menu; Done ticks it in its note.
- * Cards with the robot are with AI: they move by themselves as it works. Tap a card to open it in its note.
+ * Those with AI say how it's going and move by themselves as it works. Cards start closed: a tap opens one, with its
+ * details and a way to its note. Columns fold; on a phone they're stacked, with a row of counts on top.
  */
 export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote: (noteId: string, find?: string) => void }) {
   const ws = useWorkspace()
@@ -48,6 +70,13 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
   const [data, setData] = useState<{ cards: Card[]; done: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [allDone, setAllDone] = useState(false)
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const [folded, setFolded] = useState(() => ({ done: true, ...safeLocalGet<Record<string, boolean>>(FOLDED_KEY, {}) }) as Record<string, boolean>)
+  const fold = (column: BoardColumn, on: boolean) => {
+    const next = { ...folded, [column]: on }
+    setFolded(next)
+    safeLocalSet(FOLDED_KEY, next)
+  }
   const [drag, setDrag] = useState<{ card: Card; x: number; y: number; w: number; over: BoardColumn | null } | null>(null)
   const press = useRef<{ card: Card; x: number; y: number; dx: number; dy: number; w: number; id: number; moving: boolean } | null>(null)
   const dragged = useRef(false)
@@ -106,8 +135,15 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
     void load()
   }
 
-  const open = (c: Card) => {
+  const toggle = (key: string) => {
     if (dragged.current) return void (dragged.current = false)
+    setOpened((was) => {
+      const next = new Set(was)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+  }
+  const openInNote = (c: Card) => {
     closeBoard()
     if (c.id) void openItem(c.noteId, c.id, { open: onOpenNote })
     else onOpenNote(c.noteId, findTextFor(c.text))
@@ -117,26 +153,29 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
   const down = (e: React.PointerEvent<HTMLElement>, card: Card) => {
     dragged.current = false
     const el = e.target as HTMLElement
-    if (card.ai || e.button !== 0 || el.closest('.bcard-menu') || !e.currentTarget.contains(el)) return
+    if (card.ai || e.button !== 0 || el.closest('.bcard-menu, .bcard-details') || !e.currentTarget.contains(el)) return
     // a finger on the card scrolls; on its grip it drags
     if (e.pointerType !== 'mouse' && !el.closest('.bcard-grip')) return
     const r = e.currentTarget.getBoundingClientRect()
-    press.current = { card, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, id: e.pointerId, moving: false }
+    press.current = { card, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: Math.min(e.clientY - r.top, 40) /* (the copy is two lines, an open card can be long) */, w: r.width, id: e.pointerId, moving: false }
   }
   useEffect(() => {
     const columnAt = (x: number, y: number) => {
       return document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-column]')?.dataset.column ?? null
     }
-    // held at the side of the board (a phone shows one column and a bit): the next one comes into view
-    let edge = 0
-    const scroll = setInterval(() => edge && columns.current?.scrollBy({ left: edge * 14 }), 16)
+    // held at the edge of the board: what's past it comes into view (columns beside each other, or stacked on a phone)
+    const edge = { left: 0, top: 0 }
+    const side = (at: number, from: number, to: number) => (at < from + 36 ? -14 : at > to - 36 ? 14 : 0)
+    const scroll = setInterval(() => (edge.left || edge.top) && columns.current?.scrollBy(edge), 16)
     const onMove = (e: PointerEvent) => {
       const p = press.current
       if (!p || e.pointerId !== p.id) return
       if (!p.moving && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) return
       p.moving = true
       const b = columns.current?.getBoundingClientRect()
-      edge = !b ? 0 : e.clientX < b.left + 36 ? -1 : e.clientX > b.right - 36 ? 1 : 0
+      const stacked = matchMedia(STACKED).matches
+      edge.left = b && !stacked ? side(e.clientX, b.left, b.right) : 0
+      edge.top = b && stacked ? side(e.clientY, b.top, b.bottom) : 0
       columns.current?.classList.toggle('dragging', true)
       setDrag({ card: p.card, x: e.clientX - p.dx, y: e.clientY - p.dy, w: p.w, over: columnAt(e.clientX, e.clientY) })
     }
@@ -144,7 +183,7 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
       const p = press.current
       if (!p || e.pointerId !== p.id) return
       press.current = null
-      edge = 0
+      edge.left = edge.top = 0
       columns.current?.classList.toggle('dragging', false)
       setDrag(null)
       if (!p.moving) return
@@ -173,6 +212,14 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
     for (const { id } of cols) if (id !== 'done') out[id].sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'))
     return out
   }, [data, cols])
+
+  const keys = useMemo(() => lastingKeys(data?.cards ?? []), [data])
+  const totalOf = (col: BoardColumn) => (col === 'done' ? (data?.done ?? 0) : by[col].length)
+  /** from the counts on a phone: that column, open and in view */
+  const goTo = (col: BoardColumn) => {
+    if (folded[col]) fold(col, false)
+    requestAnimationFrame(() => columns.current?.querySelector(`[data-column="${CSS.escape(col)}"]`)?.scrollIntoView({ block: 'start' }))
+  }
 
   const folder = (id: string | null | undefined) => (id ? ws.folders.find((f) => f.id === id) : undefined)
   const here = folder(folderId)
@@ -212,21 +259,60 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
       {editing && project && <BoardColumnsEditor key={project.id} project={project} onClose={() => setEditing(false)} />}
       {error && <p className="board-hint">{error}</p>}
       {data && !data.cards.length && <p className="board-hint">No to-dos here yet. Add one in {noteId ? 'the note' : 'a note'} (type [ ] and a space) and it shows up as a card. Encrypted notes aren’t on the board.</p>}
-      <div className="board-columns" ref={columns} data-scroll-x style={{ '--cols': cols.length } as React.CSSProperties}>
+      {data && data.cards.length > 0 && (
+        <nav className="board-counts" aria-label="Columns">
+          {cols.map(({ id: col, name: label }) => (
+            <button key={col} style={{ '--state': columnColor(col) } as React.CSSProperties} onClick={() => goTo(col)}>
+              <span className="board-dot" aria-hidden />
+              <span className="board-counts-name">{label}</span> <b>{totalOf(col)}</b>
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className="board-columns" ref={columns} data-scroll-x>
         {cols.map(({ id: col, name: label }) => {
           const cards = col === 'done' && !allDone ? by.done.slice(0, DONE_SHOWN) : by[col]
-          const total = col === 'done' ? (data?.done ?? 0) : by[col].length
+          const closed = Boolean(folded[col])
           return (
-            <section key={col} data-column={col} className={`board-column${drag?.over === col && shownColumn(drag.card.column, cols) !== col ? ' over' : ''}`} aria-label={label}>
+            <section
+              key={col}
+              data-column={col}
+              className={`board-column${closed ? ' folded' : ''}${drag?.over === col && shownColumn(drag.card.column, cols) !== col ? ' over' : ''}`}
+              style={{ '--state': columnColor(col) } as React.CSSProperties}
+              aria-label={label}
+            >
               <h3>
-                {label} {data && <span className="board-count">{total}</span>}
+                <button onClick={() => fold(col, !closed)} aria-expanded={!closed} title={closed ? `Show “${label}”` : `Fold “${label}”`}>
+                  <span className="board-dot" aria-hidden />
+                  <span className="board-name">{label}</span>
+                  {data && <span className="board-count">{totalOf(col)}</span>}
+                  {closed ? <ChevronRight size={16} className="board-fold" aria-hidden /> : <ChevronDown size={16} className="board-fold" aria-hidden />}
+                </button>
               </h3>
-              <ul>
-                {cards.map((c) => (
-                  <CardRow key={keyOf(c)} card={c} column={col} cols={cols} own={elsewhere(c)} where={!noteId} lifted={Boolean(drag && keyOf(drag.card) === keyOf(c))} onPointerDown={(e) => down(e, c)} onOpen={() => open(c)} onMove={(to) => void move(c, to)} />
-                ))}
-              </ul>
-              {col === 'done' && by.done.length > cards.length && (
+              {!closed && (
+                <ul>
+                  {cards.map((c) => {
+                    const key = keys.get(c) ?? keyOf(c)
+                    return (
+                      <CardRow
+                        key={key}
+                        card={c}
+                        column={col}
+                        cols={cols}
+                        own={elsewhere(c)}
+                        where={!noteId}
+                        open={opened.has(key)}
+                        lifted={Boolean(drag && keyOf(drag.card) === keyOf(c))}
+                        onPointerDown={(e) => down(e, c)}
+                        onToggle={() => toggle(key)}
+                        onOpenInNote={() => openInNote(c)}
+                        onMove={(to) => void move(c, to)}
+                      />
+                    )
+                  })}
+                </ul>
+              )}
+              {!closed && col === 'done' && by.done.length > cards.length && (
                 <button className="board-more" onClick={() => setAllDone(true)}>
                   Show {by.done.length - cards.length} more
                 </button>
@@ -236,32 +322,55 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
         })}
       </div>
       {drag && (
-        <div className="bcard ghost" style={{ left: drag.x, top: drag.y, width: drag.w }} aria-hidden>
-          <span className="bcard-text">{drag.card.text}</span>
+        <div className="bcard ghost" style={{ left: drag.x, top: drag.y, width: drag.w, '--state': cardColor(drag.card, shownColumn(drag.card.column, cols)) } as React.CSSProperties} aria-hidden>
+          <span className="bcard-text">{drag.card.label ?? drag.card.text}</span>
         </div>
       )}
     </div>
   )
 }
 
-function CardRow({ card: c, column, cols, own, where, lifted, onPointerDown, onOpen, onMove }: { card: Card; column: BoardColumn; cols: ProjectColumn[]; own: string | null; where: boolean; lifted: boolean; onPointerDown: (e: React.PointerEvent<HTMLElement>) => void; onOpen: () => void; onMove: (to: BoardColumn) => void }) {
+interface CardRowProps {
+  card: Card
+  column: BoardColumn
+  cols: ProjectColumn[]
+  own: string | null
+  where: boolean
+  open: boolean
+  lifted: boolean
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => void
+  onToggle: () => void
+  onOpenInNote: () => void
+  onMove: (to: BoardColumn) => void
+}
+
+/** what an opened card's note from the AI is */
+const SAYS: Partial<Record<string, string>> = { needs: 'For you', question: 'Question', working: 'Now', dropped: 'Why' }
+
+function CardRow({ card: c, column, cols, own, where, open, lifted, onPointerDown, onToggle, onOpenInNote, onMove }: CardRowProps) {
   const btn = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
   const late = c.due && c.column !== 'done' && daysUntil(c.due) < 0
+  const state = cardState(c)
+  const place = [...c.folder, c.title || 'Untitled'].join(' › ')
   return (
-    <li className={`bcard${c.ai ? ' ai' : ''}${lifted ? ' lifted' : ''}`} onPointerDown={onPointerDown} onClick={onOpen}>
+    // (a tap anywhere on it opens it; the button in it is the same for the keyboard and screen readers)
+    <li className={`bcard${c.ai ? ' ai' : ''}${open ? ' open' : ''}${lifted ? ' lifted' : ''}`} style={{ '--state': cardColor(c, column) } as React.CSSProperties} onPointerDown={onPointerDown} onClick={onToggle}>
       <div className="bcard-main">
-        <button className="bcard-text" title="Open it in its note" onClick={(e) => (e.stopPropagation(), onOpen())}>
-          {c.text}
+        <button className="bcard-toggle" aria-expanded={open}>
+          <ChevronRight size={16} className="bcard-arrow" aria-hidden />
+          <span className="bcard-text">{c.label ?? c.text}</span>
         </button>
-        {(c.ai || c.due || where || own) && (
+        {(state || c.due || where || own) && (
           <div className="bcard-meta">
-            {own && <span title="Its column in its own project">{own}</span>}
-            {c.ai && (
-              <span className="bcard-ai" title="With AI: it moves by itself as the AI works on it">
-                <Bot size={13} aria-hidden /> {c.ai.needs && c.column === 'waiting' ? 'For you' : AI_STATUS_LABELS[c.ai.status]}
+            {state && (
+              <span className={`bcard-state ${state}`} title={c.ai ? 'With AI: it moves by itself as the AI works on it' : undefined}>
+                <span className="board-dot" aria-hidden />
+                {c.ai && <Bot size={13} aria-label="With AI" />}
+                {CARD_STATES[state].label}
               </span>
             )}
+            {own && <span title="Its column in its own project">{own}</span>}
             {c.ai?.priority && c.column !== 'done' && <PriorityMark priority={c.ai.priority} size={13} />}
             {c.due && (
               <span className={late ? 'overdue' : ''}>
@@ -269,13 +378,39 @@ function CardRow({ card: c, column, cols, own, where, lifted, onPointerDown, onO
                 {c.repeat && <RepeatIcon size={11} className="due-repeat" aria-label="Repeats" />}
               </span>
             )}
-            {where && <span className="bcard-where">{c.title || 'Untitled'}</span>}
+            {where && !open && <span className="bcard-where">{c.title || 'Untitled'}</span>}
+          </div>
+        )}
+        {open && (
+          <div className="bcard-details" onClick={(e) => e.stopPropagation()}>
+            {c.ai?.note && (
+              <p className="bcard-says">
+                <b>{(state && SAYS[state]) ?? 'Note'}:</b> {c.ai.note}
+              </p>
+            )}
+            {Boolean(c.waits?.length) && (
+              <div>
+                <b>Waits for:</b>
+                <ul>
+                  {c.waits!.map((w, i) => (
+                    <li key={i}>{w || 'A to-do in a locked note'}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p className="bcard-place">
+              {place}
+              {c.ai?.by && state !== 'ready' && state !== 'waits' && ` · ${c.ai.by}`}
+            </p>
+            <button className="bcard-open" onClick={onOpenInNote}>
+              Open in note <ArrowUpRight size={15} aria-hidden />
+            </button>
           </div>
         )}
       </div>
       {!c.ai && (
         <span className="bcard-menu" onClick={(e) => e.stopPropagation()}>
-          <button ref={btn} className="icon" aria-label={`Move “${c.text}”`} title="Move to another column" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          <button ref={btn} className="icon" aria-label={`Move “${c.label ?? c.text}”`} title="Move to another column" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             <MoreHorizontal size={16} />
           </button>
           {menu && (

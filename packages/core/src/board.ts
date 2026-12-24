@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { getContent, type FolderData, type FolderProject } from './schema'
-import { readAiTask, type AiStatus, type AiTask, type Priority } from './aiTasks'
+import { plainOf, readAiTask, type AiStatus, type AiTask, type Priority } from './aiTasks'
 import { extractTasks, type Repeat } from './due'
 
 /**
@@ -63,13 +63,22 @@ export interface BoardCard {
   /** its place among the note's checklist items – with `text`, finds it again (as in extractTasks) */
   i: number
   text: string
+  /** what the card shows, when that isn't `text`: your own lines, without the AI's replies under them */
+  label?: string
   column: BoardColumn
   due?: string
   repeat?: Repeat | null
   /** its id, when it has one (handed to AI, or linked to) */
   id?: string
   /** handed to AI: the board only shows it */
-  ai?: { status: AiStatus; by: string | null; priority: Priority | null; needs: boolean }
+  ai?: {
+    status: AiStatus
+    by: string | null
+    priority: Priority | null
+    needs: boolean
+    /** what to know about it now: what's left for you, the AI's question, or how the work is going */
+    note?: string
+  }
 }
 
 /** Every checklist item, in the order extractTasks counts them. */
@@ -95,6 +104,38 @@ function aiColumn(t: AiTask): BoardColumn {
   return t.status === 'working' && !t.stale ? 'doing' : 'todo'
 }
 
+/** Its own blocks (not the lists in it), as text. */
+const linesOf = (el: Y.XmlElement): string[] =>
+  el.toArray().flatMap((c) => (c instanceof Y.XmlElement && !/^(task|bullet|ordered)List$/.test(c.nodeName) ? [plainOf(c).trim()] : []))
+
+/** the lines a to-do gets once an AI is involved: its replies, and your questions and messages to it */
+const THREAD = /^(✅|🚫|💡|❓|👉|❔|💬)/
+
+/** Your own lines of a to-do, one under the other: note links as their words, no due date (the card has it apart). */
+function labelOf(el: Y.XmlElement, withAi: boolean): string {
+  const lines = linesOf(el)
+  const end = withAi ? lines.findIndex((l, i) => i > 0 && THREAD.test(l)) : -1
+  return (end < 0 ? lines : lines.slice(0, end))
+    .map((l) => l.replace(/\[\[([^\]]*)\]\]/g, '$1').replace(/(^|\s)!\d{4}-\d{2}-\d{2}(?=[\s.,;:)]|$)/g, '$1').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** What its opened card says, while it's still current (a finished one's last progress line isn't). */
+function aiSays(t: AiTask): string | null {
+  if (t.status === 'done') return t.needs
+  if (t.checked) return null
+  if (t.status === 'working') return t.stale ? null : t.note
+  if (t.status !== 'question' && t.status !== 'dropped') return null
+  // the words are in its last ❓ or 🚫 line ("❓ Claude: Red or blue?")
+  const mark = t.status === 'question' ? '❓' : '🚫'
+  const line = linesOf(t.el).reverse().find((l) => l.startsWith(mark))
+  if (!line) return t.note
+  let words = line.slice(mark.length).trim().replace(/^Dropped:\s*/, '')
+  if (t.by && words.startsWith(`${t.by}:`)) words = words.slice(t.by.length + 1).trim()
+  return words.length > 400 ? `${words.slice(0, 399).trimEnd()}…` : words
+}
+
 /** A note's to-dos as cards, in order. What's nested under a to-do for AI is part of it, not a card. */
 export function boardCards(doc: Y.Doc, now = Date.now()): BoardCard[] {
   const els = itemElements(doc)
@@ -106,14 +147,17 @@ export function boardCards(doc: Y.Doc, now = Date.now()): BoardCard[] {
     if (!ai && t.ai === 'handed') continue
     const own = el.getAttribute(BOARD_ATTR) as unknown
     const id = el.getAttribute('aiId') as unknown
+    const says = ai && aiSays(ai)
+    const label = labelOf(el, Boolean(id))
     out.push({
       i: t.i,
       text: t.text,
+      ...(label && label !== t.text ? { label } : {}),
       column: ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : 'todo',
       ...(t.due ? { due: t.due } : {}),
       ...(t.repeat ? { repeat: t.repeat } : {}),
       ...(typeof id === 'string' && id ? { id } : {}),
-      ...(ai ? { ai: { status: ai.status, by: ai.by, priority: ai.priority, needs: Boolean(ai.needs) } } : {}),
+      ...(ai ? { ai: { status: ai.status, by: ai.by, priority: ai.priority, needs: Boolean(ai.needs), ...(says ? { note: says } : {}) } } : {}),
     })
   }
   return out

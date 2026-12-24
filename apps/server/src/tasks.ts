@@ -1,8 +1,9 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, boardCards, completeDue, extractTasks, getContent, listFolders, folderPaths, effectiveFolderId, noteDocName, setBoardColumn, setTaskDone, type BoardCard, type BoardColumn, type Repeat, type TaskItem } from '@nodaro/core'
+import { WORKSPACE_DOC, boardCards, completeDue, extractTasks, getContent, itemLabel, listFolders, folderPaths, effectiveFolderId, noteDocName, setBoardColumn, setTaskDone, type BoardCard, type BoardColumn, type Repeat, type TaskItem } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
+import { TaskGraph } from './taskGraph'
 
 /**
  * Tasks across all notes
@@ -26,6 +27,8 @@ export interface NoteCard extends BoardCard {
   noteId: string
   title: string
   folder: string[]
+  /** the unfinished to-dos it comes after, by their text ('' for one in a locked note) */
+  waits?: string[]
 }
 
 /** The most finished cards sent for a board, the last edited notes' first: a long-lived folder has thousands. */
@@ -87,13 +90,17 @@ export class Tasks {
     return ok
   }
 
-  /** A board's cards (core/board.ts), the last edited note first; `done` counts the finished ones, also those not sent. */
-  board(allowed: (noteId: string) => boolean): { cards: NoteCard[]; done: number } {
+  /**
+   * A board's cards (core/board.ts), the last edited note first; `done` counts the finished ones, also those not sent.
+   * `visible`: whose text may be told where a card waits for it (it can be outside the board).
+   */
+  board(allowed: (noteId: string) => boolean, visible: (noteId: string) => boolean = allowed): { cards: NoteCard[]; done: number } {
     const ws = this.sync.getDoc(WORKSPACE_DOC)
     const paths = folderPaths(ws ? listFolders(ws) : [])
     const live = new Set(paths.keys())
     const cards: NoteCard[] = []
     let done = 0
+    let graph: TaskGraph | null = null
     const notes = [...this.sync.noteMeta().values()].filter((m) => !m.trashedAt && !m.template && allowed(m.id)).sort((a, b) => b.updatedAt - a.updatedAt)
     // (the notes with to-dos, from the list kept per note: only those are read again)
     const withTasks = new Set(this.list(allowed).map((t) => t.noteId))
@@ -105,7 +112,8 @@ export class Tasks {
       const folder = f ? (paths.get(f) ?? []) : []
       for (const c of boardCards(doc)) {
         if (c.column === 'done' && ++done > DONE_CARDS) continue
-        cards.push({ ...c, noteId: m.id, title: m.title, folder })
+        const waits = c.column === 'todo' && c.id ? (graph ??= TaskGraph.build(this.sync)).blockers(`${m.id}:${c.id}`).map((b) => (visible(b.noteId) ? itemLabel(b.text) : '')) : []
+        cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}) })
       }
     }
     return { cards, done }
