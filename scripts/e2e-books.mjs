@@ -132,6 +132,19 @@ try {
   await p.mouse.move(box.x + box.width / 2, box.y + 500)
   await p.mouse.wheel(0, 900)
   await until(async () => (await at(p)) > s, 'scrolling moves the place')
+  await p.evaluate(() => { const r = document.querySelector('foliate-view').renderer; return r.scrollToAnchor(1) })
+  const clear = () => p.evaluate(() => {
+    const pill = [...document.querySelectorAll('.book-pill')].find((b) => /Continue/.test(b.textContent))
+    const d = document.querySelector('foliate-view').renderer.getContents()[0].doc
+    const last = [...d.querySelectorAll('p')].at(-1)
+    return Boolean(pill) && d.defaultView.frameElement.getBoundingClientRect().top + last.getBoundingClientRect().bottom <= pill.getBoundingClientRect().top
+  })
+  for (let i = 0; i < 8 && !(await p.locator('.book-pill', { hasText: 'Continue' }).count()); i++) {
+    await p.mouse.wheel(0, 3000)
+    await p.waitForTimeout(350)
+  }
+  await until(clear, 'the end of a chapter stays clear of the Continue button')
+  await shot(p, '8b-chapter-end')
   await p.click('[data-choice=pages]')
   await p.waitForTimeout(500)
   check((await p.evaluate(() => window.hacked)) === undefined, 'scripts in the book don’t run')
@@ -189,6 +202,19 @@ try {
   await shot(phone, '10-phone')
   check((await used(phone)) > 0.89, 'the text takes nearly the whole width of a phone')
   check((await cut(phone)) === 0, 'with nothing cut off')
+  // reading: only the page, down to the bottom of the screen; where you are is in the bars
+  const inView = (sel) => phone.evaluate((s) => { const e = document.querySelector(s); const r = e?.getBoundingClientRect(); return Boolean(r && r.top < innerHeight - 1 && getComputedStyle(e).opacity !== '0') }, sel)
+  if (!(await phone.locator('.book-reader.bars').count())) await phone.touchscreen.tap(195, 400)
+  await until(() => inView('.book-bottom'), 'a tap in the middle of a phone shows the bars')
+  check(/%/.test(await phone.locator('.book-where small').innerText()), 'with how far you are')
+  await phone.touchscreen.tap(195, 400)
+  await until(async () => !(await inView('.book-bottom')), 'and another hides them')
+  await shot(phone, '10a-phone-page')
+  check(await phone.evaluate(() => {
+    const r = document.querySelector('foliate-view').renderer
+    const f = r.getContents()[0].doc.defaultView.frameElement.getBoundingClientRect()
+    return innerHeight - f.bottom <= 26
+  }), 'the text has the whole height of the page')
   // the book alone on a wider screen, without the lists beside it
   const tab = await phone.context().newPage()
   tab.on('pageerror', (e) => errors.push(e.stack || e.message))

@@ -46,7 +46,7 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
  * safeBook.ts for why a chapter is never shown as it comes). The engine is foliate-js: it lays the
  * chapters out as pages, keeps the place when the size changes, and finds text.
  *
- * Tap the sides to turn (a mouse: the edges), the middle for the bars; swipe, arrow keys, Page
+ * Tap the sides to turn (a mouse: the edges), the middle for the bars (nothing but the page shows without them); swipe, arrow keys, Page
  * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. Selected text can be highlighted, or go into a note. The ⌘K commands below are also what a controller can use.
  */
 export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnly, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; readOnly?: boolean; onClose: () => void }) {
@@ -83,7 +83,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const m = MARGINS[s.margin]
     const set = (k: string, v: string) => r.getAttribute(k) !== v && r.setAttribute(k, v)
     if (!view.isFixedLayout) {
-      set('margin', '34px')
+      set('margin', '24px')
       set('gap', m.gap)
       set('gap-small', m.small)
       set('max-inline-size-portrait', m.upright)
@@ -814,7 +814,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setDrag(null)
   }
   return (
-    <div className={`book-reader${shown ? ' bars' : ''}${atEdge ? ' at-edge' : ''}`} data-page={l.page} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
+    <div className={`book-reader${shown ? ' bars' : ''}${atEdge ? ' at-edge' : ''}`} data-page={l.page} data-fixed={book?.fixed || undefined} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
       <div className="book-page" ref={host} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
       {atEdge && <div className="book-edge" ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />}
       <div className="book-sheet" ref={sheet} hidden aria-hidden />
@@ -842,10 +842,6 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           </div>
         </div>
       )}
-      <div className="book-foot" aria-hidden={shown}>
-        <span>{chapter}</span>
-        <span>{[book && !book.fixed && minutes > 0 ? `${minutes} min left in chapter` : '', place ? pct(fraction) : ''].filter(Boolean).join(' · ')}</span>
-      </div>
 
       <div className="book-top" inert={!shown}>
         <button className="icon" aria-label="Back to the note" title="Back to the note" onClick={onClose}>
@@ -892,7 +888,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
             />
             <small>
               <span>{drag === null ? chapter : ''}</span>
-              <span>{pct(drag ?? fraction)}</span>
+              <span>{[drag === null && book && !book.fixed && minutes > 0 ? `${minutes} min left in chapter` : '', pct(drag ?? fraction)].filter(Boolean).join(' · ')}</span>
             </small>
           </div>
           <button className="icon" aria-label={book?.rtl ? 'Previous page' : 'Next page'} onClick={() => void side('right').then(() => setBars(true))}>
@@ -914,7 +910,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
             </button>
           </div>
         )}
-        {back && !offer && (
+        {/* (until the page is turned, then with the bars: it's over the text) */}
+        {back && !offer && (shown || back.turns === 0) && (
           <button
             className="book-pill"
             onClick={() => {

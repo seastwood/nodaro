@@ -75,10 +75,15 @@
 }
 .book-page {
   position: absolute;
-  inset: 0 0 calc(24px + env(safe-area-inset-bottom));
+  /* down to the bottom of the screen, clear of an iPhone's home bar (the page's own margin does the rest) */
+  inset: 0 0 max(0px, env(safe-area-inset-bottom) - 24px);
   box-sizing: border-box;
   /* a phone on its side: clear of the notch (the page's own margin does the rest) */
   padding-right: max(0px, env(safe-area-inset-right) - 24px);
+}
+/* (a comic or a laid-out page has no margin of its own) */
+.book-reader[data-fixed] .book-page {
+  bottom: env(safe-area-inset-bottom);
 }
 .book-reader.at-edge .book-page {
   padding-left: max(0px, env(safe-area-inset-left) - 24px);
@@ -151,28 +156,13 @@
   margin: 0;
   line-height: 1.45;
 }
-.book-foot {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: env(safe-area-inset-bottom);
-  height: 24px;
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: 0 18px;
-  font-size: 11.5px;
-  opacity: 0.6;
-  pointer-events: none;
-}
-.book-foot span:first-child,
 .book-where small span:first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.book-foot span:last-child {
+.book-where small span:last-child {
   flex-shrink: 0;
 }
 /* the bars: over the page, so showing them doesn't lay the text out again */

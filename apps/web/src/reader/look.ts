@@ -44,9 +44,10 @@ export function chapterCss(l: Look, c: { page: string; text: string; link: strin
   const old = [0.625, 0.8125, 1, 1.125, 1.5, 2, 3].map((rem, i) => `font[size="${i + 1}"] { font-size: ${rem}rem; }`).join(' ')
   const before = `html { font-size: ${(16 * l.size) / 100}px; line-height: ${l.spacing}; } ${old}`
   // (punctuation hangs only when scrolling: a page would cut it off at its edge, in Safari)
+  // (and when scrolling, a chapter ends clear of the “Continue” button and the bottom bar)
   const after = `
 html { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; color-scheme: ${c.dark ? 'dark' : 'light'}; font-size: ${(16 * l.size) / 100}px !important; background: ${c.page} !important; color: ${c.text} !important; }
-body { background: none !important; color: inherit !important; }
+body { background: none !important; color: inherit !important;${l.flow === 'scroll' ? ' padding-block-end: 104px !important;' : ''} }
 ${c.own ? '' : `body *:not(a):not(a *):not(svg):not(svg *) { color: inherit !important; background-color: transparent !important; border-color: currentColor; }`}
 a:any-link { color: ${c.link}; }
 p, li, blockquote, dd { line-height: ${l.spacing} !important;${l.flow === 'scroll' ? ' hanging-punctuation: allow-end last;' : ''} widows: 2; orphans: 2; }
