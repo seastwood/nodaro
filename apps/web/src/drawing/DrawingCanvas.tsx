@@ -938,7 +938,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         const lx = p[p.length - 3]
         const ly = p[p.length - 2]
         if (Math.abs(lx - x) + Math.abs(ly - y) < 0.4) continue
-        p.push(round1(x), round1(y), round2(ev.pointerType === 'pen' ? ev.pressure || 0.5 : 0.5))
+        // a pressure of 0 (the Pencil lifting) goes on as it was: 0.5 would leave a blob
+        p.push(round1(x), round1(y), round2(ev.pointerType === 'pen' ? ev.pressure || p[p.length - 1] : 0.5))
         watchHold(x, y)
       } else if (g.kind === 'erase') {
         eraseAt(x, y)

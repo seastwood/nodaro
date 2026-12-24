@@ -1,5 +1,6 @@
 import { getStroke } from 'perfect-freehand'
 import type { Stroke, Tool } from './schema'
+import { steadyInk } from './smoothInk'
 
 /**
  * Shared ink rendering. The web canvas and the server (which rasterises
@@ -46,17 +47,22 @@ export function pressureWidth(p: number, k: number): number {
   return BASE_WIDTH * Math.min(2.2, Math.max(0.3, m))
 }
 
+// How far apart the outline's points may be: wider leaves flat sides in curves.
+const OUTLINE_SMOOTHING = 0.3
+
 export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?: number }): number[][] {
   const style = { ...(TOOL_STYLES[s.tool] ?? TOOL_STYLES.pen), ...(override ?? {}) }
-  const pts: number[][] = []
+  const raw: number[][] = []
   // Mouse / touch input reports a constant pressure; let perfect-freehand
   // simulate pressure from velocity in that case so lines still look natural.
   let constant = true
   for (let i = 0; i < s.pts.length; i += 3) {
-    pts.push([s.pts[i], s.pts[i + 1], s.pts[i + 2]])
+    raw.push([s.pts[i], s.pts[i + 1], s.pts[i + 2]])
     if (i > 0 && s.pts[i + 2] !== s.pts[2]) constant = false
   }
   const size = override?.size ?? s.size * style.sizeMul
+  // (by the pen's own size, so ink is read as the same shape it is shown in)
+  const pts = steadyInk(raw, s.size)
   const simulate = style.simulatePressure || (constant && s.tool !== 'highlighter')
   // Real pen pressure with a chosen sensitivity: map pressure to width
   // ourselves (thinning 1 hands the raw pressure to the easing function).
@@ -66,7 +72,7 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
       size,
       thinning: 1,
       easing: (p: number) => pressureWidth(p, k),
-      smoothing: 0.62,
+      smoothing: OUTLINE_SMOOTHING,
       streamline: 0.5,
       simulatePressure: false,
       last: true,
@@ -79,7 +85,7 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
     thinning: style.thinning,
     // lifts light pressure (the Pencil's first and last samples are very light)
     easing: (t: number) => Math.sin((t * Math.PI) / 2),
-    smoothing: 0.62,
+    smoothing: OUTLINE_SMOOTHING,
     streamline: 0.5,
     simulatePressure: simulate,
     last: true,
@@ -92,12 +98,12 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
 export function strokePath(s: Stroke, override?: Partial<ToolStyle> & { size?: number }): string {
   const pts = strokeOutline(s, override)
   if (!pts.length) return ''
-  const avg = (a: number, b: number) => ((a + b) / 2).toFixed(1)
-  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)} Q`
+  const avg = (a: number, b: number) => ((a + b) / 2).toFixed(2)
+  let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)} Q`
   for (let i = 0; i < pts.length; i++) {
     const [x0, y0] = pts[i]
     const [x1, y1] = pts[(i + 1) % pts.length]
-    d += `${x0.toFixed(1)},${y0.toFixed(1)} ${avg(x0, x1)},${avg(y0, y1)} `
+    d += `${x0.toFixed(2)},${y0.toFixed(2)} ${avg(x0, x1)},${avg(y0, y1)} `
   }
   return d + 'Z'
 }
