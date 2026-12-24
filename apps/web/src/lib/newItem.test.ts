@@ -1,0 +1,194 @@
+import * as Y from 'yjs'
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer' // (jsdom's can't be read back)
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SEALED_FILE_MIME, createFolder, getContent, getNotes, listFolders, listNotes, newFolderKey, noteDocName, updateFolder } from '@nodaro/core'
+globalThis.Blob = NodeBlob as unknown as typeof Blob
+globalThis.File = NodeFile as unknown as typeof File
+
+/** The note documents by name, and the files kept, as the app would send them to the server. */
+const fake = vi.hoisted(() => ({
+  ws: null as unknown as Y.Doc,
+  docs: new Map<string, Y.Doc>(),
+  blobs: new Map<string, { id: string; blob: Blob; name: string }>(),
+  mode: null as null | (() => { kind: string; folder?: string; unlocked?: boolean }),
+  server: false,
+}))
+vi.mock('./sync', async () => {
+  const Y = await import('yjs')
+  return {
+    sync: {
+      get workspace() {
+        return { doc: fake.ws, loaded: Promise.resolve() }
+      },
+      open(name: string) {
+        if (!fake.docs.has(name)) fake.docs.set(name, new Y.Doc())
+        return { handle: { doc: fake.docs.get(name)!, loaded: Promise.resolve(), mode: fake.mode?.() ?? { kind: 'plain' }, sealed: null }, close: () => {} }
+      },
+    },
+  }
+})
+vi.mock('./workspace', async () => {
+  fake.ws ??= new (await import('yjs')).Doc()
+  const quiet = { subscribe: () => () => {}, get: () => ({ ids: new Set() }), set: () => {} }
+  return {
+    get workspaceDoc() {
+      return fake.ws
+    },
+    useWorkspace: () => ({}),
+    onWorkspaceChange: () => () => {},
+    unlockedFolders: quiet,
+  }
+})
+vi.mock('./db', () => ({
+  metaDb: async () => ({
+    get: async (_s: string, id: string) => fake.blobs.get(id),
+    getAll: async () => [...fake.blobs.values()],
+    put: async (_s: string, v: { id: string; blob: Blob; name: string }) => void fake.blobs.set(v.id, v),
+  }),
+}))
+vi.mock('./settings', async (orig) => ({ ...(await orig<object>()), isSyncConfigured: () => fake.server, apiUrl: (p: string) => p, authHeaders: () => ({}) }))
+
+const { addFilesToFolder } = await import('./files')
+const { importFiles } = await import('./importFiles')
+const { noteFromMarkdown } = await import('./markdownNotes')
+const { setFolderKey, clearFolderKeys } = await import('./folderKeys')
+const { makeZip: zipOf } = await import('./zip')
+const makeZip = (files: Record<string, string>) => zipOf(Object.entries(files).map(([name, data]) => ({ name, data }))) as Uint8Array<ArrayBuffer>
+
+const LOCK = { salt: '00', hash: '00', iter: 1, seal: { salt: '00', iter: 1, iv: '00', key: '00' } }
+const file = (name: string, text: string, type = '') => new File([text], name, { type })
+const contentOf = (id: string) => getContent(fake.docs.get(noteDocName(id))!).toString()
+/** the note list as it's synced, and the files as they're uploaded: names and contents */
+const readable = async () =>
+  JSON.stringify(getNotes(fake.ws).toJSON()) + (await Promise.all([...fake.blobs.values()].map(async (b) => `${b.name} ${b.blob.type} ${Buffer.from(await b.blob.arrayBuffer()).toString('latin1')}`))).join('\n')
+
+let vault = ''
+const fetched = vi.fn(async (..._a: unknown[]) => new Response(JSON.stringify({ notes: 1, noteIds: ['server0001'] })))
+
+beforeEach(async () => {
+  fake.ws = new Y.Doc()
+  fake.docs.clear()
+  fake.blobs.clear()
+  fake.mode = null
+  fake.server = false
+  clearFolderKeys()
+  fetched.mockClear()
+  vi.stubGlobal('fetch', fetched)
+  vault = createFolder(fake.ws, { name: 'Vault' })
+  updateFolder(fake.ws, vault, { lock: LOCK as never })
+})
+const unlock = async () => setFolderKey(vault, await newFolderKey())
+
+describe('added to an ordinary folder', () => {
+  it('keeps the file, its title and its details as they are', async () => {
+    const [id] = await addFilesToFolder([file('tax.pdf', 'numbers', 'application/pdf')], null)
+    const n = listNotes(fake.ws).find((x) => x.id === id)!
+    expect(n.title).toBe('tax.pdf')
+    expect(n.file).toMatchObject({ name: 'tax.pdf', mime: 'application/pdf', size: 7 })
+    expect([...fake.blobs.values()][0].name).toBe('tax.pdf')
+  })
+  it('sends documents to the server to read', async () => {
+    fake.server = true
+    const r = await importFiles([file('a.docx', 'words')], null)
+    expect(r.noteIds).toEqual(['server0001'])
+  })
+})
+
+describe('added to an unlocked encrypted folder', () => {
+  beforeEach(unlock)
+
+  it('seals a file before it is kept, and leaves its name out of the note list', async () => {
+    const [id] = await addFilesToFolder([file('payslip.pdf', 'salary 4417', 'application/pdf')], vault)
+    expect([...fake.blobs.values()].map((b) => b.blob.type)).toEqual([SEALED_FILE_MIME])
+    expect(await readable()).not.toMatch(/payslip|salary/)
+    expect(contentOf(id)).toContain('payslip.pdf')
+  })
+  it('does so in a folder inside it too', async () => {
+    const inner = createFolder(fake.ws, { name: 'Inner', parentId: vault })
+    await addFilesToFolder([file('payslip.png', 'salary', 'image/png')], inner)
+    expect(await readable()).not.toMatch(/payslip|salary/)
+  })
+  it('gives a Markdown note no readable title', async () => {
+    const id = await noteFromMarkdown('# Secret plan\n\nwords', 'Secret plan.md', vault)
+    expect(await readable()).not.toMatch(/Secret/)
+    expect(contentOf(id)).toContain('Secret plan')
+  })
+  it('reads a zip here, its files sealed, and keeps what no note links to', async () => {
+    fake.server = true
+    const zip = makeZip({ 'Top/Secret.md': 'Secret\n\n![cat](pics/hush.png)', 'Top/pics/hush.png': 'picturebytes', 'Top/Deep/payslip.docx': 'salary' })
+    const r = await importFiles([new File([zip], 'all.zip', { type: 'application/zip' })], vault)
+    expect(r.errors).toEqual([])
+    expect(r.noteIds).toHaveLength(2)
+    expect(fetched.mock.calls.filter((c) => String(c[0]).includes('/api/import'))).toEqual([])
+    expect(fake.blobs.size).toBe(2)
+    expect(await readable()).not.toMatch(/Secret|hush|picturebytes|payslip|salary/)
+    expect(r.noteIds.map(contentOf).join()).toMatch(/hush|cat/)
+    expect(r.noteIds.map(contentOf).join()).toContain('payslip.docx')
+  })
+  it('keeps documents as encrypted files instead of sending them to be read', async () => {
+    fake.server = true
+    const r = await importFiles([file('payslip.docx', 'salary')], vault)
+    expect(r).toMatchObject({ sealed: ['payslip.docx'], skipped: [], errors: [] })
+    expect(fetched.mock.calls.filter((c) => String(c[0]).includes('/api/import'))).toEqual([])
+    expect(await readable()).not.toMatch(/payslip|salary/)
+  })
+  it('sees that a zip’s folder is an encrypted one here', async () => {
+    fake.server = true
+    const zip = makeZip({ 'vault/Secret.md': 'Secret', 'Other/Open.md': 'Open' })
+    const r = await importFiles([new File([zip], 'all.zip')], null)
+    expect(r.errors).toEqual([])
+    expect(fetched.mock.calls.filter((c) => String(c[0]).includes('/api/import'))).toEqual([])
+    const all = await readable()
+    expect(all).not.toMatch(/Secret/)
+    expect(all).toMatch(/Open/)
+    expect(listFolders(fake.ws).map((f) => f.name).sort()).toEqual(['Other', 'Vault'])
+  })
+})
+
+describe('a zip the server would unpack differently', () => {
+  const imported = () => fetched.mock.calls.filter((c) => String(c[0]).includes('/api/import'))
+  beforeEach(async () => {
+    await unlock()
+    fake.server = true
+  })
+  it('sees an encrypted folder in Windows paths, and in a zip with no extension', async () => {
+    for (const zip of [makeZip({ 'Vault\\Secret.md': 'Secret', 'Other\\Open.md': 'Open' }), makeZip({ 'Vault/Secret.md': 'Secret', 'Other/Open.md': 'Open' })])
+      expect((await importFiles([new File([zip], 'export')], null)).errors).toEqual([])
+    expect(imported()).toEqual([])
+    expect(await readable()).not.toMatch(/Secret/)
+  })
+  it('is not sent when it can’t be read here', async () => {
+    const r = await importFiles([file('broken.zip', 'PK nothing')], null)
+    expect(r.errors).toHaveLength(1)
+    expect(imported()).toEqual([])
+  })
+  it('links its notes to each other, also in an encrypted folder', async () => {
+    const zip = makeZip({ 'A.md': 'A\n\nsee [[B]]', 'B.md': 'B\n\nsee [[A]]' })
+    const r = await importFiles([new File([zip], 'all.zip')], vault)
+    expect(contentOf(r.noteIds[0]).toLowerCase()).toContain(`noteid="${r.noteIds[1]}"`)
+    expect(contentOf(r.noteIds[1]).toLowerCase()).toContain(`noteid="${r.noteIds[0]}"`)
+  })
+})
+
+describe('added to a locked encrypted folder', () => {
+  it('is refused, with nothing made or sent', async () => {
+    fake.server = true
+    await expect(addFilesToFolder([file('a.pdf', 'x')], vault)).rejects.toThrow(/locked/)
+    await expect(noteFromMarkdown('x', 'a.md', vault)).rejects.toThrow(/locked/)
+    const zip = makeZip({ 'Open/Open.md': 'Open', 'Vault/Secret.md': 'Secret' })
+    const r = await importFiles([file('a.docx', 'x'), new File([zip], 'all.zip')], vault)
+    expect(r.errors).toHaveLength(2)
+    expect((await importFiles([new File([zip], 'all.zip')], null)).errors).toHaveLength(1)
+    expect(listNotes(fake.ws)).toEqual([])
+    expect(listFolders(fake.ws)).toHaveLength(1)
+    expect(fake.blobs.size).toBe(0)
+    expect(fetched).not.toHaveBeenCalled()
+  })
+  it('leaves no empty note when it locks midway', async () => {
+    await unlock()
+    // (the key went while the note was opening: its mode still says unlocked)
+    fake.mode = () => ({ kind: 'sealed', folder: vault, unlocked: true })
+    await expect(addFilesToFolder([file('a.pdf', 'x')], vault)).rejects.toThrow(/locked/)
+    expect(listNotes(fake.ws)).toEqual([])
+  })
+})

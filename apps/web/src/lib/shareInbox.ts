@@ -1,7 +1,9 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { createNote, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
-import { addAttachment } from './attachments'
+import { getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
+import { folderKey, folderKeys } from './folderKeys'
+import { attachTo, fillNewNote, type SealedPlace } from './newItem'
+import { showToast } from './toast'
 import { sync } from './sync'
 import { onWorkspaceChange, type WorkspaceSnapshot } from './workspace'
 import { onRecentNotes, recentNoteIds } from './recentNotes'
@@ -69,12 +71,12 @@ function titleFor(share: Share): string {
 }
 
 /** A shared file as an attachment block (picture, recording or file). */
-async function fileBlock(share: Share, item: ShareItem): Promise<Y.XmlElement> {
+async function fileBlock(share: Share, item: ShareItem, place: SealedPlace): Promise<Y.XmlElement> {
   const res = await fetch(Capacitor.convertFileSrc(`${share.dir}/${item.file}`))
   const blob = await res.blob()
   const mime = item.mime || blob.type || 'application/octet-stream'
   const name = item.name || item.file!
-  const id = await addAttachment(new File([blob], name, { type: mime }), name)
+  const id = await attachTo(place, new File([blob], name, { type: mime }), name)
   const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file'
   const el = new Y.XmlElement(kind)
   el.setAttribute('attachmentId', id)
@@ -84,23 +86,33 @@ async function fileBlock(share: Share, item: ShareItem): Promise<Y.XmlElement> {
   return el
 }
 
+/** The note picked for a share is in a locked encrypted folder: the share waits until that's unlocked. */
+class LockedNote extends Error {}
+
 /** Add a share to the end of a note (picked in the share sheet). False: that note isn't there any more. */
 async function appendTo(noteId: string, share: Share): Promise<boolean> {
   const meta = getNotes(sync.workspace.doc).get(noteId)
   if (!meta || readNote(meta).trashedAt) return false
-  const blocks: Y.XmlElement[] = []
-  const url = share.items.find((i) => i.kind === 'url')?.url
-  for (const item of share.items) {
-    // a link: its page's title as the link's words, when it came with one
-    if (item.kind === 'url' && item.url) blocks.push(paragraph(share.title && item.url === url ? share.title.split('\n')[0] : item.url, item.url))
-    else if (item.kind === 'text' && item.text) for (const line of item.text.split('\n')) blocks.push(paragraph(line))
-    else if (item.kind === 'file' && item.file) blocks.push(await fileBlock(share, item))
-  }
-  if (!url && share.title && !share.items.some((i) => i.kind === 'text' && i.text?.includes(share.title!.trim()))) blocks.unshift(paragraph(share.title))
-  if (!blocks.length) return true
   const { handle, close } = sync.open(noteDocName(noteId))
   try {
     await handle.loaded
+    // in an encrypted folder: its files go in sealed, and nothing can be added while it's locked
+    let place: SealedPlace = null
+    if (handle.mode.kind === 'sealed') {
+      const key = folderKey(handle.mode.folder)
+      if (!handle.sealed || !key) throw new LockedNote()
+      place = { folder: handle.mode.folder, key }
+    }
+    const blocks: Y.XmlElement[] = []
+    const url = share.items.find((i) => i.kind === 'url')?.url
+    for (const item of share.items) {
+      // a link: its page's title as the link's words, when it came with one
+      if (item.kind === 'url' && item.url) blocks.push(paragraph(share.title && item.url === url ? share.title.split('\n')[0] : item.url, item.url))
+      else if (item.kind === 'text' && item.text) for (const line of item.text.split('\n')) blocks.push(paragraph(line))
+      else if (item.kind === 'file' && item.file) blocks.push(await fileBlock(share, item, place))
+    }
+    if (!url && share.title && !share.items.some((i) => i.kind === 'text' && i.text?.includes(share.title!.trim()))) blocks.unshift(paragraph(share.title))
+    if (!blocks.length) return true
     const content = getContent(handle.doc)
     // after a blank line, unless the note ends with one
     const last = content.length ? content.get(content.length - 1) : null
@@ -136,21 +148,15 @@ async function toNote(share: Share): Promise<string> {
   for (const item of share.items) {
     if (item.kind === 'url' && item.url) blocks.push(paragraph(item.url, item.url))
     else if (item.kind === 'text' && item.text && item.text.trim() !== title) for (const line of item.text.split('\n')) blocks.push(paragraph(line))
-    else if (item.kind === 'file' && item.file) blocks.push(await fileBlock(share, item))
+    else if (item.kind === 'file' && item.file) blocks.push(await fileBlock(share, item, null)) // (not in a folder)
   }
   blocks.push(new Y.XmlElement('paragraph'))
-  const id = createNote(sync.workspace.doc, { title })
-  const { handle, close } = sync.open(noteDocName(id))
-  try {
-    await handle.loaded
-    getContent(handle.doc).insert(0, blocks)
-  } finally {
-    close()
-  }
-  return id
+  return fillNewNote({ folderId: null, title, place: null }, (content) => content.insert(0, blocks))
 }
 
 let running = false
+/** shares waiting for a locked folder (told once each) */
+const waiting = new Set<string>()
 
 /** Turn waiting shares into notes; opens the last one. */
 async function check(openNote: (id: string) => void) {
@@ -164,7 +170,13 @@ async function check(openNote: (id: string) => void) {
       try {
         last = await toNote(share)
         await ShareInbox.remove({ ids: [share.id] })
+        waiting.delete(share.id)
       } catch (err) {
+        if (err instanceof LockedNote) {
+          if (!waiting.has(share.id)) showToast('What you shared is for a note in a locked folder. It’s added when you unlock that folder.', undefined, 9000)
+          waiting.add(share.id)
+          continue
+        }
         console.warn('could not import a shared item', err)
       }
     }
@@ -206,4 +218,6 @@ export function startShareInbox(openNote: (id: string) => void) {
   void sync.workspace.loaded.then(run)
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && run())
   window.addEventListener('nodaro:share-inbox', run)
+  // (a folder unlocked: what waited for it)
+  folderKeys.subscribe(() => waiting.size && folderKeys.get().keys.size && run())
 }

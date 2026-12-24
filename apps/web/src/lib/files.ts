@@ -1,7 +1,8 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { createNote, getContent, noteDocName, updateNote } from '@nodaro/core'
-import { addAttachment, attachmentBlob } from './attachments'
+import { updateNote } from '@nodaro/core'
+import { attachmentBlob } from './attachments'
+import { attachTo, fillNewNote, placeFor } from './newItem'
 import { sync } from './sync'
 import { isMarkdownFile } from './markdownFile'
 import { bookLabel, isBookFile } from './bookFile'
@@ -91,10 +92,11 @@ export async function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-/** Add files straight into a folder: each becomes an item (a note holding the file). Returns the new ids. */
-export async function addFilesToFolder(files: File[], folderId: string | null): Promise<string[]> {
+/** Add files straight into a folder: each becomes an item (a note holding the file). Returns the new ids. `read`: a book opens in the reader. */
+export async function addFilesToFolder(files: File[], folderId: string | null, read = files.length === 1): Promise<string[]> {
   const ids: string[] = []
   for (const f of files) {
+    const place = placeFor(folderId)
     // a Markdown file opens as a note of its own
     if (isMarkdownFile(f.name, f.type)) {
       const { noteFromMarkdown } = await import('./markdownNotes')
@@ -104,13 +106,11 @@ export async function addFilesToFolder(files: File[], folderId: string | null): 
     // a book: a note to read it in
     if (isBookFile(f.name, f.type)) {
       const { importBook } = await import('./books')
-      ids.push(await importBook(f, folderId, files.length === 1))
+      ids.push(await importBook(f, folderId, read))
       continue
     }
-    const attachmentId = await addAttachment(f, f.name)
+    const attachmentId = await attachTo(place, f, f.name)
     const mime = f.type || 'application/octet-stream'
-    const id = createNote(sync.workspace.doc, { folderId, title: f.name })
-    updateNote(sync.workspace.doc, id, { file: { name: f.name, mime, size: f.size } })
     const title = new Y.XmlElement('paragraph')
     title.insert(0, [new Y.XmlText(f.name)])
     const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file'
@@ -122,13 +122,9 @@ export async function addFilesToFolder(files: File[], folderId: string | null): 
       el.setAttribute('mime', mime)
       el.setAttribute('size', f.size as unknown as string)
     }
-    const { handle, close } = sync.open(noteDocName(id))
-    try {
-      await handle.loaded
-      getContent(handle.doc).insert(0, [title, el, new Y.XmlElement('paragraph')])
-    } finally {
-      close()
-    }
+    const id = await fillNewNote({ folderId, title: f.name, place }, (content) => content.insert(0, [title, el, new Y.XmlElement('paragraph')]))
+    // (the note list's details about the file are readable: not for an encrypted folder)
+    if (!place) updateNote(sync.workspace.doc, id, { file: { name: f.name, mime, size: f.size } })
     ids.push(id)
   }
   return ids

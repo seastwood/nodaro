@@ -4,8 +4,7 @@ import { KindedTaskList as TaskList } from '../editor/checklistKind'
 import { TaskItem } from '@tiptap/extension-task-item'
 import { TableKit } from '@tiptap/extension-table'
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap'
-import * as Y from 'yjs'
-import { createNote, getContent, getNotes, noteDocName, readNote } from '@nodaro/core'
+import { getNotes, readNote } from '@nodaro/core'
 import { DrawingNode } from '../drawing/DrawingNode'
 import { AudioNode, FileNode, ImageNode } from '../editor/nodes'
 import { DueDate } from '../editor/dueDate'
@@ -15,6 +14,7 @@ import { PictureNode } from '../editor/picture'
 import { FlashcardsNode } from '../editor/flashcards'
 import { TrackerNode } from '../editor/tracker'
 import { markdownToHtml } from './ai'
+import { fillNewNote, placeFor } from './newItem'
 import { sync } from './sync'
 
 /**
@@ -86,10 +86,14 @@ function linkNotes(node: JSONContent, titles: Map<string, string>, made: MadeLin
   return [{ ...node, content: node.content.flatMap((c) => linkNotes(c, titles, made)) }]
 }
 
-/** Markdown text → a new note in `folderId`. Returns its id. */
-export async function noteFromMarkdown(markdown: string, fileName: string, folderId: string | null, made: MadeLink[] = [], blocks: JSONContent[] = []): Promise<string> {
+/**
+ * Markdown text → a new note in `folderId`. Returns its id.
+ * `as`: the id to give it, and the notes made with it (lower-case title → id), for its [[links]].
+ */
+export async function noteFromMarkdown(markdown: string, fileName: string, folderId: string | null, made: MadeLink[] = [], blocks: JSONContent[] = [], as: { id?: string; titles?: Map<string, string> } = {}): Promise<string> {
+  const place = placeFor(folderId)
   extensions ??= makeExtensions()
-  schema ??= getSchema(extensions)
+  const sch = (schema ??= getSchema(extensions))
   const md = markdown
     .replace(/^﻿/, '')
     .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '') // front matter
@@ -107,6 +111,7 @@ export async function noteFromMarkdown(markdown: string, fileName: string, folde
     const n = readNote(m)
     if (!n.trashedAt && n.title) titles.set(n.title.trim().toLowerCase(), id)
   })
+  as.titles?.forEach((id, title) => titles.set(title, id))
   const doc = linkNotes(json, titles, made)[0]
   // a paragraph that is only "⟦B<n>⟧": the block made for it (a chat's 3D model)
   if (blocks.length)
@@ -121,13 +126,5 @@ export async function noteFromMarkdown(markdown: string, fileName: string, folde
   if (firstText.toLowerCase() !== name.toLowerCase()) doc.content = [{ type: 'paragraph', content: [{ type: 'text', text: name }] }, ...(doc.content ?? [])]
   if (!doc.content?.length) doc.content = [{ type: 'paragraph' }]
 
-  const id = createNote(sync.workspace.doc, { folderId, title: firstText || name })
-  const { handle, close } = sync.open(noteDocName(id))
-  try {
-    await handle.loaded
-    prosemirrorJSONToYXmlFragment(schema, doc, getContent(handle.doc) as Y.XmlFragment)
-  } finally {
-    close()
-  }
-  return id
+  return fillNewNote({ folderId, title: firstText || name, place, id: as.id }, (content) => void prosemirrorJSONToYXmlFragment(sch, doc, content))
 }

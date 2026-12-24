@@ -11,6 +11,7 @@ import { preferServerOcr, recognizeImageOnDevice, recognizePageOnDevice, useDevi
 import { scanDocument, scannerAvailable } from '../lib/scanner'
 import { rotateImage, uprightPhoto } from '../lib/rotate'
 import { noteFromMarkdown } from '../lib/markdownNotes'
+import { encryptedFolder } from '../lib/newItem'
 import { PASTE_KINDS, choicesFor, detectPaste, linksIn, pasteToMarkdown, titleFor, type PasteKind } from '../lib/pasteDetect'
 
 export type ImportTab = 'auto' | 'web' | 'photos' | 'files'
@@ -69,6 +70,9 @@ const TABS: { tab: ImportTab; icon: LucideIcon; label: string; title: string }[]
   { tab: 'files', icon: FileUp, label: 'Files', title: 'Documents: Word, Excel, PowerPoint, Pages, PDF, Markdown…' },
 ]
 
+/** Web pages, PDFs to split and photos of pages are read by the server, which would keep them readable. */
+const NOT_HERE = 'This folder is encrypted, and importing web pages, PDFs and photos of pages needs your server to read them. Import into another folder instead.'
+
 /**
  * Import anything (the first tab, Auto): pasted text, links or a table, or files and photos dropped or chosen,
  * each worked out and made what it is – or chosen by hand. Or a web page: a guide, manual or article becomes a note – its text,
@@ -99,6 +103,13 @@ export function WebImportDialog({
   const [tab, setTabState] = useState<ImportTab>(() => startOn?.tab ?? (initialUrl ? 'web' : safeLocalGet<ImportTab>('nodaro.importTab2', 'auto')))
   const setTab = (t: ImportTab) => (setTabState(t), safeLocalSet('nodaro.importTab2', t))
   const server = isSyncConfigured()
+  const isPrivate = encryptedFolder(folderId) !== null
+  /** nothing is sent to the server for an encrypted folder (asked afresh: it may have been encrypted since) */
+  const refused = () => {
+    const no = encryptedFolder(folderId) !== null
+    if (no) setError(NOT_HERE)
+    return no
+  }
   /** several links imported at once: how many were started (they carry on in Jobs) */
   const [started, setStarted] = useState(0)
   const [kind, setKindState] = useState<PhotoKind>(() => startOn?.kind ?? safeLocalGet<PhotoKind>('nodaro.importPhotoKind', 'auto'))
@@ -128,6 +139,7 @@ export function WebImportDialog({
   /** a PDF manual from this device: uploaded, then split into notes like a guide */
   const startPdf = async (file: File) => {
     setError(null)
+    if (refused()) return
     try {
       const attachmentId = await addAttachment(file, file.name)
       await flushUploads()
@@ -186,6 +198,7 @@ export function WebImportDialog({
   /** a wrong guess: that note to Recently Deleted, the photos made again as `as` */
   const redoAs = async (as: PhotoKind) => {
     setError(null)
+    if (refused()) return
     try {
       if (result?.noteId) trashNotes([result.noteId])
       // (with what the server read in them, when it did)
@@ -196,6 +209,7 @@ export function WebImportDialog({
   }
   const startPhotos = async () => {
     setError(null)
+    if (refused()) return
     setReading(true)
     try {
       const pages: { attachmentId: string; text?: string }[] = []
@@ -222,6 +236,7 @@ export function WebImportDialog({
 
   const start = async (given?: string) => {
     setError(null)
+    if (refused()) return
     let u = (given ?? url).trim()
     if (!u) return
     if (!/^https?:\/\//i.test(u)) u = `https://${u}`
@@ -245,6 +260,7 @@ export function WebImportDialog({
       return start(urls[0])
     }
     setError(null)
+    if (refused()) return
     try {
       for (const u of urls) await submitJob({ kind: 'web-import', title: u.replace(/^https?:\/\//, '').slice(0, 120), input: { url: u, follow: false, maxPages: 1, folderId, splitPdf: false, tidy, recipeArticle } })
       setStarted(urls.length)
@@ -314,6 +330,7 @@ export function WebImportDialog({
               <AutoTab
                 folderId={folderId}
                 server={server}
+                isPrivate={isPrivate}
                 onClose={onClose}
                 onOpen={onOpen}
                 onLinks={(urls) => void startLinks(urls)}
@@ -324,13 +341,20 @@ export function WebImportDialog({
                 error={error}
               />
             ) : tab === 'files' ? (
-              <DocumentsTab folderId={folderId} onClose={onClose} onOpen={onOpen} />
-            ) : !server ? (
+              <DocumentsTab folderId={folderId} isPrivate={isPrivate} onClose={onClose} onOpen={onOpen} />
+            ) : !server || isPrivate ? (
               <>
-                <p className="hint">
-                  {tab === 'web' ? 'Importing web pages and PDFs' : 'Reading photos of pages'} is done by your Nodaro server: connect one in Settings › Sync. Without one,
-                  Auto still makes notes from pasted text, Markdown and tables, and Files reads Markdown and backups.
-                </p>
+                {isPrivate ? (
+                  <p className="hint">
+                    This folder is encrypted, and {tab === 'web' ? 'importing web pages and PDFs' : 'reading photos of pages'} needs your server to read them. Import into another
+                    folder instead. Here, Auto makes notes from pasted text and Markdown, and Files keeps pictures and documents as encrypted files.
+                  </p>
+                ) : (
+                  <p className="hint">
+                    {tab === 'web' ? 'Importing web pages and PDFs' : 'Reading photos of pages'} is done by your Nodaro server: connect one in Settings › Sync. Without one,
+                    Auto still makes notes from pasted text, Markdown and tables, and Files reads Markdown and backups.
+                  </p>
+                )}
                 <div className="row">
                   <button type="button" onClick={() => setTab('auto')}>
                     Use Auto
@@ -602,7 +626,8 @@ export function WebImportDialog({
  */
 function AutoTab({
   folderId,
-  server,
+  server: hasServer,
+  isPrivate,
   onClose,
   onOpen,
   onLinks,
@@ -611,12 +636,16 @@ function AutoTab({
 }: {
   folderId: string | null
   server: boolean
+  /** into an encrypted folder: nothing is sent to the server to be read */
+  isPrivate: boolean
   onClose: () => void
   onOpen: (noteId: string) => void
   onLinks: (urls: string[]) => void
   onPhotos: (files: File[]) => void
   error: string | null
 }) {
+  /** the server may read what's imported */
+  const server = hasServer && !isPrivate
   const [text, setText] = useState('')
   /** the formatting that came with pasted text (from a web page or a document), while the text is as pasted */
   const [html, setHtml] = useState('')
@@ -644,14 +673,14 @@ function AutoTab({
   const files = async (all: File[]) => {
     if (!all.length) return
     setMessage(null)
-    // photos of pages are read on the server (as a recipe, handwriting…); without one they're kept as pictures
+    // photos of pages are read on the server (as a recipe, handwriting…); without one, or in an encrypted folder, they're kept as pictures
     const photos = server ? all.filter((f) => f.type.startsWith('image/')) : []
     const docs = all.filter((f) => !photos.includes(f))
     if (docs.length) {
       setBusy(true)
       const r = await importFiles(docs, folderId)
       setBusy(false)
-      if (!photos.length && r.noteIds.length === 1 && !r.skipped.length && !r.errors.length) {
+      if (!photos.length && r.noteIds.length === 1 && !r.skipped.length && !r.sealed.length && !r.errors.length) {
         onOpen(r.noteIds[0])
         onClose()
         return
@@ -809,7 +838,11 @@ function AutoTab({
           </div>
           <p className="hint">
             {PASTE_KINDS[kind].becomes}
-            {kind === 'links' && !server && ' Importing web pages needs your Nodaro server: connect one in Settings, or paste the page’s text instead.'}
+            {kind === 'links' &&
+              !server &&
+              (isPrivate
+                ? ' Not into this folder, though: it’s encrypted, and your server has to read the pages. Import them into another folder, or paste the page’s text instead.'
+                : ' Importing web pages needs your Nodaro server: connect one in Settings, or paste the page’s text instead.')}
           </p>
           {kind !== 'links' && (
             <label className="import-title">
@@ -821,7 +854,7 @@ function AutoTab({
       ) : (
         <p className="hint">
           It works out what you paste or drop: web links become pages, a table stays a table, Markdown keeps its formatting. Documents (Word, Excel, PDF…) and photos
-          of pages {server ? 'are read by your server' : 'need your Nodaro server; Markdown files and backups are read here'}.
+          of pages {server ? 'are read by your server' : isPrivate ? 'are kept as encrypted files, as this folder is encrypted' : 'need your Nodaro server; Markdown files and backups are read here'}.
         </p>
       )}
       {(message || error) && <p className={message?.startsWith('✅') ? 'hint import-result' : 'error-text import-result'}>{message ?? error}</p>}
@@ -838,7 +871,7 @@ function AutoTab({
 }
 
 /** Documents from this device – Word, Excel, Pages, PDF, text… – each made a note in this folder. */
-function DocumentsTab({ folderId, onClose, onOpen }: { folderId: string | null; onClose: () => void; onOpen: (noteId: string) => void }) {
+function DocumentsTab({ folderId, isPrivate, onClose, onOpen }: { folderId: string | null; isPrivate: boolean; onClose: () => void; onOpen: (noteId: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -849,7 +882,7 @@ function DocumentsTab({ folderId, onClose, onOpen }: { folderId: string | null; 
     const r = await importFiles(files, folderId)
     setBusy(false)
     // one note made, nothing to say: open it
-    if (r.noteIds.length === 1 && !r.skipped.length && !r.errors.length) {
+    if (r.noteIds.length === 1 && !r.skipped.length && !r.sealed.length && !r.errors.length) {
       onOpen(r.noteIds[0])
       onClose()
       return
@@ -862,6 +895,7 @@ function DocumentsTab({ folderId, onClose, onOpen }: { folderId: string | null; 
         {IMPORT_KINDS} files become notes you can edit – their headings, lists, tables, links and pictures kept; a spreadsheet as tables, a
         presentation a section per slide. A zip of them keeps its folders. Books ({BOOK_KINDS}) open in the reader. Any other file is kept as a file you can open.
       </p>
+      {isPrivate && <p className="hint">This folder is encrypted, so your server can’t read documents for it: Markdown and zips of it become notes, anything else is kept as an encrypted file.</p>}
       <input
         ref={input}
         type="file"

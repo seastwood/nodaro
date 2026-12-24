@@ -1,8 +1,7 @@
 import * as Y from 'yjs'
-import { createNote, encryptedFolderOf, getContent, getNotes, listFolders, noteDocName } from '@nodaro/core'
-import { addAttachment, addSealedAttachment } from './attachments'
+import { getNotes, noteDocName } from '@nodaro/core'
 import { asBookFile } from './bookFile'
-import { folderKey } from './folderKeys'
+import { attachTo, fillNewNote, placeFor } from './newItem'
 import { Store, safeLocalGet, safeLocalSet } from './store'
 import { keepPlace, placesIn, readingMap } from './readingPlaces'
 import { sync } from './sync'
@@ -105,16 +104,11 @@ export const listBookmarks = (doc: Y.Doc, book: string): Bookmark[] =>
  */
 export async function importBook(f: File, folderId: string | null, read = true): Promise<string> {
   const file = asBookFile(f)
-  // an encrypted folder: nothing about the book may reach the server readable, not even for a moment
-  const sealed = encryptedFolderOf({ folderId }, listFolders(sync.workspace.doc))
-  const sealKey = folderKey(sealed)
-  if (sealed && !sealKey) throw new Error('This folder is locked. Unlock it first, then import the book.')
+  const place = placeFor(folderId)
   const { bookInfo } = await import('../reader/openBook')
   const info = await bookInfo(file).catch(() => null)
   const title = info?.title || file.name.replace(/(\.fb2)?\.[^.]+$/i, '')
-  const attachmentId = sealed && sealKey ? await addSealedAttachment(file, file.name, sealed, sealKey) : await addAttachment(file, file.name)
-  // (an encrypted note's title is sealed from what's in it)
-  const id = createNote(sync.workspace.doc, { folderId, title: sealed ? '' : title })
+  const attachmentId = await attachTo(place, file, file.name)
   const para = (s: string) => {
     const p = new Y.XmlElement('paragraph')
     if (s) p.insert(0, [new Y.XmlText(s)])
@@ -128,15 +122,7 @@ export async function importBook(f: File, folderId: string | null, read = true):
   el.setAttribute('name', file.name)
   el.setAttribute('mime', file.type)
   el.setAttribute('size', file.size as unknown as string)
-  const { handle, close } = sync.open(noteDocName(id))
-  try {
-    await handle.loaded
-    // (locked meanwhile: what's written now would be lost)
-    if (handle.mode.kind === 'sealed' && !handle.mode.unlocked) throw new Error('This folder was locked before the book was in it. Unlock it and import the book again.')
-    getContent(handle.doc).insert(0, [heading, ...(info?.author ? [para(`by ${info.author}`)] : []), el, para('')])
-  } finally {
-    close()
-  }
+  const id = await fillNewNote({ folderId, title, place }, (content) => content.insert(0, [heading, ...(info?.author ? [para(`by ${info.author}`)] : []), el, para('')]))
   if (read && getNotes(sync.workspace.doc).has(id)) setOpenBook(id, attachmentId)
   return id
 }

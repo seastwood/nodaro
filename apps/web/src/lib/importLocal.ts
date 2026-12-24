@@ -1,11 +1,13 @@
 import * as Y from 'yjs'
 import type { JSONContent } from '@tiptap/core'
-import { createFolder, listFolders, listNotes, noteDocName } from '@nodaro/core'
-import { addAttachment, flushUploads } from './attachments'
+import { createFolder, listFolders, listNotes, newId, noteDocName } from '@nodaro/core'
+import { flushUploads } from './attachments'
 import { metaDb } from './db'
 import { EXACT_DIR } from './exportLocal'
+import { isBookFile } from './bookFile'
 import { addFilesToFolder } from './files'
 import { isMarkdownFile, noteFromMarkdown } from './markdownNotes'
+import { attachTo, placeFor } from './newItem'
 import { sync } from './sync'
 
 /**
@@ -22,9 +24,9 @@ import { sync } from './sync'
 export async function importLocal(files: File[], folderId: string | null): Promise<{ notes: number; noteIds: string[]; skipped: string[] }> {
   const out = { notes: 0, noteIds: [] as string[], skipped: [] as string[] }
   for (const f of files) {
-    if (/\.zip$/i.test(f.name) || f.type === 'application/zip') {
+    if (await isZip(f)) {
       const entries = await readZip(f)
-      const ids = exactCopyIn(entries) !== null ? await restoreExact(entries) : await importZip(entries, folderId)
+      const ids = exactCopyIn(entries) !== null ? await restoreExact(entries) : await importZip(entries, folderId, out.skipped)
       out.notes += ids.length
       out.noteIds.push(...ids)
     } else if (isMarkdownFile(f.name, f.type)) {
@@ -36,6 +38,14 @@ export async function importLocal(files: File[], folderId: string | null): Promi
     }
   }
   return out
+}
+
+/** A zip of files to import – also one without an extension, by how it starts (the server unpacks those too). */
+export async function isZip(f: File): Promise<boolean> {
+  if (/\.zip$/i.test(f.name) || f.type === 'application/zip') return true
+  if (/\.[a-z0-9]{1,8}$/i.test(f.name)) return false
+  const [a, b, c, d] = new Uint8Array(await f.slice(0, 4).arrayBuffer())
+  return a === 0x50 && b === 0x4b && c === 3 && d === 4
 }
 
 /** Where a Nodaro backup's exact copy sits in the zip ("Nodaro/_nodaro/"), or null: not one. */
@@ -115,15 +125,55 @@ const MIME: Record<string, string> = {
   webm: 'audio/webm',
   wav: 'audio/wav',
   pdf: 'application/pdf',
+  ogg: 'audio/ogg',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  csv: 'text/csv',
+  txt: 'text/plain',
+  json: 'application/json',
 }
 const mimeOf = (name: string) => MIME[/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? ''] ?? 'application/octet-stream'
 const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
-async function importZip(entries: Map<string, Blob>, folderId: string | null): Promise<string[]> {
-  const paths = [...entries.keys()].filter((p) => !p.startsWith('__MACOSX/') && !/(^|\/)\.[^/]*$/.test(p))
+/** The files to import from a zip, and how much of their paths to leave out. */
+function zipPaths(entries: Map<string, Blob>) {
+  const paths = [...entries.keys()].filter((p) => !/(^|\/)(__MACOSX|\.[^/]+)(\/|$)/.test(p))
   // one folder around everything (the zip's own name, or "Nodaro"): not a folder of its own
   const tops = new Set(paths.map((p) => (p.includes('/') ? p.slice(0, p.indexOf('/')) : '')))
-  const strip = tops.size === 1 && !tops.has('') ? [...tops][0].length + 1 : 0
+  return { paths, strip: tops.size === 1 && !tops.has('') ? [...tops][0].length + 1 : 0 }
+}
+const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+/** The live folders of this name in `parentId`: what's in the zip's folder goes into the first. */
+const foldersNamed = (name: string, parentId: string | null) =>
+  listFolders(sync.workspace.doc)
+    .filter((x) => !x.trashedAt && (x.parentId ?? null) === parentId && x.name.toLowerCase() === name.toLowerCase())
+    .map((x) => x.id)
+
+/**
+ * Whether anything in a zip would go into an encrypted folder: `folderId`, or one inside it with
+ * the name of a folder in the zip. Throws when one of them is locked (before anything is imported).
+ */
+export function zipIsPrivate(entries: Map<string, Blob>, folderId: string | null): boolean {
+  let sealed = placeFor(folderId) !== null
+  const { paths, strip } = zipPaths(entries)
+  for (const dir of new Set(paths.map((p) => dirOf(p.slice(strip))))) {
+    // (every one of a name: the server may pick another of them than we would)
+    let at = [folderId]
+    for (const name of dir ? dir.split('/') : []) {
+      at = at.flatMap((id) => foldersNamed(name, id))
+      for (const id of at) if (placeFor(id)) sealed = true
+    }
+  }
+  return sealed
+}
+
+/** `kept` gets the names of its documents: kept as files, not read as notes. */
+async function importZip(entries: Map<string, Blob>, folderId: string | null, kept: string[]): Promise<string[]> {
+  zipIsPrivate(entries, folderId) // (a locked folder: nothing imported, rather than half)
+  const { paths, strip } = zipPaths(entries)
 
   const ws = sync.workspace.doc
   const folders = new Map<string, string | null>([['', folderId]])
@@ -133,18 +183,23 @@ async function importZip(entries: Map<string, Blob>, folderId: string | null): P
     const parentId = folderFor(cut < 0 ? '' : dir.slice(0, cut))
     const name = dir.slice(cut + 1)
     // restoring onto folders of the same name: into them
-    const same = listFolders(ws).find((x) => !x.trashedAt && (x.parentId ?? null) === parentId && x.name === name)
-    const id = same?.id ?? createFolder(ws, { name, parentId })
+    const id = foldersNamed(name, parentId)[0] ?? createFolder(ws, { name, parentId })
     folders.set(dir, id)
     return id
   }
 
-  const attached = new Map<string, string>() // path in the zip → attachment id
+  // path in the zip → attachment id (a copy for each encrypted folder it's used in, under its key)
+  const attached = new Map<string, string>()
+  const linked = new Set<string>()
   const ids: string[] = []
+  // their ids first, so [[links]] can point at notes made later (and at ones whose titles are sealed)
+  const noteIds = new Map(paths.filter((p) => isMarkdownFile(p)).map((p) => [p, newId()]))
+  const titles = new Map([...noteIds].map(([p, id]) => [baseName(p).replace(/\.[^.]+$/, '').trim().toLowerCase(), id]))
   for (const path of paths) {
     if (!isMarkdownFile(path)) continue
     const rel = path.slice(strip)
-    const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+    const into = folderFor(dirOf(rel))
+    const place = placeFor(into)
     const blocks: JSONContent[] = []
     let md = await entries.get(path)!.text()
     // what it links to in the zip (a picture, recording or file): attached, as a block of its own
@@ -171,11 +226,13 @@ async function importZip(entries: Map<string, Blob>, folderId: string | null): P
       const blob = entries.get(full)!
       const name = baseName(full).replace(/^[a-z0-9]{8}-/, '')
       const mime = mimeOf(full)
-      let id = attached.get(full)
+      const copy = `${place?.folder ?? ''}:${full}`
+      let id = attached.get(copy)
       if (!id) {
-        id = await addAttachment(new Blob([blob], { type: mime }), name)
-        attached.set(full, id)
+        id = await attachTo(place, new Blob([blob], { type: mime }), name)
+        attached.set(copy, id)
       }
+      linked.add(full)
       const node: JSONContent = mime.startsWith('image/')
         ? { type: 'image', attrs: { attachmentId: id, alt: m[2] || name.replace(/\.[^.]+$/, '') } }
         : mime.startsWith('audio/')
@@ -184,7 +241,16 @@ async function importZip(entries: Map<string, Blob>, folderId: string | null): P
       blocks.push(node)
       md = md.replace(m[0], `\n\n⟦B${blocks.length - 1}⟧\n\n`)
     }
-    ids.push(await noteFromMarkdown(md, baseName(rel), dir ? folderFor(dir) : folderId, [], blocks))
+    ids.push(await noteFromMarkdown(md, baseName(rel), into, [], blocks, { id: noteIds.get(path), titles }))
+  }
+  // what no note links to: kept as files, as when a server reads the zip
+  for (const path of paths) {
+    const rel = path.slice(strip)
+    if (isMarkdownFile(path) || linked.has(path) || /^_(files|drawings)\//.test(rel)) continue
+    const name = baseName(rel)
+    const type = mimeOf(name)
+    ids.push(...(await addFilesToFolder([new File([entries.get(path)!], name, { type })], folderFor(dirOf(rel)), false)))
+    if (!/^(image|audio|video)\//.test(type) && !isBookFile(name, type)) kept.push(name)
   }
   return ids
 }
@@ -213,7 +279,8 @@ export async function readZip(file: Blob): Promise<Map<string, Blob>> {
     const extraLen = dv.getUint16(p + 30, true)
     const commentLen = dv.getUint16(p + 32, true)
     const local = dv.getUint32(p + 42, true)
-    const name = utf8.decode(buf.subarray(p + 46, p + 46 + nameLen))
+    // (older Windows apps write "Folder\\note.md")
+    const name = utf8.decode(buf.subarray(p + 46, p + 46 + nameLen)).replace(/\\/g, '/').replace(/^\/+/, '')
     p += 46 + nameLen + extraLen + commentLen
     if (name.endsWith('/')) continue
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true)

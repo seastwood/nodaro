@@ -6,6 +6,8 @@ import { api } from '../lib/api'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isFinished, submitJob, useJobs } from '../lib/jobs'
 import { useStore } from '../lib/store'
+import { encryptedFolder } from '../lib/newItem'
+import { showToast } from '../lib/toast'
 import { closeRefs, loadRefs, refsStore, saveRefs, useRefs } from '../lib/refs'
 
 /**
@@ -177,8 +179,9 @@ export function ReferencesPanel({
   const shown = refs.filter((id) => titleOf(id) !== null)
   const save = (next: string[]) => void saveRefs(noteId, next)
   const importDoc = async (url: string) => {
-    setImporting((x) => [...x, url])
     const own = getNotes(workspaceDoc).get(noteId)
+    if (own && encryptedFolder(readNote(own).folderId ?? null)) return showToast('This note’s folder is encrypted, and your server would make the page’s note readable. Import it into another folder instead.', undefined, 9000)
+    setImporting((x) => [...x, url])
     try {
       await submitJob({ kind: 'web-import', title: url.replace(/^https?:\/\//, '').slice(0, 120), input: { url, follow: false, maxPages: 1, folderId: own ? readNote(own).folderId : null, askRefFor: noteId } })
     } catch {

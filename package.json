@@ -18,6 +18,7 @@
     "e2e:features": "node scripts/e2e-features.mjs",
     "e2e:books": "node scripts/e2e-books.mjs",
     "e2e:encrypted": "node scripts/e2e-encrypted.mjs",
+    "e2e:encrypted-files": "node scripts/e2e-encrypted-files.mjs",
     "e2e:visual": "playwright test",
     "e2e:startup": "playwright test -c playwright.startup.config.ts"
   },
