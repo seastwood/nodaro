@@ -52,17 +52,19 @@ describe('a run whose computer goes out of reach', () => {
     expect(kept()).toBeUndefined()
   })
 
-  it('counts as running meanwhile: an update waits, and Run now looks again instead of starting a second', async () => {
+  it('counts as running meanwhile, without holding up an update, and Run now looks again instead of starting a second', async () => {
     let answer!: (r: ExecResult) => void
     const { a, auto, commands } = make([LOST, offline(), () => new Promise((r) => (answer = r))])
     const going = a.run(auto.id)
     await new Promise((r) => setTimeout(r, 0))
-    expect(a.busyNames()).toEqual(['Work'])
+    expect(a.runningNames()).toEqual(['Work'])
+    expect(a.busyNames()).toEqual([])
     expect(a.runningNow()[0].step).toBe('Reconnecting to MacBook')
     expect(() => a.runByHand(auto.id)).toThrow(/looking for it again/)
     for (let i = 0; i < 100 && !answer; i++) await new Promise((r) => setTimeout(r, 5))
     answer(ok(ADOPTED))
     await going
+    expect(a.runningNames()).toEqual([])
     expect(a.busyNames()).toEqual([])
     expect(commands.filter(starts)).toHaveLength(1)
   })

@@ -150,8 +150,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     dataDir: config.dataDir,
     check: updates,
     githubToken: config.githubToken,
-    // installing restarts Nodaro: it waits until no Automation run is going (automations is made below)
+    // installing restarts Nodaro: it waits while an Automation run is starting or wrapping up (automations is made below)
     busy: (): string[] => automations.busyNames(),
+    running: (): string[] => automations.runningNames(),
     // the demo can't be reached in Settings, so it keeps itself up to date with main
     settings: { get: () => (config.demo ? 'auto' : store.getSetting<UpdateMode>('updates.mode')), set: (m) => store.setSetting('updates.mode', m) },
   })
@@ -2374,5 +2375,5 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     secure?.closeAllConnections()
   }
 
-  return { server, secure, closeSockets, shares }
+  return { server, secure, closeSockets, shares, settle: (ms: number) => automations.settle(ms) }
 }

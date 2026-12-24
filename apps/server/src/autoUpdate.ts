@@ -19,6 +19,8 @@ import { BUILD, type UpdateCheck, type UpdateStatus } from './updates'
  *   agent.json    written by the helper every few minutes: it's installed and alive.
  *   result.json   written by the helper: installing / done / failed / rolled back.
  *   last.log      the helper's output from its last install.
+ *   busy          touched here every 5 seconds while an install is under way and a run is starting or
+ *                 wrapping up: the helper restarts the server once it's gone or old.
  *
  * The helper only ever installs commits that are on origin/main, keeps the build
  * before for rolling back, and goes back to it by itself when the new one doesn't
@@ -31,11 +33,18 @@ import { BUILD, type UpdateCheck, type UpdateStatus } from './updates'
  * is often still being tested. With Automatically, it asks the helper to install
  * it. A commit that was rolled back isn't tried again by itself.
  *
- * Installing restarts Nodaro, which cuts an Automation run short (its output and
- * its view in Jobs). So while one is going, Install (and Automatically) waits:
- * it looks every 30 seconds and asks the helper once none is. While it waits and
- * until the restart, no new run starts (holding()), so a steady stream of AI
- * to-dos can't put the update off for ever. "Install now" doesn't wait.
+ * Installing restarts Nodaro. Automation runs go on through that: each is in a
+ * session of its own on its computer, and Nodaro picks it up again
+ * (Automations.pickUp). Only a run that is just starting (its session isn't up
+ * yet) or wrapping up (committing, keeping its output) could be spoiled, so
+ * Install (and Automatically) waits for those moments: it looks every 5 seconds
+ * and asks the helper once there are none. While it waits and until the restart,
+ * no new run starts (holding()). "Install now" doesn't wait. A run that wraps up
+ * while the helper builds is waited for too (the busy file), and at the restart
+ * itself the server still gives it a little time (index.ts).
+ *
+ * AI to-dos push a commit each, so while runs are going Automatically installs at
+ * most every 30 minutes, not after every to-do. Install does it right away.
  */
 
 export type UpdateMode = 'off' | 'ask' | 'auto'
@@ -71,7 +80,7 @@ export interface AutoUpdateStatus {
   /** an install or rollback asked for and not yet picked up */
   requested: { action: string; sha?: string; at: number } | null
   last: UpdateResult | null
-  /** Install is waiting for these Automation runs to end (null: not waiting) */
+  /** Install is waiting for these Automation runs to start up or wrap up (null: not waiting) */
   waitingFor: string[] | null
   installCommand: string
   manualCommand: string
@@ -86,16 +95,23 @@ const HELPER_STALE = 15 * MIN
 const LOOK_BACK = 10
 
 const SHA = /^[0-9a-f]{7,40}$/
-/** how often a waiting install looks whether the runs ended */
-const WAIT_LOOK = 30_000
+/** how often a waiting install looks whether the runs got through it */
+const WAIT_LOOK = 5_000
+/** Automatically, while runs are going: at most one install in this time */
+const AUTO_EVERY = 30 * MIN
 
 export class AutoUpdater {
   readonly dir: string
   private ci = new Map<string, { state: CiState; at: number }>()
   private timer: NodeJS.Timeout | null = null
   private ticking: Promise<void> | null = null
-  /** an install waiting for Automation runs to end */
+  /** an install waiting for Automation runs to start up or wrap up */
   private waiting: { since: number; timer: NodeJS.Timeout } | null = null
+  private busyTimer: NodeJS.Timeout | null = null
+  /** the install asked for doesn't wait for runs (Install now) */
+  private noWait = false
+  /** afterRuns is at it */
+  private asking = false
 
   constructor(
     private ctx: {
@@ -106,8 +122,10 @@ export class AutoUpdater {
       fetchFn?: typeof fetch
       githubToken?: string | null
       now?: () => number
-      /** names of the Automation runs going now (a restart would cut them short) */
+      /** names of the Automation runs a restart would spoil now (just starting, or wrapping up) */
       busy?: () => string[]
+      /** names of all the Automation runs going now */
+      running?: () => string[]
     },
   ) {
     this.dir = path.join(ctx.dataDir, 'updates')
@@ -135,12 +153,16 @@ export class AutoUpdater {
   start(everyMs = 10 * MIN) {
     this.timer = setInterval(() => void this.tick(), everyMs)
     this.timer.unref?.()
+    this.busyTimer = setInterval(() => this.tellHelper(), WAIT_LOOK)
+    this.busyTimer.unref?.()
     setTimeout(() => void this.tick(), 30_000).unref?.()
   }
 
   close() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.busyTimer) clearInterval(this.busyTimer)
+    this.busyTimer = null
     this.stopWaiting()
   }
 
@@ -152,13 +174,32 @@ export class AutoUpdater {
     }
   }
 
+  /** While the helper installs: tell it whether a run is starting or wrapping up, so it doesn't restart the server just then. */
+  tellHelper(): void {
+    const file = path.join(this.dir, 'busy')
+    try {
+      if (!this.noWait && this.busy().length && this.holding()) fs.writeFileSync(file, '')
+      else fs.rmSync(file, { force: true })
+    } catch (e) {
+      log.warn(`update: ${(e as Error).message}`)
+    }
+  }
+
+  private anyRunning(): boolean {
+    try {
+      return Boolean(this.ctx.running?.().length)
+    } catch {
+      return false
+    }
+  }
+
   private stopWaiting() {
     if (this.waiting) clearInterval(this.waiting.timer)
     this.waiting = null
   }
 
   /**
-   * Don't start new Automation runs now: an install is waiting for the runs going to end, or the helper was asked
+   * Don't start new Automation runs now: an install is waiting for a run to start up or wrap up, or the helper was asked
    * and the server is about to restart (kept to 30 minutes, so a helper that never answers can't stop them for good).
    */
   holding(): boolean {
@@ -169,14 +210,17 @@ export class AutoUpdater {
     return l?.state === 'installing' && this.now - l.at < 30 * MIN
   }
 
-  /** Waiting: once no run is going, ask the helper. */
+  /** Waiting: once no run is starting or wrapping up, ask the helper (install looks again, as one may be by then). */
   async afterRuns(): Promise<void> {
-    if (!this.waiting || this.busy().length) return
-    this.stopWaiting()
+    if (!this.waiting || this.asking || this.busy().length) return
+    this.asking = true
     try {
-      await this.install(true)
+      await this.install()
     } catch (e) {
+      this.stopWaiting()
       log.warn(`update: ${(e as Error).message}`)
+    } finally {
+      this.asking = false
     }
   }
 
@@ -279,7 +323,7 @@ export class AutoUpdater {
 
   /**
    * Ask the helper to install the newest green commit of main (Install, or Automatically). While an Automation
-   * run is going it waits for the runs to end first (see the top), unless now.
+   * run is starting or wrapping up it waits for that first (see the top), unless now.
    */
   async install(now = false): Promise<AutoUpdateStatus> {
     const s = await this.status(true)
@@ -295,11 +339,12 @@ export class AutoUpdater {
         const timer = setInterval(() => void this.afterRuns(), WAIT_LOOK)
         timer.unref?.()
         this.waiting = { since: this.now, timer }
-        log.info(`update: ${s.target.slice(0, 7)} waits for ${busy.length === 1 ? 'an Automation run' : `${busy.length} Automation runs`} to end (${busy.join(', ')})`)
+        log.info(`update: ${s.target.slice(0, 7)} waits for ${busy.length === 1 ? 'an Automation run' : `${busy.length} Automation runs`} to start up or wrap up (${busy.join(', ')})`)
       }
       return { ...s, waitingFor: busy }
     }
     this.stopWaiting()
+    this.noWait = now
     this.write('request.json', { action: 'install', sha: s.target, at: this.now })
     log.info(`update: asked the helper to install ${s.target.slice(0, 7)}${s.target === s.latest ? '' : ` (the newest that passed CI; ${s.latest.slice(0, 7)} is ${s.ci})`}`)
     return { ...s, requested: this.requested() }
@@ -310,6 +355,7 @@ export class AutoUpdater {
     const h = this.helper()
     if (!h.installed) throw new Error('The updater isn’t installed on the server yet.')
     if (!h.previous) throw new Error('There’s no earlier build kept to go back to.')
+    this.noWait = false
     this.write('request.json', { action: 'rollback', at: this.now })
     log.info(`update: asked the helper to roll back to ${h.previous.slice(0, 7)}`)
     return this.status()
@@ -331,6 +377,8 @@ export class AutoUpdater {
     if (s.last?.state === 'installing' && this.now - s.last.at < 30 * MIN) return
     // tried and it didn't come up: not again by itself (Install still can)
     if ((s.last?.state === 'rolled-back' || s.last?.state === 'failed') && s.last.to === s.target) return
+    // a restart after every finished to-do is too much: the newest goes in once the runs are done, or later
+    if (this.anyRunning() && s.last?.state === 'done' && this.now - s.last.at < AUTO_EVERY) return
     await this.install()
   }
 }

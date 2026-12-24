@@ -136,7 +136,7 @@ export function didNothing(output: string): boolean {
 export function localSteps(tasks: RunTask[], commits = false): string {
   if (!tasks.length) return ''
   const list = tasks.map((t) => `- task "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')
-  return `\n\nThe to-do${tasks.length > 1 ? 's' : ''} this run is for:\n${list}\nFor each one, in this order: 1) call the tool mcp__nodaro__claim_task with that task id; 2) do the work; 3) call the tool mcp__nodaro__complete_task with the task id and a summary of what you found or did, and, only if the user has to do something now to finish or try it (run a command, test on a device, decide), needs_you with the exact steps. (If those tools are named mcp__reconnotes__…, it's the same server under the app's old name: use them.) Answering in text alone does not count: the user only sees what complete_task writes.${commits ? COMMITS_NOTE : ''}`
+  return `\n\nThe to-do${tasks.length > 1 ? 's' : ''} this run is for:\n${list}\nFor each one, in this order: 1) call the tool mcp__nodaro__claim_task with that task id; 2) do the work; 3) call the tool mcp__nodaro__complete_task with the task id and a summary of what you found or did, and, only if the user has to do something now to finish or try it (run a command, test on a device, decide), needs_you with the exact steps. (If those tools are named mcp__reconnotes__…, it's the same server under the app's old name: use them.) Answering in text alone does not count: the user only sees what complete_task writes.${RESTART_NOTE}${commits ? COMMITS_NOTE : ''}`
 }
 
 /**
@@ -146,6 +146,10 @@ export function localSteps(tasks: RunTask[], commits = false): string {
 export const COMMITS_NOTE =
   '\n\nNodaro commits and pushes what this run changes once you complete_task, and links the commit under the to-do. So don\'t write "not committed" in your summary, and don\'t ask the user to look over, commit or push files. Pass complete_task a commit_message you write yourself, in a professional tone: an imperative subject of 72 characters at most that describes the change (never the user\'s prompt or to-do wording), then a short body if useful.'
 
+
+/** Runs go on while Nodaro restarts for an update: its tools don't answer for those seconds. */
+export const RESTART_NOTE =
+  '\n\nNodaro may restart for an update while you work. If one of its tools fails to connect, wait a minute and try again; before repeating a run_on_computer command, check whether it already ran.'
 
 /** Claude Code's final answer in a run's formatted output (after the last "✓ "), or '' (none, or it failed). */
 export function finalAnswer(output: string): string {
@@ -267,6 +271,28 @@ export function failReason(output: string): string {
 
 const SETTING = 'automations'
 const RUNS = 'automationRuns'
+/** which to-dos were started for, tried again or held back (Automations.remember): a restart must not start failed ones over */
+const MEMORY = 'automationMemory'
+interface Memory {
+  seen: Record<string, string[]>
+  trouble: Record<string, Trouble>
+  /** null: the second try has started */
+  retries: Record<string, SavedBefore | null>
+  carried: Record<string, SavedBefore>
+}
+interface Trouble {
+  failed: number
+  at: number
+  reason: string
+  held: string[]
+}
+/** a project's git from before a run, as JSON */
+interface SavedBefore {
+  before: SavedSnapshot | null
+  repos: Record<string, SavedSnapshot>
+}
+/** second tries and carried-on to-dos remembered over a restart, at most (the newest) */
+const MAX_REMEMBERED = 50
 /**
  * A run that's going: its to-dos and the snapshot taken before it, by automation. They're kept (not only in memory)
  * so a run Nodaro picks up after restarting (an update, say) still knows them, and still commits its work.
@@ -295,6 +321,7 @@ const loadRepos = (o: PendingRun['repos'] | null): RepoSnapshots =>
     const s = loadSnapshot(v)
     return s ? [[id, s] as [string, Snapshot]] : []
   }))
+const saveRepos = (m: RepoSnapshots): Record<string, SavedSnapshot> => Object.fromEntries([...m].map(([k, v]) => [k, saveSnapshot(v)]))
 /** the server's limits, and those of the project's other computers by machine id */
 const LIMITS = 'claudeLimits'
 const MACHINE_LIMITS = 'claudeLimitsOn'
@@ -312,7 +339,7 @@ const NOTHING_TO_ADOPT = '@@nothing-to-pick-up'
 export const REJOINED = '↻ The connection dropped while this ran: Nodaro reconnected and followed it to its end.'
 /** a run whose computer can't be reached: looked for again after these waits, then every minute… */
 const REJOIN_WAITS = [2_000, 5_000, 10_000, 20_000, 40_000, 60_000]
-/** …for this long; then it's given up on (while it's waited for, it holds back a server update) */
+/** …for this long; then it's given up on */
 const REJOIN_FOR = 24 * 60 * 60_000
 const MAX_RUNS = 60
 const MAX_OUTPUT = 12_000
@@ -351,7 +378,7 @@ export const CONTINUE_NOTE =
 export function claudeStep(prompt: string, tasks: RunTask[], commits = false): string {
   const t = tasks[0]
   if (!t || !aboutTodos(prompt)) return ''
-  return `\n\nThis run is for to-do "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 200)}${commits ? COMMITS_NOTE : ''}`
+  return `\n\nThis run is for to-do "${t.ref}": ${t.text.replace(/\s+/g, ' ').slice(0, 200)}${RESTART_NOTE}${commits ? COMMITS_NOTE : ''}`
 }
 
 /**
@@ -552,7 +579,17 @@ export class Automations {
    * What went wrong with a project's to-do runs: how many failed in a row, why the last one did, and the to-dos held back
    * by that (in seen too) though they weren't tried. A run that succeeds lets those go on.
    */
-  private trouble = new Map<string, { failed: number; at: number; reason: string; held: string[] }>()
+  private trouble = new Map<string, Trouble>()
+  /**
+   * The runs a restart would spoil now: starting (until its session is up on its computer) or wrapping up (from its
+   * session's end until its work is committed and its output kept). In between, the session goes on by itself through a
+   * restart and is picked up after (pickUp).
+   */
+  private delicate = new Map<string, 'starting' | 'wrapping'>()
+  /** Nodaro is about to close: start nothing new (settle) */
+  private closing = false
+  /** what remember() wrote last */
+  private remembered = ''
   private timer: NodeJS.Timeout | null = null
   /** runs whose computer can't be reached now, by automation: call it to look again at once */
   private rejoining = new Map<string, () => void>()
@@ -590,7 +627,35 @@ export class Automations {
       /** how long to wait before looking for a lost run again, by try (tests make it short) */
       rejoinWait?: (tries: number) => number
     },
-  ) {}
+  ) {
+    this.recall()
+  }
+
+  /** What was kept by remember(), after a restart. */
+  private recall() {
+    const m = this.ctx.store.getSetting<Partial<Memory>>(MEMORY)
+    if (!m) return
+    const load = (o: SavedBefore) => ({ before: loadSnapshot(o.before), repos: loadRepos(o.repos) })
+    for (const [k, v] of Object.entries(m.seen ?? {})) this.seen.set(k, new Set(v))
+    for (const [k, v] of Object.entries(m.trouble ?? {})) this.trouble.set(k, v)
+    for (const [k, v] of Object.entries(m.retries ?? {})) this.retries.set(k, v && load(v))
+    for (const [k, v] of Object.entries(m.carried ?? {})) this.carried.set(k, load(v))
+  }
+
+  /** Keep which to-dos were started for, tried again or held back, so a restart (an update, say) doesn't start them over. */
+  private remember() {
+    const save = (o: { before: Snapshot | null; repos: RepoSnapshots }): SavedBefore => ({ before: o.before && saveSnapshot(o.before), repos: saveRepos(o.repos) })
+    const m: Memory = {
+      seen: Object.fromEntries([...this.seen].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
+      trouble: Object.fromEntries(this.trouble),
+      retries: Object.fromEntries([...this.retries].slice(-MAX_REMEMBERED).map(([k, v]) => [k, v && save(v)])),
+      carried: Object.fromEntries([...this.carried].slice(-MAX_REMEMBERED).map(([k, v]) => [k, save(v)])),
+    }
+    const json = JSON.stringify(m)
+    if (json === this.remembered) return
+    this.remembered = json
+    this.ctx.store.setSetting(MEMORY, m)
+  }
 
   /** where a project's runs happen: its machine, or the server */
   private sshOf(p: { machineId?: string | null }): UserSsh {
@@ -931,8 +996,8 @@ export class Automations {
   async tick(now = Date.now(), again = false): Promise<string[]> {
     const started: string[] = []
     if (!this.ctx.ready()) return started
-    // they'd be cut short by the restart: they start once the server is back (the to-dos stay Ready for AI)
-    if (this.ctx.held?.()) return started
+    // the restart could catch them starting: they start once the server is back (the to-dos stay Ready for AI)
+    if (this.closing || this.ctx.held?.()) return started
     if (again) {
       this.seen.clear()
       this.trouble.clear()
@@ -1010,6 +1075,7 @@ export class Automations {
         started.push(a.name)
       }
     }
+    this.remember()
     return started
   }
 
@@ -1396,9 +1462,27 @@ export class Automations {
     this.ctx.onChange?.()
   }
 
-  /** Names of all the automations running right now (a server restart would cut them short). */
+  private names(ids: Iterable<string>): string[] {
+    const all = this.list()
+    return [...ids].map((id) => all.find((a) => a.id === id)?.name ?? id)
+  }
+
+  /** Names of the runs a server restart would spoil right now: just starting, or wrapping up (see delicate). */
   busyNames(): string[] {
-    return [...this.running.keys()].map((id) => this.list().find((a) => a.id === id)?.name ?? id)
+    return this.names(this.delicate.keys())
+  }
+
+  /** Names of all the automations running right now. */
+  runningNames(): string[] {
+    return this.names(this.running.keys())
+  }
+
+  /** Nodaro is about to close: start nothing new, and give runs that are starting or wrapping up this long to get through it. */
+  async settle(ms: number): Promise<void> {
+    this.closing = true
+    const until = Date.now() + ms
+    if (this.delicate.size) log.info(`waiting for ${this.busyNames().join(', ')} to start up or save its work`)
+    while (this.delicate.size && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
   }
 
   /** Names of the switched-on automations that start on Ready for AI and are running right now. */
@@ -1436,6 +1520,7 @@ export class Automations {
       const seen = this.seen.get(a.projectId) ?? new Set<string>()
       for (const t of tasks) seen.add(t.ref)
       this.seen.set(a.projectId, seen)
+      this.remember()
     }
     void this.run(id, 'run by hand', tasks).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
   }
@@ -1537,6 +1622,8 @@ export class Automations {
       ...(tasks.length ? { tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) } : {}),
     }
     this.running.set(id, run)
+    // (only looking for one that's going: nothing to spoil)
+    if (!opts.adoptOnly) this.delicate.set(id, 'starting')
     if (!opts.adoptOnly) {
       this.ctx.onChange?.()
       this.save(this.list().map((x) => (x.id === id ? { ...x, lastRun: run.at } : x)))
@@ -1544,6 +1631,7 @@ export class Automations {
     }
     /** nothing to pick up (adoptOnly): forgotten, as if never started */
     const nothing = () => {
+      this.delicate.delete(id)
       this.running.delete(id)
       this.ctx.onChange?.()
       return run
@@ -1564,6 +1652,9 @@ export class Automations {
       if (!chosen && !codex) run.agent = claudeName((model = earlier.model ?? a.model ?? ''))
       this.ctx.onChange?.()
     }
+    const about = { at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) }
+    // kept before anything is waited for: closed during that, the next start knows its to-dos never got to start (pickUp)
+    if (!opts.adoptOnly) this.setPending(id, { ...about, ...(chosen || codex ? {} : { model }), before: null })
     if (commits && !opts.adoptOnly && tasks.length) [before, beforeRepos] = await Promise.all([this.ctx.commits!.snapshot(this.sshOf(p), p.dir), this.snapshotRepos(p)])
     // a second try: what the first one left in the files is part of this to-do's work, so it's compared with before that one
     const firstTry = tasks.length && !opts.adoptOnly ? this.retries.get(tasks[0].ref) : undefined
@@ -1578,10 +1669,11 @@ export class Automations {
       before = carried.before ?? before
       beforeRepos = new Map([...beforeRepos, ...carried.repos])
     }
+    if (firstTry || carried) this.remember()
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
     let noBefore = commits && !opts.adoptOnly && tasks.length && !before && !beforeRepos.size ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
     if (!opts.adoptOnly) this.setCodexFull(id, null)
-    if (!opts.adoptOnly) this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })), ...(chosen || codex ? {} : { model }), before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: Object.fromEntries([...beforeRepos].map(([k, v]) => [k, saveSnapshot(v)])) } : {}) })
+    if (!opts.adoptOnly) this.setPending(id, { ...about, ...(chosen || codex ? {} : { model }), before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: saveRepos(beforeRepos) } : {}) })
     // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
     let prompt = a.prompt
     const covering = a.planFirst && run.tasks?.length ? planFor(run.tasks[0].ref, this.plans(id)) : null
@@ -1632,6 +1724,8 @@ export class Automations {
               if (!l.startsWith(STATE_MARK)) continue
               // it answers (again)
               this.rejoining.delete(id)
+              // its session is up: it goes on by itself, also when Nodaro restarts
+              this.delicate.delete(id)
               this.stepOf(run, l.slice(STATE_MARK.length))
             }
           },
@@ -1652,6 +1746,7 @@ export class Automations {
       }
       if (r.lost) {
         // the connection dropped, not the run: Claude goes on there
+        this.delicate.delete(id)
         if (this.stopped) return run
         const adopted = r.stdout.includes(ADOPTED)
         if (opts.adoptOnly && !earlier && !adopted) return nothing()
@@ -1666,7 +1761,11 @@ export class Automations {
           } else r = { ...r, stdout: r.stdout.replace(ADOPTED, REJOINED) }
         } else if (adopted && !r.stdout.includes(ADOPTED)) r = { ...r, stdout: `${ADOPTED}\n${r.stdout.replace(NOTHING_TO_ADOPT, '')}` }
       }
+      if (!opts.adoptOnly || earlier || r.stdout.includes(ADOPTED)) this.delicate.set(id, 'wrapping')
       if (r.stdout.includes(NOTHING_TO_ADOPT)) {
+        // it never got to start, or is gone: its to-dos that are still ready may start a run again
+        for (const t of earlier?.tasks ?? []) this.seen.get(a.projectId)?.delete(t.ref)
+        this.remember()
         // it ended while Nodaro was down: what it finished is committed now
         if (earlier?.tasks.length) await this.commitLate(p, earlier, commits)
         if (earlier?.plan) await this.settlePlan(id, earlier.plan)
@@ -1691,6 +1790,8 @@ export class Automations {
         if (earlier && !chosen && !codex) run.agent = claudeName((model = earlier.model ?? a.model ?? ''))
         if (earlier?.tasks.length) {
           run.tasks = earlier.tasks.map((t) => ({ ...t }))
+          // (as for any run: they don't start another by themselves)
+          this.seen.set(a.projectId, new Set([...(this.seen.get(a.projectId) ?? []), ...run.tasks.map((t) => t.ref)]))
           if (commits && !before && !beforeRepos.size) noBefore = 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s'
         }
       }
@@ -1712,6 +1813,7 @@ export class Automations {
     } catch (e) {
       // (the computer is offline, say: nothing was there to pick up, as far as we know)
       if (opts.adoptOnly && !earlier) return nothing()
+      this.delicate.set(id, 'wrapping')
       run.ok = false
       run.output = (e as Error).message
       // timed out: it stops too. Any other error says nothing about the run, so it's left alone
@@ -1752,7 +1854,7 @@ export class Automations {
       if (left.length && !limited && !moved) run.output += `\n\n⚠ The run ended without taking ${left.length === 1 ? 'its to-do' : `${left.length} of its to-dos`}, so ${left.length === 1 ? 'it is' : 'they are'} still Ready for AI.`
     }
     // finished: a follow-up on it later may be tried again too
-    for (const t of run.tasks ?? []) if (t.status === 'done') this.retries.delete(t.ref)
+    for (const t of run.tasks ?? []) if (t.status === 'done') (this.retries.delete(t.ref), this.carried.delete(t.ref))
     const stronger = !engine && !codex && !limited && !signedOut && !noCredits ? await this.tryStronger(a, p, run, model, before, beforeRepos) : null
     // (not when the connection failed: Claude may still be at it)
     if (!run.ok && !limited && !stronger && (ended || timedOut)) await this.release(p, run)
@@ -1829,7 +1931,9 @@ export class Automations {
     const refused = model ? claudeName(model) : 'Claude Code’s default model'
     if (moved) run.output += `\n\n↻ ${refused} needs usage credits, and yours are used up. ${goesOn ? 'This goes on' : 'The next run is'} on ${claudeName(moved)}. ${refused} is tried again in a day, or when you tap Start now.`
     if (limited) run.output += `\n\n⏸ Claude’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
+    this.remember()
     this.running.delete(id)
+    this.delicate.delete(id)
     this.ctx.onChange?.()
     this.ctx.store.setSetting(RUNS, [run, ...(this.ctx.store.getSetting<AutomationRun[]>(RUNS) ?? [])].slice(0, MAX_RUNS))
     // one notification per batch: the last run of it (or one that failed)

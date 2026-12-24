@@ -84,6 +84,20 @@ describe('committing a run that Nodaro restarted in the middle of', () => {
   })
 })
 
+describe('a commit message the AI wrote', () => {
+  it('is still known after a restart, until its commit is made', () => {
+    const settings = new Map<string, unknown>()
+    const store = { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: unknown) => settings.set(k, v) }
+    const make = () => new AutoCommit({ store: store as never, sync: {} as never })
+    const known = (c: AutoCommit) => [...(c as unknown as { written: Map<string, string> }).written]
+    make().wrote('n1:t1', 'Add a calendar')
+    const later = make()
+    expect(known(later)).toEqual([['n1:t1', 'Add a calendar']])
+    later.forget(['n1:t1'])
+    expect(known(make())).toEqual([])
+  })
+})
+
 describe('the “not committed” line under the to-do', () => {
   it('says why, and what to do', async () => {
     const doc = new Y.Doc()

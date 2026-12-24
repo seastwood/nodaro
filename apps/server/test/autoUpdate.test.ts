@@ -10,7 +10,7 @@ const NEW = 'ccccccc2222222222222222222222222222222222'
 const dirs: string[] = []
 afterEach(() => dirs.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true })))
 
-function setup(o: { behind?: number; runs?: { status: string; conclusion: string | null }[]; mode?: UpdateMode; helper?: boolean; busy?: () => string[] } = {}) {
+function setup(o: { behind?: number; runs?: { status: string; conclusion: string | null }[]; mode?: UpdateMode; helper?: boolean; busy?: () => string[]; running?: () => string[] } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-upd-'))
   dirs.push(dataDir)
   const asked: string[] = []
@@ -21,7 +21,7 @@ function setup(o: { behind?: number; runs?: { status: string; conclusion: string
     return Response.json({ check_runs: runs })
   }) as unknown as typeof fetch
   let mode: UpdateMode | null = o.mode ?? null
-  const u = new AutoUpdater({ dataDir, check: new UpdateCheck(true, build, fetchFn), build, fetchFn, busy: o.busy, settings: { get: () => mode, set: (m) => (mode = m) } })
+  const u = new AutoUpdater({ dataDir, check: new UpdateCheck(true, build, fetchFn), build, fetchFn, busy: o.busy, running: o.running, settings: { get: () => mode, set: (m) => (mode = m) } })
   const put = (name: string, v: unknown) => (fs.mkdirSync(u.dir, { recursive: true }), fs.writeFileSync(path.join(u.dir, name), JSON.stringify(v)))
   if (o.helper !== false) put('agent.json', { at: Math.floor(Date.now() / 1000), previous: 'bbbbbbb' })
   const request = () => (fs.existsSync(path.join(u.dir, 'request.json')) ? JSON.parse(fs.readFileSync(path.join(u.dir, 'request.json'), 'utf8')) : null)
@@ -107,7 +107,7 @@ describe('the server updates itself', () => {
     expect((await u.status()).last).toMatchObject({ state: 'rolled-back' })
   })
 
-  it('waits until no Automation run is going, holds new runs meanwhile, then installs', async () => {
+  it('waits while an Automation run is starting or wrapping up, holds new runs meanwhile, then installs', async () => {
     let busy = ['Calendar']
     const { u, request } = setup({ mode: 'auto', busy: () => busy })
     await u.tick()
@@ -123,6 +123,45 @@ describe('the server updates itself', () => {
     // asked: still no new runs until the restart
     expect(u.holding()).toBe(true)
     u.close()
+  })
+
+  it('tells the helper while a run is starting or wrapping up during an install, not after Install now', async () => {
+    let busy: string[] = []
+    const { u } = setup({ busy: () => busy })
+    const told = () => (u.tellHelper(), fs.existsSync(path.join(u.dir, 'busy')))
+    busy = ['Work']
+    expect(told()).toBe(false)
+    busy = []
+    await u.install()
+    expect(told()).toBe(false)
+    busy = ['Work']
+    expect(told()).toBe(true)
+    busy = []
+    expect(told()).toBe(false)
+    busy = ['Work']
+    await u.install(true)
+    expect(told()).toBe(false)
+  })
+
+  it('Automatically: at most every 30 minutes while runs are going; Install does it right away', async () => {
+    let running = ['Work']
+    const { u, put, request } = setup({ mode: 'auto', running: () => running })
+    const done = (minutesAgo: number) => put('result.json', { state: 'done', action: 'install', to: 'bbbbbbb', at: Math.floor(Date.now() / 1000) - minutesAgo * 60 })
+    done(5)
+    await u.tick()
+    expect(request()).toBeNull()
+    running = []
+    await u.tick()
+    expect(request()).toMatchObject({ sha: NEW })
+    fs.rmSync(path.join(u.dir, 'request.json'))
+    running = ['Work']
+    done(31)
+    await u.tick()
+    expect(request()).toMatchObject({ sha: NEW })
+    fs.rmSync(path.join(u.dir, 'request.json'))
+    done(5)
+    await u.install()
+    expect(request()).toMatchObject({ sha: NEW })
   })
 
   it('Install now doesn’t wait; Off stops a waiting install', async () => {

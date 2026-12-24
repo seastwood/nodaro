@@ -380,6 +380,10 @@ interface Ctx {
 }
 
 /** Before a run: what's dirty now. After it: commit what the run changed. */
+/** commit messages the AI wrote, by to-do, until their commit is made */
+const WRITTEN = 'commitMessages'
+const MAX_WRITTEN = 50
+
 export class AutoCommit {
   constructor(private ctx: Ctx) {}
 
@@ -419,18 +423,20 @@ export class AutoCommit {
       o.done.length === 1
         ? commitMessage({ written: this.written.get(first), summary: todo.summary, ref: first })
         : manyMessage(o.done.map((r) => ({ written: this.written.get(r), summary: this.todo(r).summary, ref: r })))
-    if (!o.keep) this.forget(o.done)
     const branch = mode === 'branch' ? branchFor(message.split('\n')[0], first.split(':')[1] ?? first) : after.branch
     const hasOrigin = Boolean(after.origin)
     if (!files.length) {
       // nothing of ours to commit: only push what Claude committed
       const r = await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`, { timeoutMs: 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
+      if (!o.keep) this.forget(o.done)
       const pushed = hasOrigin && r.code === 0
       const head = after.head
       return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
     }
     const input = commitInput(files, o.before, mode === 'main') + named.map((f) => `W\t${f}\0`).join('')
     const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input, timeoutMs: 240_000 })
+    // (not before: closed meanwhile, the next start makes this commit with the same message)
+    if (!o.keep) this.forget(o.done)
     if (r.code === 3) return { error: `${o.dir} isn’t there any more.` }
     if (r.code === 4) return { error: 'Not committed: git doesn’t know who you are yet (Workspace › Git: fill in your name and email).' }
     if (r.code === 5) return null
@@ -497,18 +503,27 @@ export class AutoCommit {
   }
 
   /** Commit messages the AI wrote when it finished a to-do (complete_task's commit_message), by ref, until its run's commit. */
-  private written = new Map<string, string>()
+  private messages: Map<string, string> | null = null
+  private get written(): Map<string, string> {
+    return (this.messages ??= new Map(Object.entries(this.ctx.store.getSetting<Record<string, string>>(WRITTEN) ?? {})))
+  }
+
+  /** Kept in the settings too: Nodaro may restart between the AI finishing its to-do and its run's commit. */
+  private keepWritten() {
+    this.ctx.store.setSetting(WRITTEN, Object.fromEntries([...this.written].slice(-MAX_WRITTEN)))
+  }
 
   /** The AI finished `ref` and wrote this commit message for its changes. */
   wrote(ref: string, message: string): void {
     const m = message.trim()
+    this.written.delete(ref)
     if (m) this.written.set(ref, m.slice(0, 4000))
-    else this.written.delete(ref)
+    this.keepWritten()
   }
 
   /** Their run's commits are made: the messages written for them aren't needed any more. */
   forget(refs: string[]): void {
-    for (const r of refs) this.written.delete(r)
+    if (refs.filter((r) => this.written.delete(r)).length) this.keepWritten()
   }
 
   /** A to-do's line and the summary in its ✅ line. */

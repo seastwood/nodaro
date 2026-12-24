@@ -71,6 +71,16 @@ main() {
     done
     return 1
   }
+  # an Automation run is just starting or committing its work (the server touches this file meanwhile): wait, 12 minutes at most
+  quiet() {
+    local i t
+    for i in $(seq 1 144); do
+      t="$(stat -c %Y "$up/busy" 2>/dev/null)" || return 0
+      [ $(( $(now) - t )) -lt 20 ] || return 0
+      [ "$i" = 1 ] && echo "Waiting for an Automation run to start up or save its work."
+      sleep 5
+    done
+  }
   dists() { find apps packages -mindepth 2 -maxdepth 2 -name dist -type d 2>/dev/null; }
   # keep what runs now, so it can come back
   save() {
@@ -138,6 +148,7 @@ main() {
     if ! restore; then result failed rollback "$prev" "$to" "Couldn't put the earlier build back. Run: sudo nodaro-update --rebuild"; return 1; fi
     # used up: going forward again is Install (the newer commits are still on main)
     rm -rf "$keep"
+    quiet
     systemctl restart "$svc"
     if healthy; then result done rollback "$prev" "$to" "Back on ${to:0:7}."; echo "Back on ${to:0:7}."; heartbeat; return 0; fi
     result failed rollback "$prev" "$to" "Went back to ${to:0:7}, but the server didn't answer. See: journalctl -u $svc"
@@ -175,6 +186,7 @@ main() {
   elif [ -n "$lockchange" ] && ! npm ci --no-audit --no-fund; then why="npm ci failed"
   elif ! npm run build; then why="the build failed"
   else
+    quiet
     result installing install "$prev" "$sha" "Restarting on ${sha:0:7}…"
     systemctl restart "$svc"
     if healthy; then

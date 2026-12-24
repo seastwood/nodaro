@@ -38,7 +38,7 @@ export interface AutoUpdateStatus {
   helper: { installed: boolean; seenAt: number | null; previous: string | null }
   requested: { action: string; sha?: string; at: number } | null
   last: UpdateResult | null
-  /** Install waits for these Automation runs to end before the restart (null or left out: not waiting) */
+  /** Install waits for these Automation runs to start up or save their work before the restart (null or left out: not waiting) */
   waitingFor?: string[] | null
   installCommand: string
   manualCommand: string
@@ -103,13 +103,13 @@ async function act(body: Record<string, unknown>) {
 
 export const setUpdateMode = (mode: UpdateMode) => act({ action: 'mode', mode })
 
-/** now: don't wait for the Automation runs going (they're cut short by the restart) */
+/** now: don't wait for Automation runs that are just starting or saving their work */
 export async function installUpdate(now = false) {
   const from = updates.get().status?.commit ?? null
   updates.set({ following: { action: 'install', from, since: Date.now() } })
   try {
     const s = await act({ action: 'install', ...(now ? { now: true } : {}) })
-    // waiting for runs to end: nothing to follow yet (the 15-minute look and the Settings page show it)
+    // waiting for a run to start up or save its work: nothing to follow yet (the 15-minute look and the Settings page show it)
     if (s.waitingFor?.length) updates.set({ following: null })
   } catch (e) {
     updates.set({ following: null })

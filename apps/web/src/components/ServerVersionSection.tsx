@@ -5,7 +5,7 @@ import { installUpdate, installable, loadUpdates, rollBackUpdate, runsText, setU
 const MODES: { id: UpdateMode; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'The server only updates when you run the command below.' },
   { id: 'ask', label: 'Ask me', hint: 'When a newer version has passed CI, the app shows “Update ready – Install”.' },
-  { id: 'auto', label: 'Automatically', hint: 'When a newer version on main has passed CI, the server installs it by itself. If it doesn’t start, it goes back to the version before.' },
+  { id: 'auto', label: 'Automatically', hint: 'When a newer version on main has passed CI, the server installs it by itself (while AI runs are going, at most every 30 minutes). If it doesn’t start, it goes back to the version before.' },
 ]
 
 function CopyCommand({ command }: { command: string }) {
@@ -102,9 +102,9 @@ export function ServerVersionSection() {
           {!following && !!s.waitingFor?.length && (
             <div className="row">
               <p className="status">
-                ⏳ The update waits for {runsText(s.waitingFor)} to end: installing restarts Nodaro, which would cut it short. No new run starts meanwhile.
+                ⏳ The update installs in a moment: {runsText(s.waitingFor)} {s.waitingFor.length === 1 ? 'is' : 'are'} just starting or saving finished work. Runs in the middle of their work don’t hold it up: they go on while Nodaro restarts.
               </p>
-              <button onClick={() => void run(() => installUpdate(true))} disabled={busy} title="Install now: the runs going are cut short by the restart">
+              <button onClick={() => void run(() => installUpdate(true))} disabled={busy} title="Install without waiting: a run that is just starting or saving its work may be interrupted">
                 <Download size={14} /> Install now
               </button>
             </div>

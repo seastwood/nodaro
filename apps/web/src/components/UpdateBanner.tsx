@@ -5,7 +5,7 @@ import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useSettings } from '../lib/settings'
 
 const LATER = 'nodaro.updateLater'
-/** the update whose "waits for … to end" line was closed: it stays hidden until a newer update waits */
+/** the update whose "installs in a moment" line was closed: it stays hidden until a newer update waits */
 const WAIT_HIDDEN = 'nodaro.updateWaitHidden'
 
 /**
@@ -37,7 +37,7 @@ export function UpdateBanner() {
     text = following.action === 'install' ? 'Updating the server… it restarts, back in a minute or two.' : 'Going back to the version before…'
     buttons = <RefreshCw size={15} className="spin" />
   } else if (s.waitingFor?.length && waitHidden !== waitKey) {
-    text = `Update ${short(installable(s)?.sha)} waits for ${runsText(s.waitingFor)} to end, then installs.`
+    text = `Update ${short(installable(s)?.sha)} installs in a moment, once ${runsText(s.waitingFor)} ${s.waitingFor.length === 1 ? 'has' : 'have'} started up or saved finished work.`
     buttons = <RefreshCw size={15} className="spin" />
     close = () => (setWaitHidden(waitKey), safeLocalSet(WAIT_HIDDEN, waitKey))
   } else if (failed) {

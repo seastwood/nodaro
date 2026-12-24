@@ -131,8 +131,14 @@ To run from it: set NODARO_DATA_DIR=${r.dir} (or copy it to the new machine's da
     )
   })
 
+  let hurry: (() => void) | null = null
   const shutdown = async () => {
+    // asked twice (Ctrl+C again): don't wait for runs
+    if (hurry) return hurry()
+    const hurried = new Promise<void>((r) => (hurry = r))
     log.info('shutting down')
+    // (systemd waits 90 seconds before it kills)
+    await Promise.race([app.settle(45_000), hurried])
     await app.close()
     process.exit(0)
   }

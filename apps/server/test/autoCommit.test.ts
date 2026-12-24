@@ -44,7 +44,7 @@ function repo(name: string) {
   return { dir, remote }
 }
 
-const commits = new AutoCommit({ store: {} as never, sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never })
+const commits = new AutoCommit({ store: { getSetting: () => null, setSetting: () => {} } as never, sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never })
 
 describe('committing what an AI to-do changed', () => {
   it('commits only what the run changed, never secrets, and pushes', async () => {
@@ -232,7 +232,7 @@ describe('committing what an AI to-do changed', () => {
     list.insert(0, [item])
     getContent(doc).insert(0, [list])
     const sync = { getDoc: (n: string) => (n === noteDocName('note1') ? doc : null), change: async (_n: string, f: (d: Y.Doc) => void) => doc.transact(() => f(doc)) }
-    const ac = new AutoCommit({ store: {} as never, sync: sync as never })
+    const ac = new AutoCommit({ store: { getSetting: () => null, setSetting: () => {} } as never, sync: sync as never })
     const { dir } = repo('named')
     const before = (await ac.snapshot(local, dir))!
     fs.writeFileSync(path.join(dir, 'a.txt'), 'works\n')

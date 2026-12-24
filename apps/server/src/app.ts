@@ -37,6 +37,8 @@ export interface App {
   secure: https.Server | null
   /** the share port's server: shared notes and folders only (shareServer.ts) */
   shareServer: http.Server
+  /** before close: let Automation runs that are starting or wrapping up get through it, for at most this long */
+  settle(ms: number): Promise<void>
   close(): Promise<void>
 }
 
@@ -59,7 +61,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   jobs.onFinish = (job) => notifier.jobFinished(job, JOB_KINDS[job.kind] ?? 'Job')
   // your AI takes the to-dos marked for it, and work from AI apps
   const yourAi = new YourAi(store, sync, ai, jobs, notifier)
-  const { server, secure, closeSockets, shares } = createHttpServer(config, store, sync, ai, devices, jobs, notifier, samples, yourAi)
+  const { server, secure, closeSockets, shares, settle } = createHttpServer(config, store, sync, ai, devices, jobs, notifier, samples, yourAi)
   const shareServer = createShareServer({ store, sync, shares })
   jobs.start()
   resumePendingAttachments(config, store, ai, sync)
@@ -87,6 +89,11 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
     server,
     secure,
     shareServer,
+    settle: (ms) => {
+      // what was typed last is saved first, in case the wait is cut off
+      sync.hocuspocus.flushPendingStores()
+      return settle(ms)
+    },
     async close() {
       stopBackups()
       stopDigest()

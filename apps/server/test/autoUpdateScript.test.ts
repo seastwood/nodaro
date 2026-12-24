@@ -71,6 +71,20 @@ describe('scripts/auto-update.sh', () => {
     expect(fs.existsSync(path.join(s.upd, 'result.json'))).toBe(false)
   })
 
+  it('waits to restart while the server says a run is saving its work, and not for an old file', () => {
+    for (const [age, waits] of [[0, true], [60, false]] as const) {
+      const s = sandbox()
+      s.request({ action: 'install', sha: s.push('v2\n') })
+      const at = Date.now() / 1000 - age
+      fs.writeFileSync(path.join(s.upd, 'busy'), '')
+      fs.utimesSync(path.join(s.upd, 'busy'), at, at)
+      const r = s.run()
+      expect(r.status, r.stdout + r.stderr).toBe(0)
+      expect(r.stdout.includes('Waiting for an Automation run')).toBe(waits)
+      expect(s.built()).toBe('v2')
+    }
+  })
+
   it('installs the asked commit of main, keeps the one before, and can roll back to it', () => {
     const s = sandbox()
     const v1 = s.head()
