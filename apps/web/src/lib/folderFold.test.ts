@@ -6,10 +6,10 @@ const load = () => (vi.resetModules(), import('./folderFold'))
 describe('folders open or closed in the side panel', () => {
   beforeEach(() => localStorage.clear())
 
-  it('starts folders closed and Tags open', async () => {
-    const { folds, isFolded, TAGS_KEY } = await load()
+  it('starts folders closed and the sections open', async () => {
+    const { folds, isFolded, TAGS_KEY, PINNED_KEY, SMART_KEY } = await load()
     expect(isFolded(folds.get().saved, 'a')).toBe(true)
-    expect(isFolded(folds.get().saved, TAGS_KEY)).toBe(false)
+    for (const key of [TAGS_KEY, PINNED_KEY, SMART_KEY]) expect(isFolded(folds.get().saved, key)).toBe(false)
   })
 
   it('remembers each one after a reload', async () => {

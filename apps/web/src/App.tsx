@@ -966,6 +966,7 @@ export function App() {
         >
           {floatFolders && <div className="sidebar-backdrop" onClick={() => setOverlay(false)} />}
           <Sidebar
+            phone={narrow}
             overlay={floatFolders}
             view={nav.view}
             onView={(view) => {

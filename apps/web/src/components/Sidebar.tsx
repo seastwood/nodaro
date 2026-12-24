@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { row } from '../lib/keyboardNav'
 import { LookDialog, type LookTarget } from './LookDialog'
 import { FolderGlyph, TintIcon, TintText, WORKSPACE_COLOR, folderColor } from '../lib/folderLook'
@@ -61,7 +61,7 @@ import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
 import { moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
-import { TAGS_KEY, folds, isFolded, openFolder, setFolded } from '../lib/folderFold'
+import { PINNED_KEY, SMART_KEY, TAGS_KEY, folds, isFolded, openFolder, setFolded } from '../lib/folderFold'
 import { busyNotes, type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
 import { isSyncConfigured } from '../lib/settings'
 import { openWorkspace, watchAutomation } from '../lib/terminal'
@@ -100,6 +100,8 @@ export type View =
   | { kind: 'jobs' }
 
 interface Props {
+  /** one screen at a time: the bottom bar has the main places, so they stay rows in the list */
+  phone?: boolean
   /** shown floating over the notes list (medium screens) */
   overlay?: boolean
   /** hide the folders panel */
@@ -159,7 +161,7 @@ function scrollSmoothly(el: HTMLElement, to: number, ms = 260) {
   requestAnimationFrame(step)
 }
 
-export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands, onMoveFolder, search, onSearch, onOpenResult, activeNoteId }: Props) {
+export function Sidebar({ phone = false, overlay, onClose, view, onView, onSettings, onCommands, onMoveFolder, search, onSearch, onOpenResult, activeNoteId }: Props) {
   // Settings › General › Features
   const wsOn = useFeature('workspace')
   const chatOn = useFeature('chat')
@@ -285,21 +287,24 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
   useLayoutEffect(() => {
     const list = folderList.current
     if (!list) return
+    // in a low panel the buttons scroll along with the folders (sidebar.css)
+    const whole = getComputedStyle(list).overflowY === 'visible' ? list.closest<HTMLElement>('.side-nav') : null
+    const box = whole ?? list
     let row: HTMLElement | null = null
     if (view.kind === 'folder') {
       const byId = new Map(ws.folders.map((f) => [f.id, f]))
       for (let id: string | null = view.folderId, n = 0; id && !row && n < 50; id = byId.get(id)?.parentId ?? null, n++)
         row = list.querySelector<HTMLElement>(`[data-folder="${CSS.escape(id)}"]`)
-    } else row = list.querySelector<HTMLElement>('.folder-row.active')
+    } else row = box.querySelector<HTMLElement>('.side-place.active, .folder-row.active:not(.pinned-note)')
     const smooth = shownOnce.current
     shownOnce.current = true
     if (!row) return
-    const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop
+    const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
     // already in view: left where it is
-    if (top >= list.scrollTop && top + row.offsetHeight <= list.scrollTop + list.clientHeight) return
-    const to = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, top - list.clientHeight / 3))
-    if (smooth) scrollSmoothly(list, to)
-    else list.scrollTop = to
+    if (top >= box.scrollTop && top + row.offsetHeight <= box.scrollTop + box.clientHeight) return
+    const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, top - box.clientHeight / 3))
+    if (smooth) scrollSmoothly(box, to)
+    else box.scrollTop = to
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewKey, searching, ws.loaded])
 
@@ -625,6 +630,76 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
       )
     })
 
+  const unfiled = (unfiledCount > 0 || view.kind === 'unfiled') && (
+    <div {...row()} className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
+      <FolderMinus size={16} /> <span className="folder-name">Not in a folder</span>
+      <span className="count">{unfiledCount}</span>
+    </div>
+  )
+  const synced = isSyncConfigured()
+  const place = { tile: !phone }
+  const allNotes = (
+    <Place {...place} icon={<Inbox size={16} />} name="All Notes" active={view.kind === 'all'} onClick={() => onView({ kind: 'all' })} title={`${liveCount} note${liveCount === 1 ? '' : 's'}`}>
+      <span className="count total">{liveCount}</span>
+    </Place>
+  )
+  const calendar = (
+    <Place
+      {...place}
+      icon={<CalendarDays size={16} />}
+      name="Calendar"
+      active={view.kind === 'due' || Boolean(dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily)}
+      onClick={() => onView({ kind: 'due' })}
+      title={dailyOn ? 'Every day: what’s due, and each day’s note – today’s at the top' : 'Every day and what’s due on it'}
+    >
+      {dueOpen.length > 0 && (
+        <span className={`count${dueNow ? ' due-now' : ''}`} title={dueNow ? `${dueNow} due today or overdue` : undefined}>
+          {dueNow || dueOpen.length}
+        </span>
+      )}
+    </Place>
+  )
+  const tasks = synced && (
+    <Place {...place} icon={<ListChecks size={16} />} name="Tasks" active={view.kind === 'tasks'} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
+      <WaitingOnYou />
+    </Place>
+  )
+  const jobs = synced && <JobsPlace {...place} active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />
+  const chats = synced && chatOn && (
+    <Place
+      {...place}
+      icon={<MessagesSquare size={16} />}
+      name="Chats"
+      active={chatsOpen}
+      onClick={() => (chatsOpen ? closeAskChat() : browseChats())}
+      title="Every chat with your AI – about all your notes, a folder or a note"
+    >
+      <UnreadChats />
+    </Place>
+  )
+  const workspacePlace = synced && wsOn && <WorkspacePlace {...place} />
+  // phones: rows at the top of the list; wider screens: buttons that stay put above it
+  const mainPlaces = phone ? (
+    <>
+      {allNotes}
+      {calendar}
+      {unfiled}
+      {tasks}
+      {jobs}
+      {chats}
+      {workspacePlace}
+    </>
+  ) : (
+    <>
+      {allNotes}
+      {calendar}
+      {tasks}
+      {chats}
+      {workspacePlace}
+      {jobs}
+    </>
+  )
+
   return (
     <aside className={`sidebar${overlay ? ' overlay' : ''}`}>
       {look && <LookDialog target={look} onClose={() => setLook(null)} />}
@@ -719,49 +794,12 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
           </ErrorBoundary>
         </div>
       ) : (
-      <nav className="folders" ref={folderList}>
-        <div {...row()} className={`folder-row special${view.kind === 'all' ? ' active' : ''}`} onClick={() => onView({ kind: 'all' })}>
-          <Inbox size={16} /> <span className="folder-name">All Notes</span>
-          <span className="count">{liveCount}</span>
-        </div>
-        <div
-          {...row()} className={`folder-row special${view.kind === 'due' || (dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily) ? ' active' : ''}`}
-          onClick={() => onView({ kind: 'due' })}
-          title={dailyOn ? 'Every day: what’s due, and each day’s note – today’s at the top' : 'Every day and what’s due on it'}
-        >
-          <CalendarDays size={16} /> <span className="folder-name">Calendar</span>
-          {dueOpen.length > 0 && (
-            <span className={`count${dueNow ? ' due-now' : ''}`} title={dueNow ? `${dueNow} due today or overdue` : undefined}>
-              {dueNow || dueOpen.length}
-            </span>
-          )}
-        </div>
-        {(unfiledCount > 0 || view.kind === 'unfiled') && (
-          <div {...row()} className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
-            <FolderMinus size={16} /> <span className="folder-name">Not in a folder</span>
-            <span className="count">{unfiledCount}</span>
-          </div>
-        )}
-        {isSyncConfigured() && (
-          <div {...row()} className={`folder-row special${view.kind === 'tasks' ? ' active' : ''}`} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
-            <ListChecks size={16} /> <span className="folder-name">Tasks</span>
-            <WaitingOnYou />
-          </div>
-        )}
-        {isSyncConfigured() && <JobsRow active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />}
-        {isSyncConfigured() && chatOn && (
-          <div {...row()} className={`folder-row special${chatsOpen ? ' active' : ''}`} onClick={() => (chatsOpen ? closeAskChat() : browseChats())} title="Every chat with your AI – about all your notes, a folder or a note">
-            <MessagesSquare size={16} /> <span className="folder-name">Chats</span>
-            <UnreadChats />
-          </div>
-        )}
-        {isSyncConfigured() && wsOn && (
-          <WorkspaceRow />
-        )}
+        <SideNav phone={phone} places={mainPlaces} listRef={folderList}>
+        {phone && mainPlaces}
         {pinnedNotes.length > 0 && (
           <>
-            <div className="section-label">Pinned</div>
-            {pinnedNotes.map((n) => (
+            <SectionToggle label="Pinned" count={pinnedNotes.length} folded={isFolded(saved, PINNED_KEY)} onToggle={() => toggle(PINNED_KEY)} />
+            {!isFolded(saved, PINNED_KEY) && pinnedNotes.map((n) => (
               <div
                 key={n.id}
                 {...row('note')}
@@ -776,8 +814,8 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
         )}
         {smart.length > 0 && (
           <>
-            <div className="section-label">Smart folders</div>
-            {smart.map((s) => (
+            <SectionToggle label="Smart folders" count={smart.length} folded={isFolded(saved, SMART_KEY)} onToggle={() => toggle(SMART_KEY)} />
+            {!isFolded(saved, SMART_KEY) && smart.map((s) => (
               <div
                 key={s.id}
                 {...row()}
@@ -814,6 +852,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
             <FolderPlus size={16} />
           </button>
         </div>
+        {!phone && unfiled}
         <ul
           className="tree"
           onDragOver={(e) => e.preventDefault()}
@@ -829,10 +868,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
         {tags.length > 0 && (
           <>
             {/* folds away (remembered); open, the most-used few – the rest a tap away */}
-            <button className="section-label section-toggle" onClick={() => toggle(TAGS_KEY)} aria-expanded={!tagsFolded}>
-              <ChevronRight size={14} className={`section-chevron${tagsFolded ? '' : ' open'}`} /> Tags
-              <span className="section-count">{tags.length}</span>
-            </button>
+            <SectionToggle label="Tags" count={tags.length} folded={tagsFolded} onToggle={() => toggle(TAGS_KEY)} />
             {!tagsFolded && (
               <ul className="tag-list">
                 {shownTags.map(([tag, count]) => (
@@ -874,7 +910,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
           <Trash2 size={16} /> <span className="folder-name">Recently Deleted</span>
           <span className="count">{trashCount || ''}</span>
         </div>
-      </nav>
+        </SideNav>
       )}
       {sharing && <ShareWithDialog item={{ kind: 'folder', id: sharing }} name={ws.folders.find((x) => x.id === sharing)?.name ?? 'Folder'} onClose={() => setSharing(null)} />}
       {pw && (
@@ -890,8 +926,90 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
   )
 }
 
+/** One of the main places (All Notes, Tasks…): a button in the fixed block, or a row in a phone's list. */
+function Place({
+  tile,
+  icon,
+  name,
+  active = false,
+  onClick,
+  title,
+  children,
+}: {
+  tile: boolean
+  icon: ReactNode
+  name: ReactNode
+  active?: boolean
+  onClick: () => void
+  title?: string
+  /** its count */
+  children?: ReactNode
+}) {
+  const inside = (
+    <>
+      {icon} <span className="folder-name">{name}</span>
+      {children}
+    </>
+  )
+  return tile ? (
+    <button type="button" data-row="item" className={`side-place${active ? ' active' : ''}`} aria-current={active || undefined} onClick={onClick} title={title}>
+      {inside}
+    </button>
+  ) : (
+    <div {...row()} className={`folder-row special${active ? ' active' : ''}`} onClick={onClick} title={title}>
+      {inside}
+    </div>
+  )
+}
+
+/** The arrow keys among the fixed buttons, line by line; down from the last line goes on to the list. */
+function placeKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>('.side-place')]
+  // two to a line, or one in a slim panel
+  const line = all.filter((b) => b.offsetTop === all[0].offsetTop).length
+  const by = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: line, ArrowUp: -line }[e.key]
+  if (!by || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+  const at = all.indexOf(e.target as HTMLElement)
+  if (at < 0) return
+  e.preventDefault()
+  const to = all[at + by] ?? (e.key === 'ArrowDown' ? e.currentTarget.parentElement?.querySelector<HTMLElement>('.folders [data-row]') : null)
+  to?.focus()
+}
+
+/** The folders and what's with them. Wider screens: the main places stay above it while it scrolls. */
+function SideNav({ phone, places, listRef, children }: { phone: boolean; places: ReactNode; listRef: React.RefObject<HTMLElement | null>; children: ReactNode }) {
+  if (phone)
+    return (
+      <nav className="folders" ref={listRef}>
+        {children}
+      </nav>
+    )
+  return (
+    <nav className="side-nav">
+      <div className="side-nav-in">
+        <div className="side-places" onKeyDown={placeKeys}>
+          {places}
+        </div>
+        <div className="folders" ref={listRef as React.RefObject<HTMLDivElement | null>}>
+          {children}
+        </div>
+      </div>
+    </nav>
+  )
+}
+
+/** A section's heading that folds it away (remembered, lib/folderFold), with how many it holds. */
+function SectionToggle({ label, count, folded, onToggle }: { label: string; count: number; folded: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="section-label section-toggle" onClick={onToggle} aria-expanded={!folded}>
+      <ChevronRight size={14} className={`section-chevron${folded ? '' : ' open'}`} /> {label}
+      <span className="section-count">{count}</span>
+    </button>
+  )
+}
+
 /** "Jobs" in the sidebar: how many are running or waiting, or that one failed since you last looked. */
-function JobsRow({ active, onClick }: { active: boolean; onClick: () => void }) {
+function JobsPlace({ tile, active, onClick }: { tile: boolean; active: boolean; onClick: () => void }) {
   const counts = useJobs((s) => s.counts)
   const lastFailed = useJobs((s) => Math.max(0, ...s.jobs.filter((j) => j.status === 'failed' && j.origin !== 'auto').map((j) => j.finishedAt ?? 0)))
   const [seen, setSeen] = useState(() => safeLocalGet<number>('nodaro.jobsSeen', 0))
@@ -901,8 +1019,7 @@ function JobsRow({ active, onClick }: { active: boolean; onClick: () => void }) 
   }
   const waiting = counts.queued + counts.paused + counts.running
   return (
-    <div {...row()} className={`folder-row special${active ? ' active' : ''}`} onClick={onClick}>
-      {counts.running ? <Loader2 size={16} className="spin" /> : <Activity size={16} />} <span className="folder-name">Jobs</span>
+    <Place tile={tile} icon={counts.running ? <Loader2 size={16} className="spin" /> : <Activity size={16} />} name="Jobs" active={active} onClick={onClick}>
       {waiting > 0 ? (
         <span className="count" title={`${counts.running} running, ${counts.queued} waiting${counts.paused ? `, ${counts.paused} paused` : ''}`}>
           {waiting}
@@ -914,7 +1031,7 @@ function JobsRow({ active, onClick }: { active: boolean; onClick: () => void }) 
           </span>
         )
       )}
-    </div>
+    </Place>
   )
 }
 
@@ -961,28 +1078,26 @@ function ProjectWorkBadge({ w }: { w: ProjectWork }) {
 }
 
 /** "Workspace" in the sidebar: a spinner and how many while automations are running, as Jobs does. */
-function WorkspaceRow() {
+function WorkspacePlace({ tile }: { tile: boolean }) {
   const running = useRunningAutomations()
   const busy = running.length > 0
   const title = busy
     ? `Running now: ${running.map((a) => `${a.name}${a.projectName ? ` (${a.projectName})` : ''}`).join(', ')}. Open to watch it.`
     : 'Your projects: code, terminals that keep running, git and notes – with Claude connected to your notes'
   return (
-    <div
-      {...row()} className="folder-row special"
+    <Place
+      tile={tile}
+      icon={busy ? <Loader2 size={16} className="spin" /> : <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={16} />}
+      name={<TintText color={WORKSPACE_COLOR}>Workspace</TintText>}
       onClick={() => (running.length === 1 ? watchAutomation(running[0]) : openWorkspace())}
       title={title}
     >
-      {busy ? <Loader2 size={16} className="spin" /> : <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={16} />}{' '}
-      <span className="folder-name">
-        <TintText color={WORKSPACE_COLOR}>Workspace</TintText>
-      </span>
       {busy && (
         <span className="count" aria-label={`${running.length} automation${running.length === 1 ? '' : 's'} running`}>
           {running.length}
         </span>
       )}
-    </div>
+    </Place>
   )
 }
 

@@ -136,7 +136,7 @@ try {
   check((await p.locator('.due-chip').first().innerText()).includes('3'), 'the time shows on the date')
   const tasks = await api('GET', '/api/tasks')
   check(tasks.tasks.some((t) => t.text.startsWith('Call the dentist') && t.time === '15:00'), 'the time is saved with the to-do')
-  await p.locator('.folder-row', { has: p.locator('.folder-name', { hasText: /^Calendar$/ }) }).click()
+  await p.locator('.side-place', { hasText: 'Calendar' }).click()
   await p.waitForTimeout(800)
   await p.getByRole('tab', { name: 'List' }).click() // the Calendar opens on Month
   await p.waitForTimeout(300)
