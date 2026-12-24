@@ -1,7 +1,7 @@
 /* ── Phones: the bar along the bottom (PhoneNav) ──────────────────────────────────────────────
    A frosted capsule floating just above the home indicator, like the tab bars of iOS apps.
-   Scrolling down (or a swipe down on it) shrinks it to one round button; the pills that used to
-   float on their own ("Back to chat", "Back to …", a recording) sit just above it, or beside the
+   In a note, scrolling down (or a swipe down on it) shrinks it to one round button; the pills that
+   used to float on their own ("Back to chat", "Back to …", a recording) sit just above it, or beside the
    round button when it's shrunk. */
 :root:has(.phone-nav) {
   /* from the bottom edge: clear of the home indicator, never flush with the screen's edge */
@@ -221,6 +221,42 @@
 .app.narrow .folders,
 .app.narrow .notes:not(.sidebar-results .notes) {
   padding-bottom: calc(var(--nav-b, 0px) + var(--nav-h, 0px) + 32px);
+}
+
+/* the Search screen (PhoneSearch): over the folders and the list, under a note opened from it */
+.phone-search {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding-top: calc(env(safe-area-inset-top) + 6px);
+  background: var(--panel);
+}
+/* a note over it (it stays while the note slides in) */
+.phone-search.off {
+  visibility: hidden;
+  transition: visibility 0s 0.27s;
+}
+.app.narrow:has(> .phone-search) > .panel-editor {
+  z-index: 3;
+}
+/* what's underneath is out of reach (keyboard, controller, screen reader) */
+.app.narrow:has(> .phone-search:not(.off)) > :is(.panel-sidebar, .panel-list) {
+  visibility: hidden;
+}
+.phone-search-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px calc(var(--nav-b, 0px) + var(--nav-h, 0px) + 32px);
+}
+.phone-search-body .search-suggestions {
+  padding: 0;
+  border-bottom: 0;
+}
+.phone-search .search-scope {
+  padding: 0 12px 6px;
 }
 
 /* the pills: just above the bar… */

@@ -6,6 +6,7 @@ import { Sidebar, type View } from './components/Sidebar'
 import { NoteList } from './components/NoteList'
 import { setJobNavigator, useRunningAutomations } from './lib/jobs'
 import { PhoneNav, type PhoneTab } from './components/PhoneNav'
+import { PhoneSearch, type PhoneSearchHandle } from './components/PhoneSearch'
 import { watchAutomation } from './lib/terminal'
 import { isFeatureOn, setFeature, useFeature } from './lib/features'
 import { showActionToast, showToast } from './lib/toast'
@@ -61,6 +62,7 @@ import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { sync } from './lib/sync'
+import { hideKeyboardIfTyping } from './lib/keyboard'
 import { useMedia } from './lib/media'
 import { topLayer } from './lib/layers'
 import { type Column, useSideSwipe, type Pane, usePaneSwipe } from './appSwipe'
@@ -332,6 +334,11 @@ export function App() {
   const [search, setSearch] = useState('')
   /** the open note came from the search results: going back returns to them */
   const [fromSearch, setFromSearch] = useState(false)
+  /** phones: the Search screen (PhoneSearch) while it's open, and where its Cancel goes back to */
+  const [searching, setSearching] = useState<{ query: string; from: { pane: Pane; noteId: string | null } } | null>(null)
+  const searchScreen = useRef<PhoneSearchHandle>(null)
+  /** it's what's on screen (a note opened from it covers it; going back shows it again) */
+  const searchShown = narrow && searching !== null && pane !== 'note'
   const openNote = (id: string, query?: string) => {
     const q = query?.trim()
     setFindOnOpen((f) => (q ? { noteId: id, query: q, n: (f?.n ?? 0) + 1 } : null))
@@ -362,11 +369,22 @@ export function App() {
     closeTab(nav.noteId, id)
     setSide(id)
   }
-  /** search from elsewhere (⌘K, a Shortcut): the folders panel shows the results */
+  /** phones: the Search screen, over the folders or the list (from a note, back to the list under it) */
+  const openSearch = (query?: string) => {
+    setSearching((s) => ({ query: query ?? s?.query ?? '', from: s?.from ?? { pane, noteId: nav.noteId } }))
+    if (pane === 'note') setPane('list')
+  }
+  // a phone turned on its side gets the wide layout: the search goes on in the folders panel's box
+  useEffect(() => {
+    if (narrow || !searching) return
+    if (searching.query) setSearch(searching.query)
+    setSearching(null)
+  }, [narrow, searching])
+  /** search from elsewhere (⌘K, a Shortcut): the Search screen on a phone, else the folders panel */
   const showSearch = (query: string) => {
+    if (narrow) return openSearch(query)
     setSearch(query)
-    if (narrow) setPane('folders')
-    else if (wide) setLayout(3)
+    if (wide) setLayout(3)
     else setOverlay(true)
   }
   /** follow a link in a note – to a place in the note it points to, when it says ("G206") */
@@ -433,6 +451,19 @@ export function App() {
   const isOpenable = (id: string) => {
     const m = getNotes(workspaceDoc).get(id)
     return Boolean(m && !readNote(m).trashedAt)
+  }
+  /** the Search screen's Cancel: back to where it was opened from */
+  const cancelSearch = () => {
+    if (!searching) return
+    hideKeyboardIfTyping()
+    setSearching(null)
+    const { pane: was, noteId } = searching.from
+    const back = noteId && isOpenable(noteId) ? noteId : null
+    if (was === 'note' && back) {
+      setFindOnOpen(null)
+      setNav({ ...nav, noteId: back })
+      setPane('note')
+    } else setPane(was === 'note' ? 'list' : was)
   }
   /** go one step back (or forward) along the trail; false if there's nowhere to go */
   const step = (dir: 'back' | 'forward') => {
@@ -525,7 +556,8 @@ export function App() {
     const t = setTimeout(() => setInstant(false), 60)
     return () => clearTimeout(t)
   }, [instant])
-  usePaneSwipe(narrow, {
+  // (not on the Search screen: there's no screen before or after it)
+  usePaneSwipe(narrow && !searchShown, {
     current: () => pane,
     prev: () => (pane === 'note' ? (fromSearch && search.trim() ? 'folders' : 'list') : pane === 'list' ? 'folders' : null),
     next: () => (pane === 'folders' ? 'list' : pane === 'list' && nav.noteId && isOpenable(nav.noteId) ? 'note' : null),
@@ -619,6 +651,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatDocked])
   const showView = (view: View) => {
+    setSearching(null)
     setNav({ ...nav, view })
     if (listHidden) setListHidden(false)
     if (narrow) setPane('list')
@@ -634,15 +667,12 @@ export function App() {
   /** the notes view to go back to from Tasks */
   const notesView = useRef<View>(nav.view.kind === 'tasks' ? { kind: 'all' } : nav.view)
   if (nav.view.kind !== 'tasks') notesView.current = nav.view
-  // the Search tab was tapped: it stays the one lit while the folders screen (with its search box) shows
-  const [searchTab, setSearchTab] = useState(false)
-  if (searchTab && pane !== 'folders') setSearchTab(false)
   const phoneTab: PhoneTab =
     workspace === 'open'
       ? 'workspace'
       : chatOnScreen
         ? 'chats'
-        : pane === 'folders' && (searchTab || search.trim())
+        : searchShown || (pane === 'folders' && search.trim())
           ? 'search'
           : nav.view.kind === 'tasks' && pane !== 'folders'
             ? 'tasks'
@@ -651,7 +681,10 @@ export function App() {
   const onPhoneTab = (t: PhoneTab) => {
     // the chat covers the screen on a phone: any other tab puts it aside
     if (t !== 'chats' && chatOnScreen) closeChatScreen()
-    setSearchTab(t === 'search')
+    // from the Search screen, Notes is its Cancel: back to where you were (unless that was Tasks)
+    if (t === 'notes' && searchShown && !chatOnScreen && nav.view.kind !== 'tasks') return cancelSearch()
+    // (Chats and the workspace only cover the screen: the search is still there after them)
+    if (t === 'notes' || t === 'tasks') setSearching(null)
     if (t === 'notes') {
       if (phoneTab === 'notes' && !chatOnScreen) {
         // again: up a level (note → its list → the folders), then to the top
@@ -667,11 +700,9 @@ export function App() {
       if (phoneTab === 'tasks' && !chatOnScreen) return pane === 'note' ? setPane('list') : toTop()
       showView({ kind: 'tasks' })
     } else if (t === 'search') {
-      // the folders screen, with its search box (focused in the tap itself, or iOS won't show the keyboard)
-      flushSync(() => (setSearchTab(true), setPane('folders')))
-      const box = document.querySelector<HTMLTextAreaElement>('.panel-sidebar .search textarea')
-      box?.focus({ preventScroll: true })
-      box?.select()
+      // drawn and focused in the tap itself, or iOS won't show the keyboard
+      flushSync(() => openSearch())
+      searchScreen.current?.focus()
     } else if (t === 'chats') {
       if (!chatOnScreen) browseChats()
     } else if (t === 'workspace') {
@@ -746,6 +777,7 @@ export function App() {
   }
   const padBack = () => {
     if (narrow && chatOnScreen) return closeChatScreen()
+    if (searchShown) return cancelSearch()
     if (backTo.length && noteShown) return goBackTo()
     if (narrow) return pane === 'folders' ? undefined : pane === 'note' && step('back') ? undefined : openNext()
     if (ringIn('.panel-sidebar')) return
@@ -1052,6 +1084,7 @@ export function App() {
                 showView(view)
               }}
               onOpenTag={(tag) => {
+                setSearching(null)
                 setNav({ ...nav, view: { kind: 'tag', tag } })
                 if (narrow) setPane('list')
                 else if (layout === 1) setLayout(2)
@@ -1092,6 +1125,21 @@ export function App() {
         )}
         </div>
       </Panel>
+      {narrow && searching && (
+        <PhoneSearch
+          ref={searchScreen}
+          query={searching.query}
+          onQuery={(query) => setSearching((s) => s && { ...s, query })}
+          // (shown under the note while a finger pulls it away)
+          covered={pane === 'note' && peek === null}
+          activeNoteId={nav.noteId}
+          onOpen={(id, findText) => {
+            hideKeyboardIfTyping()
+            openNote(id, findText ?? searching.query)
+          }}
+          onCancel={cancelSearch}
+        />
+      )}
       <PaneDropLayer />
       {!askLeft && askHost}
       <Suspense fallback={null}>
@@ -1153,6 +1201,7 @@ export function App() {
         <PhoneNav
           active={phoneTab}
           where={`${pane}:${nav.view.kind}:${nav.noteId ?? ''}`}
+          inNote={pane === 'note' && Boolean(nav.noteId) && !chatOnScreen}
           tasks={synced}
           chats={synced && chatOn}
           workspace={synced && wsOn}

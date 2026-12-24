@@ -27,7 +27,7 @@ let keys = false
 /** The keyboard was used last, not a finger or the mouse. */
 export const byKeyboard = () => keys
 
-const PARTS = '.panel-sidebar, .panel-list, .note-main, .side-note, .ask-dock, .phone-nav'
+const PARTS = '.panel-sidebar, .panel-list, .phone-search, .note-main, .side-note, .ask-dock, .phone-nav'
 
 /** To the next part of the screen: the folders, the notes, the note, the chat. */
 function nextPart(dir: 1 | -1) {
@@ -45,7 +45,7 @@ function nextPart(dir: 1 | -1) {
 
 /** From one row to the next (or the first, or the last) in the same list. */
 function moveInRows(from: HTMLElement, to: 1 | -1 | 'first' | 'last') {
-  const list = from.closest('.panel, .dialog, .board, nav') ?? document.body
+  const list = from.closest('.panel, .phone-search, .dialog, .board, nav') ?? document.body
   const rows = [...list.querySelectorAll<HTMLElement>('[data-row]')].filter(shown)
   const next = to === 'first' ? rows[0] : to === 'last' ? rows[rows.length - 1] : rows[rows.indexOf(from) + to]
   next?.focus()

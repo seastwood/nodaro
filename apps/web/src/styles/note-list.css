@@ -269,21 +269,16 @@ body:has(.phone-nav.away) .app.narrow .recent-strip {
   padding-bottom: 16px;
 }
 /* the pills and messages that float above the bar: above the card too, while the list is what's on
-   screen (not under the note during a back swipe, or under the chat or the workspace) */
+   screen (not under the note during a back swipe, or under the chat, the workspace or Search) */
 body {
   --recent-h: 82px;
 }
 body:has(.app.narrow .note-list .recent-strip.closed) {
   --recent-h: 36px;
 }
-body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat)):has(.phone-nav:not(.away)) .ask-chat-pill {
+body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat, .phone-search:not(.off))):has(.phone-nav:not(.away)) .ask-chat-pill {
   --pill-gap: calc(var(--nav-b) + var(--nav-h) + var(--recent-h) + 16px);
 }
-body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat)):has(.phone-nav:not(.away)) :is(.recording-pill, .toast, .update-banner.demo-banner) {
+body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat, .phone-search:not(.off))):has(.phone-nav:not(.away)) :is(.recording-pill, .toast, .update-banner.demo-banner) {
   bottom: calc(var(--nav-b) + var(--nav-h) + var(--recent-h) + 16px);
-}
-/* up there, the shrunk bar's button isn't beside them: centred again */
-body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat)):has(.phone-nav.min:not(.away)) :is(.ask-chat-pill, .recording-pill) {
-  left: 50%;
-  max-width: calc(100vw - 24px);
 }
