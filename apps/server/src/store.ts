@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { renameLegacyDb } from './legacyNames'
 import Database from 'better-sqlite3'
+import { SEALED_FILE_HEAD, SEALED_FILE_MIME, sealedFileFolder } from '@nodaro/core'
 
 export interface AttachmentRow {
   id: string
@@ -227,6 +228,39 @@ export class Store {
       .prepare(`SELECT id, text FROM attachments WHERE id IN (${ids.map(() => '?').join(',')}) AND text IS NOT NULL`)
       .all(...ids) as { id: string; text: string }[]
     return Object.fromEntries(rows.map((r) => [r.id, r.text]))
+  }
+
+  /** Encrypted files (see sealed.ts in core) by id, with the folder whose key they're under. */
+  sealedFiles(): Map<string, string> {
+    const out = new Map<string, string>()
+    for (const { id } of this.db.prepare('SELECT id FROM attachments WHERE mime = ?').all(SEALED_FILE_MIME) as { id: string }[]) {
+      const folder = this.sealedFolders.get(id) ?? this.readSealedFolder(id)
+      if (!folder) continue
+      this.sealedFolders.set(id, folder)
+      out.set(id, folder)
+    }
+    return out
+  }
+  /** (a file never changes, so its first bytes are read once) */
+  private sealedFolders = new Map<string, string>()
+  private readSealedFolder(id: string): string | null {
+    let fd: number | null = null
+    try {
+      fd = fs.openSync(this.blobPath(id), 'r')
+      const head = Buffer.alloc(SEALED_FILE_HEAD)
+      return sealedFileFolder(head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)))
+    } catch {
+      return null // its file is gone
+    } finally {
+      if (fd !== null) fs.closeSync(fd)
+    }
+  }
+
+  /** Which readable notes point at which of these files. */
+  notesWithFiles(ids: ReadonlySet<string>): { note: string; file: string }[] {
+    if (!ids.size) return []
+    const rows = this.db.prepare('SELECT note_id, attachment_id FROM note_attachments').all() as { note_id: string; attachment_id: string }[]
+    return rows.filter((r) => ids.has(r.attachment_id)).map((r) => ({ note: r.note_id, file: r.attachment_id }))
   }
 
   notesReferencing(attachmentId: string): string[] {

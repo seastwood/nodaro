@@ -6,13 +6,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import {
+  SEALED_FILE_MIME,
   WORKSPACE_DOC,
   createNote,
   extractNote,
   getContent,
   getStrokes,
   getTranscripts,
+  newFolderKey,
   noteDocName,
+  sealFile,
 } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
@@ -203,6 +206,25 @@ describe('attachments', () => {
     expect((await fetch(`${base}/api/attachments/${id}`, { headers: auth })).status).toBe(404)
     const r = await fetch(`${base}/api/attachments/${id}/replaced`, { headers: auth })
     expect(await r.json()).toEqual({ replacedBy: 'att0000000000000000003' })
+  })
+})
+
+describe('encrypted files readable notes still point at', () => {
+  it('are listed with their folder', async () => {
+    const id = 'att0000000000000000009'
+    const sealed = await sealFile(await newFolderKey(), 'folder9', id, new TextEncoder().encode('x'), 'image/png', 'x.png')
+    await fetch(`${base}/api/attachments/${id}`, { method: 'PUT', headers: { ...auth, 'Content-Type': SEALED_FILE_MIME }, body: sealed as Uint8Array<ArrayBuffer> })
+    const noteId = 'note0000000000000000009'
+    await app.sync.change(noteDocName(noteId), (doc) => {
+      const img = new Y.XmlElement('image')
+      img.setAttribute('attachmentId', id)
+      getContent(doc).insert(0, [img])
+    })
+    app.sync.hocuspocus.flushPendingStores()
+    await waitFor(() => app.store.notesReferencing(id).includes(noteId))
+    expect((await fetch(`${base}/api/sealed-files`)).status).toBe(401)
+    const got = await (await fetch(`${base}/api/sealed-files`, { headers: auth })).json()
+    expect(got).toEqual({ files: { [id]: 'folder9' }, notes: [{ note: noteId, file: id }] })
   })
 })
 

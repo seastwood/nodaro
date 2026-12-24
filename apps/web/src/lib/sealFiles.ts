@@ -1,10 +1,10 @@
 import type * as Y from 'yjs'
-import { noteFileIds, replaceFileIds } from '@nodaro/core'
-import { sealAttachment, unsealAttachment } from './attachments'
+import { noteFileIds, replaceFileIds, type FileCopies } from '@nodaro/core'
+import { copyFiles, discardCopies, dropReadable, releaseCopies, sealAttachment, type NoCopy } from './attachments'
 import { folderKey } from './folderKeys'
 
 /** this module's own edits to a note (not the user's: no "edited" date, not sealed twice) */
-const SEALER = Symbol('seal-files')
+export const SEALER = Symbol('seal-files')
 
 /** new copies are pointed at together, at most this many or this long after the first (a deck can have hundreds of pictures) */
 const BATCH = 25
@@ -47,8 +47,9 @@ export class FileSealer {
   private ok = new Set<string>()
   /** couldn't be sealed now (not here and offline, or under a locked folder's key): next time */
   private later = new Set<string>()
-  private running = false
+  private running: Promise<void> | null = null
   private again = false
+  private stopping = false
   private timer: ReturnType<typeof setTimeout> | null = null
   private destroyed = false
   private swaps: Swaps
@@ -69,18 +70,24 @@ export class FileSealer {
   }
 
   /** every file the note points at, sealed (resolves when this round is done) */
-  async run() {
-    if (this.running) {
-      this.again = true
-      return
-    }
-    this.running = true
+  run(): Promise<void> {
+    if (this.running) this.again = true
+    else
+      this.running = this.round().finally(() => {
+        this.running = null
+        // (asked again just as it ended)
+        if (this.again && !this.destroyed && !this.stopping) void this.run()
+      })
+    return this.running
+  }
+
+  private async round() {
     try {
       do {
         this.again = false
         for (const id of noteFileIds(this.doc)) {
           const key = folderKey(this.folder)
-          if (!key || this.destroyed) return
+          if (!key || this.destroyed || this.stopping) return
           if (this.ok.has(id) || this.later.has(id)) continue
           this.swaps.flushOld()
           const nid = await sealAttachment(id, this.folder, key).catch(() => null)
@@ -96,8 +103,20 @@ export class FileSealer {
       } while (this.again)
     } finally {
       if (!this.destroyed) this.swaps.flush()
-      this.running = false
     }
+  }
+
+  /** The same, trying again the ones that couldn't be before. */
+  retry() {
+    this.later.clear()
+    return this.run()
+  }
+
+  /** Stop, once the file it's on is sealed and the note points at it. */
+  async stop() {
+    this.stopping = true
+    await this.running
+    this.destroy()
   }
 
   destroy() {
@@ -109,13 +128,60 @@ export class FileSealer {
   }
 }
 
-/** A note just made readable (moved out of an encrypted folder): its sealed files too, while the key is here. */
-export async function unsealFiles(doc: Y.Doc) {
-  const swaps = new Swaps(doc)
-  for (const id of noteFileIds(doc)) {
-    swaps.flushOld()
-    const nid = await unsealAttachment(id).catch(() => null)
-    if (nid) swaps.add(id, nid)
+/**
+ * The files of a note that changes place (out of its encrypted folder, or into another one): copies
+ * for the new place are made first, while the note is still as it was; the note is then converted
+ * and pointed at them in one step (`files`, for unsealNote and resealNote in core). A file that's
+ * nowhere to be found, or under yet another locked folder's key, doesn't hold the note back
+ * (see keyNeeds.ts for what happens to it).
+ */
+export class FileMove {
+  private copies = new Map<string, string>()
+  private made: string[] = []
+  private wereReadable = new Set<string>()
+  readonly failed = new Map<string, NoCopy>()
+  private done = new Set<string>()
+
+  constructor(private place: { folder: string; key: CryptoKey } | null) {}
+
+  /** Copies of every file the note names, also ones added while it's at it. False: some can't be reached now. */
+  async copy(doc: Y.Doc): Promise<boolean> {
+    for (;;) {
+      const ids = noteFileIds(doc).filter((id) => !this.done.has(id))
+      if (!ids.length) return true
+      const made = await copyFiles(ids, this.place)
+      for (const [from, to] of made.copies) this.copies.set(from, to)
+      this.made.push(...made.made)
+      for (const id of made.wereReadable) this.wereReadable.add(id)
+      if ([...made.failed.values()].includes('later')) return false
+      for (const [id, why] of made.failed) this.failed.set(id, why)
+      for (const id of ids) this.done.add(id)
+    }
   }
-  swaps.flush()
+
+  files: FileCopies = (ids) => (ids.every((id) => this.done.has(id)) ? this.copies : null)
+
+  /** the ones neither here nor on the server */
+  get missing(): string[] {
+    return [...this.failed].filter(([, why]) => why === 'missing').map(([id]) => id)
+  }
+
+  /** The note points at the copies: they can go up, and readable files that are now sealed go. */
+  async finish() {
+    await releaseCopies(this.made)
+    if (this.place) for (const id of this.wereReadable) await dropReadable(id, this.copies.get(id)!)
+  }
+
+  /** The note wasn't converted: the copies go again. */
+  async cancel() {
+    await discardCopies(this.made)
+  }
+}
+
+/** Readable copies of a readable note's encrypted files (`which`: only these), while their keys are here. Returns what couldn't be opened, and why. */
+export async function unsealFiles(doc: Y.Doc, which: (id: string) => boolean = () => true): Promise<Map<string, NoCopy>> {
+  const { copies, made, failed } = await copyFiles(noteFileIds(doc).filter(which), null)
+  replaceFileIds(doc, copies, SEALER)
+  await releaseCopies(made)
+  return failed
 }

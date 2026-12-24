@@ -380,7 +380,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         )}
         {view.kind === 'trash' ? (
           notes.length + trashedFolders.length > 0 && (
-            <button className="text danger" onClick={() => confirm('Permanently delete everything in Recently Deleted?') && emptyTrashUndoable()}>
+            <button className="text danger" onClick={() => confirm('Permanently delete everything in Recently Deleted?') && void emptyTrashUndoable()}>
               Empty
             </button>
           )

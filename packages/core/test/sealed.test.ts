@@ -187,6 +187,41 @@ describe('encrypted folders', () => {
   })
 })
 
+describe('a note’s files as it is converted', async () => {
+  const { noteFileIds, openStored } = await import('../src')
+  const sealedWithPicture = async (key: CryptoKey) => {
+    const stored = new Y.Doc()
+    const a = device(stored, key)
+    await a.s.ready
+    const img = new Y.XmlElement('image')
+    img.setAttribute('attachmentId', 'old1')
+    getContent(a.open).push([img])
+    getTranscripts(a.open).set('att:old1', 'a beach')
+    await a.s.destroy()
+    return stored
+  }
+  it('points at the copies in the same step, or changes nothing', async () => {
+    const key = await newFolderKey()
+    const stored = await sealedWithPicture(key)
+    const before = Y.encodeStateAsUpdate(stored)
+    expect(await unsealNote(stored, key, 'note1', () => null)).toBe(false)
+    expect(Y.encodeStateAsUpdate(stored)).toEqual(before)
+    expect(await unsealNote(stored, key, 'note1', (ids) => new Map(ids.map((id) => [id, 'new1'])))).toBe(true)
+    expect(noteFileIds(stored)).toEqual(['new1'])
+    expect(getTranscripts(stored).get('att:new1')).toBe('a beach')
+  })
+  it('also from one encrypted folder to another', async () => {
+    const k1 = await newFolderKey()
+    const k2 = await newFolderKey()
+    const stored = await sealedWithPicture(k1)
+    expect(await resealNote(stored, k1, k2, 'folder2', 'note1', () => null)).toBe(false)
+    expect(sealedBy(stored)).toBe('folder1')
+    expect(await resealNote(stored, k1, k2, 'folder2', 'note1', () => new Map([['old1', 'new1']]))).toBe(true)
+    expect(noteFileIds((await openStored(stored, k2, 'note1'))!)).toEqual(['new1'])
+    expect(await openStored(stored, k1, 'note1')).toBeNull()
+  })
+})
+
 describe('encrypted files', async () => {
   const { sealFile, openFile, sealedFileFolder, noteFileIds, replaceFileId, replaceFileIds } = await import('../src')
 

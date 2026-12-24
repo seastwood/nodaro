@@ -1,8 +1,10 @@
 import * as Y from 'yjs'
-import { emptyTrash, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, readNote, moveNote, restoreFolder, trashFolder, updateNote } from '@nodaro/core'
+import { emptyTrash, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, readNote, moveNote, restoreFolder, trashFolder, updateNote, type FolderData } from '@nodaro/core'
 import { workspaceDoc } from './workspace'
 import { sync } from './sync'
 import { showToast } from './toast'
+import { keyNeeds, type KeyNeeds } from './keyNeeds'
+import { folderNames, noteNames } from './folderLock'
 
 /**
  * Things done to one or several notes from the list (buttons, swipes,
@@ -73,15 +75,48 @@ export function deleteNotesForever(ids: string[]) {
   showToast(`${plural(saved.length, 'note')} deleted`, () => putBack('notes', saved), 8000)
 }
 
+/**
+ * The encrypted folders in Recently Deleted that stay there: something outside it still needs their
+ * key (a note moved out that isn't readable yet, a file it left sealed).
+ */
+async function foldersToKeep(): Promise<Set<string>> {
+  const keep = new Set<string>()
+  const notes = getNotes(workspaceDoc)
+  const going = (id: string) => Boolean(notes.get(id)?.get('trashedAt'))
+  for (const f of listFolders(workspaceDoc)) {
+    if (!f.trashedAt || !f.lock?.seal) continue
+    if ([...notes].some(([id, m]) => !going(id) && readNote(m).sealedMeta?.k === f.id)) {
+      keep.add(f.id)
+      continue
+    }
+    const needs: KeyNeeds | null = await keyNeeds(f.id, going).catch(() => null)
+    const inNotes = needs && [...needs.waiting, ...needs.missing]
+    if (inNotes && !inNotes.length && !needs.locked.length) continue
+    const where = !inNotes ? 'Your server can’t be asked whether notes elsewhere still use its files.' : inNotes.length ? `Files in ${noteNames(inNotes)} are still encrypted with its key.` : `Notes in ${folderNames(needs!.locked)} (locked) may still use its files.`
+    if (!confirm(`Delete the encrypted folder “${f.name}” for good too?\n\n${where} Without the folder they can’t be opened any more.\n\nCancel keeps the folder in Recently Deleted: restore and unlock it to make them readable.`)) keep.add(f.id)
+  }
+  return keep
+}
+
 /** Empty Recently Deleted – with Undo for a little while. */
-export function emptyTrashUndoable() {
-  const notes: string[] = []
-  const folders: string[] = []
-  getNotes(workspaceDoc).forEach((m, id) => void (m.get('trashedAt') && notes.push(id)))
-  getFolders(workspaceDoc).forEach((m, id) => void (m.get('trashedAt') && folders.push(id)))
+export async function emptyTrashUndoable() {
+  const trashed = (map: ReturnType<typeof getNotes> | ReturnType<typeof getFolders>) => [...map].filter(([, m]) => m.get('trashedAt')).map(([id]) => id)
+  const before = { notes: trashed(getNotes(workspaceDoc)), folders: trashed(getFolders(workspaceDoc)) }
+  const keep = await foldersToKeep()
+  // that can take a while: only what was there then and still is
+  const notes = before.notes.filter((id) => getNotes(workspaceDoc).get(id)?.get('trashedAt'))
+  const restored = notes.length < before.notes.length
+  const used = new Set([...getNotes(workspaceDoc)].filter(([id]) => !notes.includes(id)).map(([, m]) => readNote(m).sealedMeta?.k))
+  const folders = before.folders.filter((id) => {
+    const m = getFolders(workspaceDoc).get(id)
+    if (!m?.get('trashedAt')) return false
+    // a note came out of Recently Deleted meanwhile: it may need the key
+    if (used.has(id) || (restored && (m.get('lock') as FolderData['lock'])?.seal)) keep.add(id)
+    return !keep.has(id)
+  })
   const saved = { notes: entries('notes', notes), folders: entries('folders', folders) }
-  emptyTrash(workspaceDoc)
-  showToast(`Recently Deleted emptied`, () => (putBack('folders', saved.folders), putBack('notes', saved.notes)), 8000)
+  emptyTrash(workspaceDoc, { notes: new Set(notes), folders: new Set(folders) })
+  showToast(keep.size ? `Recently Deleted emptied, except ${folderNames([...keep])}: other notes still need its key` : 'Recently Deleted emptied', () => (putBack('folders', saved.folders), putBack('notes', saved.notes)), 8000)
 }
 
 export function restoreNotes(ids: string[]) {

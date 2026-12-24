@@ -16,6 +16,7 @@ import {
   noteDocName,
   noteIdFromDocName,
   openMeta,
+  openStored,
   readNote,
   resealNote,
   sealMeta,
@@ -31,7 +32,8 @@ import { isSyncConfigured, settings, syncUrl } from './settings'
 import { forgetNoteText, saveNoteText } from './search'
 import { folderKey, folderKeys } from './folderKeys'
 import { flushUploads, setUploadHold } from './attachments'
-import { FileSealer, unsealFiles } from './sealFiles'
+import { FileMove, FileSealer, SEALER } from './sealFiles'
+import { keepLeftFiles } from './leftFiles'
 import { convertPlaces } from './readingPlaces'
 
 /**
@@ -123,6 +125,8 @@ class DocHandle {
   readonly loaded: Promise<void>
   /** its mode no longer fits (encrypted, moved, locked): replaced as soon as it's free */
   retired = false
+  /** its note was made readable, or put under another key: its details aren't this one's to seal any more */
+  converted = false
   private releaseTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
@@ -311,6 +315,12 @@ export class SyncManager {
     return m ? encryptedFolderOf(readNote(m), listFolders(ws)) : null
   }
 
+  /** Is this an encrypted folder that's in Recently Deleted? */
+  private trashedSealed(folderId: string | null): boolean {
+    const f = listFolders(this.workspace.doc).find((x) => x.id === folderId)
+    return Boolean(f?.trashedAt && f.lock?.seal && !f.lock.seal.off)
+  }
+
   /** Is this open note in an encrypted folder? (what it says stays off the server) */
   isEncrypted(doc: Y.Doc): boolean {
     return [...this.handles.values()].some((h) => h.doc === doc && h.mode.kind === 'sealed')
@@ -452,7 +462,7 @@ export class SyncManager {
     }
     h.doc.on('update', (_u: Uint8Array, origin: unknown) => {
       // (an encrypted note's open doc only changes from here or from the sealed pieces)
-      if (origin !== h.provider && origin !== h.idb && !(sealed && typeof origin === 'symbol')) localChange = true
+      if (origin !== h.provider && origin !== h.idb && origin !== SEALER && !(sealed && typeof origin === 'symbol')) localChange = true
       if (timer) clearTimeout(timer)
       timer = setTimeout(flush, 600)
     })
@@ -480,7 +490,7 @@ export class SyncManager {
 
   /** An encrypted note's title, preview, tags, links, dates and file details: sealed in its workspace entry. */
   private async sealDetails(h: DocHandle, noteId: string, ex: ReturnType<typeof extractNote>, touched: boolean) {
-    if (h.mode.kind !== 'sealed') return
+    if (h.mode.kind !== 'sealed' || h.converted) return
     const folder = h.mode.folder
     const key = folderKey(folder)
     const ws = this.workspace.doc
@@ -492,6 +502,8 @@ export class SyncManager {
     if (file) details.file = { name: file.name, mime: file.mime, size: file.size }
     const now = readNote(m).sealedMeta
     const same = now?.k === folder && JSON.stringify(await openMeta(key, noteId, now)) === JSON.stringify(details)
+    // (converted while that was looked up: the note list has its details already)
+    if (h.converted) return
     // searchable on this device while it's unlocked – never written to its storage
     void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc) })
     if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file')) return
@@ -500,38 +512,61 @@ export class SyncManager {
     if (m.get('file')) patch.file = null
     if (!same) patch.sealedMeta = await sealMeta(key, folder, noteId, details)
     if (touched) patch.updatedAt = Date.now()
+    if (h.converted) return
     updateNote(ws, noteId, patch)
   }
 
   /**
    * A readable note still sealed (moved out of an encrypted folder, or the
    * folder's encryption turned off): made readable once its folder's key is
-   * here and every sealed piece has arrived.
+   * here, every sealed piece has arrived and its files can be had.
    */
   private async unsealHere(h: DocHandle, noteId: string) {
     const by = sealedBy(h.stored)
     const key = folderKey(by)
-    if (!by || !key) return
-    // only with all the pieces (online and in step, or with no server)
-    if (isSyncConfigured()) {
-      if (!this.online) return
-      await h.settle()
-      if (!h.synced) return
+    if (!by || !key || !(await this.inStep(h))) return
+    // (not closed while its files are copied)
+    h.retain()
+    const move = new FileMove(null)
+    let moved = false
+    try {
+      const open = await openStored(h.stored, key, noteId)
+      if (!open) return
+      const copied = await move.copy(open).finally(() => open.destroy())
+      if (!copied || h.retired || !(await this.inStep(h))) return
+      const file = await this.fileOf(noteId)
+      if (h.retired || !(await unsealNote(h.stored, key, noteId, move.files))) return
+      moved = true
+      keepLeftFiles(this.workspace.doc, noteId, by, move.missing)
+      await move.finish()
+      await this.madeReadable(h, noteId, file ?? fileNoteOf(h.stored))
+      void convertPlaces(this.workspace.doc, noteId, null).catch(() => undefined)
+    } finally {
+      if (!moved) await move.cancel()
+      h.release()
     }
-    const file = await this.fileOf(noteId)
-    if (h.retired || !(await unsealNote(h.stored, key, noteId))) return
+  }
+
+  /** Has it all the pieces: online and in step with the server, or with no server? */
+  private async inStep(h: DocHandle): Promise<boolean> {
+    if (!isSyncConfigured()) return true
+    if (!this.online) return false
+    await h.settle()
+    return h.synced
+  }
+
+  /** A note just made readable: kept that way here, and listed with what it says. */
+  private async madeReadable(h: DocHandle, noteId: string, file: FileDetails | null) {
     await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
-    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file: file ?? fileNoteOf(h.stored), sealedMeta: null })
+    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
-    void convertPlaces(this.workspace.doc, noteId, null).catch(() => undefined)
-    // its photos, files and recordings readable too
-    void unsealFiles(h.stored)
   }
 
   /**
    * An encrypted note whose folder changed: under the new folder's key (both
-   * keys here), or readable again (moved out of every encrypted folder).
+   * keys here), or readable again (moved out of every encrypted folder). Its
+   * files go along: false (and nothing changes) while one can't be had.
    */
   private async moveSealed(h: DocHandle, noteId: string): Promise<boolean> {
     if (h.mode.kind !== 'sealed' || h.retired) return false
@@ -541,34 +576,43 @@ export class SyncManager {
     const fromKey = folderKey(from)
     const toKey = folderKey(target)
     if (!fromKey || (target && !toKey)) return false
-    // only with all the pieces (online and in step, or with no server)
-    if (isSyncConfigured()) {
-      if (!this.online) return false
-      await h.settle()
-      if (!h.synced) return false
-    }
-    const file = (await this.fileOf(noteId)) ?? fileNoteOf(h.doc)
-    // stop keeping the open note in step first (it would mark the note as its folder's again)
-    h.files?.destroy()
+    if (!(await this.inStep(h))) return false
+    const move = new FileMove(target ? { folder: target, key: toKey! } : null)
+    // its new files aren't sealed for the old folder meanwhile
+    await h.files?.stop()
     h.files = null
-    await h.sealed?.destroy()
-    h.sealed = null
+    let stopped = false
+    let moved = false
     try {
+      // copies of its files, while the note stays as it is (and what's typed is kept)
+      if (!(await move.copy(h.doc)) || !(await this.inStep(h))) return false
+      // (moved on, or locked meanwhile)
+      if (h.retired || this.targetFolder(noteId) !== target || !folderKey(from) || (target && !folderKey(target))) return false
+      const file = (await this.fileOf(noteId)) ?? fileNoteOf(h.doc)
+      // stop keeping the open note in step (it would mark the note as its folder's again)
+      stopped = true
+      await h.sealed?.destroy()
+      h.sealed = null
+      // (one added just before that)
+      if (!(await move.copy(h.doc))) return false
       if (target) {
-        if (!(await resealNote(h.stored, fromKey, toKey!, target, noteId))) return false
+        if (!(await resealNote(h.stored, fromKey, toKey!, target, noteId, move.files))) return false
+        moved = h.converted = true
         const ex = extractNote(h.doc)
         updateNote(this.workspace.doc, noteId, { file: null, sealedMeta: await sealMeta(toKey!, target, noteId, detailsOf(h.doc, ex, file)) })
       } else {
-        if (!(await unsealNote(h.stored, fromKey, noteId))) return false
-        await storeState(h.idb, true).catch(() => undefined)
-        const ex = extractNote(h.stored)
-        updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, sealedMeta: null })
-        void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
+        if (!(await unsealNote(h.stored, fromKey, noteId, move.files))) return false
+        moved = h.converted = true
+        await this.madeReadable(h, noteId, file)
       }
+      keepLeftFiles(this.workspace.doc, noteId, from, move.missing)
+      await move.finish()
       await convertPlaces(this.workspace.doc, noteId, target).catch(() => undefined)
       return true
     } finally {
-      this.retire(h)
+      if (!moved) await move.cancel()
+      if (stopped) this.retire(h)
+      else if (!h.retired) h.files = new FileSealer(h.doc, from)
     }
   }
 
@@ -579,7 +623,7 @@ export class SyncManager {
    * put under the new key. Runs after a change made on this device (a move,
    * an unlock, turning encryption on or off) – so two devices don't both make
    * the same note readable (that would copy its text twice).
-   * Returns how many notes still need it (offline, or a key not here).
+   * Returns how many notes still need it (offline, a file that can't be had now, or a key not here).
    */
   private reconciling: Promise<number> | null = null
   private reconcileAgain = false
@@ -588,7 +632,11 @@ export class SyncManager {
       this.reconcileAgain = true
       return this.reconciling
     }
-    this.reconciling = (async () => {
+    this.reconciling = this.reconcileAll()
+    return this.reconciling
+  }
+  private async reconcileAll(): Promise<number> {
+    try {
       let left = 0
       do {
         this.reconcileAgain = false
@@ -600,6 +648,8 @@ export class SyncManager {
           const n = readNote(m)
           if (n.trashedAt && !n.sealedMeta) return
           const actual = n.sealedMeta?.k ?? null
+          // in Recently Deleted with its encrypted folder: stays as it is
+          if (n.trashedAt && this.trashedSealed(actual)) return
           const target = this.targetFolder(id)
           // (sealed already, but its file's name still readable: from before that was sealed too)
           if (actual === target && !(n.file && folderKey(actual))) return
@@ -631,10 +681,10 @@ export class SyncManager {
         }
       } while (this.reconcileAgain)
       return left
-    })().finally(() => {
+    } finally {
+      // (in the same step as the last check: asked again from here on, it starts afresh)
       this.reconciling = null
-    })
-    return this.reconciling
+    }
   }
 
   /**

@@ -17,10 +17,12 @@ import {
   type NoteData,
 } from '@nodaro/core'
 import { useStore } from './store'
-import { unlockedFolders as unlocked, useWorkspace, workspaceDoc } from './workspace'
+import { noteDetails, unlockedFolders as unlocked, useWorkspace, workspaceDoc } from './workspace'
 import { clearFolderKeys, folderKey, setFolderKey } from './folderKeys'
 import { forgetMemoryOnly } from './search'
 import { sync } from './sync'
+import { copiesUploaded } from './attachments'
+import { keyNeeds } from './keyNeeds'
 
 /**
  * Password-protected folders
@@ -153,7 +155,7 @@ export async function encryptFolder(folderId: string, password: string): Promise
 
 /**
  * Stop encrypting a folder: its notes are made readable again on this
- * device. Resolves to how many couldn't be yet (offline, not downloaded) –
+ * device, with their files. Resolves to how many couldn't be yet (offline, not downloaded) –
  * they're done the next time it's unlocked here with a connection.
  */
 export async function stopEncrypting(folderId: string, password: string): Promise<number | false> {
@@ -165,13 +167,44 @@ export async function stopEncrypting(folderId: string, password: string): Promis
   return sealedNotesIn(folderId)
 }
 
-/** Take the password off. An encrypted folder's notes are made readable first; if some can't be yet, it stays locked. */
-export async function removeFolderPassword(folderId: string, password: string): Promise<boolean> {
+/** Files may still need the folder's key, and that can't be settled here: removing it anyway is up to the user. */
+export class KeyStillNeeded extends Error {}
+
+/** “A”, “B” and 3 more */
+export function named(titles: string[]): string {
+  const some = titles.slice(0, 3).map((t) => `“${t || 'Untitled'}”`)
+  const more = titles.length - some.length
+  return more ? `${some.join(', ')} and ${more} more` : some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)}` : (some[0] ?? '')
+}
+export const noteNames = (ids: string[]) => named(ids.map((id) => noteDetails(id)?.title ?? ''))
+export const folderNames = (ids: string[]) => named(ids.map((id) => folder(id)?.name ?? ''))
+
+/**
+ * Take the password off. An encrypted folder's notes and files are made readable first; while some
+ * can't be, it stays locked: its key goes with the password. `anyway`: also when files that can't be
+ * found or checked would need it (else that's a KeyStillNeeded).
+ */
+export async function removeFolderPassword(folderId: string, password: string, opts: { anyway?: boolean } = {}): Promise<boolean> {
   const f = folder(folderId)
   if (f?.lock && !(await checkPassword(f.lock, password))) return false
   if (f?.lock?.seal) {
     const left = await stopEncrypting(folderId, password)
     if (left) throw new Error(`${left} of its notes are still encrypted (not on this device yet, or you’re offline). Try again once you’re connected – they’re made readable as soon as they arrive.`)
+    const needs = await keyNeeds(folderId)
+    if (needs.waiting.length) throw new Error(`Some files in ${noteNames(needs.waiting)} are still encrypted with this folder’s key and couldn’t be downloaded now. Try again in a moment.`)
+    if (!(await copiesUploaded())) throw new Error('The readable copies of its files aren’t all on your server yet. Try again once you’re connected.')
+    if (!opts.anyway && (needs.missing.length || needs.locked.length))
+      throw new KeyStillNeeded(
+        [
+          needs.missing.length ? `Some files in ${noteNames(needs.missing)} aren’t on this device or your server. Another of your devices may still have them: open Nodaro there first.` : '',
+          needs.locked.length ? `Notes in ${folderNames(needs.locked)} may use files from this folder. Unlock ${needs.locked.length > 1 ? 'those folders' : 'that folder'} first, so they can be checked.` : '',
+          'If you remove the password anyway, those files can’t be opened any more.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+    // (a note moved in, or back, while that went on)
+    if (sealedNotesIn(folderId)) throw new Error('Some of its notes are still encrypted. Try again in a moment.')
   }
   updateFolder(workspaceDoc, folderId, { lock: null })
   lockFolder(folderId)

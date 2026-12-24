@@ -413,49 +413,86 @@ export class SealedNote {
   }
 }
 
+/** Every sealed piece of a note opened, as a document of its own (destroy it after); null if some piece can't be. */
+export async function openStored(stored: Y.Doc, key: CryptoKey, noteId: string): Promise<Y.Doc | null> {
+  for (;;) {
+    const pieces = getSealed(stored).toArray()
+    const opened = await Promise.all(pieces.map((b) => openBytes(key, b, noteContext(noteId))))
+    if (opened.some((u) => !u)) return null
+    // (a piece arrived meanwhile: it would be deleted unread)
+    const now = getSealed(stored).toArray()
+    if (now.length !== pieces.length || now.some((b, i) => b !== pieces[i])) continue
+    const open = new Y.Doc()
+    if (opened.length) Y.applyUpdate(open, Y.mergeUpdates(opened as Uint8Array[]))
+    return open
+  }
+}
+
+/**
+ * The copies of its files (old id → new id) a note is pointed at as it's converted, given the ids
+ * it names; null: not all of them are made yet, so the note isn't converted now.
+ */
+export type FileCopies = (ids: string[]) => ReadonlyMap<string, string> | null
+
 /**
  * Turn a sealed note back into a readable one (it was moved out of an
  * encrypted folder, or the folder's encryption was turned off): the open
- * note's content is copied into the stored note as new content, then the
- * sealed pieces and the marker are deleted. False if some piece couldn't be
- * opened (then nothing changes).
+ * note's content is copied into the stored note as new content, pointing at
+ * `files`, then the sealed pieces and the marker are deleted. False if some
+ * piece couldn't be opened, or a file has no copy yet (then nothing changes).
  */
-export async function unsealNote(stored: Y.Doc, key: CryptoKey, noteId: string, origin?: unknown): Promise<boolean> {
-  const pieces = getSealed(stored).toArray()
-  const opened = await Promise.all(pieces.map((b) => openBytes(key, b, noteContext(noteId))))
-  if (opened.some((u) => !u)) return false
-  const open = new Y.Doc()
-  if (opened.length) Y.applyUpdate(open, Y.mergeUpdates(opened as Uint8Array[]))
-  stored.transact(() => {
-    copyContent(open, stored)
-    const arr = getSealed(stored)
-    if (arr.length) arr.delete(0, arr.length)
-    const m = getSeal(stored)
-    for (const k of [...m.keys()]) m.delete(k)
-  }, origin)
-  open.destroy()
-  return true
+export async function unsealNote(stored: Y.Doc, key: CryptoKey, noteId: string, files?: FileCopies): Promise<boolean> {
+  const open = await openStored(stored, key, noteId)
+  if (!open) return false
+  try {
+    const swaps = files?.(noteFileIds(open))
+    if (swaps === null) return false
+    if (swaps) replaceFileIds(open, swaps)
+    stored.transact(() => {
+      copyContent(open, stored)
+      const arr = getSealed(stored)
+      if (arr.length) arr.delete(0, arr.length)
+      const m = getSeal(stored)
+      for (const k of [...m.keys()]) m.delete(k)
+    })
+    return true
+  } finally {
+    open.destroy()
+  }
 }
 
 /**
  * Move a sealed note under another folder's key (it was moved from one
  * encrypted folder to another), without it ever being readable in between:
  * its pieces are opened with the old key and sealed again, as one, with the
- * new. False if some piece couldn't be opened (then nothing changes).
+ * new, pointing at `files`. False if some piece couldn't be opened, or a file
+ * has no copy yet (then nothing changes).
  */
-export async function resealNote(stored: Y.Doc, from: CryptoKey, to: CryptoKey, toFolder: string, noteId: string, origin?: unknown): Promise<boolean> {
-  const pieces = getSealed(stored).toArray()
-  const opened = await Promise.all(pieces.map((b) => openBytes(from, b, noteContext(noteId))))
-  if (opened.some((u) => !u)) return false
-  const whole = opened.length ? Y.mergeUpdates(opened as Uint8Array[]) : null
-  const piece = whole ? await sealBytes(to, whole, noteContext(noteId)) : null
-  stored.transact(() => {
-    const arr = getSealed(stored)
-    if (arr.length) arr.delete(0, arr.length)
-    if (piece) arr.push([piece])
-    getSeal(stored).set('key', toFolder)
-  }, origin)
-  return true
+export async function resealNote(stored: Y.Doc, from: CryptoKey, to: CryptoKey, toFolder: string, noteId: string, files?: FileCopies): Promise<boolean> {
+  for (;;) {
+    const pieces = getSealed(stored).toArray()
+    const open = await openStored(stored, from, noteId)
+    if (!open) return false
+    let whole: Uint8Array | null = null
+    try {
+      const swaps = files?.(noteFileIds(open))
+      if (swaps === null) return false
+      if (swaps) replaceFileIds(open, swaps)
+      whole = pieces.length ? Y.encodeStateAsUpdate(open) : null
+    } finally {
+      open.destroy()
+    }
+    const piece = whole ? await sealBytes(to, whole, noteContext(noteId)) : null
+    const now = getSealed(stored).toArray()
+    if (now.length !== pieces.length || now.some((b, i) => b !== pieces[i])) continue
+    stored.transact(() => {
+      const arr = getSealed(stored)
+      if (arr.length) arr.delete(0, arr.length)
+      if (piece) arr.push([piece])
+      getSeal(stored).set('key', toFolder)
+    })
+    return true
+  }
 }
 
 /**

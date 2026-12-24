@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, Lock, ScanFace } from 'lucide-react'
-import { encryptFolder, removeFolderPassword, setFolderPassword, stopEncrypting, unlockFolder } from '../lib/folderLock'
+import { KeyStillNeeded, encryptFolder, removeFolderPassword, setFolderPassword, stopEncrypting, unlockFolder } from '../lib/folderLock'
 import { canEncrypt } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { biometricName, forgetBiometricPassword, hasBiometricPassword, readBiometricPassword, saveBiometricPassword } from '../lib/biometric'
@@ -21,6 +21,8 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
   const [again, setAgain] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** removing it would leave files that can't be opened: only if they say so */
+  const [atRisk, setAtRisk] = useState(false)
   const [encrypt, setEncrypt] = useState(false)
   const needsCurrent = mode !== 'set'
   // Face ID / Touch ID (iPhone / iPad app): open with it, or offer to keep the password for it
@@ -65,8 +67,9 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
               ? `Stop encrypting “${folderName}”`
               : `Remove the password from “${folderName}”`
 
-  const submit = async () => {
+  const submit = async (anyway = false) => {
     setError(null)
+    setAtRisk(false)
     if (needsNew && pw.length < 4) return setError('Use at least 4 characters.')
     if (needsNew && pw !== again) return setError('The two passwords don’t match.')
     setBusy(true)
@@ -78,14 +81,14 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
       } else if (mode === 'decrypt') {
         const left = await stopEncrypting(folderId, current)
         if (left === false) return setError('That’s not the password.')
-        showToast(left ? `${left} notes aren’t on this device yet – they’ll be made readable when they arrive (unlock it here again).` : 'Its notes are readable again.')
+        showToast(left ? `${left} notes (or their files) aren’t on this device yet – they’ll be made readable when they arrive (unlock it here again).` : 'Its notes are readable again.')
       }
       else if (mode === 'unlock') {
         if (!(await unlockFolder(folderId, current))) return setError('That’s not the password.')
       } else if (mode === 'change') {
         if (!(await unlockFolder(folderId, current))) return setError('The current password isn’t right.')
         await setFolderPassword(folderId, pw)
-      } else if (!(await removeFolderPassword(folderId, current))) return setError('That’s not the password.')
+      } else if (!(await removeFolderPassword(folderId, current, { anyway }))) return setError('That’s not the password.')
       if (mode === 'remove') forgetBiometricPassword(folderId)
       else if (mode === 'encrypt' || mode === 'decrypt') {
         /* the password didn't change */
@@ -95,6 +98,10 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
       } else if (mode === 'change') forgetBiometricPassword(folderId)
       finish()
     } catch (e) {
+      if (e instanceof KeyStillNeeded) {
+        setAtRisk(true)
+        return setError(e.message)
+      }
       // never fail silently: say what went wrong
       setError(`Couldn’t ${mode === 'unlock' ? 'unlock it' : 'do that'}: ${(e as Error).message || String(e)}`)
     } finally {
@@ -171,6 +178,11 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
+          {atRisk && (
+            <button type="button" className="danger" disabled={busy} onClick={() => void submit(true)}>
+              Remove anyway
+            </button>
+          )}
           <button
             type="submit"
             className="primary"

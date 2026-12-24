@@ -338,19 +338,20 @@ export function deleteNoteForever(doc: Y.Doc, id: string) {
   getNotes(doc).delete(id)
 }
 
-export function emptyTrash(doc: Y.Doc): string[] {
+/** `only`: just these (still in the trash), not what came there since they were looked at. */
+export function emptyTrash(doc: Y.Doc, only?: { notes: ReadonlySet<string>; folders: ReadonlySet<string> }): string[] {
   const removedNotes: string[] = []
   doc.transact(() => {
     const notes = getNotes(doc)
     notes.forEach((m, id) => {
-      if (m.get('trashedAt')) {
+      if (m.get('trashedAt') && (!only || only.notes.has(id))) {
         notes.delete(id)
         removedNotes.push(id)
       }
     })
     const folders = getFolders(doc)
     folders.forEach((m, id) => {
-      if (m.get('trashedAt')) folders.delete(id)
+      if (m.get('trashedAt') && (!only || only.folders.has(id))) folders.delete(id)
     })
   })
   return removedNotes

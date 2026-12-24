@@ -870,6 +870,13 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, { replacedBy: store.getSetting<string>(`replacedBy:${id}`) ?? null })
   })
 
+  // the encrypted files here, each with the folder whose key it's under, and the readable notes still
+  // pointing at one (moved out of their encrypted folder without it): a device with the key repairs them
+  route('GET', '/api/sealed-files', (_req, res) => {
+    const files = store.sealedFiles()
+    json(res, 200, { files: Object.fromEntries(files), notes: store.notesWithFiles(new Set(files.keys())) })
+  })
+
   route('GET', `/api/attachments/${ID}/text`, (_req, res, [id]) => {
     const att = store.getAttachment(id)
     if (!att) throw new HttpError(404, 'not found')

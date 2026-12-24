@@ -25,8 +25,8 @@ const server = spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
   env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0', NODARO_SHARE_PORT: '0' },
   stdio: ['ignore', 'ignore', 'inherit'],
 })
-await new Promise((r) => setTimeout(r, 1500))
 const URL = `http://127.0.0.1:${PORT}/`
+for (let i = 0; i < 60 && !(await fetch(URL).catch(() => null)); i++) await new Promise((r) => setTimeout(r, 250))
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
 const errors = []
 const PASSWORD = 'correct horse 42'

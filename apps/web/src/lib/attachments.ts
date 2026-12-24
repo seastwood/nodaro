@@ -18,7 +18,9 @@ const urlCache = new Map<string, string>()
 /** shown files that were sealed: which folder's key opened them (their URLs go when it locks) */
 const openedUnder = new Map<string, string>()
 
-type BlobRec = { id: string; blob: Blob; name: string; uploaded: boolean; created?: number }
+type BlobRec = { id: string; blob: Blob; name: string; uploaded: boolean; created?: number; pending?: boolean }
+/** `created` of a copy made for a note that moves: never held back from uploading (see `setUploadHold`) */
+const COPY = 0
 
 export async function addAttachment(file: Blob, name = ''): Promise<string> {
   const id = newId()
@@ -78,7 +80,7 @@ async function uploadPending(): Promise<boolean> {
   try {
     const db = await metaDb()
     for (const rec of await db.getAll('blobs')) {
-      if (rec.uploaded) continue
+      if (rec.uploaded || rec.pending) continue
       const sealed = rec.blob.type === SEALED_FILE_MIME
       if (!sealed && Date.now() - (rec.created ?? 0) < HOLD_MS && holdPlain()) {
         holdTimer ??= setTimeout(() => ((holdTimer = null), void flushUploads()), HOLD_MS)
@@ -133,20 +135,30 @@ async function dropReadableCopies() {
 
 // --- reading -------------------------------------------------------------------
 
+/** Not to be had now (offline, the server had a problem), or neither here nor on the server. */
+type NoFile = 'later' | 'missing'
+
 /** The file as kept (sealed or not), from this device or downloaded (and then kept, with `keep`). */
-async function rawRecord(id: string, keep: boolean): Promise<BlobRec | null> {
+async function findRecord(id: string, keep: boolean): Promise<BlobRec | NoFile> {
   const db = await metaDb()
   const rec = await db.get('blobs', id)
-  if (rec || !isSyncConfigured()) return rec ?? null
+  // (a note names it, so it's in use: the app closed just before saying so)
+  if (rec?.pending) await releaseCopies([id])
+  if (rec) return rec
+  if (!isSyncConfigured()) return 'missing'
   try {
     const res = await fetch(apiUrl(`/api/attachments/${id}`), { headers: authHeaders() })
-    if (!res.ok) return null
+    if (!res.ok) return res.status === 404 ? 'missing' : 'later'
     const got: BlobRec = { id, blob: await res.blob(), name: '', uploaded: true }
     if (keep) await db.put('blobs', got)
     return got
   } catch {
-    return null /* offline */
+    return 'later' /* offline */
   }
+}
+async function rawRecord(id: string, keep: boolean): Promise<BlobRec | null> {
+  const rec = await findRecord(id, keep)
+  return typeof rec === 'string' ? null : rec
 }
 
 /** The folder whose key a file is sealed under, or null (a readable file). */
@@ -199,14 +211,15 @@ folderKeys.subscribe(() => {
 
 // --- sealing and opening files ----------------------------------------------
 
-/** The sealed copy a deleted readable file was replaced by (on another device), if any. */
-async function replacedBy(id: string): Promise<string | null> {
+/** The sealed copy a deleted readable file was replaced by (on another device), if any. undefined: can't be asked now. */
+async function replacedBy(id: string): Promise<string | null | undefined> {
   if (!isSyncConfigured()) return null
   try {
     const res = await fetch(apiUrl(`/api/attachments/${id}/replaced`), { headers: authHeaders() })
-    return res.ok ? (((await res.json()) as { replacedBy: string | null }).replacedBy ?? null) : null
+    if (!res.ok) return res.status === 404 ? null : undefined
+    return ((await res.json()) as { replacedBy: string | null }).replacedBy ?? null
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -227,21 +240,135 @@ export async function sealAttachment(id: string, folder: string, key: CryptoKey)
   const r = await readable(rec)
   if (!r) return null
   if (r.folder === folder) return id
-  const nid = newId()
-  const bytes = new Uint8Array(await r.blob.arrayBuffer())
-  const sealed = await sealFile(key, folder, nid, bytes, r.blob.type || 'application/octet-stream', r.name)
-  bytes.fill(0)
-  const db = await metaDb()
-  await db.put('blobs', { id: nid, blob: new Blob([sealed as Uint8Array<ArrayBuffer>], { type: SEALED_FILE_MIME }), name: '', uploaded: false, created: Date.now() })
-  // the readable copy: gone from here now, from the server once the sealed copy is up.
+  const nid = await keepCopy(r, { folder, key })
   // (A copy sealed under another folder stays: another note there may still use it.)
-  if (!r.folder) {
-    await db.delete('blobs', id)
-    safeLocalSet(DROPS_KEY, [...drops().filter((d) => d.id !== id), { id, replacedBy: nid }])
-  }
+  if (!r.folder) await dropReadable(id, nid)
   forgetUrl(id)
   void flushUploads()
   return nid
+}
+
+/** A readable file now sealed as `nid`: gone from here now, from the server once the sealed copy is up. */
+export async function dropReadable(id: string, nid: string) {
+  await (await metaDb()).delete('blobs', id)
+  safeLocalSet(DROPS_KEY, [...drops().filter((d) => d.id !== id), { id, replacedBy: nid }])
+  forgetUrl(id)
+}
+
+/** Keep a copy of an opened file for a place (sealed under its key; null: readable). Returns its id. */
+async function keepCopy(r: { blob: Blob; name: string }, place: { folder: string; key: CryptoKey } | null, pending = false): Promise<string> {
+  const id = newId()
+  let blob = r.blob
+  if (place) {
+    const bytes = new Uint8Array(await r.blob.arrayBuffer())
+    const sealed = await sealFile(place.key, place.folder, id, bytes, r.blob.type || 'application/octet-stream', r.name)
+    bytes.fill(0)
+    blob = new Blob([sealed as Uint8Array<ArrayBuffer>], { type: SEALED_FILE_MIME })
+  }
+  await (await metaDb()).put('blobs', { id, blob, name: place ? '' : r.name, uploaded: false, created: COPY, ...(pending ? { pending } : {}) })
+  return id
+}
+
+/**
+ * Why a file has no copy: can't be reached now; not on this device or the
+ * server (another device may still have it); under the key of a folder that's
+ * locked here; damaged.
+ */
+export type NoCopy = NoFile | 'locked' | 'broken'
+export interface FileCopiesMade {
+  /** old id → its new copy's id (none for a file that's as it should be already) */
+  copies: Map<string, string>
+  /** the copies made now (another may be one that was there already) */
+  made: string[]
+  failed: Map<string, NoCopy>
+  /** the ones copied that were readable (see `dropReadable`) */
+  wereReadable: Set<string>
+}
+
+/**
+ * Copies of files for a place: sealed under a folder's key, or readable
+ * (null). The originals stay, and no note is changed: once one points at the
+ * copies, `releaseCopies` (they aren't uploaded before that), else
+ * `discardCopies`. When a file can't be reached now ('later'), no copies are
+ * made at all: try again later.
+ */
+export async function copyFiles(ids: string[], place: { folder: string; key: CryptoKey } | null): Promise<FileCopiesMade> {
+  const out: FileCopiesMade = { copies: new Map(), made: [], failed: new Map(), wereReadable: new Set() }
+  // first have them all here
+  const from = new Map<string, string>()
+  for (const id of ids) {
+    let rec = await findRecord(id, true)
+    if (rec === 'missing') {
+      // sealed on another device meanwhile, and the readable copy deleted
+      const other = await replacedBy(id)
+      if (other === undefined) rec = 'later'
+      else if (other) rec = await findRecord(other, true)
+    }
+    if (typeof rec === 'string') out.failed.set(id, rec)
+    else from.set(id, rec.id)
+  }
+  if ([...out.failed.values()].includes('later')) return out
+  try {
+    for (const [id, source] of from) {
+      const rec = await findRecord(source, true)
+      if (typeof rec === 'string') {
+        out.failed.set(id, rec)
+        continue
+      }
+      const sealed = await sealedFolderOf(rec.blob)
+      if (sealed === (place?.folder ?? null)) {
+        if (source !== id) out.copies.set(id, source)
+        continue
+      }
+      const r = await readable(rec)
+      if (!r) {
+        out.failed.set(id, folderKey(sealed) ? 'broken' : 'locked')
+        continue
+      }
+      const nid = await keepCopy(r, place, true)
+      out.copies.set(id, nid)
+      out.made.push(nid)
+      if (!sealed) out.wereReadable.add(id)
+    }
+  } catch (e) {
+    // (no room left, say)
+    await discardCopies(out.made).catch(() => undefined)
+    throw e
+  }
+  return out
+}
+
+/** A note points at these copies now: they can go up. */
+export async function releaseCopies(ids: string[]) {
+  const db = await metaDb()
+  for (const id of ids) {
+    const rec = await db.get('blobs', id)
+    if (rec?.pending) await db.put('blobs', { ...rec, pending: false })
+  }
+  if (ids.length) void flushUploads()
+}
+
+/** Copies made (`made`) that no note was pointed at after all: gone again (they were only here). */
+export async function discardCopies(ids: string[]) {
+  const db = await metaDb()
+  for (const id of ids) await db.delete('blobs', id)
+}
+
+/** Whether every copy made for a moved note is on the server (or there's none to send them to). */
+export async function copiesUploaded(): Promise<boolean> {
+  if (!isSyncConfigured()) return true
+  await flushUploads()
+  return !(await (await metaDb()).getAll('blobs')).some((r) => !r.uploaded && !r.pending && r.created === COPY)
+}
+
+/** The encrypted files kept on this device: id → the folder whose key they're under. */
+export async function sealedFilesHere(): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  for (const r of await (await metaDb()).getAll('blobs')) {
+    const folder = await sealedFolderOf(r.blob)
+    if (folder) out.set(r.id, folder)
+  }
+  return out
 }
 
 /**
