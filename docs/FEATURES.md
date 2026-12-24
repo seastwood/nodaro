@@ -163,7 +163,9 @@ It's built for one person's daily notes, and anyone can run it.
   (never password-protected ones). Mark a to-do **Ready for AI** (the robot beside it) and the app can
   claim it, work on it and report back in the note – done, dropped or a question for you – with a
   version saved first and a notification when it's done. The to-do being worked on stands out from those
-  waiting: its card has a colour of its own, moving slowly down the left edge. A link to a to-do follows it: moved to another note or
+  waiting: its card has a colour of its own, moving slowly down the left edge. To-dos can wait for others; *Tasks › AI*
+  and the Workspace's *Jobs* list what only you can settle under *Held up by you* (a question, a to-do no AI has, one it
+  dropped, and in *Tasks › AI* a paused or stopped queue), the one holding up most first, with its fix beside it. A link to a to-do follows it: moved to another note or
   put away, tapping the link still goes straight to it, and it shows the to-do's current text, with a tick once it's done.
   Make one with *Copy link* in a to-do's ⋯ menu, or type `[[` and pick the to-do. Or give a to-do to **your own AI** on the server, which
   does it in the background the same way. Connected apps can ask your AI about your notes and hand it routine

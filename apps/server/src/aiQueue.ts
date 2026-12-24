@@ -1,7 +1,7 @@
 import * as Y from 'yjs'
 import { WORKSPACE_DOC, effectiveFolderId, findAiTasks, folderPaths, listFolders, noteDocName, plainOf, compareQueue, type Priority } from '@nodaro/core'
 import type { SyncEngine } from './sync'
-import { TaskGraph } from './taskGraph'
+import { TaskGraph, type Root, type RootKind } from './taskGraph'
 
 /**
  * The Ready-for-AI queue
@@ -43,12 +43,29 @@ export interface QueueItem {
   ask: boolean
   /** waiting: the unfinished to-dos it comes after */
   after: { noteId: string; text: string }[]
+  /** waiting: what it comes down to, those for you first */
+  why: QueueWhy[]
   /** finished (or asked, or answered): what the AI wrote – its last ✅ / 🚫 / 💡 / ❓ line, without the mark */
   summary: string | null
   /** the commit its changes went into (autoCommit's "· committed abc1234 pushed to main" at the end of its ✅ line) */
   commit: TaskCommit | null
   /** all of them, one for each repository it changed (`commit` is the first) */
   commits: TaskCommit[]
+}
+
+/** What holds a waiting to-do up in the end (see TaskGraph.roots). */
+export interface QueueWhy {
+  /** 'unreachable': Ready for AI, but no AI may open its note (a locked folder, say), so it's never picked up */
+  kind: RootKind | 'unreachable'
+  noteId: string
+  aiId: string
+  /** empty, like its title and note, when it's in a note you can't see (a locked folder) */
+  text: string
+  title: string
+  /** the AI's question, or why it dropped it */
+  note: string | null
+  /** it was finished, and your follow-up opened it again */
+  again: boolean
 }
 
 export interface TaskCommit {
@@ -101,13 +118,43 @@ const ORDER: QueueState[] = ['question', 'needs', 'working', 'queued', 'waiting'
 /** finished ones are shown for this long */
 export const RECENT_MS = 24 * 3_600_000
 
-export function aiQueue(sync: SyncEngine, allowed: (noteId: string) => boolean, now = Date.now()): QueueItem[] {
+/**
+ * `visible`: whose text may be told where another to-do waits for it (all but locked notes; `allowed` also leaves out folders
+ * kept from search). `reach`: can an AI pick up a to-do in this note?
+ */
+export function aiQueue(
+  sync: SyncEngine,
+  allowed: (noteId: string) => boolean,
+  { now = Date.now(), visible = allowed, reach = () => true }: { now?: number; visible?: (noteId: string) => boolean; reach?: (noteId: string, yourAi: boolean) => boolean } = {},
+): QueueItem[] {
   const ws = sync.getDoc(WORKSPACE_DOC)
   const paths = folderPaths(ws ? listFolders(ws) : [])
   const live = new Set(paths.keys())
   const graph = TaskGraph.build(sync)
+  const meta = sync.noteMeta()
+  // (many to-dos can wait for the same one)
+  const whys = new Map<string, QueueWhy>()
+  const whyOf = ({ kind, item: r }: Root): QueueWhy => {
+    const key = `${kind}:${r.ref}` // (by the kind: a loop's name can be a cause of its own too)
+    let w = whys.get(key)
+    if (!w) {
+      const seen = visible(r.noteId)
+      let note: string | null = null
+      let stuck = false
+      if (kind === 'question' || kind === 'dropped' || kind === 'ready') {
+        const doc = sync.getDoc(noteDocName(r.noteId))
+        const t = doc && findAiTasks(doc, now).find((x) => x.id === r.id)
+        if (t && kind === 'ready') stuck = !reach(r.noteId, Boolean(t.for))
+        else if (t && seen) note = t.note ?? replyOf(t.el).summary
+      }
+      w = { kind: stuck ? 'unreachable' : kind, noteId: r.noteId, aiId: r.id, text: seen ? r.text : '', title: seen ? meta.get(r.noteId)?.title || 'Untitled' : '', note, again: seen && r.again }
+      whys.set(key, w)
+    }
+    return w
+  }
+  const WHY: QueueWhy['kind'][] = ['question', 'dropped', 'unreachable', 'todo', 'loop', 'working', 'ready']
   const out: QueueItem[] = []
-  for (const m of sync.noteMeta().values()) {
+  for (const m of meta.values()) {
     if (m.trashedAt || m.template || !allowed(m.id)) continue
     const doc = sync.getDoc(noteDocName(m.id))
     if (!doc) continue
@@ -139,7 +186,8 @@ export function aiQueue(sync: SyncEngine, allowed: (noteId: string) => boolean, 
         yourAi: Boolean(t.for),
         ask: t.ask,
         // a blocker you can't see is named only as "a to-do"
-        after: state === 'waiting' ? blockers.map((b) => ({ noteId: b.noteId, text: allowed(b.noteId) ? b.text : '' })) : [],
+        after: state === 'waiting' ? blockers.map((b) => ({ noteId: b.noteId, text: visible(b.noteId) ? b.text : '' })) : [],
+        why: state === 'waiting' ? graph.roots(`${m.id}:${t.id}`, now).map(whyOf).sort((a, b) => WHY.indexOf(a.kind) - WHY.indexOf(b.kind)) : [],
         ...(state === 'queued' || state === 'waiting' || state === 'working' ? { summary: null, commit: null, commits: [] } : replyOf(t.el)),
       })
     }

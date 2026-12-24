@@ -19,6 +19,18 @@ export interface GraphItem extends Omit<TaskNode, 'after' | 'el'> {
   after: string[]
 }
 
+/**
+ * What holds a waiting to-do up in the end, following its waits down to the first ones that aren't waiting themselves:
+ *  - for you: 'question' (an AI asked you), 'todo' (not handed to AI: yours to tick, or to hand over), 'dropped' (an AI
+ *    gave up on it and it isn't ticked), 'loop' (they wait for each other)
+ *  - moving by itself: 'working', 'ready'
+ */
+export type RootKind = 'question' | 'todo' | 'dropped' | 'loop' | 'working' | 'ready'
+export interface Root {
+  kind: RootKind
+  item: GraphItem
+}
+
 export class TaskGraph {
   private items = new Map<string, GraphItem>()
   private waiting = new Map<string, string[]>()
@@ -79,6 +91,49 @@ export class TaskGraph {
 
   blocked(ref: string): boolean {
     return this.blockers(ref).length > 0
+  }
+
+  /** The root causes of its waiting (see RootKind), each once. */
+  roots(ref: string, now = Date.now()): Root[] {
+    const out = new Map<string, Root>()
+    const seen = new Set<string>()
+    const path: string[] = []
+    const visit = (at: string) => {
+      seen.add(at)
+      path.push(at)
+      for (const b of this.blockers(at)) {
+        const i = path.indexOf(b.ref)
+        if (i >= 0) {
+          // named by the same one of them, wherever it's reached from
+          const first = path.slice(i).sort()[0]
+          out.set(first, { kind: 'loop', item: this.items.get(first)! })
+          continue
+        }
+        if (seen.has(b.ref)) continue
+        const stale = b.status === 'working' && b.lease !== null && b.lease < now
+        if (b.status === null) out.set(b.ref, { kind: 'todo', item: b })
+        else if (b.status === 'question' || b.status === 'dropped') out.set(b.ref, { kind: b.status, item: b })
+        else if (b.status === 'working' && !stale) out.set(b.ref, { kind: 'working', item: b })
+        else if (this.blocked(b.ref)) visit(b.ref)
+        else out.set(b.ref, { kind: 'ready', item: b })
+      }
+      path.pop()
+    }
+    visit(ref)
+    return [...out.values()]
+  }
+
+  /** Does `ref` wait for `other`, however far down? */
+  waitsOn(ref: string, other: string): boolean {
+    const seen = new Set<string>()
+    const stack = [ref]
+    while (stack.length) {
+      for (const b of this.blockers(stack.pop()!)) {
+        if (b.ref === other) return true
+        if (!seen.has(b.ref)) (seen.add(b.ref), stack.push(b.ref))
+      }
+    }
+    return false
   }
 
   /** The to-dos that wait for this one. */

@@ -298,6 +298,10 @@ export interface TaskNode {
   pause: boolean
   /** when its status last changed */
   at: number | null
+  /** working: the claim holds until (ms) */
+  lease: number | null
+  /** finished before, and Ready for AI again because of your follow-up */
+  again: boolean
 }
 
 /** Every to-do in the note with an id, in order. */
@@ -324,6 +328,8 @@ export function taskNodes(doc: Y.Doc): TaskNode[] {
             order: finite(c.getAttribute(AI_ATTRS.order)),
             pause: Boolean(c.getAttribute(AI_ATTRS.pause)),
             at: num(c.getAttribute(AI_ATTRS.at)),
+            lease: num(c.getAttribute(AI_ATTRS.lease)),
+            again: (status === 'ready' || status === 'working') && followUpOf(c) !== null,
           })
         }
       }

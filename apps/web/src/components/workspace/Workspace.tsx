@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
 import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, LogIn, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -13,7 +13,7 @@ import { DiffTab, GitPanel } from './GitPanel'
 import { NotesPanel } from './NotesPanel'
 import { AutomationsPanel } from './AutomationsPanel'
 import { JobsTab } from './JobsTab'
-import { useAiQueue } from '../../lib/aiQueue'
+import { useAiQueue, waitingOnYou } from '../../lib/aiQueue'
 import { Machines } from './Machines'
 import { type ClaudeHere } from './ClaudeSignIn'
 import { takeComputers, takeWatch, type WatchRequest } from '../../lib/terminal'
@@ -311,10 +311,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   const autoBusy = Boolean(current && runningAutos.some((a) => a.projectId === current))
   // to-dos in this project's notes waiting on you (an AI asked, or left you something to do): a badge on Jobs
   const aiQ = useAiQueue(hidden ? 300_000 : 60_000).q
-  const youHere = (() => {
-    const notes = new Set(aiQ?.projects?.find((p) => p.id === current)?.notes ?? [])
-    return aiQ ? aiQ.items.filter((t) => (t.state === 'question' || t.state === 'needs') && notes.has(t.noteId)).length : 0
-  })()
+  const youHere = useMemo(() => (aiQ ? waitingOnYou(aiQ, current ?? null) : 0), [aiQ, current])
   /** Files and Git: the repository chosen in each project with several (none: the main one) */
   const [repoBy, setRepoBy] = useState<Record<string, string | null>>({})
   const repoOf = (id: string | null | undefined) => (id ? (project?.repos?.find((r) => r.id === id) ?? null) : null)

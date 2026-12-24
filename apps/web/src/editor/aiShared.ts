@@ -1,6 +1,7 @@
 // AI to-dos (aiTask.tsx): what the pills and the menu share – who it's by, what it waits for, its pill's label.
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { AI_ATTRS, YOUR_AI, parseAfter, type AiStatus } from "@nodaro/core";
+import { aiQueueStore, isForYou, type QueueWhy } from "../lib/aiQueue";
 
 export const by = (a: Record<string, unknown>) =>
   (a.aiBy as string | null) ?? "AI";
@@ -13,12 +14,23 @@ export interface Waits {
   openIds: string[];
   /** none of them is handed to AI: it waits for you to tick them */
   onYou: boolean;
+  /** what it comes down to, following the waits down, that only you can settle (one waiting on AI's work has none) */
+  held: Held[];
+  /** the unfinished ones in other notes, by their text, as the server last said */
+  away: string[];
   /** links to to-dos in other notes */
   elsewhere: number;
   /** …as "noteId:aiId" */
   elsewhereRefs: string[];
 }
-type Known = Map<string, { done: boolean; text: string; ai: boolean }>;
+interface Held {
+  id: string;
+  text: string;
+  kind: Exclude<QueueWhy["kind"], "working" | "ready">;
+  /** in another note */
+  noteId?: string;
+}
+type Known = Map<string, { done: boolean; text: string; ai: boolean; status: AiStatus | null; after: string[] }>;
 
 /** Every to-do with an id in the note: done (ticked, or done by AI) or not, and its text. */
 export function knownItems(doc: PMNode): Known {
@@ -29,6 +41,8 @@ export function knownItems(doc: PMNode): Known {
         done: Boolean(n.attrs.checked) || n.attrs.aiStatus === "done",
         text: n.firstChild?.textContent.trim() ?? "",
         ai: Boolean(n.attrs.aiStatus),
+        status: (n.attrs.aiStatus as AiStatus | null) ?? null,
+        after: afterOf(n.attrs),
       });
     return true;
   });
@@ -37,8 +51,64 @@ export function knownItems(doc: PMNode): Known {
 
 export const afterOf = (a: Record<string, unknown>) => parseAfter(a.aiAfter);
 
+/**
+ * The unfinished ones it comes down to that need you: a question, one not with AI, one it dropped, a circle.
+ * Followed through this note as it is now; past it (`outside`) only the server can see (its queue, as last fetched).
+ */
+function heldBy(a: Record<string, unknown>, known: Known): { held: Held[]; outside: boolean } {
+  const held: Held[] = [];
+  let outside = false;
+  const seen = new Set<string>();
+  const path: string[] = [];
+  const visit = (id: string, after: string[]) => {
+    seen.add(id);
+    path.push(id);
+    for (const r of after) {
+      if (r.includes(":")) {
+        outside = true;
+        continue;
+      }
+      const k = known.get(r);
+      if (!k || k.done) continue;
+      const text = k.text || "a to-do";
+      if (path.includes(r) && !held.some((h) => h.kind === "loop")) held.push({ id: r, text, kind: "loop" });
+      if (seen.has(r)) continue;
+      if (k.status === "ready") {
+        visit(r, k.after);
+        continue;
+      }
+      seen.add(r);
+      if (!k.status) held.push({ id: r, text, kind: "todo" });
+      else if (k.status === "question" || k.status === "dropped") held.push({ id: r, text, kind: k.status });
+    }
+    path.pop();
+  };
+  visit((a.aiId as string | null) ?? "", afterOf(a));
+  return { held, outside };
+}
+
+/** A waiting item as the server last said. */
+const queuedAs = (a: Record<string, unknown>) =>
+  aiQueueStore.get().q?.items.find((t) => t.aiId === a.aiId && t.state === "waiting");
+
+/** What's needed of you, in words: "your answer on “…”". */
+export const heldText = (h: Held, n = 40): string => {
+  const name = h.text ? `“${clip(h.text, n)}”` : "a to-do in a locked note";
+  switch (h.kind) {
+    case "question":
+      return `your answer on ${name}`;
+    case "dropped":
+      return `you: AI dropped ${name}`;
+    case "loop":
+      return `you: it goes in a circle with ${name}`;
+    case "unreachable":
+      return `you: no AI can open the note of ${name}`;
+  }
+  return `you: ${name} isn’t with AI`;
+};
+
 export function waitsOf(a: Record<string, unknown>, known: Known): Waits {
-  const w: Waits = { open: [], openIds: [], onYou: true, elsewhere: 0, elsewhereRefs: [] };
+  const w: Waits = { open: [], openIds: [], onYou: true, held: [], away: [], elsewhere: 0, elsewhereRefs: [] };
   for (const r of afterOf(a)) {
     if (r.includes(":")) w.elsewhere++, w.elsewhereRefs.push(r);
     else {
@@ -51,6 +121,20 @@ export function waitsOf(a: Record<string, unknown>, known: Known): Waits {
       }
     }
   }
+  const { held, outside } = heldBy(a, known);
+  w.held = held;
+  const t = outside ? queuedAs(a) : undefined;
+  if (t) {
+    if (w.elsewhere) w.away = t.after.filter((x) => x.noteId !== t.noteId).map((x) => x.text || "a to-do in a locked note");
+    if (w.away.length) w.onYou = false;
+    // (one in this note is known better from here)
+    for (const x of (t.why ?? []).filter(isForYou))
+      if (!known.has(x.aiId) || (x.kind === "loop" && !held.some((h) => h.kind === "loop")))
+        w.held.push({ id: x.aiId, text: x.text, kind: x.kind as Held["kind"], ...(x.noteId !== t.noteId ? { noteId: x.noteId } : {}) });
+  }
+  // what an AI asked or gave up on is easier to miss than a to-do of your own
+  const order = ["question", "dropped", "unreachable", "todo", "loop"];
+  w.held.sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
   return w;
 }
 
@@ -80,7 +164,7 @@ export function waitedOn(
   return out;
 }
 
-const NO_WAITS: Waits = { open: [], openIds: [], onYou: true, elsewhere: 0, elsewhereRefs: [] };
+const NO_WAITS: Waits = { open: [], openIds: [], onYou: true, held: [], away: [], elsewhere: 0, elsewhereRefs: [] };
 
 export const label = (
   a: Record<string, unknown>,
@@ -92,14 +176,15 @@ export const label = (
     a.aiPri === "force" || a.aiPri === "high" || a.aiPri === "low"
       ? (a.aiPri as string)
       : "";
-  if (l.cls === "ready" && waits.open.length) {
-    const n = waits.open.length;
+  const names = [...waits.open, ...waits.away];
+  if (l.cls === "ready" && names.length) {
+    const n = names.length;
     // say plainly what has to happen, and who does it: you ticking it, or an AI finishing it
-    const what = n === 1 ? `“${clip(waits.open[0], 22)}”` : `${n} to-dos`;
+    const what = n === 1 ? `“${clip(names[0], 22)}”` : `${n} to-dos`;
     return {
-      text: `⏳ ${waits.onYou ? `Waits for you to tick ${what}` : `Waits for ${what}`}${pri ? ` · ${pri}` : ""}`,
+      text: `⏳ ${waits.onYou ? `Waits for you to tick ${what}` : waits.held.length ? `Waits for ${heldText(waits.held[0], 22)}` : `Waits for ${what}`}${pri ? ` · ${pri}` : ""}`,
       cls: "waiting",
-      title: `Not started yet: it comes after ${waits.open.map((t) => `“${clip(t, 60)}”`).join(", ")}. No agent picks it up until ${n === 1 ? "that is" : "those are"} ticked (or done by AI). Tap for where ${n === 1 ? "it is" : "they are"}, or to start it without waiting.`,
+      title: `Not started yet: it comes after ${names.map((t) => `“${clip(t, 60)}”`).join(", ")}. No agent picks it up until ${n === 1 ? "that is" : "those are"} ticked (or done by AI).${waits.held.length && !waits.onYou ? ` It’s waiting for ${waits.held.map((h) => heldText(h, 60)).join("; ")}.` : ""} Tap for where ${n === 1 ? "it is" : "they are"}, or to start it without waiting.`,
     };
   }
   const elsewhere = waits.elsewhere
@@ -199,7 +284,13 @@ export function shortLabel(
 ): string {
   switch (cls) {
     case "waiting":
-      return `${waits.onYou ? "Tick first" : "After"}: ${waits.open.length === 1 ? `“${clip(waits.open[0], 40)}”` : `${waits.open.length} to-dos`}`;
+      // it's you it waits for, directly or down the line
+      if (!waits.onYou && waits.held.length) {
+        const [h] = waits.held;
+        return `${h.kind === "question" ? "Answer first" : h.kind === "dropped" ? "AI dropped" : "Needs you"}: ${h.text ? `“${clip(h.text, 40)}”` : "a to-do in a locked note"}`;
+      }
+      const names = [...waits.open, ...waits.away];
+      return `${waits.onYou ? "Tick first" : "After"}: ${names.length === 1 ? `“${clip(names[0], 40)}”` : `${names.length} to-dos`}`;
     case "ready":
       return a.aiAsk ? "Question" : a.aiFor === YOUR_AI ? "Your AI" : "Ready";
     case "working":

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GripVertical, Pause, Play } from 'lucide-react'
-import { JobMenu, JobRow } from './JobRow'
+import { JobMenu, JobRow, WaitMenu } from './JobRow'
+import { waitText } from './HeldUp'
 import { PriorityMark } from '../PriorityMark'
-import { postQueue, refOf, refreshAiQueue, type QueueItem } from '../../lib/aiQueue'
+import { isForYou, postQueue, refOf, refreshAfterChange, refreshAiQueue, unblock, type QueueItem } from '../../lib/aiQueue'
 import { priorityName } from '../../lib/priority'
 import { startNow } from '../../lib/aiStart'
 import { showToast } from '../../lib/toast'
@@ -11,7 +12,8 @@ import { showToast } from '../../lib/toast'
  * A queue's to-dos in order, numbered, each with its priority's symbol: the Workspace's Jobs and Tasks › AI.
  * Drag one by its number (mouse or touch), use the arrow keys there, or its ⋯ menu, to move it; it takes on its new
  * neighbours' priority (and says so). ⋯ also sets its priority, and a pause point before it: runs stop there (one
- * going finishes) until you tap Continue. Those waiting for other to-dos come last.
+ * going finishes) until you tap Continue. Those waiting for other to-dos come last, each saying
+ * what it comes down to (you, or AI's work), with Don't wait in its ⋯.
  */
 export function UpNext({
   upNext: fromServer,
@@ -71,6 +73,11 @@ export function UpNext({
       failed(e)
     }
     void refreshAiQueue()
+  }
+
+  const startAnyway = async (t: QueueItem) => {
+    await unblock(t, 'start').catch(failed)
+    void refreshAfterChange()
   }
 
   // dragging by the grip: pointer events, so a finger works as well as a mouse
@@ -176,7 +183,9 @@ export function UpNext({
           />,
         ]
       })}
-      {waiting.map((t) => (
+      {waiting.map((t) => {
+        const why = waitText(t, (ref) => number.get(ref))
+        return (
         <JobRow
           key={refOf(t)}
           className="waits"
@@ -205,11 +214,14 @@ export function UpNext({
                   })
                   .join(', ')}
               </span>
+              {why && <span className={t.why?.some(isForYou) ? 'wjob-held' : undefined}>{why}</span>}
               {where(t)}
             </>
           }
+          action={<WaitMenu menuClass={menuClass} onStart={() => void startAnyway(t)} />}
         />
-      ))}
+        )
+      })}
     </ol>
   )
 }

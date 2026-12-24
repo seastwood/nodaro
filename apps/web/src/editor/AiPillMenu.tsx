@@ -53,6 +53,7 @@ import {
   knownItems,
   afterOf,
   waitsOf,
+  heldText,
   label,
   clip,
   imagesIn,
@@ -265,6 +266,7 @@ export function AiPillMenu({
   const a = attrs as Record<string, unknown>;
   const waits = waitsOf(a, knownItems(editor.state.doc));
   const l = label(a, Date.now(), waits);
+  const behind = waits.open.length + waits.away.length;
   const pri =
     a.aiPri === "force" || a.aiPri === "high" || a.aiPri === "low"
       ? (a.aiPri as "force" | "high" | "low")
@@ -466,15 +468,29 @@ export function AiPillMenu({
           </>
         ) : (
           <>
-            {waits.open.length > 0 && l.cls === "waiting" ? (
+            {l.cls === "waiting" ? (
               <>
                 <div className="menu-label">
                   Not started yet: it comes after{" "}
-                  {waits.open.length === 1 ? "this to-do" : "these to-dos"}.{" "}
+                  {behind === 1 ? "this to-do" : "these to-dos"}.{" "}
                   {waits.onYou ? "Tick" : "Once"}{" "}
-                  {waits.open.length === 1 ? "it" : "them"}{" "}
-                  {waits.onYou ? "when it’s done" : "are done"}, and it starts.
+                  {behind === 1 ? "it" : waits.onYou ? "them" : "they"}{" "}
+                  {waits.onYou ? "when it’s done" : behind === 1 ? "is done" : "are done"}, and it starts.
                 </div>
+                {!waits.onYou && waits.held.length > 0 && (
+                  <div className="menu-label">
+                    It’s waiting for {waits.held.map((h) => heldText(h, 60)).join("; ")}.
+                  </div>
+                )}
+                {/* those for you first, also the ones further down the line */}
+                {waits.held
+                  .filter((h) => !waits.openIds.includes(h.id) && !waits.elsewhereRefs.some((r) => r.endsWith(`:${h.id}`)) && h.id !== open.aiId)
+                  .map((h) => (
+                    <button key={h.id} onClick={() => (close(), h.noteId ? void openItem(h.noteId, h.id) : goToItem(editor, h.id, false))}>
+                      <LocateFixed size={16} />{" "}
+                      <span className="ai-order-text">Go to {h.text ? `“${clip(h.text, 50)}”` : "the to-do in a locked note"}</span>
+                    </button>
+                  ))}
                 {waits.openIds.map((id, i) => (
                   <button
                     key={id}

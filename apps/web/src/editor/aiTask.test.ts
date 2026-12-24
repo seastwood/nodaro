@@ -274,6 +274,31 @@ describe('the header of an AI card', () => {
     expect(place.hidden).toBe(true)
   })
 
+  it('says when it’s you a waiting one comes down to, also further down the line and in another note', async () => {
+    const { aiQueueStore } = await import('../lib/aiQueue')
+    make([
+      {
+        type: 'taskList',
+        content: [
+          aiItem('Choose', { aiId: 'haskyou1', aiStatus: 'question' }),
+          aiItem('Build', { aiId: 'hbuild1', aiStatus: 'ready', aiAfter: 'haskyou1' }),
+          aiItem('Ship', { aiId: 'hship1', aiStatus: 'ready', aiAfter: 'hbuild1' }),
+          aiItem('Film', { aiId: 'hfilm1', aiStatus: 'ready', aiAfter: 'notefaraway1:hpayit1' }),
+          aiItem('Round', { aiId: 'hloopa', aiStatus: 'ready', aiAfter: 'hloopb' }),
+          aiItem('And round', { aiId: 'hloopb', aiStatus: 'ready', aiAfter: 'hloopa' }),
+        ],
+      },
+    ])
+    const says = () => [...dom().querySelectorAll('.ai-head .ai-status')].map((e) => e.textContent)
+    expect(says()).toEqual(['Asks you', 'Answer first: “Choose”', 'Answer first: “Choose”', 'Ready', 'Needs you: “Round”', 'Needs you: “And round”'])
+    // the other note's: as the server says, once it does
+    const film = { noteId: 'n1', title: '', folder: [], aiId: 'hfilm1', text: 'Film', state: 'waiting' as const, by: null, key: null, at: null, note: null, priority: null, yourAi: false, ask: false, after: [{ noteId: 'notefaraway1', text: 'Pay' }], why: [{ kind: 'todo' as const, noteId: 'notefaraway1', aiId: 'hpayit1', text: 'Pay', title: 'Far', note: null, again: false }] }
+    aiQueueStore.set({ q: { items: [film], automations: { onReady: [], running: [] } } })
+    expect(says()[3]).toBe('Needs you: “Pay”')
+    aiQueueStore.set({ q: null })
+    expect(says()[3]).toBe('Ready')
+  })
+
   it('comes again at the end of a long item, where you finish reading, with the next step in one tap', () => {
     const NEEDS = { ...DONE, aiId: 'aih2', aiNeeds: 'try it' }
     make([{ type: 'taskList', content: [aiItem('Fix it', READY), aiItem('Long '.repeat(80), NEEDS)] }])

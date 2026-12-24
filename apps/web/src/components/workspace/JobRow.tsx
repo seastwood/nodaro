@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode, type Ref } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpToLine, Check, MoreHorizontal, Pause, Play } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpToLine, Check, FastForward, MoreHorizontal, Pause, Play } from 'lucide-react'
 import { Popover } from '../Popover'
 import { PriorityMark } from '../PriorityMark'
 import { PRIORITIES, levelOf } from '../../lib/priority'
@@ -16,6 +16,7 @@ export function JobRow({
   meta,
   lead,
   action,
+  foot,
   className = '',
   title,
   onOpen,
@@ -31,6 +32,8 @@ export function JobRow({
   meta?: ReactNode
   lead?: ReactNode
   action?: ReactNode
+  /** its buttons, in words, under everything else */
+  foot?: ReactNode
   className?: string
   title?: string
   onOpen?: () => void
@@ -46,9 +49,34 @@ export function JobRow({
           {pill}
           {meta}
         </div>
+        {foot && (
+          <div className="wjob-foot" onClick={(e) => e.stopPropagation()}>
+            {foot}
+          </div>
+        )}
       </div>
       {action}
     </li>
+  )
+}
+
+/** The ⋯ of a job that waits for others: start it without waiting. */
+export function WaitMenu({ menuClass = '', onStart }: { menuClass?: string; onStart: () => void }) {
+  const btn = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="wjob-menu" onClick={(e) => e.stopPropagation()}>
+      <button ref={btn} className="icon" aria-label="Start this job without waiting" title="Start without waiting" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <MoreHorizontal size={17} />
+      </button>
+      {open && (
+        <Popover anchorRef={btn} align="right" className={menuClass} onClose={() => setOpen(false)}>
+          <button role="menuitem" onClick={onStart}>
+            <FastForward size={15} /> Don’t wait: it can start now
+          </button>
+        </Popover>
+      )}
+    </span>
   )
 }
 

@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, isBoardColumn, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
+import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -59,7 +59,7 @@ import { PictureBusyError, Pictures } from './pictures'
 import { changeTask, refreshMeta } from './aiTaskWrite'
 import { ITEM_REF, markdownToNodes } from './importNotes'
 import { FORMATS, type Format } from './sculta'
-import { serveMcp } from './mcp'
+import { viewFor, serveMcp } from './mcp'
 import type { YourAi } from './yourAi'
 import { importNotes, unpack } from './importNotes'
 import type { Jobs } from './jobs'
@@ -72,9 +72,11 @@ import { aiSkips, noteFilter, scopeFromInput, scopeFromQuery, unlockedFilter } f
 import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
-import { Tasks } from './tasks'
+import type * as Y from 'yjs'
+import { Tasks, repeatingDue } from './tasks'
 import { ItemIndex, giveItemId } from './itemLinks'
 import { aiQueue } from './aiQueue'
+import { TaskGraph, forgetNote } from './taskGraph'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
 import { notePieces, whereMatched } from './notePieces'
@@ -1790,7 +1792,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // every to-do handed to AI, across the notes: a question for you, being worked on, queued, waiting, finished lately
   route('GET', '/api/ai-queue', (_req, res, _p, url) => {
     const allowed = noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })
-    const items = aiQueue(sync, allowed)
+    // can an AI pick up what's in this note? (your own AI: any but locked ones; without any AI app connected, only a lock is told)
+    const views = agentKeys.list().map((k) => viewFor(sync, k))
+    const open = unlockedFilter(sync)
+    const reach = (noteId: string, yourAi: boolean) => {
+      const n = sync.noteMeta().get(noteId)
+      return Boolean(n && open(noteId) && (yourAi || !views.length || views.some((v) => v.canRead(n))))
+    }
+    const items = aiQueue(sync, allowed, { visible: unlockedFilter(sync, scopeFromQuery(url.searchParams).unlocked), reach })
     const autos = automations.list().filter((a) => a.enabled && a.onReady)
     // per workspace project, for its Jobs tab: which of these to-dos are its, and its runs
     const projectJobs = projects.list().map((p) => {
@@ -1894,6 +1903,85 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     })
     // only starts what's due anyway (like Start now's check): no unlock needed
     if (!b.pause) void automations.tick().catch(() => {})
+    json(res, 200, { ok: true })
+  })
+  // what holds other to-dos up, settled from the list ("Held up by you"). The one holding them up: 'tick' it, 'hand' it to AI,
+  // or 'skip' it (nothing waits for it any more). A waiting one: 'start' (it no longer waits for anything)
+  route('POST', '/api/ai-queue/unblock', async (req, res, _p, url) => {
+    const b = await readJson<{ noteId?: string; aiId?: string; how?: string }>(req)
+    if (!['tick', 'hand', 'skip', 'start'].includes(b.how ?? '')) throw new HttpError(400, 'how is tick, hand, skip or start')
+    const { noteId, aiId, how } = b as { noteId: string; aiId: string; how: string }
+    const gone = () => new HttpError(409, 'that to-do has changed')
+    const seen = unlockedFilter(sync, scopeFromQuery(url.searchParams).unlocked)
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    const rules = ws ? folderRules(listFolders(ws)) : null
+    // (also in a folder left out of search: you got to it by what waits for it)
+    const writable = (note: string) => {
+      const meta = sync.noteMeta().get(note)
+      return Boolean(meta && !meta.trashedAt && seen(note) && !(rules && noteReadOnly(meta, rules).readOnly))
+    }
+    const change = async (note: string, id: string, fn: (t: ReturnType<typeof taskNodes>[number], doc: Y.Doc) => boolean) => {
+      let ok = false
+      await sync.change(noteDocName(note), (doc) => {
+        const t = taskNodes(doc).find((x) => x.id === id)
+        ok = Boolean(t && fn(t, doc))
+      })
+      forgetNote(sync, note)
+      return ok
+    }
+    // nothing waits for it any more: its links go from the open to-dos in the notes you can see and change
+    const skip = async (ref: string) => {
+      const graph = TaskGraph.build(sync)
+      let freed = 0
+      const open = graph.dependents(ref).filter((d) => !d.done)
+      // going in a circle: only the links that close it go, not those of what rightly comes after it
+      const at = graph.get(ref)
+      const circle = at && at.status !== null && at.status !== 'question' && at.status !== 'dropped' ? open.filter((d) => graph.waitsOn(ref, d.ref)) : []
+      for (const d of circle.length ? circle : open) {
+        if (!writable(d.noteId)) continue
+        const did = await change(d.noteId, d.id, (t) => {
+          const left = t.after.filter((r) => graph.get(fullRef(r, d.noteId))?.ref !== ref)
+          if (left.length === t.after.length) return false
+          setAiAttrs(t.el, { after: left.join(' ') || null })
+          return true
+        })
+        if (did) freed++
+      }
+      return freed
+    }
+    if (!/^[a-z0-9]{6,64}$/.test(String(noteId)) || !/^[a-z0-9]{6,64}$/.test(String(aiId))) throw new HttpError(400, 'noteId and aiId are needed')
+    if (how === 'skip') {
+      // (it may be in a locked note: only the ones waiting for it change)
+      if (!(await skip(`${noteId}:${aiId}`))) throw gone()
+    } else {
+      if (!seen(noteId)) throw new HttpError(404, 'no such note')
+      if (!writable(noteId)) throw new HttpError(403, 'that note is read only')
+      // a repeating one goes to its next date instead of being ticked, and is open again: done this once is enough for what waits
+      const doc = how === 'tick' ? sync.getDoc(noteDocName(noteId)) : null
+      const now = doc ? taskNodes(doc).find((x) => x.id === aiId) : undefined
+      const repeats = Boolean(now && !now.done && (now.status === null || now.status === 'dropped') && repeatingDue(now.el))
+      if (repeats && !(await skip(`${noteId}:${aiId}`))) throw new HttpError(409, 'what waits for it is in a note that can’t be changed')
+      const ok = await change(noteId, aiId, (t, doc) => {
+        if (t.done) return how !== 'start'
+        if (how === 'start') {
+          setAiAttrs(t.el, { after: null })
+          return true
+        }
+        // an AI has it by now, or asks something: not to be ticked or handed over from here
+        if (t.status !== null && t.status !== 'dropped') return false
+        if (how === 'hand') {
+          setAiAttrs(t.el, { status: 'ready', at: Date.now(), lease: null, key: null, note: null, ask: null, needs: null })
+          return true
+        }
+        const due = repeatingDue(t.el)
+        if (due) completeDue(doc, due)
+        else t.el.setAttribute('checked', true as unknown as string)
+        return true
+      })
+      if (!ok) throw gone()
+    }
+    // only starts what's due anyway, as with Continue above
+    void automations.tick().catch(() => {})
     json(res, 200, { ok: true })
   })
   // a to-do dragged to another place in the Jobs tab's Up next: refs as shown ("noteId:aiId"), the moved one, its new index

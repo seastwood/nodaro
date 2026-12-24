@@ -186,6 +186,43 @@
   }
 }
 
+/* what only you can settle: Held up by you, and the line that says so on what waits */
+.due-group.held > .due-group-label,
+.wjob-held {
+  color: var(--wjob-attention);
+}
+.wjob-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+:is(.ws-overlay, .ai-jobs) .wjob-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--ws-raised);
+  color: var(--ws-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+:is(.ws-overlay, .ai-jobs) .wjob-foot button.main {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--attention) 22%, transparent);
+}
+:is(.ws-overlay, .ai-jobs) .wjob-foot button:disabled {
+  opacity: 0.5;
+}
+@media (pointer: coarse) {
+  :is(.ws-overlay, .ai-jobs) .wjob-foot button {
+    padding: 9px 14px;
+  }
+}
+
 /* Up next: the number with its grip is what you drag (pointer events, so a finger works); it takes the row's whole height */
 :is(.ws-jobs, .ai-jobs) .wjob-handle {
   flex: none;

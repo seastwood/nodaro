@@ -244,3 +244,14 @@ export function findText(text: string): string {
   }
   return out || plain.slice(0, 48)
 }
+
+/** The id of an item's own due date (not one of the items inside it), when it repeats. */
+export function repeatingDue(el: Y.XmlElement): string | null {
+  for (const c of el.toArray()) {
+    if (!(c instanceof Y.XmlElement) || ['taskList', 'bulletList', 'orderedList'].includes(c.nodeName)) continue
+    if (c.nodeName === 'dueDate' && c.getAttribute('repeat')) return (c.getAttribute('id') as string | undefined) ?? null
+    const inner = repeatingDue(c)
+    if (inner) return inner
+  }
+  return null
+}

@@ -3,13 +3,15 @@ import { Check, Eye, Play } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
 import { JobRow } from './JobRow'
 import { UpNext } from './UpNext'
-import { dropFromQueue, postQueue, refOf, refreshAiQueue, upNextOf, useAiQueue, type QueueItem, type QueueRun } from '../../lib/aiQueue'
+import { HeldUp } from './HeldUp'
+import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, upNextOf, useAiQueue, type QueueItem, type QueueRun } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
 import { startNow } from '../../lib/aiStart'
 import { openItem } from '../../lib/itemJump'
 
 /**
  * Jobs: a project's AI work in one list, in order.
+ *  - Held up by you: what other to-dos wait for and only you can settle, with its fix (HeldUp.tsx).
  *  - Waiting on you: an AI asked something, or finished and left you something to do.
  *  - Running now: the automation at work and its to-do, with its terminal.
  *  - Up next: the to-dos Ready for AI, numbered in the order its runs take them (priority, then where you put them,
@@ -64,8 +66,12 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       finished.push({ kind: 'run', at: r.ended, run: r })
     }
     finished.sort((a, b) => b.at - a.at)
+    const held = heldUp(items)
+    // (a question that holds others up is listed there)
+    const above = new Set(held.map((h) => refOf(h.why)))
     return {
-      you: items.filter((t) => t.state === 'question' || t.state === 'needs'),
+      held,
+      you: items.filter((t) => (t.state === 'question' && !above.has(refOf(t))) || t.state === 'needs'),
       working: items.filter((t) => t.state === 'working'),
       upNext,
       waiting,
@@ -122,6 +128,14 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
           <Play size={13} /> {stopped ? 'Start again' : 'Start now'}
         </button>
       </div>
+
+      {/* (a paused or stopped queue is in the bar above, with its button) */}
+      {view.held.length > 0 && (
+        <section className="ws-jobs-group you">
+          <h3 title="What waits for these can't start until you settle them. The one holding up most is first.">Held up by you · {view.held.length}</h3>
+          <HeldUp held={view.held} onOpen={(w) => void openItem(w.noteId, w.aiId, { open: onOpenNote })} />
+        </section>
+      )}
 
       {view.you.length > 0 && (
         <section className="ws-jobs-group you">

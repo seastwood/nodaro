@@ -4,11 +4,12 @@ import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
-import { dropFromQueue, postQueue, queueGroups, refOf, refreshAiQueue, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { dropFromQueue, haltedQueues, heldUp, postQueue, queueGroups, refOf, refreshAiQueue, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
 import { CommitBadge } from './CommitBadge'
 import { PriorityMark } from './PriorityMark'
 import { JobRow } from './workspace/JobRow'
 import { UpNext } from './workspace/UpNext'
+import { HeldUp } from './workspace/HeldUp'
 
 export type { QueueItem }
 
@@ -36,7 +37,7 @@ export function ago(at: number | null, now = Date.now()): string {
 }
 
 /**
- * The Ready-for-AI queue: every to-do handed to AI across all notes – what's waiting on you, running,
+ * The Ready-for-AI queue: every to-do handed to AI across all notes – what you hold up, what else is waiting on you, running,
  * up next (numbered, with priorities, and put in order here: workspace/UpNext.tsx, the same list as the Workspace's
  * Jobs), and what finished today – with Start now. Tap one to open it in its note. With several workspace projects,
  * up next is one list for each: every project's runs have their own order.
@@ -68,7 +69,13 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
     void load()
   }
 
-  const groups = useMemo(() => GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state)) })).filter((g) => g.items.length), [q])
+  const held = useMemo(() => heldUp(q?.items ?? []), [q])
+  const halted = useMemo(() => (q ? haltedQueues(q) : []), [q])
+  const groups = useMemo(() => {
+    // (a question that holds others up is listed there)
+    const above = new Set(held.map((h) => refOf(h.why)))
+    return GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state) && !(t.state === 'question' && above.has(refOf(t)))) })).filter((g) => g.items.length)
+  }, [q, held])
   const queues = useMemo(() => (q ? queueGroups(q) : []), [q])
 
   if (error && !q) return <li className="empty-hint">{error}</li>
@@ -137,6 +144,14 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
         </button>
       </li>
       {!groups.length && !queues.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
+      {held.length + halted.length > 0 && (
+        <li className="due-group ai-jobs held">
+          <div className="due-group-label" title="Nothing below these can go on until you settle them. The one holding up most is first.">
+            Held up by you <span className="muted">· {held.length + halted.length}</span>
+          </div>
+          <HeldUp held={held} halted={halted} onOpen={(w) => void openItem(w.noteId, w.aiId, { open: onOpen })} />
+        </li>
+      )}
       {groups.filter((g) => !g.last).map(group)}
       {queues.map((g) => (
         <li key={`next:${g.id}`} className="due-group ai-jobs">

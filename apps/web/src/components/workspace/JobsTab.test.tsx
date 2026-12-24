@@ -8,7 +8,7 @@ vi.mock('../../lib/workspace', async () => {
 })
 const openItem = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/itemJump', () => ({ openItem }))
-import { aiQueueStore, type Queue, type QueueItem } from '../../lib/aiQueue'
+import { aiQueueStore, waitingOnYou, type Queue, type QueueItem } from '../../lib/aiQueue'
 import { JobsTab } from './JobsTab'
 
 let root: Root | null = null
@@ -101,6 +101,34 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
     expect(done.querySelector('a.job-commit')?.getAttribute('href')).toBe('https://x/commit/abc1234')
     // how long the run took
     expect(done.textContent).toContain('took 7 min')
+  })
+
+  it('lists what only you can settle, most held up first, with its fix', async () => {
+    const calls: unknown[] = []
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') calls.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify(q))
+    })
+    try {
+      const why = (kind: 'question' | 'todo', aiId: string, text: string) => ({ kind, noteId: 'note1', aiId, text, title: 'Prompts', note: null, again: false })
+      const ask = why('question', 'a1', 'Pick a name')
+      const pay = why('todo', 'b1', 'Pay for it')
+      const held: Queue = { ...q, items: [...q.items.filter((t) => t.state !== 'waiting'), item('w1', 'One', 'waiting', { why: [ask, pay] }), item('w2', 'Two', 'waiting', { why: [pay] })] }
+      render(held)
+      const g = group('Held up by you')!
+      expect([...g.querySelectorAll('.wjob')].map((r) => [r.querySelector('.wjob-text')?.textContent, r.querySelector('.ai-pill')?.textContent])).toEqual([
+        ['Pay for it', 'Holds up 2'],
+        ['Pick a name', 'Holds up 1'],
+      ])
+      // the question isn't listed twice, and counts once
+      expect(group('Waiting on you')).toBeUndefined()
+      expect(waitingOnYou(held)).toBe(2)
+      expect(group('Up next')!.textContent).toContain('Needs your answer on “Pick a name” (and 1 more)')
+      await act(async () => [...g.querySelectorAll('button')].find((b) => b.textContent?.includes('Hand to AI'))!.click())
+      expect(calls).toEqual([{ noteId: 'note1', aiId: 'b1', how: 'hand' }])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('says when the queue stopped and why, with Start again', () => {

@@ -3,6 +3,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { MESSAGE_PREFIX, isGoAhead } from "@nodaro/core";
+import { aiQueueStore } from "../lib/aiQueue";
 import { levelOf } from "../lib/priority";
 import { cardFoot, cardHead, type HeadInfo } from "./aiHead";
 import { isLongItem } from "./itemFold";
@@ -495,8 +496,32 @@ export function pillPlugin() {
     key: pillKey,
     state: {
       init: (_, state) => pills(state.doc),
-      apply: (tr, old) => (tr.docChanged ? pills(tr.doc) : old),
+      apply: (tr, old) => (tr.docChanged || tr.getMeta(pillKey) ? pills(tr.doc) : old),
     },
     props: { decorations: (state) => pillKey.getState(state) },
+    // what holds a to-do up in another note comes with the queue: the cards are looked at again when that changes
+    // (only a header that says something else is drawn again)
+    view: (view) => {
+      let drawn = awaySays();
+      const stop = aiQueueStore.subscribe(() => {
+        const now = awaySays();
+        if (now === drawn || view.isDestroyed || view.composing) return;
+        drawn = now;
+        view.dispatch(view.state.tr.setMeta(pillKey, true));
+      });
+      return { destroy: stop };
+    },
   });
+}
+
+/** What the queue says about waiting to-dos, to see when it changed. */
+let saysFor: unknown = null;
+let says = "";
+function awaySays(): string {
+  const { q } = aiQueueStore.get();
+  if (q !== saysFor) {
+    saysFor = q;
+    says = JSON.stringify((q?.items ?? []).filter((t) => t.state === "waiting").map((t) => [t.aiId, t.after, t.why?.map((w) => [w.kind, w.aiId, w.text])]));
+  }
+  return says;
 }

@@ -255,6 +255,78 @@ describe('AI queue', () => {
     expect(r.body.projects).toEqual([])
   })
 
+  it('follows each wait down to what holds it up, and settles it', async () => {
+    const id = 'noteaiwaits000001'
+    const other = 'noteaiwaits000002'
+    const now = Date.now()
+    await app.sync.change(WORKSPACE_DOC, (ws) => (createNote(ws, { id, title: 'Waits' }), createNote(ws, { id: other, title: 'Other' })))
+    const fill = (note: string, items: Y.XmlElement[]) =>
+      app.sync.change(noteDocName(note), (doc) => {
+        const list = new Y.XmlElement('taskList')
+        list.insert(0, items)
+        getContent(doc).insert(0, [list])
+      })
+    // Ready for AI in a locked folder: no AI ever gets to it, and its text isn't told
+    const locked = 'noteaiwaits000003'
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      const f = createFolder(ws, { name: 'Private' })
+      updateFolder(ws, f, { lock: { salt: 'x', hash: 'y' } as never })
+      createNote(ws, { id: locked, title: 'Hidden title', folderId: f })
+    })
+    await fill(locked, [ai('Hidden text', { aiStatus: 'ready', aiId: 'waithid1' })])
+    await fill(other, [ai('Pay for it', { aiId: 'waitpay1' })])
+    await fill(id, [
+      ai('Choose', { aiStatus: 'question', aiId: 'waitask1', aiAt: now }),
+      ai('Build', { aiStatus: 'ready', aiId: 'waitbuild1', aiAfter: 'waitask1' }),
+      ai('Ship', { aiStatus: 'ready', aiId: 'waitship1', aiAfter: `waitbuild1 ${other}:waitpay1` }),
+      ai('Gave up', { aiStatus: 'dropped', aiId: 'waitdrop1', aiAt: now }),
+      ai('Next', { aiStatus: 'ready', aiId: 'waitnext1', aiAfter: 'waitdrop1' }),
+      ai('Round', { aiStatus: 'ready', aiId: 'waitloopa', aiAfter: 'waitloopb' }),
+      ai('And round', { aiStatus: 'ready', aiId: 'waitloopb', aiAfter: 'waitloopa' }),
+      ai('After the circle', { aiStatus: 'ready', aiId: 'waitloopc', aiAfter: 'waitloopa' }),
+      ai('Locked in', { aiStatus: 'ready', aiId: 'waitlock1', aiAfter: `${locked}:waithid1` }),
+      ai('Going', { aiStatus: 'working', aiId: 'waitwork1', aiLease: now + 600_000 }),
+      ai('After it', { aiStatus: 'ready', aiId: 'waitlast1', aiAfter: 'waitwork1' }),
+    ])
+    const look = async () => {
+      const items = (await api('GET', '/api/ai-queue')).body.items as { noteId: string; aiId: string; state: string; why: { kind: string; aiId: string }[] }[]
+      return Object.fromEntries(items.filter((t) => t.noteId === id).map((t) => [t.aiId, t.state === 'waiting' ? t.why.map((w) => `${w.kind}:${w.aiId}`) : t.state]))
+    }
+    expect(await look()).toMatchObject({
+      waitbuild1: ['question:waitask1'],
+      waitship1: ['question:waitask1', 'todo:waitpay1'],
+      waitnext1: ['dropped:waitdrop1'],
+      waitloopa: ['loop:waitloopa'],
+      waitloopb: ['loop:waitloopa'],
+      waitlast1: ['working:waitwork1'],
+      waitloopc: ['loop:waitloopa'],
+      waitlock1: ['unreachable:waithid1'],
+    })
+    expect(JSON.stringify((await api('GET', '/api/ai-queue')).body)).not.toContain('Hidden')
+    const unblock = async (noteId: string, aiId: string, how: string) => (await api('POST', '/api/ai-queue/unblock', { noteId, aiId, how })).status
+    // a question can't be ticked away from here, nor one an AI has
+    expect(await unblock(id, 'waitask1', 'tick')).toBe(409)
+    expect(await unblock(id, 'waitwork1', 'hand')).toBe(409)
+    expect(await unblock(id, 'waitask1', 'nonsense')).toBe(400)
+    expect(await unblock(locked, 'waithid1', 'tick')).toBe(404)
+    expect(await unblock(locked, 'waithid1', 'skip')).toBe(200)
+    expect(await unblock(other, 'waitpay1', 'tick')).toBe(200)
+    expect(await unblock(id, 'waitdrop1', 'hand')).toBe(200)
+    expect(await unblock(id, 'waitloopa', 'skip')).toBe(200)
+    // (what comes after the circle still does)
+    expect(await unblock(id, 'waitlast1', 'start')).toBe(200)
+    expect(await look()).toMatchObject({
+      waitship1: ['question:waitask1'],
+      waitdrop1: 'queued',
+      waitnext1: ['ready:waitdrop1'],
+      waitloopa: ['ready:waitloopb'],
+      waitloopb: 'queued',
+      waitloopc: ['ready:waitloopb'],
+      waitlast1: 'queued',
+    })
+    await app.sync.change(WORKSPACE_DOC, (ws) => [id, other, locked].forEach((n) => updateNote(ws, n, { trashedAt: now })))
+  })
+
   it('keeps to-dos for AI out of To do and Done, and lists the ones not handed over yet', async () => {
     const id = 'noteaiqueue000003'
     await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: 'Ideas' }))

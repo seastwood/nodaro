@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Store, useStore } from './store'
 import { apiUrl, authHeaders, isSyncConfigured } from './settings'
 import { unlockedFolders } from './workspace'
@@ -25,6 +25,20 @@ export interface QueueCommit {
   url: string | null
 }
 
+/** What a waiting to-do comes down to: something for you (question, todo, dropped, loop, or ready where no AI can open it), or AI's work that goes on by itself. */
+export interface QueueWhy {
+  kind: 'question' | 'todo' | 'dropped' | 'loop' | 'unreachable' | 'working' | 'ready'
+  noteId: string
+  aiId: string
+  /** empty when it's in a note you can't see now (a locked folder) */
+  text: string
+  title: string
+  /** the AI's question, or why it dropped it */
+  note: string | null
+  /** it was finished, and your follow-up opened it again */
+  again: boolean
+}
+
 export interface QueueItem {
   noteId: string
   title: string
@@ -46,6 +60,8 @@ export interface QueueItem {
   yourAi: boolean
   ask: boolean
   after: { noteId: string; text: string }[]
+  /** waiting: its root causes, those for you first (older servers don't send it) */
+  why?: QueueWhy[]
   /** what the AI wrote when it finished (its ✅ / 🚫 / 💡 line; servers from before this don't send it) */
   summary?: string | null
   /** the commit its changes went into (null: none) */
@@ -112,6 +128,70 @@ export function queueGroups(q: Queue): (UpNextList & { id: string | null; name: 
   return out.filter((g) => g.upNext.length + g.waiting.length > 0)
 }
 
+/** Only you can settle it: until then, what waits for it stays put. */
+export const isForYou = (w: QueueWhy) => w.kind !== 'working' && w.kind !== 'ready'
+
+/** One thing that's yours to settle, and the to-dos it holds up. */
+export interface Held {
+  why: QueueWhy
+  items: QueueItem[]
+}
+
+/** What holds these to-dos up and is yours to settle, the one holding up most first. */
+export function heldUp(items: QueueItem[]): Held[] {
+  const by = new Map<string, Held>()
+  for (const t of items)
+    for (const w of (t.why ?? []).filter(isForYou)) {
+      const h = by.get(refOf(w))
+      if (h) h.items.push(t)
+      else by.set(refOf(w), { why: w, items: [t] })
+    }
+  return [...by.values()].sort((a, b) => b.items.length - a.items.length)
+}
+
+/** A project whose whole queue stands still until you do something: paused before its next to-do, or stopped by failed runs. */
+export interface Halted {
+  id: string
+  name: string
+  kind: 'pause' | 'stopped'
+  reason: string | null
+  /** the to-do that would be next */
+  next: QueueItem
+  count: number
+}
+
+/** `project`: only that one's. */
+export function haltedQueues(q: Queue, project?: string | null): Halted[] {
+  // (a pause point in notes two projects share stops both: told once)
+  const paused = new Set<string>()
+  return (q.projects ?? []).flatMap((p) => {
+    if (project !== undefined && p.id !== project) return []
+    const notes = new Set(p.notes)
+    // (your own AI's don't wait for the runs)
+    const { upNext, waiting } = upNextOf(q.items.filter((t) => notes.has(t.noteId) && !t.yourAi), p.next)
+    const next = upNext[0]
+    if (!next || !(next.pause || p.stopped)) return []
+    if (next.pause) {
+      if (paused.has(refOf(next))) return []
+      paused.add(refOf(next))
+    }
+    return [{ id: p.id, name: p.name, kind: next.pause ? ('pause' as const) : ('stopped' as const), reason: next.pause ? null : p.stopped!.reason, next, count: upNext.length + waiting.length }]
+  })
+}
+
+/** How many things are waiting on you: questions, what finished to-dos left you, and whatever else holds the queue up. `project`: only that one's. */
+export function waitingOnYou(q: Queue, project?: string | null): number {
+  const notes = project === undefined ? null : new Set(q.projects?.find((p) => p.id === project)?.notes ?? [])
+  const items = notes ? q.items.filter((t) => notes.has(t.noteId)) : q.items
+  const asked = new Set(items.filter((t) => t.state === 'question' || t.state === 'needs').map(refOf))
+  // (a question that holds others up counts once)
+  const held = heldUp(items).filter((h) => !asked.has(refOf(h.why))).length
+  return asked.size + held + haltedQueues(q, project).length
+}
+
+/** Settle what holds others up: 'tick' it, 'hand' it to AI, 'skip' it (nothing waits for it any more); or 'start' a waiting one without waiting. */
+export const unblock = (t: { noteId: string; aiId: string }, how: 'tick' | 'hand' | 'skip' | 'start') => postQueue('unblock', { noteId: t.noteId, aiId: t.aiId, how })
+
 let placesFor: Queue | null = null
 let places = new Map<string, number>()
 /** A to-do's number in its queue (1 = next), as Jobs and Tasks › AI show it; null when it isn't in one. */
@@ -125,10 +205,10 @@ export function queuePlace(aiId: string): number | null {
   return places.get(aiId) ?? null
 }
 
-/** Change something in the queue on the server (…/priority, /pause, /reorder, /handled). */
-export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reorder' | 'handled', body: unknown): Promise<T> {
+/** Change something in the queue on the server (…/priority, /pause, /reorder, /handled, /unblock). */
+export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reorder' | 'handled' | 'unblock', body: unknown): Promise<T> {
   const r = await fetch(apiUrl(`/api/ai-queue/${what}?unlocked=${encodeURIComponent(unlockedKey())}`), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  if (!r.ok) throw new Error(`the server said ${r.status}`)
+  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `the server said ${r.status}`)
   return (await r.json()) as T
 }
 
@@ -152,9 +232,7 @@ export async function moveInQueue(aiId: string, to: number): Promise<string | nu
   const row = queueRowOf(aiId)
   if (!row || to < 0 || to >= row.refs.length || to === row.at) return undefined
   const r = await postQueue<{ priority?: string | null }>('reorder', { refs: row.refs, ref: row.refs[row.at], to })
-  // (a fetch already on its way may have left before the move)
-  if (inflight) await inflight
-  await refreshAiQueue()
+  await refreshAfterChange()
   return r.priority
 }
 
@@ -193,6 +271,12 @@ export function refreshAiQueue(): Promise<void> {
     }
   })()
   return inflight
+}
+
+/** Fetch it after changing something in it (a fetch already on its way may have left before the change). */
+export async function refreshAfterChange() {
+  if (inflight) await inflight
+  await refreshAiQueue()
 }
 
 /** Take an item off the list at once (it's been handled or moved), before the next fetch says so. */
@@ -245,8 +329,8 @@ export function useAiQueue(ms = 10_000) {
   return useStore(aiQueueStore, (s) => s)
 }
 
-/** How many to-dos are waiting on you (an AI asked, or finished and left you something to do). */
+/** How many things are waiting on you (see waitingOnYou). */
 export function useWaitingOnYou(on = true): number {
   const { q } = useAiQueue(on ? 60_000 : 0)
-  return q ? q.items.filter((t) => t.state === 'question' || t.state === 'needs').length : 0
+  return useMemo(() => (q ? waitingOnYou(q) : 0), [q])
 }

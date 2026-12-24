@@ -988,7 +988,7 @@ function WaitingOnYou() {
   return n ? (
     <span
       className="count you"
-      title={`${n} AI to-do${n === 1 ? '' : 's'} waiting on you – open them in Tasks › AI`}
+      title={`${n} thing${n === 1 ? '' : 's'} waiting on you – open them in Tasks › AI`}
       onClick={() => (safeLocalSet('nodaro.tasksState', 'ai'), setTimeout(() => window.dispatchEvent(new Event(SHOW_AI_QUEUE))))}
     >
       {n}
