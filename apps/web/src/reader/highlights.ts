@@ -1,0 +1,132 @@
+import type { Highlight, Passage } from '../lib/books'
+import { compare } from './foliate/epubcfi.js'
+
+/** Highlights in a book: how they're drawn over a page, the words in them, and as a quote in a note. */
+
+const svg = (tag: string, attrs: Record<string, string | number>) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v))
+  return el
+}
+
+export interface MarkLook {
+  /** null: only the outline */
+  color: string | null
+  /** the page is dark: its light words stay light */
+  dark: boolean
+  text: string
+  /** it has a note: a line under it */
+  note: boolean
+  /** just gone to: a line round it, for a moment */
+  outline: string | null
+}
+
+/** Over the page, like a real highlighter: the words stay as dark (or light) as they are. */
+export function drawMark(rects: Iterable<DOMRect>, o: MarkLook): SVGElement {
+  const all = [...rects]
+  const g = svg('g', {})
+  const each = (into: SVGElement, f: (r: DOMRect) => Record<string, number>) => all.forEach((r) => into.append(svg('rect', f(r))))
+  if (o.color) {
+    // (blended as one: where lines overlap it isn't twice as strong)
+    const ink = svg('g', { fill: o.color })
+    ink.style.mixBlendMode = o.dark ? 'screen' : 'multiply'
+    each(ink, (r) => ({ x: r.left, y: r.top, width: r.width, height: r.height }))
+    g.append(ink)
+  }
+  if (o.note) {
+    const line = svg('g', { fill: o.text, opacity: 0.55 })
+    each(line, (r) => ({ x: r.left, y: r.bottom - 1.5, width: r.width, height: 1.5 }))
+    g.append(line)
+  }
+  if (o.outline) {
+    const line = svg('g', { fill: 'none', stroke: o.outline, 'stroke-width': 2 })
+    each(line, (r) => ({ x: r.left - 1, y: r.top, width: r.width + 2, height: r.height, rx: 3 }))
+    g.append(line)
+  }
+  return g
+}
+
+const BLOCK = 'p, div, li, dd, dt, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, figcaption, section, article, body'
+
+/** The words in a range, a paragraph per line. */
+export function passageText(range: Range): string {
+  const root = range.commonAncestorContainer
+  if (root.nodeType !== 1) return range.toString().replace(/\s+/g, ' ').trim()
+  const walker = root.ownerDocument!.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let out = ''
+  let block: Element | null = null
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!range.intersectsNode(n)) continue
+    if (n.nodeType === 1) {
+      if ((n as Element).localName === 'br') out += '\n'
+      continue
+    }
+    const at = n.parentElement
+    // (how a word is said, over it, isn't part of the text)
+    if (!at || at.closest('rt, rp, script, style')) continue
+    const t = (n as Text).data.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : undefined).replace(/\s+/g, ' ')
+    if (!t) continue
+    const b = at.closest(BLOCK)
+    if (b !== block && t.trim()) {
+      if (block) out += '\n'
+      block = b
+    }
+    out += t
+  }
+  return out
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** In the order of the book. */
+export const inBookOrder = (all: Highlight[]): Highlight[] =>
+  [...all].sort((a, b) => {
+    try {
+      return compare(a.cfi, b.cfi) || a.at - b.at
+    } catch {
+      return a.fraction - b.fraction
+    }
+  })
+
+export interface Quote {
+  text: string
+  /** what you wrote about it */
+  note?: string
+  /** the note the book is in */
+  noteId: string
+  title: string
+  /** the link's words */
+  label: string
+  passage: Passage
+}
+
+const linkAttrs = (q: Quote) => ({ noteId: q.noteId, title: q.title, label: q.label, book: q.passage.book, place: q.passage.cfi })
+
+/** A passage as blocks for a note: the quote, with a link back to its place, and your note about it. */
+export function quoteBlocks(q: Quote): object[] {
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+  const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean)
+  return [
+    {
+      type: 'blockquote',
+      content: [...lines(q.text).map(para), { type: 'paragraph', content: [{ type: 'text', text: '– ' }, { type: 'noteLink', attrs: linkAttrs(q) }] }],
+    },
+    ...lines(q.note ?? '').map(para),
+  ]
+}
+
+/** The same for the clipboard: pasted into a note, the link works there too. */
+export function quoteHtml(q: Quote): string {
+  const box = document.createElement('div')
+  const quote = box.appendChild(document.createElement('blockquote'))
+  for (const l of q.text.split('\n')) quote.appendChild(document.createElement('p')).textContent = l
+  const from = quote.appendChild(document.createElement('p'))
+  from.append('– ')
+  const link = from.appendChild(document.createElement('span'))
+  link.setAttribute('data-note-link', q.noteId)
+  for (const [k, v] of Object.entries(linkAttrs(q))) if (k !== 'noteId') link.setAttribute(k, v)
+  link.textContent = q.label
+  return box.innerHTML
+}

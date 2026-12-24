@@ -17,6 +17,7 @@
     "e2e": "node scripts/e2e-smoke.mjs",
     "e2e:features": "node scripts/e2e-features.mjs",
     "e2e:books": "node scripts/e2e-books.mjs",
+    "e2e:highlights": "node scripts/e2e-book-highlights.mjs",
     "e2e:encrypted": "node scripts/e2e-encrypted.mjs",
     "e2e:encrypted-files": "node scripts/e2e-encrypted-files.mjs",
     "e2e:encrypted-moves": "node scripts/e2e-encrypted-moves.mjs",

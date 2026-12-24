@@ -41,6 +41,19 @@
   --book-dark: #17181b;
   --book-dark-text: #d3d1cc;
   --book-dark-link: #7ab7ff;
+  /* its highlights: the notes’ own (--hl-…), for a light and a dark page */
+  --book-hl-yellow: #fff08a;
+  --book-hl-green: #c7f0c2;
+  --book-hl-blue: #c8e1ff;
+  --book-hl-pink: #ffd0e6;
+  --book-hl-orange: #ffdcb0;
+  --book-hl-purple: #e3d2ff;
+  --book-hl-dark-yellow: #6b5a00;
+  --book-hl-dark-green: #1f5a2a;
+  --book-hl-dark-blue: #1d3f6e;
+  --book-hl-dark-pink: #6e2448;
+  --book-hl-dark-orange: #6e3d0c;
+  --book-hl-dark-purple: #46306e;
 
   /* a drawing's paper: its dots, ruled lines or squares (same in every theme) */
   --ink-guide: rgba(127, 127, 127, 0.2);

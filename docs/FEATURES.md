@@ -48,7 +48,10 @@ It's built for one person's daily notes, and anyone can run it.
   your own notes. Tap the sides (with a mouse, the edges), swipe, or use the arrow keys, Page Up/Down,
   space or the wheel to turn; tap the middle for the bars. *Aa* has light, sepia and dark pages, text size (or pinch the
   page), font, line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
-  of contents, search (⌘F) and bookmarks. Your place follows you: another device opens the book there,
+  of contents, search (⌘F) and bookmarks. Select text to **highlight** it in one of six colours, write a note
+  about it, copy it, or add it as a quote to the note beside the book (or the book's own note); the quote links
+  back to its place. Tap a highlight to change it; *Contents › Highlights* lists them all. Highlights are kept
+  in the book's note, so they sync and are encrypted with it. Your place follows you: another device opens the book there,
   and one that's behind offers to go on from where you were. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
 - **Undo** is always one tap away, in the toolbar and in the drawing tools. Text and ink share one

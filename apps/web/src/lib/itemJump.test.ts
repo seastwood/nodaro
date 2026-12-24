@@ -9,7 +9,7 @@ vi.mock('./toast', () => ({ showToast: m.toast }))
 vi.mock('./workspace', () => ({ workspaceDoc: {} }))
 vi.mock('@nodaro/core', () => ({ getNotes: () => m.notes, readNote: (n: unknown) => n }))
 
-import { clearItemOpener, openItem, openResultSource, returnItemJump, setItemOpener, takeItemJump } from './itemJump'
+import { addToOpenNote, clearItemOpener, noteBeside, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump } from './itemJump'
 
 const opener = (noteId: string, items: string[] = []) => ({ noteId, has: (id: string) => items.includes(id), show: vi.fn(), open: vi.fn() })
 const live = { trashedAt: null }
@@ -81,5 +81,45 @@ describe('following a to-do', () => {
     await openResultSource('here', 'old', open)
     expect(open).toHaveBeenCalledWith('old')
     clearItemOpener(result)
+  })
+})
+
+describe('following a passage in a book', () => {
+  const to = { book: 'k', cfi: 'epubcfi(/6/4!/4/2)' }
+  it('opens the note, which shows its book there', () => {
+    const here = opener('here')
+    setItemOpener(here)
+    openPassage('new', to, 'here')
+    expect(here.open).toHaveBeenCalledExactlyOnceWith('new')
+    expect(passageFor('here')).toBeNull()
+    expect(passageFor('new')).toBe(to)
+    passageShown(to)
+    expect(passageFor('new')).toBeNull()
+    clearItemOpener(here)
+  })
+  it('uses the note when it is open already, and says so when it is gone', () => {
+    const book = { ...opener('old'), read: vi.fn() }
+    const here = opener('here')
+    setItemOpener(book)
+    setItemOpener(here)
+    openPassage('old', to, 'here')
+    expect(book.read).toHaveBeenCalledWith(to)
+    expect(here.open).not.toHaveBeenCalled()
+    openPassage('gone', to, 'here')
+    expect(m.toast).toHaveBeenCalledWith(expect.stringContaining('deleted'))
+    clearItemOpener(book)
+    clearItemOpener(here)
+  })
+  it('a passage goes into the note beside it, when that can be changed', () => {
+    const book = opener('old')
+    const beside = { ...opener('here'), add: vi.fn(() => true) }
+    setItemOpener(book)
+    expect(noteBeside('old')).toBeNull()
+    setItemOpener(beside)
+    expect(noteBeside('old')).toBe('here')
+    expect(addToOpenNote('here', [{}], true)).toBe(true)
+    expect(addToOpenNote('old', [{}], true)).toBe(false)
+    clearItemOpener(book)
+    clearItemOpener(beside)
   })
 })

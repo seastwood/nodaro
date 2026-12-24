@@ -8,7 +8,7 @@ import Collaboration from '@tiptap/extension-collaboration'
 import { KindedTaskList as TaskList } from './checklistKind'
 import { AiPillMenu, AiTaskItem } from './aiTask'
 import { goToItem, itemPos } from './AiPillMenu'
-import { arrivingAtItem, clearItemOpener, openItem, openResultSource, returnItemJump, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
+import { arrivingAtItem, clearItemOpener, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
 import { showToast } from '../lib/toast'
 import { TableKit } from '@tiptap/extension-table'
 import { JobTag } from './jobTag'
@@ -71,7 +71,8 @@ import { takeQuickAction } from '../lib/appLinks'
 
 import { printNote } from '../lib/printNote'
 import { setNoteReadOnly, useNoteReadOnly } from '../lib/readOnly'
-import { openBooks, setOpenBook } from '../lib/books'
+import { bookKey, openBooks, passageToShow, setOpenBook, type Passage } from '../lib/books'
+import { attachmentBlob, attachmentUrl } from '../lib/attachments'
 import { isBookFile } from '../lib/bookFile'
 
 // (its own boundary below: the editor itself must never wait for it, see loadEditor in App.tsx)
@@ -171,7 +172,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         ImageNode,
         DueDate,
         NoteLink.configure({
-          onOpen: (id, find, item, resultSource) => {
+          onOpen: (id, find, item, resultSource, passage) => {
+            if (passage) return openPassage(id, passage, noteId)
             if (item) return void openItem(id, item, { from: noteId })
             if (resultSource) return void openResultSource(noteId, id, (to) => onFollowLinkRef.current(to))
             onFollowLinkRef.current(id, find)
@@ -264,7 +266,45 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       setOpenBook(noteId, null) // (a book over the note would hide it)
       void goToItem(editor, aiId, false)
     }
-    const opener = { noteId, has: (aiId: string) => itemPos(editor, aiId) >= 0, show, open: (id: string) => onFollowLinkRef.current(id) }
+    /** the book in this note, at a passage a link points to; false when there's no book here (yet) */
+    const readAt = async (to: Passage) => {
+      const here = booksIn(editor)
+      if (!here.length) return false
+      let id = here[0].id
+      // (more than one: told apart by what's in the file)
+      if (here.length > 1)
+        for (const b of here) {
+          await attachmentUrl(b.id).catch(() => null)
+          const file = await attachmentBlob(b.id).catch(() => null)
+          if (file && (await bookKey(file)) === to.book) {
+            id = b.id
+            break
+          }
+        }
+      if (editor.isDestroyed) return false
+      passageToShow.set({ at: { ...to, noteId } })
+      setOpenBook(noteId, id)
+      return true
+    }
+    const noBook = () => showToast('That book isn’t in this note any more')
+    const read = (to: Passage) => void readAt(to).then((ok) => ok || noBook())
+    /** blocks from the book beside (or over) this note, at its end */
+    const add = (blocks: object[], scroll: boolean) => {
+      if (readOnlyRef.current || !editor.isEditable) return false
+      const { doc: d } = editor.state
+      const end = d.lastChild
+      // before an empty last line, which stays there to write on
+      const blank = end?.type.name === 'paragraph' && !end.content.size
+      const at = d.content.size - (blank ? end.nodeSize : 0)
+      if (!editor.commands.insertContentAt(at, blank ? blocks : [...blocks, { type: 'paragraph' }], { updateSelection: false })) return false
+      if (scroll)
+        requestAnimationFrame(() => {
+          const dom = editor.isDestroyed ? null : editor.view.nodeDOM(at)
+          if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        })
+      return true
+    }
+    const opener = { noteId, has: (aiId: string) => itemPos(editor, aiId) >= 0, show, open: (id: string) => onFollowLinkRef.current(id), read, add }
     setItemOpener(opener)
     const jump = takeItemJump(noteId)
     let timer = 0
@@ -298,9 +338,24 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       }
       timer = window.setTimeout(look, 50)
     }
+    // opened by a link to a passage in its book (the note may still be coming from the server)
+    let passageTimer = 0
+    const lookForBook = async (tries: number) => {
+      const to = passageFor(noteId)
+      if (!alive || !to) return
+      const ok = await readAt(to)
+      if (!alive) return
+      if (ok || tries >= 25) {
+        passageShown(to)
+        if (!ok) noBook()
+      } else passageTimer = window.setTimeout(() => void lookForBook(tries + 1), 200)
+    }
+    // (not at once: a note's editor can be made first with the note before it)
+    passageTimer = window.setTimeout(() => void lookForBook(0), 50)
     return () => {
       alive = false
       clearTimeout(timer)
+      clearTimeout(passageTimer)
       clearItemOpener(opener)
       if (jump && !settled) returnItemJump(jump)
     }
@@ -611,7 +666,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           </div>
           {reading && (
             <Suspense fallback={<div className="book-reader" />}>
-              <BookReader key={reading.id} noteId={noteId} doc={doc} attachmentId={reading.id} name={reading.name} secondary={secondary} onClose={() => setOpenBook(noteId, null)} />
+              <BookReader key={reading.id} noteId={noteId} doc={doc} attachmentId={reading.id} name={reading.name} secondary={secondary} readOnly={readOnly} onClose={() => setOpenBook(noteId, null)} />
             </Suspense>
           )}
           <ItemCopyButton editor={editor} doc={doc} noteId={noteId} />

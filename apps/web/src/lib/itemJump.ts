@@ -1,5 +1,6 @@
 import { getNotes, readNote } from '@nodaro/core'
 import { api } from './api'
+import type { Passage } from './books'
 import { localNotesWithItem } from './search'
 import { isSyncConfigured } from './settings'
 import { showToast } from './toast'
@@ -27,6 +28,10 @@ interface Opener {
   show: (aiId: string) => void
   /** open another note from this one */
   open: (noteId: string) => void
+  /** open the book in it at this place */
+  read?: (passage: Passage) => void
+  /** put these blocks at its end; false when nothing in it may change. `show`: scroll there */
+  add?: (blocks: object[], show: boolean) => boolean
 }
 
 interface Jump {
@@ -113,6 +118,34 @@ export async function openResultSource(resultId: string, noteId: string, open: (
   if (isLive(noteId)) open(noteId)
   else showToast('The note this was written for was deleted')
 }
+
+/**
+ * Links to a place in a book
+ * --------------------------
+ *
+ * The same links, to a note with a book in it: they also say which book, and where. The note opens
+ * (or it's open already), and its book over it, at that place.
+ */
+let passage: { noteId: string; to: Passage; at: number } | null = null
+export function openPassage(noteId: string, to: Passage, from?: string) {
+  turn++
+  if (!isLive(noteId)) return showToast('The note with that book was deleted')
+  const there = openers.get(noteId)
+  if (there?.read) return there.read(to)
+  passage = { noteId, to, at: Date.now() }
+  const open = (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
+  open?.(noteId)
+}
+/** The place in its book this note was opened for (until `passageShown`; a note that has to be unlocked first takes a while). */
+export const passageFor = (noteId: string): Passage | null => (passage?.noteId === noteId && Date.now() - passage.at < 120_000 ? passage.to : null)
+export const passageShown = (to: Passage) => {
+  if (passage?.to === to) passage = null
+}
+
+/** The note open beside this one, when there is one. */
+export const noteBeside = (noteId: string): string | null => [...openers.keys()].filter((id) => id !== noteId).at(-1) ?? null
+/** Put these blocks at the end of an open note; false when it can't be changed. */
+export const addToOpenNote = (noteId: string, blocks: object[], show: boolean): boolean => openers.get(noteId)?.add?.(blocks, show) ?? false
 
 /** The to-do to show in this note, now that it's open (asked once). */
 export function takeItemJump(noteId: string): Jump | null {

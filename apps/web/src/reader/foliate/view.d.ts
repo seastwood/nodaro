@@ -40,7 +40,7 @@ export interface Renderer extends HTMLElement {
   setStyles?: (css: string | [string, string]) => void
   next: (distance?: number) => Promise<void>
   prev: (distance?: number) => Promise<void>
-  getContents: () => { doc: Document; index?: number }[]
+  getContents: () => { doc: Document; index?: number; overlayer?: { hitTest: (at: { x: number; y: number }, skip?: (key: string) => boolean) => [string, Range] | [] } }[]
   /** pages of text, scrolling: moves them by this much */
   drag?: (dy: number) => void
   readonly start?: number
@@ -70,5 +70,11 @@ export class View extends HTMLElement {
   prev(): Promise<void>
   search(o: { query: string; drawOptions?: { color: string } }): AsyncGenerator<SearchStep>
   clearSearch(): void
+  /** the place of a range in a chapter */
+  getCFI(index: number, range: Range): string
+  getProgressOf(index: number, range: Range): { tocItem?: TocItem | null }
+  /** draws it when its chapter is loaded (by the 'draw-annotation' event) */
+  addAnnotation(a: { value: string }): Promise<unknown>
+  deleteAnnotation(a: { value: string }): Promise<unknown>
 }
 export function makeBook(file: File): Promise<Book>

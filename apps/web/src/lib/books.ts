@@ -16,8 +16,8 @@ export type { ReadingPlace } from './readingPlaces'
  * app, and the AI, leaves it alone). The reader (src/reader) opens it over that note.
  *
  * - Where you are: lib/readingPlaces.ts (outside the note, so turning a page isn't an edit).
- * - Bookmarks: in the note's own document (`bookmarks`), so they go where the note goes, and are
- *   encrypted with it.
+ * - Bookmarks and highlights: in the note's own document (`bookmarks`, `highlights`), so they go
+ *   where the note goes, and are encrypted with it.
  *
  * Both name the book by what's in the file (`bookKey`), not by its attachment id: that changes
  * when a note moves into or out of an encrypted folder.
@@ -35,6 +35,14 @@ export function setOpenBook(noteId: string, attachmentId: string | null) {
   openBooks.set({ open })
   safeLocalSet(OPEN, open)
 }
+
+/** A place in a book a link points to (lib/itemJump.ts): which book, and where in it. */
+export interface Passage {
+  book: string
+  cfi: string
+}
+/** the place to show in the book open over a note (the reader takes it) */
+export const passageToShow = new Store<{ at: (Passage & { noteId: string }) | null }>({ at: null })
 
 // --- which book ---------------------------------------------------------------
 
@@ -95,6 +103,43 @@ export const listBookmarks = (doc: Y.Doc, book: string): Bookmark[] =>
     .map(([id, b]) => ({ ...b, id }))
     .filter((b) => b.book === book)
     .sort((a, b) => a.fraction - b.fraction)
+
+// --- highlights ---------------------------------------------------------------
+
+/** the notes' own highlighter colours */
+export const MARK_COLORS = ['yellow', 'green', 'blue', 'pink', 'orange', 'purple'] as const
+export type MarkColor = (typeof MARK_COLORS)[number]
+export interface Highlight {
+  id: string
+  book: string
+  /** from its first to its last character */
+  cfi: string
+  fraction: number
+  /** the chapter */
+  label: string
+  /** the words, a paragraph per line (the first MARK_TEXT characters) */
+  text: string
+  color: MarkColor
+  /** what you wrote about it */
+  note: string
+  at: number
+}
+export const MARK_TEXT = 4000
+export const highlightsOf = (doc: Y.Doc) => doc.getMap<Omit<Highlight, 'id'>>('highlights')
+/** A book's highlights, the oldest first. */
+export const listHighlights = (doc: Y.Doc, book: string): Highlight[] =>
+  [...highlightsOf(doc).entries()]
+    .map(([id, h]) => ({ ...h, id }))
+    .filter((h) => h.book === book)
+    .sort((a, b) => a.at - b.at)
+
+const MARK = 'nodaro.markColor'
+/** the colour used last, on this device */
+export const lastMarkColor = (): MarkColor => {
+  const c = safeLocalGet<MarkColor>(MARK, 'yellow')
+  return MARK_COLORS.includes(c) ? c : 'yellow'
+}
+export const keepMarkColor = (c: MarkColor) => safeLocalSet(MARK, c)
 
 // --- importing ----------------------------------------------------------------
 

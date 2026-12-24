@@ -4,7 +4,8 @@ import * as Y from 'yjs'
 import { cleanChapter, scalableSizes } from './safeBook'
 import { isProtected, mobiProtected, plain } from './openBook'
 import { asBookFile, bookLabel, isBookFile } from '../lib/bookFile'
-import { bookKey, bookmarksOf, listBookmarks, readPlaces, savePlace } from '../lib/books'
+import { bookKey, bookmarksOf, highlightsOf, listBookmarks, listHighlights, readPlaces, savePlace, type Highlight } from '../lib/books'
+import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml } from './highlights'
 import { convertPlaces, deviceLabel, readingMap } from '../lib/readingPlaces'
 import { sha1 } from './sha1'
 import { sync } from '../lib/sync'
@@ -18,6 +19,9 @@ vi.mock('../lib/sync', async () => {
   return { sync: { workspace: { doc: new Doc(), stored: new Doc() }, modeFor: () => place.mode } }
 })
 vi.mock('../lib/attachments', () => ({ addAttachment: vi.fn(), addSealedAttachment: vi.fn(), attachmentBlob: vi.fn(), attachmentUrl: vi.fn() }))
+vi.mock('../lib/workspace', () => ({ workspaceDoc: {}, getWorkspace: () => ({ lockedNoteIds: new Set() }) }))
+vi.mock('../lib/itemJump', () => ({ addToOpenNote: vi.fn(), noteBeside: () => null }))
+vi.mock('../editor/blockClipboard', () => ({ writeTextClipboard: vi.fn() }))
 vi.mock('../lib/commands', () => ({ registerCommands: () => () => undefined }))
 
 const page = (body: string, head = '') => `<html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`
@@ -171,5 +175,45 @@ describe('where you are', () => {
   it('names the device', () => {
     expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5)).toBe('iPad')
     expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 0)).toBe('Mac')
+  })
+})
+
+describe('highlights', () => {
+  const h = (cfi: string, more: Partial<Highlight> = {}) => ({ book: 'k', cfi, fraction: 0, label: '', text: '', color: 'yellow' as const, note: '', at: 1, ...more })
+  it('are per book, and listed in the order of the book', () => {
+    const doc = new Y.Doc()
+    highlightsOf(doc).set('late', h('epubcfi(/6/8!/4/2,/1:0,/1:5)', { at: 1 }))
+    highlightsOf(doc).set('early', h('epubcfi(/6/4!/4/10,/1:3,/1:9)', { at: 2 }))
+    highlightsOf(doc).set('first', h('epubcfi(/6/4!/4/2,/1:3,/1:9)', { at: 3 }))
+    highlightsOf(doc).set('other', h('epubcfi(/6/2!/4/2,/1:3,/1:9)', { book: 'x' }))
+    expect(inBookOrder(listHighlights(doc, 'k')).map((x) => x.id)).toEqual(['first', 'early', 'late'])
+  })
+  it('keep a line per paragraph, without how words are said', () => {
+    document.body.innerHTML = '<p id="a">One <em>two</em>\n three</p><p>four <ruby>five<rt>5</rt></ruby><br>six</p><p id="z">seven eight</p>'
+    const r = document.createRange()
+    r.setStart(document.querySelector('#a')!.firstChild!, 1)
+    r.setEnd(document.querySelector('#z')!.firstChild!, 5)
+    expect(passageText(r)).toBe('ne two three\nfour five\nsix\nseven')
+    r.setStart(document.querySelector('#z')!.firstChild!, 6)
+    r.setEnd(document.querySelector('#z')!.firstChild!, 11)
+    expect(passageText(r)).toBe('eight')
+  })
+  it('are drawn a rectangle per line, with a line under one with a note', () => {
+    const rects = [new DOMRect(0, 0, 50, 10), new DOMRect(0, 12, 30, 10)]
+    const look = { color: '#ff0', dark: false, text: '#000', note: false, outline: null }
+    expect(drawMark(rects, look).querySelectorAll('rect')).toHaveLength(2)
+    expect(drawMark(rects, { ...look, note: true }).querySelectorAll('rect')).toHaveLength(4)
+    expect(drawMark(rects, { ...look, color: null, outline: '#00f' }).querySelectorAll('g')).toHaveLength(1)
+  })
+  it('go into a note as a quote with a link back, whatever is in the words', () => {
+    const q = { text: 'One <b>\nTwo', note: 'mine', noteId: 'n1', title: 'T', label: 'T, "Chapter" 1', passage: { book: 'k', cfi: 'epubcfi(/6/4!/4/2,/1:3,/1:9)' } }
+    const [quote, mine] = quoteBlocks(q) as { type: string; content: { content: { type: string; attrs?: object }[] }[] }[]
+    expect([quote.type, quote.content.length, mine.type]).toEqual(['blockquote', 3, 'paragraph'])
+    expect(quote.content[2].content[1]).toEqual({ type: 'noteLink', attrs: { noteId: 'n1', title: 'T', label: q.label, book: 'k', place: q.passage.cfi } })
+    const box = document.createElement('div')
+    box.innerHTML = quoteHtml(q)
+    expect(box.querySelector('b')).toBeNull()
+    const link = box.querySelector<HTMLElement>('[data-note-link=n1]')!
+    expect([link.getAttribute('place'), link.getAttribute('label'), link.textContent]).toEqual([q.passage.cfi, q.label, q.label])
   })
 })

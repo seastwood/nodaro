@@ -43,6 +43,7 @@ export class FixedLayout extends HTMLElement {
     #center
     #side
     #zoom
+    #overlays = new WeakMap()
     constructor() {
         super()
 
@@ -94,6 +95,17 @@ export class FixedLayout extends HTMLElement {
             iframe.addEventListener('load', () => {
                 const doc = iframe.contentDocument
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
+                // Nodaro: highlights, drawn inside the page so they scale with it
+                if (doc.body) this.dispatchEvent(new CustomEvent('create-overlayer', {
+                    detail: {
+                        doc, index,
+                        attach: overlayer => {
+                            doc.documentElement.append(overlayer.element)
+                            this.#overlays.set(doc, { index, overlayer })
+                            doc.fonts?.ready.then(() => overlayer.redraw())
+                        },
+                    },
+                }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
                 resolve({
                     element, iframe,
@@ -316,7 +328,7 @@ export class FixedLayout extends HTMLElement {
     getContents() {
         return Array.from(this.#root.querySelectorAll('iframe'), frame => ({
             doc: frame.contentDocument,
-            // TODO: index, overlayer
+            ...this.#overlays.get(frame.contentDocument),
         }))
     }
     destroy() {

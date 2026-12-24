@@ -13,6 +13,9 @@ Changed (marked "Nodaro" in the code):
   before its chapter is there; `gap-small` (phones) and `max-inline-size-portrait` (upright screens) use more of the width; two fingers don't drag the page, and a touch the system takes away settles.
 - `fixed-layout.js`: pages left behind are unloaded; a zoomed page can be scrolled to all its edges;
   no `display: none` while loading, as above.
+- Highlights: `overlayer.js` marks the lines of text, not the boxes of whole paragraphs; `paginator.js` turns the page
+  for a selection only while it's being made, and a finger selecting text doesn't drag the page; `fixed-layout.js`
+  can show them too.
 - `comic-book.js`: SVG pages show.
 
 Left out: the PDF, OPDS

@@ -2,13 +2,14 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, ListChecks, Plus, SquareCheck } from 'lucide-react'
+import { BookOpen, FileText, ListChecks, Plus, SquareCheck } from 'lucide-react'
 import * as Y from 'yjs'
 import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
 import { FooterList } from '../components/FooterList'
 import { itemLinkLabel, savedWords, searchTodos, todoId, useLiveItem, type FoundTodo } from '../lib/liveItems'
+import type { Passage } from '../lib/books'
 import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 
 /**
@@ -17,16 +18,16 @@ import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
  *
  * A link is an inline chip holding the target note's id; it always shows the
  * note's current title. One to a single to-do shows that to-do's current text,
- * and a tick once it's done. Typing "[[" opens a picker to choose a note or a
+ * and a tick once it's done; one to a passage in a book opens the book there. Typing "[[" opens a picker to choose a note or a
  * to-do, or create the note. The note list remembers who links to whom, for "Linked from".
  */
 
 export interface NoteLinkOptions {
   /**
    * open the note – at this text, when the link points into it (a rule: "G206"), or at this to-do (its id);
-   * `resultSource`: an older result note's "Written by … for [[note]]", which means the to-do in it
+   * `passage`: a place in the book in it; `resultSource`: an older result note's "Written by … for [[note]]", which means the to-do in it
    */
-  onOpen: (noteId: string, find?: string, item?: string, resultSource?: boolean) => void
+  onOpen: (noteId: string, find?: string, item?: string, resultSource?: boolean, passage?: Passage) => void
   /** "[[" was typed: the range covers both brackets */
   onTrigger: (range: { from: number; to: number }) => void
 }
@@ -48,6 +49,8 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const saved = (node.attrs.label as string) || title
   // a link to one to-do in the note (lib/itemJump.ts), shown as the to-do is now
   const item = (node.attrs.item as string) || undefined
+  // a link to a place in the book in that note (lib/itemJump.ts)
+  const passage = node.attrs.book && node.attrs.place ? { book: node.attrs.book as string, cfi: node.attrs.place as string } : undefined
   const button = useRef<HTMLButtonElement>(null)
   const now = useLiveItem(id, item, button)
   const label = item ? itemLinkLabel(node.attrs.label, node.attrs.auto as boolean | null, now) || title : saved
@@ -60,7 +63,7 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const open = () => {
     if (gone || Date.now() - openedAt.current < 700) return
     openedAt.current = Date.now()
-    ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined, item, !item && isResultSource({ editor, getPos }))
+    ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined, item, !item && !passage && isResultSource({ editor, getPos }), passage)
   }
   return (
     <NodeViewWrapper as="span" className={`note-link${item ? ' item-link' : ''}${now?.done ? ' done' : ''}${gone ? ' gone' : ''}`} contentEditable={false}>
@@ -80,18 +83,18 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
         onPointerCancel={() => (start.current = null)}
         onClick={(e) => {
           // ⌘ / Ctrl-click: in a new tab; shift-click: side by side (lib/noteTabs)
-          if (!gone && !item && (e.metaKey || e.ctrlKey)) return openInNewTab(id)
-          if (!gone && !item && e.shiftKey && canOpenBeside()) return openBeside(id)
+          if (!gone && !item && !passage && (e.metaKey || e.ctrlKey)) return openInNewTab(id)
+          if (!gone && !item && !passage && e.shiftKey && canOpenBeside()) return openBeside(id)
           open()
         }}
         onAuxClick={(e) => {
-          if (e.button !== 1 || gone || item) return
+          if (e.button !== 1 || gone || item || passage) return
           e.preventDefault()
           openInNewTab(id)
         }}
-        title={gone ? 'This note was deleted' : item ? (now?.done ? 'Done – go to this to-do, wherever it is now' : 'Go to this to-do, wherever it is now') : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
+        title={gone ? 'This note was deleted' : item ? (now?.done ? 'Done – go to this to-do, wherever it is now' : 'Go to this to-do, wherever it is now') : passage ? 'Open the book at this passage' : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
       >
-        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : <FileText size={13} />}
+        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : passage ? <BookOpen size={13} /> : <FileText size={13} />}
         {label}
       </button>
     </NodeViewWrapper>
@@ -111,8 +114,9 @@ export const NoteLink = Node.create<NoteLinkOptions>({
 
   addAttributes() {
     // label: the link's own words (shown instead of the note's title); find: where in the note it points;
-    // item: the one to-do in it it points to (its aiId); auto: the label is that to-do's text, not words of its own (null: a link from before this was kept)
-    return { noteId: { default: null }, title: { default: '' }, label: { default: '' }, find: { default: '' }, item: { default: '' }, auto: { default: null } }
+    // item: the one to-do in it it points to (its aiId); auto: the label is that to-do's text, not words of its own (null: a link from before this was kept);
+    // book, place: the passage in the book in it it points to (lib/books.ts: bookKey, and a CFI)
+    return { noteId: { default: null }, title: { default: '' }, label: { default: '' }, find: { default: '' }, item: { default: '' }, auto: { default: null }, book: { default: '' }, place: { default: '' } }
   },
 
   parseHTML() {

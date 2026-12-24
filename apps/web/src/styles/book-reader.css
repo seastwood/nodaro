@@ -31,6 +31,12 @@
   --page-text: var(--text);
   --page-link: var(--blue);
   --page-line: color-mix(in srgb, var(--page-text) 16%, transparent);
+  --mark-yellow: var(--hl-yellow);
+  --mark-green: var(--hl-green);
+  --mark-blue: var(--hl-blue);
+  --mark-pink: var(--hl-pink);
+  --mark-orange: var(--hl-orange);
+  --mark-purple: var(--hl-purple);
   position: relative;
   flex: 1;
   min-height: 0;
@@ -52,6 +58,20 @@
   --page: var(--book-dark);
   --page-text: var(--book-dark-text);
   --page-link: var(--book-dark-link);
+  --mark-yellow: var(--book-hl-dark-yellow);
+  --mark-green: var(--book-hl-dark-green);
+  --mark-blue: var(--book-hl-dark-blue);
+  --mark-pink: var(--book-hl-dark-pink);
+  --mark-orange: var(--book-hl-dark-orange);
+  --mark-purple: var(--book-hl-dark-purple);
+}
+.book-reader:is([data-page='light'], [data-page='sepia']) {
+  --mark-yellow: var(--book-hl-yellow);
+  --mark-green: var(--book-hl-green);
+  --mark-blue: var(--book-hl-blue);
+  --mark-pink: var(--book-hl-pink);
+  --mark-orange: var(--book-hl-orange);
+  --mark-purple: var(--book-hl-purple);
 }
 .book-page {
   position: absolute;
@@ -382,13 +402,14 @@
   border-bottom: 1px solid var(--page-line);
 }
 .book-tabs button:not(.icon) {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 40px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
   color: inherit;
-  font-size: 14px;
+  font-size: 13px;
   opacity: 0.7;
 }
 .book-tabs button.on {
@@ -413,7 +434,7 @@
 }
 .book-toc,
 .book-hit,
-.book-mark > button:first-child {
+.book-mark > button:not(.icon) {
   display: block;
   width: 100%;
   min-height: 40px;
@@ -436,7 +457,7 @@
 @media (hover: hover) {
   .book-toc:hover,
   .book-hit:hover,
-  .book-mark > button:first-child:hover {
+  .book-mark > button:not(.icon):hover {
     background: color-mix(in srgb, var(--page-text) 8%, transparent);
   }
 }
@@ -471,6 +492,147 @@
 .book-hit mark {
   background: color-mix(in srgb, var(--page-link) 25%, transparent);
   color: inherit;
+}
+/* selected text, or a highlight that was tapped: what to do with it. Away from the words, so the
+   phone's own menu (over them) and this one don't cover each other */
+.book-act {
+  position: absolute;
+  left: 50%;
+  bottom: calc(34px + env(safe-area-inset-bottom));
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  max-width: min(440px, calc(100% - 16px));
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius-lg);
+  background: var(--page);
+  color: var(--page-text);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+.book-reader.bars .book-act {
+  bottom: calc(64px + env(safe-area-inset-bottom));
+}
+.book-act.top,
+.book-reader.bars .book-act.top {
+  top: 10px;
+  bottom: auto;
+}
+.book-reader.bars .book-act.top {
+  top: 58px;
+}
+/* (a finger brings up the keyboard, from below) */
+@media (pointer: coarse) {
+  .book-act.opened {
+    top: 10px;
+    bottom: auto;
+  }
+  .book-reader.bars .book-act.opened {
+    top: 58px;
+    bottom: auto;
+  }
+}
+.book-act > div {
+  display: flex;
+  align-items: center;
+}
+.book-colors button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.book-colors i,
+.book-mark > i {
+  display: block;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--page-text) 25%, transparent);
+  border-radius: 50%;
+}
+.book-colors button[aria-pressed='true'] i {
+  box-shadow:
+    0 0 0 2px var(--page),
+    0 0 0 4px var(--page-text);
+}
+.book-colors .icon {
+  margin-left: auto;
+}
+.book-does button {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-size: 14px;
+}
+.book-does button svg {
+  flex-shrink: 0;
+}
+.book-does button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-does button:not(.wide) {
+  flex-shrink: 0;
+}
+.book-act textarea {
+  width: min(400px, 100%);
+  min-width: 100%;
+  min-height: 64px;
+  max-height: 30vh;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+.book-note {
+  margin: 0;
+  padding: 4px 10px;
+  max-height: 30vh;
+  overflow-y: auto;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+@media (hover: hover) {
+  .book-does button:hover {
+    background: color-mix(in srgb, var(--page-text) 8%, transparent);
+  }
+}
+.book-mark > i {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: 10px;
+}
+.book-mark em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  opacity: 0.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 @media (prefers-reduced-motion: reduce) {
   .book-top,

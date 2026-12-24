@@ -1,18 +1,43 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, List, Loader2, Minus, Plus, Search, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, Copy, List, Loader2, Minus, Plus, Quote as QuoteIcon, Search, StickyNote, Trash2, Undo2, X } from 'lucide-react'
 import type * as Y from 'yjs'
-import { newId } from '@nodaro/core'
+import { getNotes, newId, noteDocName, readNote } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from '../lib/attachments'
-import { bookKey, bookmarksOf, listBookmarks, onPlaces, readPlaces, savePlace, type Bookmark, type ReadingPlace } from '../lib/books'
+import {
+  MARK_COLORS,
+  MARK_TEXT,
+  bookKey,
+  bookmarksOf,
+  highlightsOf,
+  keepMarkColor,
+  lastMarkColor,
+  listBookmarks,
+  listHighlights,
+  onPlaces,
+  passageToShow,
+  readPlaces,
+  savePlace,
+  type Bookmark,
+  type Highlight,
+  type MarkColor,
+  type ReadingPlace,
+} from '../lib/books'
 import { registerCommands } from '../lib/commands'
-import { noteInUse, pageKeyTaken, setNoteInUse } from '../editor/noteJump'
+import { jumpTo, noteInUse, pageKeyTaken, setNoteInUse } from '../editor/noteJump'
+import { writeTextClipboard } from '../editor/blockClipboard'
+import { addToOpenNote, noteBeside } from '../lib/itemJump'
+import { encryptedFolder } from '../lib/newItem'
 import { useStore } from '../lib/store'
+import { sync } from '../lib/sync'
+import { showActionToast, showToast } from '../lib/toast'
+import { getWorkspace, workspaceDoc } from '../lib/workspace'
 import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
 import { collapse, compare } from './foliate/epubcfi.js'
+import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, type MarkLook, type Quote } from './highlights'
 import { openBookFile, plain } from './openBook'
 import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, sizeNear, type Look } from './look'
 
-type PanelTab = 'contents' | 'bookmarks' | 'search'
+type PanelTab = 'contents' | 'highlights' | 'bookmarks' | 'search'
 const pct = (f: number) => `${Math.round(f * 100)}%`
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
@@ -22,9 +47,9 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
  * chapters out as pages, keeps the place when the size changes, and finds text.
  *
  * Tap the sides to turn (a mouse: the edges), the middle for the bars; swipe, arrow keys, Page
- * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. The ⌘K commands below are also what a controller can use.
+ * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. Selected text can be highlighted, or go into a note. The ⌘K commands below are also what a controller can use.
  */
-export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; onClose: () => void }) {
+export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnly, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; readOnly?: boolean; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
@@ -41,6 +66,13 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
   const [back, setBack] = useState<{ cfi: string; fraction: number; turns: number } | null>(null)
   const [edge, setEdge] = useState({ top: false, bottom: false })
   const [marks, setMarks] = useState<Bookmark[]>([])
+  const [highlights, setHighlights] = useState<Highlight[]>([])
+  /** selected words, or the highlight that was tapped (`id`): what can be done with it shows */
+  const [picked, setPicked] = useState<Picked | null>(null)
+  const pickedRef = useRef(picked)
+  pickedRef.current = picked
+  /** drawn over the pages (below) */
+  const drawHighlights = useRef<() => void>(() => undefined)
 
   // --- the look -----------------------------------------------------------------
   const applyLook = useCallback(() => {
@@ -63,6 +95,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     const v = (k: string) => css.getPropertyValue(k).trim()
     const dark = s.page === 'dark' || (s.page === 'auto' && document.documentElement.dataset.theme === 'dark')
     r.setStyles?.(chapterCss(s, { page: v('--page'), text: v('--page-text'), link: v('--page-link'), dark, own: !dark && s.page !== 'sepia' }))
+    drawHighlights.current()
   }, [])
   useEffect(applyLook, [l, applyLook])
   // the app's own theme changed (light / dark, a background colour of your own)
@@ -272,10 +305,13 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
       '+': () => resize(1),
       '=': () => resize(1),
       '-': () => resize(-1),
-      Escape: () => (looks ? setLooks(false) : panel ? setPanel(null) : setBars((b) => !b)),
+      h: () => pickedRef.current && !pickedRef.current.id && commandRef.current.highlight(),
+      Escape: () => (pickedRef.current ? letGo() : looks ? setLooks(false) : panel ? setPanel(null) : setBars((b) => !b)),
     }
     const f = act[e.key]
     if (!f) return
+    // (Shift and an arrow: more or less text selected)
+    if (e.shiftKey && e.key.startsWith('Arrow') && pickedRef.current && !pickedRef.current.id) return
     e.preventDefault()
     void f()
   }
@@ -301,9 +337,17 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     return () => window.removeEventListener('keydown', key, true)
   }, [secondary])
 
+  /** nothing selected any more, and no highlight open */
+  const letGo = useCallback(() => {
+    for (const c of viewRef.current?.renderer.getContents() ?? []) c.doc?.getSelection()?.removeAllRanges()
+    pickedRef.current = null
+    setPicked(null)
+  }, [])
   const pointer = useRef('mouse')
   const tapAt = useCallback(
     (x: number) => {
+      // (the first tap only puts away what was selected)
+      if (pickedRef.current) return letGo()
       const box = host.current?.getBoundingClientRect()
       if (!box) return
       const at = (x - box.left) / box.width
@@ -316,7 +360,61 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
       setLooks(false)
       setBars((b) => !b)
     },
-    [side],
+    [side, letGo],
+  )
+  /** when the box for the selected words was last touched: a phone may let go of them then */
+  const actTouched = useRef(0)
+  /** what's selected in a chapter, and taps on its highlights. Returns whether a click was one of those. */
+  const listenPicks = useCallback(
+    (d: Document, index: number) => {
+      /** in the lower part of the reader: the box goes to the top, out of the way */
+      const low = (range: Range) => {
+        const frame = d.defaultView?.frameElement as HTMLElement | null
+        const box = root.current?.getBoundingClientRect()
+        if (!frame || !box) return false
+        const f = frame.getBoundingClientRect()
+        return f.top + range.getBoundingClientRect().bottom * (f.height / (frame.offsetHeight || f.height)) > box.top + box.height * 0.6
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let selecting = false
+      let wasOpen = false
+      const see = () => {
+        const view = viewRef.current
+        const s = d.getSelection()
+        if (!view || selecting || !d.defaultView) return
+        if (!s?.rangeCount || s.isCollapsed) {
+          if (Date.now() - actTouched.current > 900) setPicked((p) => (p && !p.id ? null : p))
+          return
+        }
+        const range = s.getRangeAt(0).cloneRange()
+        const text = passageText(range)
+        if (!text) return
+        setLooks(false)
+        setPicked({ cfi: view.getCFI(index, range), text, chapter: view.getProgressOf(index, range).tocItem?.label?.trim() ?? '', top: low(range) })
+      }
+      const soon = (ms: number) => {
+        clearTimeout(timer)
+        timer = setTimeout(see, ms)
+      }
+      d.addEventListener('selectionchange', () => soon(200))
+      d.addEventListener('pointerdown', (ev) => {
+        wasOpen = Boolean(pickedRef.current)
+        selecting = ev.pointerType === 'mouse'
+      })
+      for (const end of ['pointerup', 'pointercancel']) d.addEventListener(end, () => ((selecting = false), soon(60)))
+      return (ev: MouseEvent): boolean => {
+        const [cfi, range] = viewRef.current?.renderer.getContents().find((c) => c.doc === d)?.overlayer?.hitTest(ev, (k) => !highlightsRef.current.some((x) => x.cfi === k)) ?? []
+        const h = cfi && highlightsRef.current.find((x) => x.cfi === cfi)
+        if (h && range) {
+          setLooks(false)
+          setPicked({ id: h.id, cfi: h.cfi, text: passageText(range) || h.text, chapter: h.label, top: low(range) })
+          return true
+        }
+        if (wasOpen) letGo()
+        return wasOpen
+      }
+    },
+    [letGo],
   )
   const wheel = useRef(0)
   const onWheel = useCallback(
@@ -387,6 +485,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     }
     const onHide = () => document.visibilityState === 'hidden' && save()
     setStatus('loading')
+    setPicked(null)
     setPlace(null)
     setOffer(null)
     setBack(null)
@@ -401,6 +500,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
       if (!live || !host.current) return opened.destroy?.()
       view = document.createElement('foliate-view') as View
       host.current.replaceChildren(view)
+      view.addEventListener('create-overlay', () => drawHighlights.current())
+      view.addEventListener('draw-annotation', (e) => {
+        const { draw, annotation } = (e as CustomEvent<{ draw: (f: typeof drawMark, o: MarkLook) => void; annotation: { value: string; look: MarkLook } }>).detail
+        draw(drawMark, annotation.look)
+      })
       await view.open(opened)
       if (!live) return
       viewRef.current = view
@@ -408,13 +512,15 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
       applyLook()
 
       view.addEventListener('load', (e) => {
-        const d = (e as CustomEvent<{ doc: Document }>).detail.doc
+        const { doc: d, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail
+        const clicked = listenPicks(d, index)
         d.addEventListener('pointerdown', (ev) => {
           pointer.current = ev.pointerType
           setNoteInUse(root.current?.closest('.editor')?.querySelector<HTMLElement>(':scope > .editor-scroll') ?? null)
         })
         d.addEventListener('click', (ev) => {
-          if (ev.defaultPrevented || !d.getSelection()?.isCollapsed) return
+          // (no selection at all: a page that is only a picture)
+          if (ev.defaultPrevented || d.getSelection()?.isCollapsed === false || clicked(ev)) return
           const frame = d.defaultView?.frameElement as HTMLElement | null
           const box = frame?.getBoundingClientRect()
           if (box) tapAt(box.left + ev.clientX * (box.width / (frame!.offsetWidth || box.width)))
@@ -525,9 +631,157 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
     })
   }
 
+  // --- highlights ---------------------------------------------------------------------
+  const highlightsRef = useRef(highlights)
+  highlightsRef.current = highlights
+  /** gone to by a link or from the list: outlined for a moment */
+  const flash = useRef<string | null>(null)
+  const drawn = useRef(new Set<string>())
+  drawHighlights.current = () => {
+    const view = viewRef.current
+    if (!view || !root.current) return
+    const css = getComputedStyle(root.current)
+    const v = (k: string) => css.getPropertyValue(k).trim()
+    const s = look.get()
+    const dark = s.page === 'dark' || (s.page === 'auto' && document.documentElement.dataset.theme === 'dark')
+    const all = new Map<string, MarkLook>()
+    const plainLook = { dark, text: v('--page-text'), outline: null }
+    for (const h of highlightsRef.current) all.set(h.cfi, { ...plainLook, color: v(`--mark-${h.color}`) || v('--mark-yellow'), note: Boolean(h.note) })
+    const to = flash.current
+    if (to) all.set(to, { ...(all.get(to) ?? { ...plainLook, color: null, note: false }), outline: v('--page-link') })
+    // (one whose place can't be found in this copy of the book is only in the list)
+    const quiet = (p: Promise<unknown>) => void p.catch(() => undefined)
+    for (const cfi of drawn.current) if (!all.has(cfi)) quiet(view.deleteAnnotation({ value: cfi }))
+    drawn.current = new Set(all.keys())
+    for (const [value, look] of all) quiet(view.addAnnotation({ value, look } as { value: string }))
+  }
+  useEffect(() => {
+    if (!key) return
+    const map = highlightsOf(doc)
+    const read = () => {
+      highlightsRef.current = listHighlights(doc, key)
+      setHighlights(highlightsRef.current)
+      // (taken away on another device while it was open here)
+      setPicked((p) => (p?.id && !map.has(p.id) ? null : p))
+      drawHighlights.current()
+    }
+    read()
+    map.observe(read)
+    return () => map.unobserve(read)
+  }, [doc, key])
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(flashTimer.current), [])
+  const goToPassage = async (cfi: string) => {
+    await jump(cfi)
+    flash.current = cfi
+    drawHighlights.current()
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => {
+      flash.current = null
+      drawHighlights.current()
+    }, 2500)
+  }
+  const open = picked?.id ? highlights.find((h) => h.id === picked.id) : undefined
+  const change = (id: string, patch: Partial<Pick<Highlight, 'color' | 'note'>>) => {
+    const map = highlightsOf(doc)
+    const was = map.get(id)
+    if (was) map.set(id, { ...was, ...patch })
+  }
+  /** highlight what's selected, in this colour or the last used (the same words again: only the colour, if one was chosen). Returns its id. */
+  const highlight = (chosen?: MarkColor): string | null => {
+    if (!picked || !key || readOnly) return null
+    if (chosen) keepMarkColor(chosen)
+    const same = picked.id ?? highlights.find((h) => h.cfi === picked.cfi)?.id
+    if (same) {
+      if (chosen) change(same, { color: chosen })
+      return same
+    }
+    const color = chosen ?? lastMarkColor()
+    const id = newId()
+    highlightsOf(doc).set(id, { book: key, cfi: picked.cfi, fraction: place?.fraction ?? 0, label: picked.chapter, text: picked.text.slice(0, MARK_TEXT), color, note: '', at: Date.now() })
+    return id
+  }
+  const unhighlight = (id: string) => {
+    const map = highlightsOf(doc)
+    const was = map.get(id)
+    if (!was) return
+    map.delete(id)
+    setPicked(null)
+    showToast('Highlight removed', () => {
+      if (!doc.isDestroyed) return void map.set(id, was)
+      // (the note was closed meanwhile)
+      const { handle, close } = sync.open(noteDocName(noteId))
+      void handle.loaded
+        .then(() => {
+          if (handle.mode.kind === 'sealed' && !handle.sealed) showToast('This book’s folder is locked, so the highlight couldn’t be put back')
+          else highlightsOf(handle.doc).set(id, was)
+        })
+        .finally(close)
+    })
+  }
+  const noteOf = (id: string) => {
+    const m = getNotes(workspaceDoc).get(id)
+    return m ? readNote(m) : null
+  }
+  const locked = (id: string) => getWorkspace().lockedNoteIds.has(id)
+  /** `hidden`: it goes where the book's own folder doesn't protect it, so the link doesn't name the book */
+  const quoteOf = (p: Picked, note: string, own: boolean, hidden = false): Quote => ({
+    text: p.text,
+    note,
+    noteId,
+    title: hidden ? '' : noteOf(noteId)?.title || book?.title || name,
+    label: hidden ? 'In the book' : [own ? '' : book?.title, p.chapter].filter(Boolean).join(', ') || 'In the book',
+    passage: { book: key!, cfi: p.cfi },
+  })
+  const copyPassage = async () => {
+    if (!picked || !key) return
+    // from a locked folder: only the words you chose to copy, nothing about the book
+    const ok = await writeTextClipboard(locked(noteId) ? textHtml(picked.text) : quoteHtml(quoteOf(picked, '', false)), picked.text)
+    showToast(ok ? 'Copied' : 'Couldn’t copy that')
+    if (ok) letGo()
+  }
+  /** the note open beside the book; else the book's own, under it */
+  const target = picked ? (noteBeside(noteId) ?? noteId) : noteId
+  const targetName = target === noteId ? '' : (noteOf(target)?.title || 'Untitled').replace(/\s+/g, ' ')
+  const addPassage = () => {
+    if (!picked || !key) return
+    const own = target === noteId
+    // out of a locked folder; or out of an encrypted one, into one your server can read
+    const sealed = (id: string) => encryptedFolder(noteOf(id)?.folderId ?? null) !== null
+    const from = sealed(noteId) && !sealed(target) ? 'an encrypted' : locked(noteId) && !locked(target) ? 'a locked' : null
+    if (from && !window.confirm(`This book is in ${from} folder, and “${targetName}” isn’t. The passage will be readable there. Add it anyway?`)) return
+    const otherFolder = locked(noteId) && !own && noteOf(target)?.folderId !== noteOf(noteId)?.folderId
+    if (!addToOpenNote(target, quoteBlocks(quoteOf(picked, (picked.id && highlightsOf(doc).get(picked.id)?.note) || '', own, otherFolder)), !own)) return showToast(own ? 'This note is read only' : `“${targetName}” is read only`)
+    if (own) {
+      const scroller = root.current?.closest('.editor')?.querySelector<HTMLElement>(':scope > .editor-scroll')
+      showActionToast('Added to this book’s note', 'Show', () => {
+        commandRef.current.onClose()
+        // (it's at the end)
+        if (scroller) setTimeout(() => jumpTo(scroller, 'bottom'), 60)
+      })
+    } else showToast(`Added to “${targetName}”`)
+    letGo()
+  }
+
+  // a link to a passage in this book was followed
+  const wanted = useStore(passageToShow, (s) => (s.at?.noteId === noteId ? s.at : null))
+  useEffect(() => {
+    if (!wanted || !key || status !== 'ready') return
+    passageToShow.set({ at: null })
+    if (wanted.book !== key) return showToast('That passage is in another book, which isn’t in this note any more')
+    setLooks(false)
+    setPicked(null)
+    void goToPassage(wanted.cfi)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, key, status])
+
   // ⌘K, and what a controller's buttons can be given
-  const commandRef = useRef({ toggleBookmark, onClose })
-  commandRef.current = { toggleBookmark, onClose }
+  const doHighlight = () => {
+    if (!picked) return showToast('Select some text in the book first')
+    if (highlight()) letGo()
+  }
+  const commandRef = useRef({ toggleBookmark, onClose, highlight: doHighlight, addPassage })
+  commandRef.current = { toggleBookmark, onClose, highlight: doHighlight, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')) }
   useEffect(() => {
     if (secondary || status !== 'ready') return
     const S = 'This book'
@@ -539,6 +793,9 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
       { id: 'book-contents', label: 'Contents', section: S, keywords: 'chapters toc', run: () => setPanel('contents') },
       { id: 'book-search', label: 'Search in the book', section: S, shortcut: '⌘F', keywords: 'find', run: () => setPanel('search') },
       { id: 'book-bookmark', label: 'Add or remove a bookmark', section: S, keywords: 'mark page', run: () => commandRef.current.toggleBookmark() },
+      { id: 'book-highlight', label: 'Highlight the selected text', section: S, shortcut: 'H', keywords: 'mark colour color', run: () => commandRef.current.highlight() },
+      { id: 'book-quote', label: 'Add the selected text to the note', section: S, keywords: 'quote passage copy', run: () => commandRef.current.addPassage() },
+      { id: 'book-highlights', label: 'Highlights in this book', section: S, keywords: 'notes marks list', run: () => setPanel('highlights') },
       { id: 'book-close', label: 'Close the book', section: S, keywords: 'back to the note', run: () => commandRef.current.onClose() },
     ])
   }, [secondary, status, turn, resize])
@@ -598,7 +855,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
           <b>{book?.title ?? name}</b>
           {book?.author && <small>{book.author}</small>}
         </span>
-        <button className={`icon${panel === 'contents' ? ' on' : ''}`} aria-label="Contents" title="Contents and bookmarks" disabled={status !== 'ready'} onClick={() => openPanel('contents')}>
+        <button className={`icon${panel === 'contents' ? ' on' : ''}`} aria-label="Contents" title="Contents, highlights and bookmarks" disabled={status !== 'ready'} onClick={() => openPanel('contents')}>
           <List size={19} />
         </button>
         <button className={`icon${panel === 'search' ? ' on' : ''}`} aria-label="Search in the book" title="Search (⌘F)" disabled={status !== 'ready'} onClick={() => openPanel('search')}>
@@ -681,15 +938,40 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
         )}
       </div>
 
+      {picked && (
+        <PassageBox
+          key={picked.id ?? 'selection'}
+          top={picked.top}
+          mark={open}
+          startOnNote={Boolean(picked.write)}
+          readOnly={readOnly}
+          target={targetName}
+          onTouch={() => (actTouched.current = Date.now())}
+          onColor={(c) => {
+            if (highlight(c) && !picked.id) letGo()
+          }}
+          onWrite={() => {
+            const id = highlight()
+            if (!id) return
+            letGo()
+            setPicked({ ...picked, id, write: true })
+          }}
+          onNote={(note) => open && change(open.id, { note })}
+          onCopy={() => void copyPassage()}
+          onAdd={addPassage}
+          onRemove={() => open && unhighlight(open.id)}
+          onClose={letGo}
+        />
+      )}
       {looks && <LookPanel l={l} fixed={Boolean(book?.fixed)} onSize={resize} />}
       {panel && book && (
         <>
           <button className="book-shade" aria-label="Close" tabIndex={-1} onClick={() => setPanel(null)} />
-          <aside className="book-panel" aria-label="Contents, bookmarks and search">
+          <aside className="book-panel" aria-label="Contents, highlights, bookmarks and search">
             <div className="book-tabs" role="tablist">
-              {(['contents', 'bookmarks', 'search'] as const).map((t) => (
+              {(['contents', 'highlights', 'bookmarks', 'search'] as const).map((t) => (
                 <button key={t} role="tab" aria-selected={panel === t} className={panel === t ? 'on' : ''} onClick={() => setPanel(t)}>
-                  {t === 'contents' ? 'Contents' : t === 'bookmarks' ? 'Bookmarks' : 'Search'}
+                  {t === 'contents' ? 'Contents' : t === 'highlights' ? 'Highlights' : t === 'bookmarks' ? 'Bookmarks' : 'Search'}
                 </button>
               ))}
               <button className="icon" aria-label="Close" onClick={() => setPanel(null)}>
@@ -698,6 +980,26 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
             </div>
             <div className="book-list">
               {panel === 'contents' && (book.toc.length ? <Toc items={book.toc} current={place?.tocItem?.id} onGo={(href) => void jump(href)} /> : <p className="hint">This book has no table of contents.</p>)}
+              {panel === 'highlights' &&
+                (highlights.length ? (
+                  inBookOrder(highlights).map((h) => (
+                    <div key={h.id} className="book-mark">
+                      <i style={{ background: `var(--mark-${h.color})` }} role="img" aria-label={h.color} />
+                      <button onClick={() => void goToPassage(h.cfi)}>
+                        <small>{[h.label, pct(h.fraction)].filter(Boolean).join(' · ')}</small>
+                        <span>{h.text}</span>
+                        {h.note && <em>{h.note}</em>}
+                      </button>
+                      {!readOnly && (
+                        <button className="icon" aria-label="Remove this highlight" title="Remove" onClick={() => unhighlight(h.id)}>
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p className="hint">No highlights yet. Select some text in the book, then choose a colour.</p>
+                ))}
               {panel === 'bookmarks' &&
                 (marks.length ? (
                   marks.map((m) => (
@@ -719,6 +1021,131 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, onClose
           </aside>
         </>
       )}
+    </div>
+  )
+}
+
+interface Picked {
+  /** the highlight that was tapped; none: selected words */
+  id?: string
+  cfi: string
+  text: string
+  chapter: string
+  /** its box goes to the top of the page */
+  top: boolean
+  /** start writing its note */
+  write?: boolean
+}
+
+const textHtml = (text: string) => {
+  const box = document.createElement('div')
+  for (const l of text.split('\n')) box.appendChild(document.createElement('p')).textContent = l
+  return box.innerHTML
+}
+
+/** For selected words, or a highlight that was tapped: its colour, its note, and copying it. */
+function PassageBox({
+  top,
+  mark,
+  startOnNote,
+  readOnly,
+  target,
+  onTouch,
+  onColor,
+  onWrite,
+  onNote,
+  onCopy,
+  onAdd,
+  onRemove,
+  onClose,
+}: {
+  top: boolean
+  /** the highlight; undefined: selected words */
+  mark?: Highlight
+  startOnNote: boolean
+  readOnly?: boolean
+  /** the note beside the book ('': none, the book's own) */
+  target: string
+  onTouch: () => void
+  onColor: (c: MarkColor) => void
+  onWrite: () => void
+  onNote: (note: string) => void
+  onCopy: () => void
+  onAdd: () => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const [note, setNote] = useState(mark?.note ?? '')
+  // kept as you write, and when the box closes
+  const unsaved = useRef<string | null>(null)
+  const save = useRef(onNote)
+  save.current = onNote
+  const keep = () => {
+    if (unsaved.current !== null) save.current(unsaved.current.trim())
+    unsaved.current = null
+  }
+  useEffect(() => {
+    if (unsaved.current === null) return
+    const t = setTimeout(keep, 600)
+    return () => clearTimeout(t)
+  }, [note])
+  useEffect(() => keep, [])
+  return (
+    <div
+      className={`book-act${top ? ' top' : ''}${mark && !readOnly ? ' opened' : ''}`}
+      role="dialog"
+      aria-label={mark ? 'Highlight' : 'Selected text'}
+      onPointerDown={(e) => {
+        onTouch()
+        // the words stay selected
+        if (!(e.target as HTMLElement).closest('textarea')) e.preventDefault()
+      }}
+    >
+      <div className="book-colors">
+        {!readOnly &&
+          MARK_COLORS.map((c) => (
+            <button key={c} type="button" aria-label={`Highlight in ${c}`} title={c[0].toUpperCase() + c.slice(1)} aria-pressed={mark?.color === c} onClick={() => onColor(c)}>
+              <i style={{ background: `var(--mark-${c})` }} />
+            </button>
+          ))}
+        <button type="button" className="icon" aria-label="Close" title="Close" onClick={onClose}>
+          <X size={17} />
+        </button>
+      </div>
+      {mark &&
+        !readOnly && (
+          <textarea
+            autoFocus={startOnNote}
+            value={note}
+            rows={2}
+            placeholder="Your note about this…"
+            aria-label="Your note about this passage"
+            onChange={(e) => {
+              unsaved.current = e.target.value
+              setNote(e.target.value)
+            }}
+            onBlur={keep}
+          />
+        )}
+      {mark && readOnly && mark.note && <p className="book-note">{mark.note}</p>}
+      <div className="book-does">
+        {!mark && !readOnly && (
+          <button type="button" onClick={onWrite} title="Highlight it and write a note about it">
+            <StickyNote size={16} /> Note
+          </button>
+        )}
+        <button type="button" onClick={onCopy} title="Copy the text, with a link back to its place">
+          <Copy size={16} /> Copy
+        </button>
+        <button type="button" className="wide" onClick={() => (keep(), onAdd())} title={target ? `Add it to “${target}”, with a link back to its place` : 'Add it to the note this book is in, with a link back to its place'}>
+          <QuoteIcon size={16} /> <span>{target ? `Add to “${target}”` : 'Add to note'}</span>
+        </button>
+        {mark && !readOnly && (
+          <button type="button" onClick={onRemove} aria-label="Remove this highlight" title="Remove this highlight">
+            <Trash2 size={16} />
+          </button>
+        )}
+      </div>
     </div>
   )
 }
