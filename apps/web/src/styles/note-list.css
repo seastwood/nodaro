@@ -165,11 +165,16 @@
 }
 
 
-/* the notes you had open before this one (RecentStrip), at the foot of the list */
+/* the notes you had open before this one (RecentStrip): a card of its own at the foot of the list,
+   raised off it, so it doesn't read as more of the folder you're in */
 .recent-strip {
   flex: none;
-  border-top: 1px solid var(--line);
-  padding: 4px 8px calc(6px + env(safe-area-inset-bottom));
+  margin: 0 8px calc(8px + env(safe-area-inset-bottom));
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--paper);
+  box-shadow: var(--shadow-sm);
 }
 .recent-strip-head,
 .recent-strip-note {
@@ -178,18 +183,27 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 6px 12px;
-  border-radius: var(--radius);
+  padding: 6px 10px;
+  border-radius: var(--radius-lg);
   text-align: left;
   justify-content: flex-start;
 }
 .recent-strip-head {
-  font-size: 12px;
-  font-weight: 600;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 .recent-strip-head span {
   flex: 1;
+}
+.recent-strip-head svg {
+  flex: none;
+}
+.recent-strip-head svg:first-child {
+  color: var(--accent-text);
 }
 .recent-strip-note {
   font-size: 14px;
@@ -197,15 +211,20 @@
 .recent-strip-note:hover {
   background: var(--hover);
 }
-.recent-strip svg {
-  flex: none;
-  color: var(--muted);
-}
-.recent-strip-note span {
+.recent-strip-title,
+.recent-strip-folder {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.recent-strip-title {
+  flex: 1;
+}
+.recent-strip-folder {
+  max-width: 40%;
+  font-size: 11.5px;
+  color: var(--muted);
 }
 /* little height (a phone or iPad on its side): the first three */
 @media (max-height: 620px) {
@@ -213,28 +232,58 @@
     display: none;
   }
 }
-/* phones: one row under the title, clear of the bar along the bottom. Not scrolled sideways: a
+/* phones: three side by side, just above the bar along the bottom. Not scrolled sideways: a
    sideways swipe moves the panels */
 .app.narrow .recent-strip {
-  border-top: 0;
-  padding: 0 12px 8px;
+  margin: 0 12px calc(var(--nav-b, 0px) + var(--nav-h, 0px) + 8px);
 }
-.app.narrow .recent-strip-head {
-  padding: 4px;
+/* the keyboard is up, the bar is gone */
+body:has(.phone-nav.away) .app.narrow .recent-strip {
+  margin-bottom: 8px;
 }
 .app.narrow .recent-strip-notes {
   display: flex;
-  gap: 6px;
+  gap: 4px;
 }
 .app.narrow .recent-strip-note {
   flex: 1 1 0;
-  min-height: 40px;
-  padding: 6px 10px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 1px;
+  height: 46px;
+  padding: 4px 8px;
   background: var(--hover);
 }
-.app.narrow .recent-strip-note svg {
-  display: none;
+.app.narrow .recent-strip-title {
+  flex: none;
+}
+.app.narrow .recent-strip-folder {
+  max-width: 100%;
 }
 .app.narrow .recent-strip-note:nth-child(n + 4) {
   display: none;
+}
+/* the card keeps the list clear of the bar, so the list needs no room for it */
+.app.narrow .note-list:has(.recent-strip) .notes:not(.sidebar-results .notes) {
+  padding-bottom: 16px;
+}
+/* the pills and messages that float above the bar: above the card too, while the list is what's on
+   screen (not under the note during a back swipe, or under the chat or the workspace) */
+body {
+  --recent-h: 82px;
+}
+body:has(.app.narrow .note-list .recent-strip.closed) {
+  --recent-h: 36px;
+}
+body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat)):has(.phone-nav:not(.away)) .ask-chat-pill {
+  --pill-gap: calc(var(--nav-b) + var(--nav-h) + var(--recent-h) + 16px);
+}
+body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat)):has(.phone-nav:not(.away)) :is(.recording-pill, .toast, .update-banner.demo-banner) {
+  bottom: calc(var(--nav-b) + var(--nav-h) + var(--recent-h) + 16px);
+}
+/* up there, the shrunk bar's button isn't beside them: centred again */
+body:has(.app.narrow .note-list .recent-strip):not(:has(.app.narrow .panel-editor, .ws-overlay, .ask-chat)):has(.phone-nav.min:not(.away)) :is(.ask-chat-pill, .recording-pill) {
+  left: 50%;
+  max-width: calc(100vw - 24px);
 }

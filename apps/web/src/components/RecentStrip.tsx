@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, FileText, History } from 'lucide-react'
+import { ChevronDown, ChevronUp, History } from 'lucide-react'
 import { openInNewTab } from '../lib/noteTabs'
 import { colorProps } from '../lib/folderLook'
 import { useRecentNotes } from '../lib/recentNotes'
@@ -11,8 +11,9 @@ const SHOWN = 5
 const KEY = 'nodaro.recentClosed'
 
 /**
- * The few notes you had open before this one, to go back and forth between them: at the foot of
- * the notes list, or in a row under its title on a phone. The heading folds it away.
+ * The few notes you had open before this one, to go back and forth between them: a card of its
+ * own at the foot of the notes list (on a phone, just above the bar along the bottom). Each names
+ * its folder, as they come from all over. The heading folds it away.
  */
 export function RecentStrip({ noteId, onOpen }: { noteId: string | null; onOpen: (id: string) => void }) {
   const ws = useWorkspace()
@@ -24,33 +25,37 @@ export function RecentStrip({ noteId, onOpen }: { noteId: string | null; onOpen:
     .filter((n): n is NonNullable<typeof n> => Boolean(n))
     .slice(0, SHOWN)
   if (!notes.length) return null
+  const folderName = (id: string | null) => ws.folders.find((f) => f.id === id && !f.trashedAt)?.name
   const toggle = () => {
     setClosed(!closed)
     safeLocalSet(KEY, !closed)
   }
   return (
-    <nav className={`recent-strip${closed ? ' closed' : ''}`} aria-label="Recent notes">
-      <button type="button" className="recent-strip-head" onClick={toggle} aria-expanded={!closed} title={closed ? 'Show recent notes' : 'Hide recent notes'}>
+    <nav className={`recent-strip${closed ? ' closed' : ''}`} aria-label="Recently opened notes">
+      <button type="button" className="recent-strip-head" onClick={toggle} aria-expanded={!closed} title={closed ? 'Show recently opened notes' : 'Hide recently opened notes'}>
         <History size={14} />
-        <span>Recent</span>
+        <span>Recently opened</span>
         {closed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {!closed && (
         <div className="recent-strip-notes">
-          {notes.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              className="recent-strip-note"
-              title={n.title || 'New Note'}
-              onClick={() => onOpen(n.id)}
-              // middle click: in a new tab, as in the list
-              onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openInNewTab(n.id))}
-            >
-              <FileText size={14} />
-              <span {...colorProps(n.titleColor ?? n.color)}>{n.title || 'New Note'}</span>
-            </button>
-          ))}
+          {notes.map((n) => {
+            const tint = colorProps(n.titleColor ?? n.color)
+            return (
+              <button
+                key={n.id}
+                type="button"
+                className="recent-strip-note"
+                title={[n.title || 'New Note', folderName(n.folderId)].filter(Boolean).join(' — ')}
+                onClick={() => onOpen(n.id)}
+                // middle click: in a new tab, as in the list
+                onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openInNewTab(n.id))}
+              >
+                <span className={`recent-strip-title${tint.className ? ` ${tint.className}` : ''}`} style={tint.style}>{n.title || 'New Note'}</span>
+                {folderName(n.folderId) && <span className="recent-strip-folder">{folderName(n.folderId)}</span>}
+              </button>
+            )
+          })}
         </div>
       )}
     </nav>

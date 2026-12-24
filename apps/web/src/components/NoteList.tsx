@@ -305,7 +305,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     if (view.kind !== 'trash') onOpen(n.id)
   }
 
-  // the notes you had open before this one: at the foot of the list, under the title on a phone
+  // the notes you had open before this one: a card at the foot of the list. On a phone
   // (where the list is all you see, so the note you just left is offered too)
   const recentStrip = !selecting && view.kind !== 'trash' ? <RecentStrip noteId={narrow ? null : noteId} onOpen={onOpen} /> : null
 
@@ -508,7 +508,6 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         {selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}
       </h2>
 
-      {narrow && recentStrip}
       {lockedBy && <LockedScreen folderId={lockedBy} what="folder" />}
       <ul className="notes" hidden={Boolean(lockedBy)}>
         {view.kind === 'due' && <DueList activeNoteId={noteId} onOpen={onOpen} />}
@@ -672,7 +671,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           <li className="drop-end" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropNote(e, notes[notes.length - 1], -1)} />
         )}
       </ul>
-      {!narrow && recentStrip}
+      {recentStrip}
       {folderMenu &&
         (() => {
           const b = subfolders.find((x) => x.id === folderMenu.id)
