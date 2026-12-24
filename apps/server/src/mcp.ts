@@ -12,6 +12,8 @@ import {
   YOUR_AI_NAME,
   createNote,
   moveNote,
+  orderedBy,
+  readingOrder,
   effectiveFolderId,
   findAiTasks,
   folderRules,
@@ -260,7 +262,7 @@ const TOOLS = [
   {
     name: 'list_notes',
     title: 'List notes',
-    description: 'Notes in a folder (and its subfolders), most recently edited first – or across every folder this app may see. Gives each note’s title, id, folder, last edit and tags.',
+    description: 'Notes in a folder (and its subfolders), most recently edited first (a folder the user reads in order, such as a book in chapters: in that order, numbered) – or across every folder this app may see. Gives each note’s title, id, folder, last edit and tags.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1560,13 +1562,22 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
       const notes = [...v.meta.values()]
         .filter((n) => v.canRead(n) && (!inside || inside.has(effectiveFolderId(n, v.liveFolders) ?? '')))
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+      // a folder read in order (core/order.ts): as the user reads it
+      const ws = fid ? ctx.sync.getDoc(WORKSPACE_DOC) : null
+      const folders = ws ? listFolders(ws) : []
+      const numbers = new Map<string, string>()
+      if (fid && orderedBy(folders, fid)) for (const e of readingOrder(folders, notes, fid)) if (e.kind === 'note') numbers.set(e.note.id, e.number)
+      if (numbers.size) {
+        const place = new Map([...numbers.keys()].map((id, i) => [id, i]))
+        notes.sort((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity) || 0)
+      }
       const offset = num(args.offset, 0, 100_000)
       const limit = num(args.limit, 50, 200) || 50
       const page = notes.slice(offset, offset + limit)
       if (!page.length) return [{ type: 'text', text: notes.length ? 'No more notes.' : 'No notes here.' }]
-      const lines = page.map((n) => `- ${n.title || 'Untitled'} (id: ${n.id}) – ${folderOf(v, n)}, edited ${day(n.updatedAt)}${n.pinned ? ', pinned' : ''}${n.tags.length ? ` #${n.tags.join(' #')}` : ''}`)
+      const lines = page.map((n) => `- ${numbers.has(n.id) ? `${numbers.get(n.id)}. ` : ''}${n.title || 'Untitled'} (id: ${n.id}) – ${folderOf(v, n)}, edited ${day(n.updatedAt)}${n.pinned ? ', pinned' : ''}${n.tags.length ? ` #${n.tags.join(' #')}` : ''}`)
       const more = notes.length > offset + page.length ? `\n\n${notes.length - offset - page.length} more: use offset ${offset + page.length}.` : ''
-      return [{ type: 'text', text: lines.join('\n') + more }]
+      return [{ type: 'text', text: (numbers.size ? 'Read in order, as one piece:\n' : '') + lines.join('\n') + more }]
     }
     case 'search_notes': {
       const q = String(args.query ?? '').trim()

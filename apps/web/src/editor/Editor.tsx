@@ -60,6 +60,7 @@ import { ListenButtons } from './listenButtons'
 import { LinkOpener } from './linkOpener'
 import { LinkPicker, LinkedFrom, NoteLink } from './noteLink'
 import { RelatedNotes } from '../components/RelatedNotes'
+import { OrderNav } from '../components/OrderNav'
 import { NotePath } from '../components/NotePath'
 import type { View } from '../components/Sidebar'
 import { DueDate } from './dueDate'
@@ -660,6 +661,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
                 so writing there with Scribble or tapping there behaves like the text. */}
             <EditorContent editor={editor} className={isEmpty ? 'is-empty' : ''} />
             <div className="note-footer">
+              <OrderNav noteId={noteId} folderId={folderId} onOpen={secondary ? onFollowLink : onOpenNote} />
               <LinkedFrom noteId={noteId} onOpen={onFollowLink} />
               <RelatedNotes noteId={noteId} onOpen={onFollowLink} />
             </div>

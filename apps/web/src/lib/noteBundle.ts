@@ -80,7 +80,8 @@ export async function drawingPng(doc: Y.Doc, drawingId: string): Promise<Blob | 
 }
 
 /** The note as Markdown, with its pictures, drawings and files. */
-export async function noteBundle(noteId: string, title: string, opts: { files?: boolean } = {}): Promise<NoteBundle> {
+export async function noteBundle(noteId: string, title: string, opts: { files?: boolean; prefix?: string } = {}): Promise<NoteBundle> {
+  const prefix = opts.prefix ?? ''
   const withFiles = opts.files ?? true
   const { handle, close } = sync.open(noteDocName(noteId))
   try {
@@ -120,8 +121,8 @@ export async function noteBundle(noteId: string, title: string, opts: { files?: 
         }
         const label = safeFileName(f.label.replace(/\.[a-z0-9]{1,5}$/i, ''), f.kind)
         const ext = f.kind === 'drawing' ? '.png' : (/\.[a-z0-9]{1,5}$/i.exec(f.label)?.[0] ?? EXT[blob.type] ?? '')
-        let name = `${String(++n).padStart(2, '0')} ${label}${ext}`
-        for (let i = 2; used.has(name.toLowerCase()); i++) name = `${String(n).padStart(2, '0')} ${label} (${i})${ext}`
+        let name = `${prefix}${String(++n).padStart(2, '0')} ${label}${ext}`
+        for (let i = 2; used.has(name.toLowerCase()); i++) name = `${prefix}${String(n).padStart(2, '0')} ${label} (${i})${ext}`
         used.add(name.toLowerCase())
         names.set(f.id, name)
         files.push({ name, blob })
@@ -219,7 +220,11 @@ const toBase64 = (b: Blob) =>
  * when there's nothing else. Resolves to what was exported.
  */
 export async function exportNoteMarkdown(noteId: string, title: string): Promise<NoteBundle & { as: 'md' | 'share' | 'zip' }> {
-  const b = await noteBundle(noteId, title)
+  return exportBundle(await noteBundle(noteId, title))
+}
+
+/** Hand over a bundle that's ready (see exportNoteMarkdown). */
+export async function exportBundle(b: NoteBundle): Promise<NoteBundle & { as: 'md' | 'share' | 'zip' }> {
   const mdFile = { name: `${b.title}.md`, blob: new Blob([b.md], { type: 'text/markdown' }) }
   if (!b.files.length) {
     await saveBlob(mdFile.blob, mdFile.name)

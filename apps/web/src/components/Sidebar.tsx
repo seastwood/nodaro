@@ -48,6 +48,7 @@ import {
   getSettings,
   moveFolder,
   moveNote,
+  orderedBy,
   updateFolder,
   type SortMode,
   type TreeNode,
@@ -72,6 +73,7 @@ import { useSavedSearches } from '../lib/searchHistory'
 import { INSECURE, PasswordDialog, type PasswordMode } from './PasswordDialog'
 import { openBoard } from '../lib/board'
 import { ProjectMenuItems } from './ProjectMenuItems'
+import { OrderMenuItems } from './OrderMenuItems'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
 import { checkForUpdates } from '../lib/webImport'
@@ -506,8 +508,12 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                     Keep offline on this device
                   </button>
                 )}
-                <div className="menu-label">Sort subfolders &amp; notes by</div>
-                <SortChoices sort={f.sort} reverse={f.sortReverse} onChange={(sort, sortReverse) => updateFolder(workspaceDoc, f.id, { sort, sortReverse })} />
+                {!orderedBy(ws.folders, f.id) && (
+                  <>
+                    <div className="menu-label">Sort subfolders &amp; notes by</div>
+                    <SortChoices sort={f.sort} reverse={f.sortReverse} onChange={(sort, sortReverse) => updateFolder(workspaceDoc, f.id, { sort, sortReverse })} />
+                  </>
+                )}
                 <div className="menu-sep" />
                 <button
                   onClick={() => {
@@ -523,6 +529,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
                     Ask this folder…
                   </button>
                 )}
+                <OrderMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 <ProjectMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 {isSyncConfigured() && !owner && (
                   <button onClick={() => (setMenuFor(null), setSharing(f.id))} title="A read-only link to everything in this folder, for someone you choose">

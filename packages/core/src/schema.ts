@@ -65,7 +65,7 @@ export interface FolderData {
   color: string | null
   /** an icon name in place of the folder or binder icon, or null */
   icon: string | null
-  /** its notes are meant to be read in order (manual order, numbered) */
+  /** its notes (and its subfolders') are read in order, as one piece: dragged into order, numbered – see order.ts */
   ordered: boolean
   /** run as a project: it (with its subfolders and notes) has a board, with its own columns – see board.ts */
   project: FolderProject | null

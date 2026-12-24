@@ -8,14 +8,18 @@ import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
 import { ProjectMenuItems } from './ProjectMenuItems'
-import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette } from 'lucide-react'
+import { OrderMenuItems, StepItems } from './OrderMenuItems'
+import { openReading, useOrderedBy, useReadingOrder } from '../lib/readOrder'
+import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette, BookOpenText, ListPlus } from 'lucide-react'
 import {
   createFolder,
   createNote,
+  compareByOrder,
   effectiveFolderId,
   getNotes,
   getSettings,
   moveNote,
+  placeNotes,
   readNote,
   restoreFolder,
   sortNotes,
@@ -138,12 +142,16 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const folder = view.kind === 'folder' ? ws.folders.find((f) => f.id === view.folderId) : undefined
   const access = useFolderAccess()
   const lockedBy = view.kind === 'folder' && access.lockedFolder(view.folderId) ? access.lockOwner(view.folderId) : null
+  // a folder read in order (core/order.ts): its notes and parts numbered, always in the order they were dragged into
+  const ordered = useOrderedBy(folder?.id)
+  const readEntries = useReadingOrder(ordered?.id)
+  const numbers = useMemo(() => new Map(readEntries.map((e) => [e.kind === 'note' ? e.note.id : e.folder.id, e.number])), [readEntries])
   const allSort = (getSettings(workspaceDoc).get('allSort') as SortMode) ?? 'updated'
   // All Notes and "Not in a folder" also have orders kept on this device (last viewed, folder)
   const localSort = useLocalSort()
   const ownSort = view.kind === 'all' || (view.kind === 'unfiled' && localSort.mode !== 'folder') ? localSort.mode : null
   const views = useNoteViews()
-  const sort: ListSort = folder ? folder.sort : (ownSort ?? (view.kind === 'all' || view.kind === 'unfiled' ? allSort : 'updated'))
+  const sort: ListSort = ordered ? 'manual' : folder ? folder.sort : (ownSort ?? (view.kind === 'all' || view.kind === 'unfiled' ? allSort : 'updated'))
   const allReverse = Boolean(getSettings(workspaceDoc).get('allSortReverse'))
   const reverse = folder ? folder.sortReverse : ownSort ? localSort.reverse : view.kind === 'all' || view.kind === 'unfiled' ? allReverse : false
 
@@ -159,13 +167,15 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
       sort === 'viewed' ? sortByViewed(list, sortViews ?? {}, reverse) : sort === 'folder' ? sortByFolder(list, folderName, reverse) : sortNotes(list, sort, reverse)
     if (view.kind === 'trash') return sortNotes(ws.notes.filter((n) => n.trashedAt), 'updated')
     if (view.kind === 'templates') return sortNotes(ws.notes.filter((n) => !n.trashedAt && n.template), 'title')
-    if (view.kind === 'folder')
-      return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template && effectiveFolderId(n, liveFolders) === view.folderId))
+    if (view.kind === 'folder') {
+      const here = ws.notes.filter((n) => !n.trashedAt && !n.template && effectiveFolderId(n, liveFolders) === view.folderId)
+      return ordered ? here.sort(compareByOrder) : inOrder(here)
+    }
     if (view.kind === 'all') return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template))
     if (view.kind === 'unfiled') return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template && !effectiveFolderId(n, liveFolders)))
     if (view.kind === 'tag') return sortNotes(ws.notes.filter((n) => !n.trashedAt && !n.template && n.tags.includes(view.tag)), 'updated')
     return []
-  }, [ws.notes, view, sort, reverse, liveFolders, sortViews, folderName])
+  }, [ws.notes, view, sort, reverse, liveFolders, sortViews, folderName, ordered])
 
   // a folder's own folders, listed above its notes
   // the folder this one is in (a subfolder's way back up)
@@ -178,10 +188,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     if (view.kind !== 'folder') return []
     return sortFolders(
       ws.folders.filter((f) => !f.trashedAt && f.parentId === view.folderId),
-      folder?.sort ?? 'manual',
+      ordered ? 'manual' : (folder?.sort ?? 'manual'),
       folder?.sortReverse,
     )
-  }, [ws.folders, view, folder?.sort, folder?.sortReverse])
+  }, [ws.folders, view, folder?.sort, folder?.sortReverse, ordered])
   const inFolder = useMemo(() => {
     const count = new Map<string, number>()
     if (!subfolders.length) return count
@@ -236,6 +246,14 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     if (view.kind === 'templates') updateNote(workspaceDoc, id, { template: true })
     onOpen(id)
   }
+  /** in a folder read in order: a new note right after one of its notes */
+  const newNoteAfter = (id: string) => {
+    if (view.kind !== 'folder') return
+    const next = notes[notes.findIndex((n) => n.id === id) + 1]
+    const made = createNote(workspaceDoc, { folderId: view.folderId })
+    placeNotes(workspaceDoc, [made], view.folderId, next?.id ?? null)
+    onOpen(made)
+  }
   // Add files straight into the folder (each becomes an item holding the file)
   const filesInput = useRef<HTMLInputElement>(null)
   const canAddFiles = view.kind === 'folder' || view.kind === 'all' || view.kind === 'unfiled'
@@ -269,6 +287,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     setDropAt(null)
     const p = getDrag(e)
     if (p?.kind !== 'note' || p.id === target.id || view.kind !== 'folder') return
+    // read in order: the dragged notes go in front of the one they're dropped on (or to the end)
+    if (ordered) return placeNotes(workspaceDoc, p.ids ? notes.filter((n) => p.ids!.includes(n.id)).map((n) => n.id) : [p.id], view.folderId, index >= 0 ? target.id : null)
     // Dragging to reorder switches the folder to manual order.
     if (sort !== 'manual') updateFolder(workspaceDoc, view.folderId, { sort: 'manual' })
     const others = notes.filter((n) => n.id !== p.id && !n.pinned)
@@ -365,7 +385,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             <CircleCheck size={19} />
           </button>
         )}
-        {view.kind !== 'trash' && view.kind !== 'templates' && view.kind !== 'tag' && view.kind !== 'due' && view.kind !== 'tasks' && (
+        {view.kind !== 'trash' && view.kind !== 'templates' && view.kind !== 'tag' && view.kind !== 'due' && view.kind !== 'tasks' && !ordered && (
           <div className="menu-anchor">
             <button ref={sortBtn} className="icon" onClick={() => setSortMenu(!sortMenu)} aria-label="Sort" title={`Sorted by ${SORT_LABELS[sort]}${sort === 'manual' ? '' : ` (${sortDirection(sort, reverse).toLowerCase()})`}`}>
               <ArrowUpDown size={18} />
@@ -463,6 +483,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                         <Pencil size={16} /> {folder.kind === 'binder' ? 'Edit binder…' : 'Edit folder…'}
                       </button>
                     )}
+                    {folder && !lockedBy && <OrderMenuItems folder={folder} onDone={() => setMoreMenu(false)} />}
                     {view.kind !== 'templates' && (
                       <button onClick={() => setWebImport(true)}>
                         <Import size={16} /> Import
@@ -517,6 +538,12 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         {selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}
       </h2>
 
+      {ordered && folder && !lockedBy && !selecting && (notes.length > 0 || subfolders.length > 0) && (
+        <button className="order-read" onClick={() => openReading(folder.id)} title="Its notes one after the other, on one page">
+          <BookOpenText size={16} aria-hidden /> Read as one page
+        </button>
+      )}
+
       {lockedBy && <LockedScreen folderId={lockedBy} what="folder" />}
       <ul className="notes" hidden={Boolean(lockedBy)}>
         {view.kind === 'due' && <DueList activeNoteId={noteId} onOpen={onOpen} />}
@@ -554,6 +581,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 }}
               >
                 <div className="note-title">
+                  {numbers.has(f.id) && <span className="order-number">{numbers.get(f.id)}</span>}
                   <FolderGlyph folder={f} size={15} className="file-mark" />{' '}
                   <span className={tint.className} style={tint.style}>
                     {f.name}
@@ -613,6 +641,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             }}
           >
             <div className="note-title">
+              {numbers.has(n.id) && <span className="order-number">{numbers.get(n.id)}</span>}
               {n.pinned && <Pin size={12} className="pin" />} {n.file && <FileText size={14} className="file-mark" />}
               {noteReadOnly(n, folderRuleMap).readOnly && <PenOff size={12} className="pin" aria-label="Read only" />}
               {view.kind !== 'trash' && (allRefs[n.id]?.filter(liveRef).length ?? 0) > 0 && (
@@ -698,6 +727,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button onClick={act(() => onMoveFolder(b.id))}>
                 <FolderInput size={14} /> Move to…
               </button>
+              {ordered && <StepItems kind="folders" id={b.id} onDone={() => setFolderMenu(null)} />}
+              <OrderMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (
                 <button
@@ -732,6 +763,15 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button onClick={act(() => openRefs(n.id))}>
                 <BookOpen size={16} /> References…
               </button>
+              {ordered && (
+                <>
+                  <div className="menu-sep" />
+                  <StepItems kind="notes" id={n.id} onDone={() => setMenuFor(null)} />
+                  <button onClick={act(() => newNoteAfter(n.id))}>
+                    <ListPlus size={16} /> New note after this
+                  </button>
+                </>
+              )}
               <div className="menu-sep" />
               <button onClick={act(() => openInNewTab(n.id))} title="Keep the open note in its tab and flip between them">
                 <PanelTop size={16} /> Open in a new tab

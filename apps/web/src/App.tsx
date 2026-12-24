@@ -56,6 +56,7 @@ import { openToday } from './lib/daily'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
 import { board, openBoard } from './lib/board'
+import { openReading, reading } from './lib/readOrder'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
@@ -99,6 +100,7 @@ const SettingsDialog = lazy(() => import('./components/SettingsDialog').then((m)
 const Workspace = lazy(() => import('./components/workspace/Workspace').then((m) => ({ default: m.Workspace })))
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
+const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
 const Board = lazy(() => import('./components/Board').then((m) => ({ default: m.Board })))
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
@@ -571,6 +573,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const boardOf = useStore(board, (s) => s.target)
+  const readingOf = useStore(reading, (s) => s)
   // the chat beside the note: if that leaves the note too narrow, the folders (then the notes list)
   // step aside – and come back when the chat closes
   const chatOpen = useStore(askChat, (s) => Boolean(s.target || s.browsing))
@@ -729,6 +732,8 @@ export function App() {
   const templatesKey = ws.notes.filter((n) => n.template && !n.trashedAt).map((n) => `${n.id}:${n.title}`).join('|')
   // (not those in a locked folder)
   const projects = isSyncConfigured() ? ws.folders.filter((f) => !f.trashedAt && f.project && !f.project.off && !access.lockedFolder(f.id)) : []
+  const inOrder = ws.folders.filter((f) => !f.trashedAt && f.ordered && !access.lockedFolder(f.id))
+  const inOrderKey = inOrder.map((f) => `${f.id}:${f.name}`).join('|')
   const projectsKey = projects.map((f) => `${f.id}:${f.name}`).join('|')
   const openNoteMeta = note && !note.trashedAt ? note : null
   useEffect(() => {
@@ -770,6 +775,8 @@ export function App() {
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
       // (each project's board; only folders made a project have one)
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
+      // (folders whose notes are read in order)
+      ...inOrder.map((f) => ({ id: `read-${f.id}`, label: `Read as one page: ${f.name}`, section: G, keywords: 'in order book chapters song script export', run: () => openReading(f.id) })),
       {
         id: 'ai-queue',
         label: 'AI queue',
@@ -842,7 +849,7 @@ export function App() {
     }
     return registerCommands('app', commands)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templatesKey, projectsKey, nav.view, openNoteMeta?.id, openNoteMeta?.pinned])
+  }, [templatesKey, projectsKey, inOrderKey, nav.view, openNoteMeta?.id, openNoteMeta?.pinned])
 
   // the columns at the left of the note: the folders and the notes list, side by side or stacked
   // (lib/columns); the chat can be stacked in with them. Phones: always the usual screens.
@@ -1065,6 +1072,7 @@ export function App() {
           </Suspense>
         )}
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} onClose={() => setSettingsOpen(false)} />}
+        {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <Board target={boardOf} onOpenNote={openNote} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>

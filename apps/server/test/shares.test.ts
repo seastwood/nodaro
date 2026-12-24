@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, getStrokes, noteDocName, updateFolder, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, getContent, getStrokes, noteDocName, placeNotes, setOrdered, updateFolder, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 
@@ -254,6 +254,13 @@ describe('cook mode on a shared recipe', () => {
     await app.sync.change(noteDocName('plain0000001'), (doc) => void getContent(doc).insert(0, [p('Milk')]))
     const made = (await json('POST', '/api/share-people', { name: 'Sydney', item: { kind: 'folder', id: 'cookbook0001' } })).person
     const link = `${sharePort}/s/${made.id}`
+
+    // read in order: as it was dragged, a pinned note too
+    const at = async () => ((html) => html.indexOf('>Stew<') < html.indexOf('Shopping<'))(await (await fetch(link)).text())
+    await app.sync.change(WORKSPACE_DOC, (ws) => (setOrdered(ws, 'cookbook0001', true), placeNotes(ws, ['stew00000001'], 'cookbook0001', 'plain0000001'), updateNote(ws, 'plain0000001', { pinned: true })))
+    expect(await at()).toBe(true)
+    await app.sync.change(WORKSPACE_DOC, (ws) => void setOrdered(ws, 'cookbook0001', false))
+    expect(await at()).toBe(false)
 
     const page = await (await fetch(`${link}/n/stew00000001`)).text()
     expect(page).toContain(`href="/s/${made.id}/n/stew00000001/cook"`)

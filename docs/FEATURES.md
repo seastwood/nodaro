@@ -125,6 +125,12 @@ It's built for one person's daily notes, and anyone can run it.
   these for the project and adds columns of your own. Drag a card, or use its *⋯*, to move it; *Done* ticks it
   in its note. To-dos handed to AI are there too and move by themselves as the AI works on them. Tap a card to open
   it in its note.
+- **Notes in order.** For a book, a song, a course or a script in parts: *Read in order* in a folder's (or binder's) *⋯* menu
+  numbers its notes, and its subfolders become its parts (they come before the notes beside them). Drag notes into order, or use
+  *Move up*, *Move down* and *New note after this* in a note's *⋯* menu; new notes go to the end. *Read as one page* shows
+  them one after the other, with contents, and the pencil beside a title opens just that note to change it. The same page
+  prints everything as one document or PDF, or exports one Markdown file with its pictures. Under each note are the ones
+  before and after it. AI apps list such a folder in its order too. Locked parts are left out until you unlock them.
 - **Jobs.** Every AI request and processing step is a job in one queue on the server (one at a
   time, so a local GPU isn't overloaded). *Jobs* in the sidebar shows what's running and for how
   long, which model is working on it, what's waiting and what finished – with links to the

@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { emptyTrash, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, readNote, moveNote, restoreFolder, trashFolder, updateNote, type FolderData } from '@nodaro/core'
+import { emptyTrash, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, orderedBy, readNote, moveNote, restoreFolder, trashFolder, updateNote, type FolderData } from '@nodaro/core'
 import { workspaceDoc } from './workspace'
 import { sync } from './sync'
 import { showToast } from './toast'
@@ -128,7 +128,9 @@ export function restoreNotes(ids: string[]) {
 export function moveNotes(ids: string[], folderId: string | null) {
   const saved = snapshot(ids, ['folderId', 'order'])
   if (saved.every((s) => (s.before.folderId ?? null) === folderId)) return
-  workspaceDoc.transact(() => [...ids].reverse().forEach((id) => moveNote(workspaceDoc, id, folderId)))
+  // (each goes on top, so the last one first; in a folder read in order, each goes to the end)
+  const inOrder = orderedBy(listFolders(workspaceDoc), folderId) ? ids : [...ids].reverse()
+  workspaceDoc.transact(() => inOrder.forEach((id) => moveNote(workspaceDoc, id, folderId)))
   const name = folderId ? listFolders(workspaceDoc).find((f) => f.id === folderId)?.name : null
   showToast(`${plural(ids.length, 'note')} moved to ${name ? `“${name}”` : 'No folder'}`, () => restore(saved))
 }

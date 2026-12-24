@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote, setOrdered } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { AgentKeys } from '../src/agentKeys'
@@ -148,6 +148,18 @@ describe('MCP for AI apps', () => {
     const r = text(await tool(workKey, 'list_notes', { folder: 'website' }))
     expect(r).toContain('Website bugs (id: notemcpbugs00001) – Work / Website')
     expect(r).not.toContain('Work plan')
+  })
+
+  it('lists a folder that is read in order as it is read, numbered', async () => {
+    const order = (on: boolean) => app.sync.change(WORKSPACE_DOC, (ws) => setOrdered(ws, F.work, on))
+    await order(true)
+    const r = text(await tool(workKey, 'list_notes', { folder: 'work' }))
+    await order(false)
+    expect(r).toContain('Read in order')
+    // its subfolder is part 1, the note beside it comes after
+    expect(r.indexOf('1.1. Website bugs')).toBeGreaterThan(0)
+    expect(r.indexOf('2. Work plan')).toBeGreaterThan(r.indexOf('1.1. Website bugs'))
+    expect(text(await tool(workKey, 'list_notes', { folder: 'work' }))).not.toContain('Read in order')
   })
 
   it('reads a whole note, by title, with its picture as an image', async () => {

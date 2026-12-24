@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { generateKeyBetween } from 'fractional-indexing'
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import {
   type FolderData,
   type NoteData,
@@ -97,10 +97,11 @@ export function buildTree(
     childrenOf.get(p)!.push(f)
   }
 
-  const build = (parentId: string | null, mode: SortMode, reverse = false): TreeNode[] =>
-    sortFolders((childrenOf.get(parentId) ?? []).filter((f) => binders || f.kind !== 'binder'), mode, reverse).map((folder) => ({
+  // (in a folder read in order, everything is in the order it was dragged into)
+  const build = (parentId: string | null, mode: SortMode, reverse = false, ordered = false): TreeNode[] =>
+    sortFolders((childrenOf.get(parentId) ?? []).filter((f) => binders || f.kind !== 'binder'), ordered ? 'manual' : mode, reverse).map((folder) => ({
       folder,
-      children: build(folder.id, folder.sort, folder.sortReverse),
+      children: build(folder.id, folder.sort, folder.sortReverse, ordered || folder.ordered),
     }))
 
   return build(null, rootSort, rootReverse)
@@ -141,6 +142,61 @@ export function panelFolder(folders: FolderData[], folderId: string | null): str
     id = f.parentId
   }
   return id
+}
+
+/** The folder read in order that `folderId` is part of (itself or one it's in: the outermost), or null – see order.ts. */
+export function orderedBy(folders: FolderData[], folderId: string | null | undefined): FolderData | null {
+  const byId = new Map(folders.map((f) => [f.id, f]))
+  const seen = new Set<string>()
+  let out: FolderData | null = null
+  for (let f = folderId ? byId.get(folderId) : undefined; f && !f.trashedAt && !seen.has(f.id); f = f.parentId ? byId.get(f.parentId) : undefined) {
+    seen.add(f.id)
+    if (f.ordered) out = f
+  }
+  return out
+}
+
+/**
+ * Before a folder becomes (part of) one that's read in order: the order its list shows now becomes
+ * the one things were dragged into, in it and its subfolders. Those already in order stay as they
+ * are. Returns what puts it all back.
+ */
+export function keepShownOrder(doc: Y.Doc, folderId: string, notes?: NoteData[]): () => void {
+  const folders: FolderData[] = []
+  getFolders(doc).forEach((m) => folders.push(readFolder(m)))
+  const list = notes ?? [...getNotes(doc).values()].map(readNote)
+  const before: { kind: 'folders' | 'notes'; id: string; key: string; value: unknown }[] = []
+  const mapOf = (kind: 'folders' | 'notes', id: string) => (kind === 'folders' ? getFolders(doc) : getNotes(doc)).get(id)
+  const set = (kind: 'folders' | 'notes', id: string, key: string, value: unknown) => {
+    const m = mapOf(kind, id)
+    if (!m || m.get(key) === value) return
+    before.push({ kind, id, key, value: m.get(key) })
+    m.set(key, value)
+  }
+  const write = (kind: 'folders' | 'notes', shown: { id: string; order: string }[]) => {
+    // already in this order: nothing to sync
+    if (shown.every((x, i) => !i || shown[i - 1].order < x.order)) return
+    generateNKeysBetween(null, null, shown.length).forEach((key, i) => set(kind, shown[i].id, 'order', key))
+  }
+  doc.transact(() => {
+    const live = folders.filter((f) => !f.trashedAt)
+    for (const id of descendantFolderIds(live, folderId)) {
+      const f = live.find((x) => x.id === id)
+      if (!f || orderedBy(live, id)) continue
+      write('folders', sortFolders(live.filter((x) => x.parentId === id), f.sort, f.sortReverse))
+      write('notes', sortNotes(list.filter((n) => !n.trashedAt && !n.template && n.folderId === id), f.sort, f.sortReverse))
+      if (f.sort !== 'manual') set('folders', id, 'sort', 'manual')
+      if (f.sortReverse) set('folders', id, 'sortReverse', false)
+    }
+  })
+  return () => doc.transact(() => before.forEach((b) => mapOf(b.kind, b.id)?.set(b.key, b.value)))
+}
+
+/** New notes go on top of a folder, or at the end of one that's read in order. */
+const newNoteOrder = (doc: Y.Doc, folderId: string | null, siblings: NoteData[]) => {
+  const folders: FolderData[] = []
+  if (folderId) getFolders(doc).forEach((m) => folders.push(readFolder(m)))
+  return orderedBy(folders, folderId) ? orderAtEnd(siblings) : orderAtStart(siblings)
 }
 
 /** Ids of a folder and all its (live) descendants. */
@@ -249,7 +305,10 @@ export function moveFolder(doc: Y.Doc, id: string, parentId: string | null, inde
   if (parentId && descendantFolderIds(all, id).has(parentId)) return false
   const siblings = all.filter((f) => !f.trashedAt && f.id !== id && (f.parentId ?? null) === parentId)
   const order = index === undefined ? orderAtEnd(siblings) : orderAtIndex(siblings, index)
-  updateFolder(doc, id, { parentId, order })
+  doc.transact(() => {
+    if (orderedBy(all, parentId)) keepShownOrder(doc, id)
+    updateFolder(doc, id, { parentId, order })
+  })
   return true
 }
 
@@ -303,7 +362,7 @@ export function createNote(doc: Y.Doc, opts: { folderId?: string | null; id?: st
     m.set('title', opts.title ?? '')
     m.set('snippet', '')
     m.set('folderId', opts.folderId ?? null)
-    m.set('order', orderAtStart(siblings))
+    m.set('order', newNoteOrder(doc, opts.folderId ?? null, siblings))
     m.set('createdAt', now)
     m.set('updatedAt', now)
     m.set('pinned', false)
@@ -329,7 +388,7 @@ export function moveNote(doc: Y.Doc, id: string, folderId: string | null, index?
     const n = readNote(m)
     if (n.id !== id && !n.trashedAt && (n.folderId ?? null) === folderId) siblings.push(n)
   })
-  const order = index === undefined ? orderAtStart(siblings) : orderAtIndex(siblings, index)
+  const order = index === undefined ? newNoteOrder(doc, folderId, siblings) : orderAtIndex(siblings, index)
   updateNote(doc, id, { folderId, order })
 }
 

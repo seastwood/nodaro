@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, extractNote, folderRules, getFolders, getNotes, noteDocName, readFolder, readNote, type FolderData, type NoteData } from '@nodaro/core'
+import { WORKSPACE_DOC, compareByOrder, extractNote, folderRules, getFolders, getNotes, noteDocName, orderedBy, readFolder, readNote, type FolderData, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { COOK_SCRIPT, cookPage, recipeIn } from './shareCook'
@@ -76,6 +76,8 @@ interface Reach {
   notes: Map<string, NoteData>
   /** notes shared on their own (not through a folder) */
   loose: string[]
+  /** folders read in order (core/order.ts): as they were dragged, whatever is pinned */
+  inOrder: Set<string>
 }
 function reach(ws: Y.Doc, shared: { folders: string[]; notes: string[] }): Reach {
   const all = [...getFolders(ws).values()].map(readFolder)
@@ -104,7 +106,7 @@ function reach(ws: Y.Doc, shared: { folders: string[]; notes: string[] }): Reach
   }
   // a shared folder inside another shared folder: just part of it
   const top = roots.filter((id) => !roots.some((r) => r !== id && isInside(live, id, r)))
-  return { roots: top, folders, notes, loose }
+  return { roots: top, folders, notes, loose, inOrder: new Set([...folders.keys()].filter((id) => orderedBy(all, id))) }
 }
 const isInside = (folders: Map<string, FolderData>, id: string, ancestor: string) => {
   for (let f = folders.get(id); f?.parentId; f = folders.get(f.parentId)) if (f.parentId === ancestor) return true
@@ -121,7 +123,8 @@ function notesIn(ws: Y.Doc, folders: Map<string, FolderData>): Map<string, NoteD
   return out
 }
 
-const byOrder = (sort: FolderData['sort']) => (a: NoteData, b: NoteData) =>
+const byOrder = (sort: FolderData['sort'], ordered: boolean) => (a: NoteData, b: NoteData) =>
+  (ordered ? compareByOrder(a, b) : 0) ||
   Number(b.pinned) - Number(a.pinned) ||
   (sort === 'title'
     ? (a.title || 'Untitled').localeCompare(b.title || 'Untitled')
@@ -179,8 +182,8 @@ function folderPage(link: string, who: string, r: Reach, folderId: string): stri
   const folder = r.folders.get(folderId)!
   const subs = [...r.folders.values()]
     .filter((f) => f.parentId === folderId)
-    .sort((a, b) => (folder.sort === 'manual' ? (a.order < b.order ? -1 : a.order > b.order ? 1 : 0) : a.name.localeCompare(b.name)))
-  const here = [...r.notes.values()].filter((n) => n.folderId === folderId && !r.loose.includes(n.id)).sort(byOrder(folder.sort))
+    .sort((a, b) => (folder.sort === 'manual' || r.inOrder.has(folderId) ? (a.order < b.order ? -1 : a.order > b.order ? 1 : 0) : a.name.localeCompare(b.name)))
+  const here = [...r.notes.values()].filter((n) => n.folderId === folderId && !r.loose.includes(n.id)).sort(byOrder(folder.sort, r.inOrder.has(folderId)))
   const items = [...subs.map((f) => folderItem(link, r, f)), ...here.map((n) => noteItem(link, n))]
   return pageShell(
     folder.name || 'Shared folder',
