@@ -61,6 +61,7 @@ import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
 import { moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
+import { TAGS_KEY, folds, isFolded, openFolder, setFolded } from '../lib/folderFold'
 import { busyNotes, type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
 import { isSyncConfigured } from '../lib/settings'
 import { openWorkspace, watchAutomation } from '../lib/terminal'
@@ -142,8 +143,6 @@ export function getDrag(e: React.DragEvent): DragPayload | null {
   }
 }
 
-/** the Tags section's folded state, kept with the folders' */
-const TAGS_KEY = '__tags'
 /** tags shown before "Show all" */
 const TOP_TAGS = 5
 
@@ -178,7 +177,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
   const scopeName = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
   const scopeLabel = scope.length === 1 ? `Search in ${scopeName(scope[0])}` : scope.length ? `Search in ${scope.length} folders` : 'Search everything'
   const tree = useMemo(() => buildTree(ws.folders, ws.rootSort, ws.rootSortReverse, false), [ws.folders, ws.rootSort, ws.rootSortReverse])
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => safeLocalGet('nodaro.collapsed', {}))
+  const saved = useStore(folds, (s) => s.saved)
   const searchBox = useRef<HTMLTextAreaElement>(null)
   /** the search box has the cursor: show saved and recent searches under it */
   const [searchFocus, setSearchFocus] = useState(false)
@@ -263,7 +262,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     for (const n of ws.notes) if (!n.trashedAt && !n.template) for (const t of n.tags) counts.set(t, (counts.get(t) ?? 0) + 1)
     return [...counts].sort((a, b) => a[0].localeCompare(b[0]))
   }, [ws.notes])
-  const tagsFolded = Boolean(collapsed[TAGS_KEY])
+  const tagsFolded = isFolded(saved, TAGS_KEY)
   /** the folder "Ask this folder…" is open for */
   /** this folder holds pages imported from the web (they can be checked for updates) */
   const hasSource = (folderId: string) => ws.notes.some((n) => n.source && !n.trashedAt && n.folderId === folderId)
@@ -304,18 +303,14 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewKey, searching, ws.loaded])
 
-  const toggle = (id: string) => {
-    const next = { ...collapsed, [id]: !collapsed[id] }
-    setCollapsed(next)
-    safeLocalSet('nodaro.collapsed', next)
-  }
+  const toggle = (id: string) => setFolded(id, !isFolded(saved, id))
 
   /** the folder whose name, colour and icon are being edited */
   const [look, setLook] = useState<LookTarget | null>(null)
 
   const newFolder = (parentId: string | null) => {
     const id = createFolder(workspaceDoc, { name: 'New Folder', parentId })
-    if (parentId && collapsed[parentId]) toggle(parentId)
+    if (parentId) openFolder(parentId)
     setRenaming(id)
   }
 
@@ -326,7 +321,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
     if (!p) return
     if (p.kind === 'note') return moveNotes(p.ids ?? [p.id], node.folder.id)
     if (p.kind !== 'folder' || p.id === node.folder.id) return
-    if (where === 'inside') return void moveFolder(workspaceDoc, p.id, node.folder.id)
+    if (where === 'inside') return void (moveFolder(workspaceDoc, p.id, node.folder.id), openFolder(node.folder.id))
     // reorder among siblings: switch the parent to manual sort
     const parentId = node.folder.parentId
     const others = siblings.filter((s) => s.folder.id !== p.id)
@@ -342,7 +337,7 @@ export function Sidebar({ overlay, onClose, view, onView, onSettings, onCommands
       const locked = access.lockedFolder(f.id)
       const owner = access.lockOwner(f.id)
       // a locked folder shows no subfolders until it's unlocked
-      const open = !collapsed[f.id] && !locked
+      const open = !isFolded(saved, f.id) && !locked
       // a binder open in the notes list: the folder it's in
       const active = view.kind === 'folder' && panelFolder(ws.folders, view.folderId) === f.id
       const tint = folderColor(f, ws.workspaceFolder)

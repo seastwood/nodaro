@@ -4,6 +4,7 @@ import { buildTree, descendantFolderIds, moveFolder, type TreeNode } from '@noda
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { FolderGlyph } from '../lib/folderLook'
 import { moveNotes } from '../lib/noteActions'
+import { openFolder } from '../lib/folderFold'
 
 /** Pick a destination folder (touch-friendly alternative to drag and drop). */
 export type MoveTarget = { kind: 'note' | 'folder'; id: string } | { kind: 'notes'; ids: string[] }
@@ -18,7 +19,10 @@ export function MoveDialog({ target, onClose }: { target: MoveTarget; onClose: (
   const choose = (folderId: string | null) => {
     if (target.kind === 'note') moveNotes([target.id], folderId)
     else if (target.kind === 'notes') moveNotes(target.ids, folderId)
-    else moveFolder(workspaceDoc, target.id, folderId)
+    else {
+      moveFolder(workspaceDoc, target.id, folderId)
+      if (folderId) openFolder(folderId)
+    }
     onClose()
   }
   const render = (nodes: TreeNode[], depth: number): React.ReactNode =>

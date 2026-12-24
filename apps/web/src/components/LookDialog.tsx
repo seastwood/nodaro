@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Folder, NotebookTabs, X } from 'lucide-react'
 import { createFolder, updateFolder, updateNote } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
+import { openFolder } from '../lib/folderFold'
 import { FOLDER_ICONS, LOOK_COLORS, LOOK_GRADIENTS, TintIcon, TintText, WORKSPACE_COLOR, gradient, gradientEnds, shownEnds } from '../lib/folderLook'
 
 /** what's being edited: a folder, a new folder in another one, or a note's title colour */
@@ -44,6 +45,7 @@ export function LookDialog({ target, onClose }: { target: LookTarget; onClose: (
       workspaceDoc.transact(() => {
         const id = createFolder(workspaceDoc, { name: name.trim() || 'New Folder', parentId: target.parentId })
         if (color || icon) updateFolder(workspaceDoc, id, { color, icon })
+        if (target.parentId) openFolder(target.parentId)
       })
     onClose()
   }

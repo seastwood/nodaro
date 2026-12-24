@@ -5,6 +5,7 @@ import { flushUploads } from './attachments'
 import { metaDb } from './db'
 import { EXACT_DIR } from './exportLocal'
 import { isBookFile } from './bookFile'
+import { openFolder } from './folderFold'
 import { addFilesToFolder } from './files'
 import { isMarkdownFile, noteFromMarkdown } from './markdownNotes'
 import { attachTo, placeFor } from './newItem'
@@ -183,7 +184,12 @@ async function importZip(entries: Map<string, Blob>, folderId: string | null, ke
     const parentId = folderFor(cut < 0 ? '' : dir.slice(0, cut))
     const name = dir.slice(cut + 1)
     // restoring onto folders of the same name: into them
-    const id = foldersNamed(name, parentId)[0] ?? createFolder(ws, { name, parentId })
+    let id = foldersNamed(name, parentId)[0]
+    if (!id) {
+      id = createFolder(ws, { name, parentId })
+      // a new subfolder of the folder imported into: show it
+      if (folderId && parentId === folderId) openFolder(folderId)
+    }
     folders.set(dir, id)
     return id
   }

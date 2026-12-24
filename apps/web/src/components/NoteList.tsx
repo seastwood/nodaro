@@ -52,6 +52,7 @@ import { deleteNotesForever, emptyTrashUndoable, moveNotes, trashFolderUndoable,
 import { duplicateNote, saveAsTemplate } from '../lib/templates'
 import { openAskChat } from '../lib/askChat'
 import { useStore } from '../lib/store'
+import { openFolder } from '../lib/folderFold'
 import { loadRefs, openRefs, refsStore } from '../lib/refs'
 import { copyNoteLink } from '../lib/copyNoteLink'
 import { showToast } from '../lib/toast'
@@ -734,7 +735,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (
                 <button
-                  onClick={act(() => updateFolder(workspaceDoc, b.id, { kind: 'folder' }))}
+                  onClick={act(() => {
+                    updateFolder(workspaceDoc, b.id, { kind: 'folder' })
+                    if (b.parentId) openFolder(b.parentId)
+                  })}
                   title="Make it a plain folder, shown with the folders on the left"
                 >
                   <Folder size={14} /> Make it a folder
