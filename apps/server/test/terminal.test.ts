@@ -9,6 +9,7 @@ import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { checkPassword, hashPassword, terminalPaths } from '../src/terminal'
 import { authorizedKeys, setEnvLines } from '../src/terminalSetup'
+import { newSshKey } from '../src/sshKey'
 
 const TOKEN = 'test-token-0123456789abcdef'
 
@@ -46,8 +47,8 @@ describe('the terminal, end to end', () => {
 
   beforeAll(async () => {
     // an SSH server standing in for this machine's: it lets in the terminal's key as "sam", and echoes
-    const host = utils.generateKeyPairSync('ed25519')
-    const client = utils.generateKeyPairSync('ed25519')
+    const host = newSshKey()
+    const client = newSshKey()
     const allowed = utils.parseKey(client.public)
     sshd = new Server({ hostKeys: [host.private] }, (conn) => {
       conn
@@ -164,7 +165,7 @@ describe('the terminal, end to end', () => {
   it('talks only to the machine whose host key setup pinned', async () => {
     const p = terminalPaths(dirs[0])
     const real = fs.readFileSync(p.hostKey, 'utf8')
-    fs.writeFileSync(p.hostKey, utils.generateKeyPairSync('ed25519').public)
+    fs.writeFileSync(p.hostKey, newSshKey().public)
     try {
       const { ticket } = (await call(base, 'POST', '/api/terminal/open', { password: 'the terminal password' })).body
       const ws = new WebSocket(`ws://${base}/terminal?ticket=${ticket}`, { headers: { 'X-Forwarded-Proto': 'https' } })

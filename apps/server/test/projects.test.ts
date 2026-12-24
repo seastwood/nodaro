@@ -4,7 +4,6 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { utils } from 'ssh2'
 import { WORKSPACE_DOC, createFolder, createNote, getContent, noteDocName, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
@@ -13,6 +12,7 @@ import { cloneSource, inside, parseStatus, webOf, withHook } from '../src/projec
 import { UserSsh } from '../src/userSsh'
 import { sh } from '../src/userSsh'
 import { checkWorkspace } from '../src/workspaceCheck'
+import { newSshKey } from '../src/sshKey'
 
 describe('project pieces', () => {
   it('keeps every path inside the project', () => {
@@ -34,8 +34,8 @@ describe('project pieces', () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-ssh-'))
     const p = terminalPaths(d)
     fs.mkdirSync(p.dir, { recursive: true })
-    fs.writeFileSync(p.key, utils.generateKeyPairSync('ed25519').private)
-    fs.writeFileSync(p.hostKey, utils.generateKeyPairSync('ed25519').public)
+    fs.writeFileSync(p.key, newSshKey().private)
+    fs.writeFileSync(p.hostKey, newSshKey().public)
     const u = new UserSsh({ dataDir: d, terminalUser: 'sam', terminalHost: '127.0.0.1', terminalPort: 1 })
     await expect(u.exec('true')).rejects.toThrow()
     await expect(u.exec('true')).rejects.toThrow(/ECONNREFUSED/)
@@ -109,8 +109,8 @@ describe('the workspace on the server', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-proj-'))
     const p = terminalPaths(dir)
     fs.mkdirSync(p.dir, { recursive: true })
-    const host = utils.generateKeyPairSync('ed25519')
-    fs.writeFileSync(p.key, utils.generateKeyPairSync('ed25519').private)
+    const host = newSshKey()
+    fs.writeFileSync(p.key, newSshKey().private)
     fs.writeFileSync(p.hostKey, host.public)
     fs.writeFileSync(p.password, hashPassword('the terminal password'))
     app = createApp(loadConfig({ NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false', NODARO_TERMINAL: 'true', NODARO_TERMINAL_USER: 'sam', NODARO_TERMINAL_PORT: '1' }), { backups: false })

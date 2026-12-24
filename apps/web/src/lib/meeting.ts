@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { attendeeNames, attendeesText, getContent, noteDocName } from '@nodaro/core'
-import { flushNote } from './ai'
+import { flushNote } from './flushNote'
 import { flushUploads } from './attachments'
 import { fillNewNote, placeFor } from './newItem'
 import { Store } from './store'

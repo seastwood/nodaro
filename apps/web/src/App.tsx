@@ -39,7 +39,6 @@ import { StackColumn } from './components/StackColumn'
 import { ColumnDrag } from './components/ColumnDrag'
 import { useWsLayout, wsLayout, wasWorkspaceShown, rememberWorkspaceShown, setWsLayout, moveWorkspace, PLACE_TEXT, SIDE_TEXT, type WsPlace, type WsSide } from './lib/workspaceLayout'
 import { DEFAULT_LAYOUT, columnLayout, columnOf, hasStacks, isStacked, moveColumns, stackPanel, useColumnLayout, type PanelId } from './lib/columns'
-import { ImageViewerHost } from './components/ImageViewer'
 import { CommandPalette } from './components/CommandPalette'
 import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
@@ -57,6 +56,7 @@ import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
 import { board, openBoard } from './lib/board'
 import { openReading, reading } from './lib/readOrder'
+import { closeImageViewer, imageViewer } from './lib/imageViewer'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
@@ -106,6 +106,7 @@ const Workspace = lazy(() => import('./components/workspace/Workspace').then((m)
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
+const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
 const Board = lazy(() => import('./components/Board').then((m) => ({ default: m.Board })))
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
@@ -580,6 +581,7 @@ export function App() {
   }, [])
   const boardOf = useStore(board, (s) => s.target)
   const readingOf = useStore(reading, (s) => s)
+  const picture = useStore(imageViewer, (s) => s.target)
   // the chat beside the note: if that leaves the note too narrow, the folders (then the notes list)
   // step aside – and come back when the chat closes
   const chatOpen = useStore(askChat, (s) => Boolean(s.target || s.browsing))
@@ -1163,7 +1165,7 @@ export function App() {
       <DemoBanner onTour={() => setTourOpen(true)} />
       <HideKeyboardButton />
       <RecordingPill shownNoteId={editorVisible && !noteLockedBy ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />
-      <ImageViewerHost />
+      <Suspense fallback={null}>{picture && <ImageViewer key={picture.attachmentId} target={picture} onClose={closeImageViewer} />}</Suspense>
 
       <ReferencesHost onOpen={followLink} />
       <Suspense fallback={null}>

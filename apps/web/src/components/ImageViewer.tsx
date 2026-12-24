@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type * as Y from 'yjs'
 import { Check, PenLine, Share, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { Store, useStore } from '../lib/store'
 import { DrawingCanvas } from '../drawing/LazyDrawingCanvas'
 import { InkToolbar } from '../drawing/InkToolbar'
 import { inkUi, useInkUi } from '../drawing/toolState'
 import { UndoContext } from '../editor/undo'
 import { attachmentBlob } from '../lib/attachments'
 import { saveBlob } from '../lib/files'
+import type { ViewerTarget } from '../lib/imageViewer'
 import { settings } from '../lib/settings'
 import { padIsIn, registerPad, type PadUser } from '../lib/controller'
 
@@ -23,32 +22,10 @@ import { padIsIn, registerPad, type PadUser } from '../lib/controller'
  * "draw with finger" is on).
  */
 
-export interface ViewerTarget {
-  attachmentId: string
-  url: string
-  alt: string
-  doc: Y.Doc
-  undoManager: Y.UndoManager | null
-  /** the picture's ink layer, if it has one yet */
-  drawingId: string | null
-  /** make the ink layer (first mark-up) and return its id */
-  ensureDrawing: () => string
-  editable: boolean
-}
-
-export const imageViewer = new Store<{ target: ViewerTarget | null }>({ target: null })
-export const openImageViewer = (target: ViewerTarget) => imageViewer.set({ target })
-
 const MAX_ZOOM = 8
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(1, z))
 
-export function ImageViewerHost() {
-  const target = useStore(imageViewer, (s) => s.target)
-  if (!target) return null
-  return <ImageViewer key={target.attachmentId} target={target} onClose={() => imageViewer.set({ target: null })} />
-}
-
-function ImageViewer({ target, onClose }: { target: ViewerTarget; onClose: () => void }) {
+export function ImageViewer({ target, onClose }: { target: ViewerTarget; onClose: () => void }) {
   const stage = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   const [aspect, setAspect] = useState<number | null>(null)

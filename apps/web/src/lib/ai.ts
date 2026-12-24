@@ -5,6 +5,7 @@ import { encodeWordTimes, getNotes, readNote, getStrokes, getTranscripts, heardB
 import { preferServerOcr, recognizeDrawingOnDevice, recognizeImageOnDevice, renderStrokesForRecognition, useDeviceOcr } from './deviceOcr'
 import { apiUrl, authHeaders, isSyncConfigured, settings } from './settings'
 import { sync } from './sync'
+import { flushNote } from './flushNote'
 import { attachmentBlob, flushUploads } from './attachments'
 import { JobCancelled, localJobId, recordJob, runJob, submitJob, waitJob } from './jobs'
 import { deviceCanDecode, speechToParagraphs, transcribeOnDevice, useDeviceSpeech } from './speech'
@@ -14,22 +15,6 @@ import { deviceCanDecode, speechToParagraphs, transcribeOnDevice, useDeviceSpeec
  * local Ollama model), so they need a connection; everything else works
  * offline.
  */
-
-/** Make sure the server has our latest edits to this note before asking about it. */
-export async function flushNote(noteId: string) {
-  const { handle, close } = sync.open(noteDocName(noteId))
-  try {
-    const start = Date.now()
-    while (!handle.synced) {
-      if (Date.now() - start > 10_000) throw new Error('Not connected to your server – try again when online.')
-      await new Promise((r) => setTimeout(r, 150))
-    }
-    // give the server's debounced save a moment
-    await new Promise((r) => setTimeout(r, 300))
-  } finally {
-    close()
-  }
-}
 
 export function markdownToHtml(md: string): string {
   // Task list syntax -> TipTap task list markup

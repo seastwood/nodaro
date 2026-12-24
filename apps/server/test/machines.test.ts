@@ -5,17 +5,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Server, utils } from 'ssh2'
+import { Server } from 'ssh2'
 import { Machines, cleanHost, cleanUser, defaultName, fingerprint } from '../src/machines'
 import { Projects } from '../src/projects'
 import { SshError } from '../src/userSsh'
 import { keyBlob } from '../src/terminal'
+import { newSshKey } from '../src/sshKey'
 
 const keyBlobOf = (line: string) => keyBlob(line)!
 
 /** A pretend MacBook: an SSH server that lets in one key, runs commands with bash, and does remote port forwarding (the notes tunnel). */
 function fakeMachine(allowed: () => Buffer | null) {
-  const hostKey = utils.generateKeyPairSync('ed25519')
+  const hostKey = newSshKey()
   const forwards: net.Server[] = []
   const server = new Server({ hostKeys: [hostKey.private] }, (client) => {
     client
@@ -209,7 +210,7 @@ describe('machines: projects on another computer', () => {
 
   it('turns down a machine whose host key changed', async () => {
     const m = machines.list()[0]
-    const other = utils.generateKeyPairSync('ed25519')
+    const other = newSshKey()
     ;(machines as unknown as { save: (l: unknown) => void }).save(machines.list().map((x) => (x.id === m.id ? { ...x, hostKey: keyBlobOf(other.public).toString('base64') } : x)))
     machines.update(m.id, { name: 'MacBook' }) // drops the open connection
     await expect(machines.sshFor(m.id).exec('true')).rejects.toThrow(/different host key/)

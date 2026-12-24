@@ -1,6 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { listNotes } from '@nodaro/core'
-import { exportAllLocal } from './exportLocal'
 import { settings } from './settings'
 import { safeLocalGet, safeLocalSet, Store } from './store'
 import { sync } from './sync'
@@ -101,6 +100,8 @@ export async function backupNow(): Promise<boolean> {
   }
   set({ busy: 'backup', message: 'Backing up to iCloud Drive…' })
   try {
+    // loaded only for a backup: it brings in the editor's document code
+    const { exportAllLocal } = await import('./exportLocal')
     const r = await exportAllLocal((n, total) => set({ message: `Backing up ${n} of ${total} notes…` }))
     await Native.begin({ name: nameFor() })
     for (let at = 0; at < r.zip.size; at += CHUNK) await Native.append({ data: await base64(r.zip.slice(at, at + CHUNK)) })

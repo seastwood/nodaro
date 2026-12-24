@@ -2,11 +2,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import ssh2, { Client } from 'ssh2'
+import { Client } from 'ssh2'
 import type { Store } from './store'
 import { log } from './log'
 import { OTHER_MACHINE, UserSsh, sh, sshProblem, type SshTarget } from './userSsh'
 import { isWindowsUname, windowsSetup, windowsShellProblem } from './windowsSetup'
+import { newSshKey, sshKeyWorks } from './sshKey'
 
 /**
  * Machines: projects on another computer
@@ -135,8 +136,9 @@ export class Machines {
   private key(): { privateKey: Buffer; publicLine: string } {
     const priv = path.join(this.keyDir, 'id_ed25519')
     const pub = `${priv}.pub`
-    if (!fs.existsSync(priv) || !fs.existsSync(pub)) {
-      const k = ssh2.utils.generateKeyPairSync('ed25519', { comment: 'nodaro-workspace' })
+    // (a pair that can't be read never let anyone in: older versions could make one, see sshKey.ts)
+    if (!fs.existsSync(priv) || !fs.existsSync(pub) || !sshKeyWorks({ private: fs.readFileSync(priv), public: fs.readFileSync(pub) })) {
+      const k = newSshKey('nodaro-workspace')
       fs.mkdirSync(this.keyDir, { recursive: true, mode: 0o700 })
       fs.writeFileSync(priv, k.private, { mode: 0o600 })
       fs.writeFileSync(pub, `${k.public.trim()}\n`, { mode: 0o644 })
