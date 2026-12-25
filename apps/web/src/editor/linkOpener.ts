@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
-import { openExternal, openableUrl } from '../lib/appLinks'
+import { openExternal, openableUrl, ownNoteLink } from '../lib/appLinks'
+import { openNoteAddress } from '../lib/itemJump'
 import { playListenLink } from '../lib/replay'
 import { showToast } from '../lib/toast'
 
@@ -8,10 +9,13 @@ import { showToast } from '../lib/toast'
  * Tap or click a link in a note to open it (Safari / a new tab). A drag that
  * selects text, or a long press for the menu, doesn't open it; neither does
  * a tap with Shift (to put the cursor there and edit the link's text).
+ * An address of your own Nodaro opens here, at that note or to-do (with Ctrl or ⌘: in a new tab, like the others).
  */
-export const LinkOpener = Extension.create({
+export const LinkOpener = Extension.create<{ noteId?: string }>({
   name: 'linkOpener',
+  addOptions: () => ({}),
   addProseMirrorPlugins() {
+    const { noteId } = this.options
     let down: { x: number; y: number; t: number; href: string } | null = null
     const linkAt = (target: EventTarget | null) => {
       const a = (target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
@@ -20,8 +24,6 @@ export const LinkOpener = Extension.create({
       // a meeting note's ▶ link: plays its recording from there
       return href.startsWith('listen:') ? href : openableUrl(href)
     }
-    // a ▶ link played by a touch: the touch that follows mustn't place the cursor (and bring up the keyboard)
-    let swallowTouch = false
     const isListen = (href: string | null) => Boolean(href?.startsWith('listen:'))
     return [
       new Plugin({
@@ -39,21 +41,18 @@ export const LinkOpener = Extension.create({
               down = null
               if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || Date.now() - d.t > 600) return false
               if (linkAt(e.target) !== d.href) return false
+              // the end of this touch would still place the cursor, and bring up the keyboard. (Listened for on what
+              // was touched: it may be off the page by then, the other note open in its place)
+              if (e.pointerType === 'touch') e.target?.addEventListener('touchend', (t) => t.cancelable && t.preventDefault(), { once: true })
               if (isListen(d.href)) {
-                swallowTouch = e.pointerType === 'touch'
                 e.preventDefault()
                 playListenLink(d.href, showToast)
                 return true
               }
-              openExternal(d.href)
+              const own = e.metaKey || e.ctrlKey ? null : ownNoteLink(d.href)
+              if (own) openNoteAddress(own, noteId)
+              else openExternal(d.href)
               return false
-            },
-            touchend: (_view, e) => {
-              if (!swallowTouch) return false
-              swallowTouch = false
-              // no click, no focus, no keyboard
-              e.preventDefault()
-              return true
             },
             // the browser's own link following stays off (it would replace the app)
             click: (_view, e) => {

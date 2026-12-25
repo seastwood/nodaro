@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// (following links needs the notes; the buttons don't)
+vi.mock('./itemJump', () => ({ openNoteAddress: vi.fn() }))
+
 import { buttonName, captureButton, doAction, padButtons, padFocus, padKind, readPads, registerPad, withButton } from './controller'
 import { nextBox, type Box } from './padMove'
 

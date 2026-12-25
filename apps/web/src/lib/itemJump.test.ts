@@ -9,7 +9,7 @@ vi.mock('./toast', () => ({ showToast: m.toast }))
 vi.mock('./workspace', () => ({ workspaceDoc: {} }))
 vi.mock('@nodaro/core', () => ({ getNotes: () => m.notes, readNote: (n: unknown) => n }))
 
-import { addToOpenNote, clearItemOpener, noteBeside, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump } from './itemJump'
+import { addToOpenNote, clearItemOpener, noteBeside, openItem, openNoteAddress, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump } from './itemJump'
 
 const opener = (noteId: string, items: string[] = []) => ({ noteId, has: (id: string) => items.includes(id), show: vi.fn(), open: vi.fn() })
 const live = { trashedAt: null }
@@ -120,6 +120,23 @@ describe('following a passage in a book', () => {
     expect(addToOpenNote('here', [{}], true)).toBe(true)
     expect(addToOpenNote('old', [{}], true)).toBe(false)
     clearItemOpener(book)
+    clearItemOpener(beside)
+  })
+})
+
+describe('following a web address into a note', () => {
+  it('opens the note from the one the address is in, at its text', () => {
+    const here = opener('here')
+    const beside = opener('beside')
+    setItemOpener(here)
+    setItemOpener(beside)
+    openNoteAddress({ noteId: 'old', find: 'Pay rent' }, 'here')
+    expect(here.open).toHaveBeenCalledExactlyOnceWith('old', 'Pay rent')
+    expect(beside.open).not.toHaveBeenCalled()
+    openNoteAddress({ noteId: 'missing' }, 'here')
+    expect(here.open).toHaveBeenCalledOnce()
+    expect(m.toast).toHaveBeenLastCalledWith(expect.stringContaining('deleted'))
+    clearItemOpener(here)
     clearItemOpener(beside)
   })
 })

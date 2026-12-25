@@ -13,6 +13,7 @@ vi.mock('../lib/putAway', () => ({ putAwayFinished: vi.fn(), countFinished: () =
 import { createNote } from '@nodaro/core'
 import { AiTaskItem } from './aiTask'
 import { followUp } from './aiActions'
+import { addressesIn } from './aiReplies'
 import { ReplyTime, fullWhen, whenLabel } from './replyTime'
 import { workspaceDoc } from '../lib/workspace'
 
@@ -411,5 +412,23 @@ describe('when replies were written', () => {
     editor!.destroy()
     make([h, p('What I did')])
     expect(dom().querySelector('.result-when')).toBeNull()
+  })
+})
+
+describe('web addresses in replies', () => {
+  const found = (t: string) => addressesIn(t).map((a) => t.slice(a.from, a.to))
+  it('are found without the punctuation around them', () => {
+    expect(found('see https://a.example/x?b=1&c=2. Then (https://b.example/y), www.c.example!')).toEqual(['https://a.example/x?b=1&c=2', 'https://b.example/y', 'www.c.example'])
+    expect(found('https://en.example/wiki/Foo_(bar)')).toEqual(['https://en.example/wiki/Foo_(bar)'])
+    expect(found('https:// and www. and http://...')).toEqual([])
+    expect(addressesIn('www.c.example')[0].href).toBe('https://www.c.example')
+  })
+
+  it('are links on screen, also after a line break, and plain text in the note', () => {
+    make([{ type: 'taskList', content: [aiItem('Fix https://not.example/a', DONE)] }])
+    followUp(editor!, 'ai1', 'made a to-do:\nhttps://notes.example/#note=note0001&item=todo0001')
+    const links = [...dom().querySelectorAll<HTMLAnchorElement>('.ai-reply a[href]')]
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([Array(2).fill('https://notes.example/#note=note0001&item=todo0001')])
+    expect(JSON.stringify(editor!.getJSON())).not.toContain('"link"')
   })
 })

@@ -162,7 +162,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         Collaboration.configure({ document: doc, field: CONTENT_FIELD, yUndoOptions: { undoManager } }),
         KeepPlace,
         CatchUpSelection,
-        LinkOpener,
+        LinkOpener.configure({ noteId }),
         ColorMarks,
         CodeCopy,
         ListenButtons,
@@ -215,7 +215,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       editorProps: {
         // the second note's bar lies over its top (--crumb-bar-h): the cursor isn't left under it
         ...(secondary ? { scrollThreshold: { top: 38, right: 0, bottom: 0, left: 0 }, scrollMargin: { top: 43, right: 5, bottom: 5, left: 5 } } : {}),
-        attributes: { class: `note-content${readOnly ? ' read-only' : ''}`, spellcheck: 'true' },
+        attributes: { class: `note-content${readOnly ? ' read-only' : ''}`, spellcheck: 'true', 'data-note-id': noteId },
         handlePaste: (view, event) => {
           if (readOnlyRef.current) return true
           const files = Array.from(event.clipboardData?.files ?? [])
@@ -315,7 +315,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         })
       return true
     }
-    const opener = { noteId, has: (aiId: string) => itemPos(editor, aiId) >= 0, show, open: (id: string) => onFollowLinkRef.current(id), read, add }
+    const opener = { noteId, has: (aiId: string) => itemPos(editor, aiId) >= 0, show, open: (id: string, find?: string) => onFollowLinkRef.current(id, find), read, add }
     setItemOpener(opener)
     const jump = takeItemJump(noteId)
     let timer = 0

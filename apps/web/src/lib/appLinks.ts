@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Store } from './store'
 import { applyConnectData } from './connectLink'
+import { settings } from './settings'
 
 /**
  * Quick capture links
@@ -90,6 +91,30 @@ export function parseLink(raw: string): LinkAction | 'connected' | null {
   }
 }
 
+/** `#note=ID[&find=…|&item=ID]` at the end of a web address, as a nodaro:// link (null: something else). */
+function noteHash(hash: string): string | null {
+  // (find: a calendar event, lands on its item; item: a copied link to a to-do)
+  const m = /^#note=([a-z0-9]{8,64})(?:&find=([^&]*)|&item=([a-z0-9]{6,64}))?$/.exec(hash)
+  return m && `nodaro://open?note=${m[1]}${m[2] ? `&find=${m[2]}` : ''}${m[3] ? `&item=${m[3]}` : ''}`
+}
+
+/** The note (and to-do) a web address of your own Nodaro goes to; null for any other address. */
+export function ownNoteLink(href: string): Extract<LinkAction, { kind: 'open' }> | null {
+  // host and path only: the same server may be reached over http and https
+  const place = (u: URL) => u.host + u.pathname.replace(/\/$/, '')
+  try {
+    const url = new URL(href)
+    const link = /^https?:$/.test(url.protocol) ? noteHash(url.hash) : null
+    if (!link) return null
+    const own = [settings.get().serverUrl, ...(Capacitor.isNativePlatform() ? [] : [location.origin + location.pathname])]
+    if (!own.some((base) => base && place(new URL(base)) === place(url))) return null
+    const a = parseLink(link)
+    return a && a !== 'connected' && a.kind === 'open' ? a : null
+  } catch {
+    return null
+  }
+}
+
 /** Something to do in a note once it's open (record / scan), set by a link. */
 export const quickAction = new Store<{ noteId: string | null; action: 'record' | 'scan' | 'meeting' | null }>({ noteId: null, action: null })
 
@@ -109,14 +134,13 @@ export function startAppLinks(handle: (a: LinkAction) => void) {
   // web app: home-screen shortcuts open /#new, /#record, /#scan, /#today; calendar events link to /#note=ID
   const fromHash = () => {
     const m = /^#(new|record|scan|today)$/.exec(location.hash)
-    // (#note=ID&find=… – a calendar event: land on its item; #note=ID&item=ID – a copied link to a to-do)
-    const note = /^#note=([a-z0-9]{8,64})(?:&find=([^&]*)|&item=([a-z0-9]{6,64}))?$/.exec(location.hash)
+    const note = noteHash(location.hash)
     // (#clip=<address> – the clipper bookmark)
     const clip = /^#clip=(.+)$/.exec(location.hash)
     if (!m && !note && !clip) return
     history.replaceState(null, '', location.pathname + location.search)
     if (clip) return run(`nodaro://clip?url=${clip[1]}`)
-    run(note ? `nodaro://open?note=${note[1]}${note[2] ? `&find=${note[2]}` : ''}${note[3] ? `&item=${note[3]}` : ''}` : `nodaro://${m![1]}`)
+    run(note ?? `nodaro://${m![1]}`)
   }
   fromHash()
   window.addEventListener('hashchange', fromHash)

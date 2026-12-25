@@ -1,4 +1,5 @@
-import { openExternal, openableUrl } from './appLinks'
+import { openExternal, openableUrl, ownNoteLink } from './appLinks'
+import { openNoteAddress } from './itemJump'
 import { controlsHelp } from './keyboardNav'
 import { calm, controlsIn, isTextBox, shown, topLayer } from './layers'
 import { nextBox, type Way } from './padMove'
@@ -297,6 +298,8 @@ function press(el: HTMLElement) {
   const href = el.closest('.ProseMirror') && el.getAttribute('href')
   if (href && !href.startsWith('listen:')) {
     const url = openableUrl(href)
+    const own = url && ownNoteLink(url)
+    if (own) return openNoteAddress(own, el.closest<HTMLElement>('.ProseMirror')?.dataset.noteId)
     if (url) return openExternal(url)
   }
   const toNote = el.dataset.row === 'note' && !topLayer() && app?.besideList()

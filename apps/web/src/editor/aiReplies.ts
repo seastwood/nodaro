@@ -63,6 +63,35 @@ function timeLine(text: string, title: string, whose: string): HTMLElement {
   return el
 }
 
+const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s\ufffc<>"“”`]+/gi
+
+/** The web addresses in a line's text: where each starts and ends (not the full stop or bracket after it). */
+export function addressesIn(text: string): { from: number; to: number; href: string }[] {
+  return [...text.matchAll(ADDRESS)].flatMap((m) => {
+    let url = m[0]
+    for (;;) {
+      const last = url.at(-1)!
+      const opens = { ')': '(', ']': '[', '}': '{' }[last]
+      // (a bracket opened inside the address is part of it)
+      if (opens ? url.split(last).length > url.split(opens).length : /[.,;:!?'’*…]/.test(last)) url = url.slice(0, -1)
+      else break
+    }
+    if (!/^(https?:\/\/[^/]|www\.[^.]+\.)/i.test(url)) return []
+    return [{ from: m.index, to: m.index + url.length, href: /^www/i.test(url) ? `https://${url}` : url }]
+  })
+}
+
+/** Addresses in a reply are drawn as links (linkOpener.ts opens them); the saved text stays plain, for the AI to read. */
+function addressLinks(line: PMNode, start: number): Decoration[] {
+  // (one character for everything that isn't text, so places in it are places in the line)
+  const text = line.textBetween(0, line.content.size, '', '\ufffc')
+  return addressesIn(text).flatMap(({ from, to, href }) => {
+    let plain = true
+    line.nodesBetween(from, to, (n) => void (plain &&= !n.marks.some((k) => k.type.name === 'link' || k.type.name === 'code')))
+    return plain ? [Decoration.inline(start + from, start + to, { nodeName: 'a', href, rel: 'noopener noreferrer' })] : []
+  })
+}
+
 const repliesKey = new PluginKey<{ opened: Set<string>; decos: DecorationSet }>('aiReplies')
 
 export function replies(doc: PMNode, sel: { from: number; to: number }, opened: Set<string>): DecorationSet {
@@ -88,6 +117,7 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const needs = NEEDS.test(text)
       const open = needs || inside || opened.has(`${aiId}:${i}`)
       decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && (!node.attrs.aiNeeds || node.attrs.aiLater) ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
+      decos.push(...addressLinks(child, from + 1))
       const at = times.get(i)
       const whose = side(text)
       if (at && whose !== 'context') {

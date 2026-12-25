@@ -28,7 +28,7 @@ interface Opener {
   /** scroll to the to-do and flash it */
   show: (aiId: string) => void
   /** open another note from this one */
-  open: (noteId: string) => void
+  open: (noteId: string, find?: string) => void
   /** open the book in it at this place */
   read?: (passage: Passage) => void
   /** put these blocks at its end; false when nothing in it may change. `show`: scroll there */
@@ -107,6 +107,16 @@ export async function openItem(noteId: string, aiId: string, o: OpenItemOptions 
   pending = { noteId: at, aiId, moved: sure, at: Date.now() }
   const open = o.open ?? (o.from ? openers.get(o.from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
   open?.(at)
+}
+
+/** Follow a web address into your own Nodaro (appLinks.ts: ownNoteLink) from inside a note; `from`: the note it's in. */
+export function openNoteAddress(to: { noteId: string; find?: string; item?: string }, from?: string): void {
+  if (to.item) return void openItem(to.noteId, to.item, { from })
+  turn++
+  if (keyboard.get().open) hideKeyboardIfTyping()
+  if (!isLive(to.noteId)) return showToast('Couldn’t find that note: it may have been deleted')
+  const open = (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
+  open?.(to.noteId, to.find)
 }
 
 /**
