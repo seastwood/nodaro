@@ -149,6 +149,12 @@ It's built for one person's daily notes, and anyone can run it.
   coloured edge and label say how it's going, in the same colours as in the notes. Cards start closed: tap one for its full
   text, what the AI says or what it waits for, and *Open in note*. Tap a column's heading to fold it (*Done* starts folded).
   On a phone the columns are stacked, with their counts on top: tap one to go to it.
+- **Flow.** Beside a project's board (*Flow* at the top, or *Flow…* in the *⋯* menu of a folder or note): its to-dos as boxes
+  with lines from each to what comes after it, left to right, or top to bottom on a phone. *Do these first* lists the ones
+  that hold others up until you finish them, answer the AI or take them over, with how many wait. Tap a to-do to light up
+  everything before and after it, *Mark done* or *Open in note*. Drag from the dot of one to another to say it comes after it;
+  tap a line to remove it. To-dos without links are in a list beside it. Linking never hands a to-do to AI, but one that is
+  with AI starts only when what it comes after is finished.
 - **Timeline.** For a project with dates that depend on each other: *Use a timeline* in the project folder's *⋯* menu adds a
   timeline (Gantt chart) beside its board, for that project and its subfolders only. Each to-do is a bar from its start to
   its due date, in the board's colours; to-dos without dates are in a list beside the chart. Tap one to set its dates and

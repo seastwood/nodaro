@@ -83,7 +83,7 @@ try {
   }
   await menu('Use as a project')
   await p.waitForSelector('.board')
-  await until(async () => (await p.locator('.view-switch').count()) === 0, 'a project without a timeline has only its board')
+  await until(async () => (await p.locator('.view-switch button').allInnerTexts()).join().replace(/\s/g, '') === 'Board,Flow', 'a project without a timeline has its board and flow')
   await p.keyboard.press('Escape')
   await menu('Use a timeline')
   await p.waitForSelector('.timeline')

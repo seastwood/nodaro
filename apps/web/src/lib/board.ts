@@ -7,10 +7,10 @@ import { useWorkspace, workspaceDoc } from './workspace'
 /** What the board shows: one note's to-dos, or a folder's (with its subfolders). */
 export type BoardTarget = { noteId: string } | { folderId: string }
 
-/** Ways to see the same to-dos: as cards in columns, or as bars from their start to their due date. */
-export type BoardView = 'board' | 'timeline'
+/** Ways to see the same to-dos: as cards in columns, as bars from their start to their due date, or by what waits for what. */
+export type BoardView = 'board' | 'timeline' | 'flow'
 
-/** The open board or timeline (components/ProjectView.tsx), if any. */
+/** The open board, timeline or flow (components/ProjectView.tsx), if any. */
 export const board = new Store<{ target: BoardTarget | null; view: BoardView }>({ target: null, view: 'board' })
 export const openBoard = (target: BoardTarget, view: BoardView = 'board') => board.set({ target, view })
 export const closeBoard = () => board.set({ target: null })

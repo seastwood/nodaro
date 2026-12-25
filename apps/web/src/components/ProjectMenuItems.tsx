@@ -1,10 +1,10 @@
-import { ChartGantt, SquareKanban } from 'lucide-react'
+import { ChartGantt, SquareKanban, Workflow } from 'lucide-react'
 import type { FolderData } from '@nodaro/core'
 import { openBoard, setProject, setTimeline, useHasTimeline, useProjectOf } from '../lib/board'
 import { useFolderAccess } from '../lib/folderLock'
 import { isSyncConfigured } from '../lib/settings'
 
-/** In a folder's (or binder's) ⋯ menu: its board (and timeline), when it's in a project, and the switches that make it one and give it a timeline. */
+/** In a folder's (or binder's) ⋯ menu: its board and flow (and timeline), when it's in a project, and the switches that make it one and give it a timeline. */
 export function ProjectMenuItems({ folder: f, onDone }: { folder: FolderData; onDone: () => void }) {
   const project = useProjectOf(f.id)
   const timeline = useHasTimeline(f.id)
@@ -17,6 +17,11 @@ export function ProjectMenuItems({ folder: f, onDone }: { folder: FolderData; on
       {project && (
         <button onClick={() => (onDone(), openBoard({ folderId: f.id }))} title="The to-dos in this folder’s notes (and its subfolders’) as cards in the project’s columns">
           <SquareKanban size={14} /> Board…
+        </button>
+      )}
+      {project && (
+        <button onClick={() => (onDone(), openBoard({ folderId: f.id }, 'flow'))} title="What waits for what among the to-dos in this folder’s notes (and its subfolders’), and what to do first">
+          <Workflow size={14} /> Flow…
         </button>
       )}
       {timeline && (

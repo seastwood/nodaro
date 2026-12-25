@@ -3,7 +3,7 @@ import * as Y from 'yjs'
 import { WORKSPACE_DOC, boardCards, completeDue, extractTasks, getContent, itemLabel, listFolders, folderPaths, effectiveFolderId, noteDocName, setBoardColumn, setTaskDone, setTaskDates, setAfter, taskAt, idOf, type BoardCard, type BoardColumn, type Repeat, type TaskItem } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
-import { TaskGraph, forgetNote } from './taskGraph'
+import { TaskGraph, forgetNote, type StuckKind } from './taskGraph'
 
 /**
  * Tasks across all notes
@@ -31,6 +31,9 @@ export interface NoteCard extends BoardCard {
   waits?: string[]
   /** for the timeline: every to-do it comes after, also finished ones (`text` is '' for one in a locked note) */
   after?: { ref: string; text: string; done: boolean }[]
+  /** for the flow: how many open to-dos wait for it (however far down, also outside the board), and why that's up to you, if it is */
+  holds?: number
+  stuck?: StuckKind
 }
 
 /** A to-do as the board knows it: its place among its note's checklist items, and its text. */
@@ -102,7 +105,7 @@ export class Tasks {
   /**
    * A board's cards (core/board.ts), the last edited note first; `done` counts the finished ones, also those not sent.
    * `visible`: whose text may be told where a card waits for it (it can be outside the board).
-   * `links`: with what each comes `after`, for the timeline.
+   * `links`: with what each comes `after` and holds up, for the timeline and the flow.
    */
   board(allowed: (noteId: string) => boolean, visible: (noteId: string) => boolean = allowed, links = false): { cards: NoteCard[]; done: number } {
     const ws = this.sync.getDoc(WORKSPACE_DOC)
@@ -122,10 +125,13 @@ export class Tasks {
       const f = effectiveFolderId(m, live)
       const folder = f ? (paths.get(f) ?? []) : []
       for (const c of boardCards(doc)) {
-        if (c.column === 'done' && ++done > DONE_CARDS) continue
+        const holds = links && c.id ? (graph ??= TaskGraph.build(this.sync)).heldUp(`${m.id}:${c.id}`) : 0
+        const stuck = holds ? graph!.needsYou(`${m.id}:${c.id}`) : null
+        // (one an AI dropped while others wait for it is always sent)
+        if (c.column === 'done' && ++done > DONE_CARDS && !stuck) continue
         const waits = c.column === 'todo' && c.id ? (graph ??= TaskGraph.build(this.sync)).blockers(`${m.id}:${c.id}`).map(words) : []
         const after = links && c.id ? (graph ??= TaskGraph.build(this.sync)).comesAfter(`${m.id}:${c.id}`).map((b) => ({ ref: b.ref, text: words(b), done: b.done })) : []
-        cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}), ...(after.length ? { after } : {}) })
+        cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}), ...(after.length ? { after } : {}), ...(holds ? { holds } : {}), ...(stuck ? { stuck } : {}) })
       }
     }
     return { cards, done }

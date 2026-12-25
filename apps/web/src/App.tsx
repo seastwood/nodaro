@@ -862,6 +862,7 @@ export function App() {
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
       // (each project's board; only folders made a project have one)
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
+      ...projects.map((f) => ({ id: `flow-${f.id}`, label: `Flow: ${f.name}`, section: G, keywords: 'nodes graph dependencies waiting blocked links after project management plan', run: () => openBoard({ folderId: f.id }, 'flow') })),
       ...projects.filter((f) => hasTimeline(ws.folders, f.id)).map((f) => ({ id: `timeline-${f.id}`, label: `Timeline: ${f.name}`, section: G, keywords: 'gantt project management schedule dates plan start due after', run: () => openBoard({ folderId: f.id }, 'timeline') })),
       // (folders whose notes are read in order)
       ...inOrder.map((f) => ({ id: `read-${f.id}`, label: `Read as one page: ${f.name}`, section: G, keywords: 'in order book chapters song script export', run: () => openReading(f.id) })),

@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { BoardCard } from '@nodaro/core'
+import { formatDue, type BoardCard } from '@nodaro/core'
 import { api } from './api'
 
-/** A to-do as the server sends it for the board and the timeline (server/tasks.ts). */
+/** A to-do as the server sends it for the board, the timeline and the flow (server/tasks.ts). */
 export interface Card extends BoardCard {
   noteId: string
   title: string
   folder: string[]
   /** the unfinished to-dos it comes after ('' for one in a locked note) */
   waits?: string[]
-  /** (timeline) everything it comes after */
+  /** (timeline and flow) everything it comes after */
   after?: { ref: string; text: string; done: boolean }[]
+  /** (timeline and flow) how many open to-dos wait for it, however far down, also ones that aren't here */
+  holds?: number
+  /** (timeline and flow) it holds them up until you do something: finish it, answer the AI, take over what the AI dropped, or undo a loop */
+  stuck?: 'todo' | 'question' | 'dropped' | 'loop'
 }
+
+/** its words on one line */
+export const wordsOf = (c: Card) => (c.label ?? c.text).replace(/\s+/g, ' ')
+/** how links name it, once it has an id */
+export const refOf = (c: Card) => (c.id ? `${c.noteId}:${c.id}` : null)
+/** how the server finds it */
+export const placeOf = (c: Card) => ({ noteId: c.noteId, i: c.i, text: c.text })
+export const datesOf = (c: Card) => (c.start && c.due ? `${formatDue(c.start)} – ${formatDue(c.due)}` : c.due ? `Due ${formatDue(c.due)}` : c.start ? `Starts ${formatDue(c.start)}` : 'No dates')
 
 /** A key per card that lasts while its note is edited (its place in the note changes), so an open card stays open. */
 export function lastingKeys(cards: Card[]): Map<Card, string> {
@@ -39,7 +51,8 @@ export function useCards(query: string, what: string, busy: () => boolean) {
     try {
       const r = await api<{ cards: Card[]; done: number }>('GET', `/api/board?${query}`)
       if (mine !== turn.current) return
-      setData(r)
+      // (the same again: nothing to draw anew)
+      setData((was) => (was && JSON.stringify(was) === JSON.stringify(r) ? was : r))
       setError(null)
     } catch (e) {
       if (mine === turn.current) setError(`Couldn’t get ${what}: ${(e as Error).message}`)

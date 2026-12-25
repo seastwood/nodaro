@@ -26,6 +26,8 @@ export interface GraphItem extends Omit<TaskNode, 'after' | 'el'> {
  *  - moving by itself: 'working', 'ready'
  */
 export type RootKind = 'question' | 'todo' | 'dropped' | 'loop' | 'working' | 'ready'
+/** the causes that are for you */
+export type StuckKind = Extract<RootKind, 'question' | 'todo' | 'dropped' | 'loop'>
 export interface Root {
   kind: RootKind
   item: GraphItem
@@ -149,6 +151,24 @@ export class TaskGraph {
   /** The ones that wait only for this one (still open): finishing it frees them. */
   freedBy(ref: string): GraphItem[] {
     return this.dependents(ref).filter((d) => !d.done && this.blockers(d.ref).every((b) => b.ref === ref))
+  }
+
+  /** How many open to-dos wait for this one, however far down. */
+  heldUp(ref: string): number {
+    if (this.items.get(ref)?.done !== false) return 0
+    const seen = new Set([ref])
+    const stack = [ref]
+    while (stack.length) for (const d of this.dependents(stack.pop()!)) if (!d.done && !seen.has(d.ref)) (seen.add(d.ref), stack.push(d.ref))
+    return seen.size - 1
+  }
+
+  /** Does it hold others up until you do something about it, and why (see RootKind)? One that waits itself isn't the one to start with. */
+  needsYou(ref: string): StuckKind | null {
+    const it = this.items.get(ref)
+    if (!it || it.done || this.dependents(ref).every((d) => d.done)) return null
+    if (it.status === 'question' || it.status === 'dropped') return it.status
+    if (this.blocked(ref)) return this.waitsOn(ref, ref) ? 'loop' : null
+    return it.status === null ? 'todo' : null
   }
 
   /** Would `ref` waiting for `after` make a loop (something it waits for, waiting – however far down – for it)? */

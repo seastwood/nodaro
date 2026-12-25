@@ -144,6 +144,10 @@ describe('board', () => {
     const [d, b] = [await get(one, 'Design'), await get(one, 'Build')]
     expect(b.after).toEqual([{ ref: `${one}:${d.id}`, text: 'Design', done: false }])
     expect((await get(two, 'Drive')).after).toEqual([{ ref: `${one}:${b.id}`, text: 'Build', done: false }])
+    // how many each holds up, however far down, and which one to start with
+    type H = { holds?: number; stuck?: string }
+    const held = async (note: string, text: string) => ((c: H) => [c.holds, c.stuck])((await get(note, text)) as H)
+    expect([await held(one, 'Design'), await held(one, 'Build'), await held(two, 'Drive')]).toEqual([[2, 'todo'], [1, undefined], [undefined, undefined]])
     // neither is with AI by it
     expect([d.ai, b.ai]).toEqual([undefined, undefined])
     // no loops, however long, nor after itself
