@@ -38,6 +38,7 @@ const KEYS: [string, [string, string][]][] = [
       ['+ −', 'Larger or smaller text'],
       ['Esc', 'Show or hide the bars'],
       [`${MOD}F`, 'Search in the book'],
+      ['S', 'Select text: arrows go to a word, Shift with them selects, Enter is done'],
     ],
   ],
   [
@@ -100,6 +101,10 @@ export function ControlsHelp({ onClose }: { onClose: () => void }) {
         <dt>{b('press')}</dt>
         <dd>
           To the buttons at the top; {b('back')} goes back to the page, and again closes the book
+        </dd>
+        <dt>Select text</dt>
+        <dd>
+          In the menu with the sparkles: the D-pad goes to a word, {b('press')} starts selecting there, and {b('press')} again is done
         </dd>
       </dl>
       <h4>Flash cards</h4>

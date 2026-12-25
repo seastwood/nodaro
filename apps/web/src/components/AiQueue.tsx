@@ -102,7 +102,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
       <div className="due-group-label" title={g.hint}>
         {g.label} <span className="muted">· {g.items.length}</span>
       </div>
-      <ul>
+      <ul role="grid" aria-label={g.label}>
         {g.items.map((t) => {
           const pill = PILL[t.state]
           const forYou = t.state === 'question' || t.state === 'needs'
@@ -192,7 +192,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           <div className="due-group-label" title="In a For AI list, but not marked Ready for AI: nothing picks them up until you do">
             Not handed over yet <span className="muted">· {notHanded.length}</span>
           </div>
-          <ul>
+          <ul role="grid" aria-label="Not handed over yet">
             {notHanded.map((t) => (
               <JobRow
                 key={`${t.noteId}:${t.i}`}

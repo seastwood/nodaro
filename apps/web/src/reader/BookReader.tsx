@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, Trash2, Undo2, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
 import { BOOK_INK, getNotes, newId, noteDocName, readNote } from '@nodaro/core'
+import { announce } from '../lib/announce'
 import { api } from '../lib/api'
 import { askAboutBook, type BookRef } from '../lib/askChat'
 import { attachmentBlob, attachmentUrl } from '../lib/attachments'
@@ -31,7 +32,8 @@ import {
   type ReadingPlace,
 } from '../lib/books'
 import { registerCommands } from '../lib/commands'
-import { padFocus, padIsIn, registerPad, type PadUser } from '../lib/controller'
+import { buttonName, controller, padButtons, padFocus, padIsIn, registerPad, type PadUser } from '../lib/controller'
+import type { Way } from '../lib/padMove'
 import { jumpTo, noteInUse, pageKeyTaken, setNoteInUse } from '../editor/noteJump'
 import { writeTextClipboard } from '../editor/blockClipboard'
 import { addToOpenNote, noteBeside } from '../lib/itemJump'
@@ -39,6 +41,7 @@ import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette } from '../drawing/PencilPalette'
 import { inkUi, useInkUi } from '../drawing/toolState'
 import { UndoContext } from '../editor/undo'
+import { useSettings } from '../lib/settings'
 import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFeature } from '../lib/features'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
@@ -53,6 +56,7 @@ import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './book
 import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, type MarkLook, type Quote } from './highlights'
 import { openBookFile, plain } from './openBook'
 import { RATES, ReadAloud, canSpeak, sentenceAt, sentencesOf, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
+import { WordCursor } from './pickWords'
 import { hasText } from './words'
 import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, sizeNear, type Look } from './look'
 
@@ -67,7 +71,8 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
  *
  * Tap the sides to turn (a mouse: the edges), the middle for the bars (nothing but the page shows without them); swipe, arrow keys, Page
  * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. Selected text can be highlighted, or go into a note. A Pencil draws about a
- * passage (in its box), or on the pages of a comic or a laid-out book (bookInk.tsx). The ⌘K commands below are also what a controller can use.
+ * passage (in its box), or on the pages of a comic or a laid-out book (bookInk.tsx). Without a finger or a mouse, S selects
+ * words with the arrow keys or a D-pad (pickWords.ts). The ⌘K commands below are also what a controller can use.
  */
 export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnly, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; readOnly?: boolean; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null)
@@ -93,6 +98,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const [picked, setPicked] = useState<Picked | null>(null)
   const pickedRef = useRef(picked)
   pickedRef.current = picked
+  /** selecting with the keys or a controller: the word it's on. 'move': going to where it starts; 'extend': every step selects more */
+  const cursor = useRef<WordCursor | null>(null)
+  const [choosing, setChoosing] = useState<'move' | 'extend' | null>(null)
+  const chooser = useRef<{ start: () => void; stop: (keep?: boolean) => void; key: (e: KeyboardEvent) => boolean }>({ start: () => undefined, stop: () => undefined, key: () => false })
   // --- ink (bookInk.tsx) ------------------------------------------------------------
   const inkUndo = useInkHistory(doc)
   const activeInk = useInkUi((s) => s.activeDrawing)
@@ -343,6 +352,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       return
     }
     if (mod || e.altKey) return
+    if (cursor.current && chooser.current.key(e)) return e.preventDefault()
     const act: Record<string, () => unknown> = {
       ArrowRight: () => side('right'),
       ArrowLeft: () => side('left'),
@@ -354,6 +364,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       '+': () => resize(1),
       '=': () => resize(1),
       '-': () => resize(-1),
+      s: () => chooser.current.start(),
       h: () => pickedRef.current && !pickedRef.current.id && commandRef.current.highlight(),
       Escape: () => (drawing ? stopDrawing() : pickedRef.current ? letGo() : looks ? setLooks(false) : study ? setStudy(false) : panel ? setPanel(null) : setBars((b) => !b)),
     }
@@ -380,6 +391,13 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       if (typing && e.key !== 'Escape' && !find) return
       // a focused button keeps space and its own keys
       if (e.key === ' ' && t.closest?.('button')) return
+      // the arrows go along the buttons for the selected words
+      const box = t.closest?.('.book-act')
+      if (box && /^Arrow(Left|Right)$/.test(e.key) && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const all = [...box.querySelectorAll<HTMLElement>('button:not(:disabled)')]
+        e.preventDefault()
+        return all[(all.indexOf(t.closest('button')!) + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length]?.focus()
+      }
       onKey.current(e)
     }
     window.addEventListener('keydown', key, true)
@@ -397,6 +415,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     (x: number) => {
       // (its own tap isn't the hand holding it)
       if (pointer.current !== 'pen' && palm()) return
+      if (cursor.current) return chooser.current.stop()
       // (the first tap only puts away what was selected)
       if (pickedRef.current) return letGo()
       const box = host.current?.getBoundingClientRect()
@@ -416,33 +435,41 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   )
   /** when the box for the selected words was last touched: a phone may let go of them then */
   const actTouched = useRef(0)
+  /** in the lower part of the reader: the box goes to the top, out of the way */
+  const low = useCallback((range: Range) => {
+    const frame = range.startContainer.ownerDocument?.defaultView?.frameElement as HTMLElement | null
+    const box = root.current?.getBoundingClientRect()
+    if (!frame || !box) return false
+    const f = frame.getBoundingClientRect()
+    return f.top + range.getBoundingClientRect().bottom * (f.height / (frame.offsetHeight || f.height)) > box.top + box.height * 0.6
+  }, [])
+  /** these words are selected: what can be done with them shows */
+  const pick = useCallback(
+    (index: number, range: Range) => {
+      const view = viewRef.current
+      const text = passageText(range)
+      if (!view || !text) return
+      setLooks(false)
+      setPicked({ cfi: view.getCFI(index, range), range, text, chapter: view.getProgressOf(index, range).tocItem?.label?.trim() ?? '', top: low(range) })
+    },
+    [low],
+  )
   /** what's selected in a chapter, and taps on its highlights. Returns whether a click was one of those. */
   const listenPicks = useCallback(
     (d: Document, index: number) => {
-      /** in the lower part of the reader: the box goes to the top, out of the way */
-      const low = (range: Range) => {
-        const frame = d.defaultView?.frameElement as HTMLElement | null
-        const box = root.current?.getBoundingClientRect()
-        if (!frame || !box) return false
-        const f = frame.getBoundingClientRect()
-        return f.top + range.getBoundingClientRect().bottom * (f.height / (frame.offsetHeight || f.height)) > box.top + box.height * 0.6
-      }
       let timer: ReturnType<typeof setTimeout> | undefined
       let selecting = false
       let wasOpen = false
+      let wasChoosing = false
       const see = () => {
-        const view = viewRef.current
         const s = d.getSelection()
-        if (!view || selecting || !d.defaultView) return
+        // (going from word to word with the keys: once it's done)
+        if (!viewRef.current || selecting || cursor.current || !d.defaultView) return
         if (!s?.rangeCount || s.isCollapsed) {
           if (Date.now() - actTouched.current > 900) setPicked((p) => (p && !p.id ? null : p))
           return
         }
-        const range = s.getRangeAt(0).cloneRange()
-        const text = passageText(range)
-        if (!text) return
-        setLooks(false)
-        setPicked({ cfi: view.getCFI(index, range), range, text, chapter: view.getProgressOf(index, range).tocItem?.label?.trim() ?? '', top: low(range) })
+        pick(index, s.getRangeAt(0).cloneRange())
       }
       const soon = (ms: number) => {
         clearTimeout(timer)
@@ -450,11 +477,15 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       }
       d.addEventListener('selectionchange', () => soon(200))
       d.addEventListener('pointerdown', (ev) => {
+        // (a touch ends selecting with the keys, and does nothing else)
+        wasChoosing = Boolean(cursor.current)
+        chooser.current.stop()
         wasOpen = Boolean(pickedRef.current)
         selecting = ev.pointerType === 'mouse'
       })
       for (const end of ['pointerup', 'pointercancel']) d.addEventListener(end, () => ((selecting = false), soon(60)))
       return (ev: MouseEvent): boolean => {
+        if (wasChoosing) return true
         const [cfi, range] = viewRef.current?.renderer.getContents().find((c) => c.doc === d)?.overlayer?.hitTest(ev, (k) => !highlightsRef.current.some((x) => x.cfi === k)) ?? []
         const h = cfi && highlightsRef.current.find((x) => x.cfi === cfi)
         if (h && range) {
@@ -466,7 +497,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         return wasOpen
       }
     },
-    [letGo],
+    [letGo, low, pick],
   )
   const wheel = useRef(0)
   const onWheel = useCallback(
@@ -538,6 +569,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const onHide = () => document.visibilityState === 'hidden' && save()
     setStatus('loading')
     setPicked(null)
+    cursor.current = null
+    setChoosing(null)
     setPlace(null)
     setOffer(null)
     setBack(null)
@@ -568,6 +601,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       view.addEventListener('load', (e) => {
         const { doc: d, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail
         const clicked = listenPicks(d, index)
+        // (what a screen reader calls the frame it's in)
+        d.defaultView?.frameElement?.setAttribute('aria-label', plain(opened?.metadata?.title) || name)
         d.addEventListener('pointerdown', (ev) => {
           pointer.current = ev.pointerType
           // the Pencil on a page that's only a picture starts drawing (this touch only opens it)
@@ -700,6 +735,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const flash = useRef<string | null>(null)
   /** being read aloud: outlined */
   const spoken = useRef<string | null>(null)
+  /** the word the keys are on: outlined */
+  const onWord = useRef<string | null>(null)
   const drawn = useRef(new Set<string>())
   drawHighlights.current = () => {
     const view = viewRef.current
@@ -712,9 +749,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const plainLook = { dark, text: v('--page-text'), outline: null }
     for (const h of highlightsRef.current) all.set(h.cfi, { ...plainLook, color: v(`--mark-${h.color}`) || v('--mark-yellow'), note: Boolean(h.note || h.drawingId) })
     const to = flash.current
-    const said = spoken.current
-    if (said) all.set(said, { ...(all.get(said) ?? { ...plainLook, color: null, note: false }), outline: v('--page-link') })
-    if (to) all.set(to, { ...(all.get(to) ?? { ...plainLook, color: null, note: false }), outline: v('--page-link') })
+    for (const at of [spoken.current, onWord.current, to]) if (at) all.set(at, { ...(all.get(at) ?? { ...plainLook, color: null, note: false }), outline: v('--page-link') })
     // (one whose place can't be found in this copy of the book is only in the list)
     const quiet = (p: Promise<unknown>) => void p.catch(() => undefined)
     for (const cfi of drawn.current) if (!all.has(cfi)) quiet(view.deleteAnnotation({ value: cfi }))
@@ -994,6 +1029,189 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setBars(false)
     reader.play(list, at)
   }
+
+  // --- selecting without a finger or a mouse (pickWords.ts) ------------------------------
+  const pageOf = (c: WordCursor) => pages().find((x) => x.doc === c.doc)
+  const showWord = async () => {
+    const [c, view] = [cursor.current, viewRef.current]
+    if (!c || !view) return
+    if (!inSight(c.word())) await byItself(() => view.renderer.scrollToAnchor?.(c.word()))
+    const page = pageOf(c)
+    // (going there puts the page's own selection at the word: so only now)
+    if (cursor.current !== c || !page) return
+    c.select()
+    onWord.current = view.getCFI(page.index!, c.word())
+    drawHighlights.current()
+  }
+  const stopChoosing = (keep = false) => {
+    if (!cursor.current) return
+    cursor.current = null
+    onWord.current = null
+    setChoosing(null)
+    drawHighlights.current()
+    if (!keep) letGo()
+  }
+  /** a cursor on the first word that shows (or at `from`) */
+  const cursorAt = (from?: Range | null): WordCursor | null => {
+    for (const p of pages()) {
+      const c = new WordCursor(p.doc, p.doc.documentElement.lang || bookLang.current)
+      const place = [from, viewRef.current?.lastLocation?.range].find((r) => r?.startContainer.ownerDocument === p.doc)
+      if (c.put(place, inSight)) return c
+    }
+    return null
+  }
+  const usesPad = useStore(controller, (s) => s.pad)
+  const padSettings = useSettings((s) => s.controller)
+  const padOn = usesPad && !padSettings?.off ? usesPad : null
+  const padSays = (a: 'press' | 'back') => buttonName(padOn!.kind, padButtons(padSettings?.buttons)[a])
+  const chooseHint = padOn
+    ? choosing === 'extend'
+      ? `D-pad selects more, ${padSays('press')} is done`
+      : `D-pad goes to a word, ${padSays('press')} starts there`
+    : choosing === 'extend'
+      ? 'Arrows select more, Enter is done'
+      : 'Arrows go to a word, Shift + arrows select, Enter is done'
+  /** offered in the menu too (a finger selects by holding) */
+  const canChoose = Boolean(padOn) || Boolean(window.matchMedia?.('(any-hover: hover)').matches)
+  const startChoosing = () => {
+    if (status !== 'ready') return
+    if (!book?.words) return showToast('There’s no text in this book to select')
+    const c = cursorAt(picked && !picked.id ? picked.range : null)
+    if (!c) return showToast('There’s no text on this page to select')
+    if (drawing) stopDrawing()
+    if (aloud === 'playing') reader.pause()
+    letGo()
+    setStudy(false)
+    setLooks(false)
+    setPanel(null)
+    setBars(false)
+    // (the keys are for the words now, not for the button that started it)
+    if (root.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+    padFocus(null)
+    cursor.current = c
+    setChoosing('move')
+    announce(`Select text. On “${c.word()}”. ${padOn ? `The D-pad goes to a word, ${padSays('press')} starts selecting there` : 'The arrow keys go to a word, Shift with them selects, Enter is done, Escape cancels'}`)
+    void showWord()
+  }
+  const ENDS = 'A selection can’t go past the end of a chapter'
+  const between = useRef(false)
+  /** past a chapter's last word: on to the next one's first (or back to the one before) */
+  const chooseChapter = async (on: boolean) => {
+    const c = cursor.current
+    if (!c || between.current) return
+    between.current = true
+    try {
+      // (past ones that are only a picture)
+      for (let i = 0; i < 20; i++) {
+        const r = viewRef.current?.renderer
+        const was = pages()[0]?.index
+        await byItself(() => (on ? r?.nextSection?.() : r?.prevSection?.()))
+        const page = pages()[0]
+        if (cursor.current !== c) return
+        if (!page || page.index === was) break
+        const next = new WordCursor(page.doc, page.doc.documentElement.lang || bookLang.current)
+        if (!next.putAtEnd(!on)) continue
+        cursor.current = next
+        announce(next.word().toString(), true)
+        return void (await showWord())
+      }
+      showToast(on ? 'The book ends here' : 'The book starts here')
+      // (it may have gone on to pictures: back onto words, if there are any)
+      if (!pageOf(c)) chooseMove('right')
+    } finally {
+      between.current = false
+    }
+  }
+  const chooseMove = (way: Way, shift = false) => {
+    let c = cursor.current
+    if (!c) return
+    if (!pageOf(c)) {
+      // (another chapter came meanwhile)
+      cursor.current = c = cursorAt()
+      if (!c) return stopChoosing()
+      setChoosing('move')
+      announce(c.word().toString())
+      return void showWord()
+    }
+    const extend = shift || choosing === 'extend'
+    const on = c.onward(way)
+    if (!c.move(way, extend)) {
+      // fixed pages, two at a time: over to the other
+      const all = pages()
+      const other = extend ? undefined : all[all.findIndex((x) => x.doc === c!.doc) + (on ? 1 : -1)]
+      const next = other && new WordCursor(other.doc, other.doc.documentElement.lang || bookLang.current)
+      if (!next?.putAtEnd(!on)) return extend ? showToast(ENDS) : void chooseChapter(on)
+      cursor.current = c = next
+    }
+    announce(c.word().toString(), true)
+    void showWord()
+  }
+  /** a page on (1) or back (-1) is in another chapter, or another page of a comic's kind */
+  const leaves = (d: 1 | -1) => {
+    const r = viewRef.current?.renderer
+    if (r?.start === undefined || r.end === undefined || r.viewSize === undefined) return true
+    // (pages: an empty one before the first and after the last)
+    const spare = look.get().flow === 'scroll' ? 4 : r.end - r.start + 4
+    return d === 1 ? r.end >= r.viewSize - spare : r.start <= spare
+  }
+  const choosePage = async (d: 1 | -1) => {
+    if (choosing === 'extend' && leaves(d)) return showToast(ENDS)
+    await turn(d)
+    const c = cursor.current
+    if (!c) return
+    const extend = choosing === 'extend'
+    if (!pageOf(c) || !c.put(viewRef.current?.lastLocation?.range, inSight, extend)) {
+      cursor.current = cursorAt()
+      if (!cursor.current) return stopChoosing()
+      setChoosing('move')
+    }
+    announce(cursor.current!.word().toString(), true)
+    void showWord()
+  }
+  const chooseMore = () => {
+    if (!cursor.current) return
+    cursor.current.hold()
+    setChoosing('extend')
+    announce('Selecting from here')
+  }
+  const chooseDone = () => {
+    const c = cursor.current
+    const page = c && pageOf(c)
+    stopChoosing(Boolean(page))
+    if (!c || !page) return
+    c.select()
+    const range = c.range()
+    pick(page.index!, range)
+    const words = range.toString().replace(/\s+/g, ' ')
+    announce(`Selected: ${words.length > 200 ? `${words.slice(0, 200)}…` : words}`)
+    // on to what can be done with them
+    setTimeout(() => {
+      const first = root.current?.querySelector<HTMLElement>('.book-act button')
+      if (!first) return
+      if (padOn) padFocus(first)
+      else first.focus({ preventScroll: true })
+    }, 60)
+  }
+  chooser.current = {
+    start: startChoosing,
+    stop: stopChoosing,
+    key: (e) => {
+      const way = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as Record<string, Way>)[e.key]
+      if (way) chooseMove(way, e.shiftKey)
+      else if (e.key === 'Escape') (stopChoosing(), announce('Cancelled'))
+      else if (e.key === 'PageDown' || e.key === 'PageUp') void choosePage(e.key === 'PageDown' ? 1 : -1)
+      else if ((e.key === 'Enter' || e.key === ' ') && (e.target as Element | null)?.closest?.('button')) return false
+      else if (e.key === 'Enter') chooseDone()
+      else if (e.key === ' ') chooseMore()
+      else return false
+      return true
+    },
+  }
+  // (something else was opened over the page)
+  useEffect(() => {
+    if (panel || looks || study || inking) chooser.current.stop()
+  }, [panel, looks, study, inking])
+
   // the screen stays on: most phones stop speaking when it goes off
   useEffect(() => {
     if (aloud !== 'playing') return
@@ -1081,14 +1299,15 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     else showToast('Select some text in the book first: the drawing goes with it')
   }
   const toggleAloud = () => (aloud === 'playing' ? reader.pause() : aloud === 'paused' ? reader.resume() : readAloud())
-  const commandRef = useRef({ toggleBookmark, onClose, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cards: () => {}, stop: () => {} })
-  commandRef.current = { toggleBookmark, onClose, highlight: doHighlight, draw, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')),
+  const commandRef = useRef({ toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cards: () => {}, stop: () => {} })
+  commandRef.current = { toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')),
     askHere,
     toggleAloud,
     askChapter: () => (chapterHere ? ask(chapterHere) : ask()),
     cards: () => void makeCards(chapterHere),
     stop: () => reader.stop(),
   }
+  const hasWords = Boolean(book?.words)
   useEffect(() => {
     if (secondary || status !== 'ready') return
     const S = 'This book'
@@ -1100,6 +1319,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       { id: 'book-contents', label: 'Contents', section: S, keywords: 'chapters toc', run: () => setPanel('contents') },
       { id: 'book-search', label: 'Search in the book', section: S, shortcut: '⌘F', keywords: 'find', run: () => setPanel('search') },
       { id: 'book-bookmark', label: 'Add or remove a bookmark', section: S, keywords: 'mark page', run: () => commandRef.current.toggleBookmark() },
+      ...(hasWords ? [{ id: 'book-select', label: 'Select text', section: S, shortcut: 'S', keywords: 'words keyboard controller passage quote highlight', run: () => commandRef.current.select() }] : []),
       { id: 'book-highlight', label: 'Highlight the selected text', section: S, shortcut: 'H', keywords: 'mark colour color', run: () => commandRef.current.highlight() },
       { id: 'book-draw', label: 'Draw on this page, or about the selected text', section: S, keywords: 'pen pencil ink sketch handwriting', run: () => commandRef.current.draw() },
       { id: 'book-quote', label: 'Add the selected text to the note', section: S, keywords: 'quote passage copy', run: () => commandRef.current.addPassage() },
@@ -1113,7 +1333,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       { id: 'book-aloud-stop', label: 'Stop reading aloud', section: S, keywords: 'speak voice audio', run: () => commandRef.current.stop() },
       { id: 'book-close', label: 'Close the book', section: S, keywords: 'back to the note', run: () => commandRef.current.onClose() },
     ])
-  }, [secondary, status, turn, resize, chatOn, cardsOn])
+  }, [secondary, status, turn, resize, chatOn, cardsOn, hasWords])
 
   // A controller: the D-pad and the shoulder buttons turn pages, the triggers change the size. A goes
   // to the buttons (the bars, or an open panel), where the D-pad moves between them; B leaves again.
@@ -1122,6 +1342,16 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   pad.current = {
     on: (a) => {
       const view = viewRef.current
+      if (cursor.current) {
+        if (a === 'up' || a === 'down' || a === 'left' || a === 'right') chooseMove(a)
+        else if (a === 'press') choosing === 'extend' ? chooseDone() : chooseMore()
+        else if (a === 'back') (stopChoosing(), announce('Cancelled'))
+        else if (a === 'next' || a === 'previous') void choosePage(a === 'next' ? 1 : -1)
+        else if (a === 'zoomIn' || a === 'zoomOut') resize(a === 'zoomIn' ? 1 : -1)
+        // (the rest is for the page, or the app)
+        else return (stopChoosing(), pad.current.on(a, false))
+        return true
+      }
       const inButtons = padIsIn(root.current)
       if (a === 'back') {
         if (drawing) stopDrawing()
@@ -1166,6 +1396,23 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     },
   }
   useEffect(() => registerPad({ el: () => root.current, on: (a, held) => pad.current.on(a, held), scroll: (...by) => pad.current.scroll!(...by) }), [])
+
+  // the place in the book, said aloud once a page has settled (while it's read aloud, that says enough)
+  const saidPlace = useRef({ cfi: '', chapter: '' })
+  useEffect(() => {
+    if (status !== 'ready' || !place) return
+    const t = setTimeout(() => {
+      const [was, label] = [saidPlace.current, place.tocItem?.label?.trim() ?? '']
+      if (was.cfi === place.cfi) return
+      saidPlace.current = { cfi: place.cfi, chapter: label }
+      // (its slider says where it is by itself)
+      if (aloud === 'playing' || cursor.current || document.activeElement?.matches('.book-where input')) return
+      const at = book?.fixed && place.section ? `Page ${place.section.current + 1} of ${place.section.total}` : pct(place.fraction ?? 0)
+      announce([!was.cfi && (book?.title ?? ''), label !== was.chapter && label, at].filter(Boolean).join(', '))
+    }, 700)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place, status])
 
   // --- drawing it -----------------------------------------------------------------------
   const [drag, setDrag] = useState<number | null>(null)
@@ -1230,7 +1477,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         <button className={`icon${panel === 'search' ? ' on' : ''}`} aria-label="Search in the book" title="Search (⌘F)" disabled={status !== 'ready'} onClick={() => openPanel('search')}>
           <Search size={18} />
         </button>
-        {book?.words && (chatOn || cardsOn || canRead) && (
+        {book?.words && (chatOn || cardsOn || canRead || canChoose) && (
           <button className={`icon${study ? ' on' : ''}`} aria-label="Ask, flash cards and read aloud" aria-expanded={study} title="Ask, flash cards and read aloud" disabled={status !== 'ready'} onClick={() => (setPanel(null), setLooks(false), setStudy((v) => !v))}>
             <Sparkles size={18} />
           </button>
@@ -1282,6 +1529,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
 
       {/* over the page, above the bar: where else you were, and the next chapter when scrolling */}
       <div className="book-pills">
+        {choosing && (
+          <div className="book-pill book-choosing" role="group" aria-label="Select text">
+            <span>{chooseHint}</span>
+            <button className="icon" aria-label="Stop selecting" title="Stop selecting (Esc)" onClick={() => stopChoosing()}>
+              <X size={15} />
+            </button>
+          </div>
+        )}
         {offer && (
           <div className="book-pill" role="status">
             <span>
@@ -1401,6 +1656,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           {canRead && (
             <button type="button" onClick={readAloud}>
               <Volume2 size={18} /> <span>Read aloud from this page</span>
+            </button>
+          )}
+          {canChoose && (
+            <button type="button" onClick={startChoosing}>
+              <TextSelect size={18} /> <span>{padOn ? 'Select text with the controller' : 'Select text with the keyboard'}</span>
             </button>
           )}
         </div>

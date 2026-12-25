@@ -868,3 +868,9 @@ body:has(.book-act) .ask-chat-pill {
     display: none;
   }
 }
+
+/* selecting with the keys or a controller: what they do (pickWords.ts) */
+.book-choosing {
+  max-width: 100%;
+  padding-right: 6px;
+}

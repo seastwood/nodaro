@@ -110,3 +110,34 @@
   background: var(--accent);
   color: var(--on-accent);
 }
+
+/* what a screen reader is told (lib/announce): in the page, never seen */
+.said-aloud {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* a row's buttons or checkbox, a cell of their own for a screen reader (lib/keyboardNav) */
+.cell {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  flex: none;
+}
+.due-row > .cell {
+  align-items: flex-start;
+}
+.due-row > .cell:last-child:not(:first-child) {
+  margin-left: auto;
+}
+.daily-agenda li > .cell {
+  align-self: center;
+}
+.due-add > .cell {
+  flex: 1;
+  min-width: 0;
+}

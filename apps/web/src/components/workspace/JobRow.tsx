@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type Ref } from 'react'
+import { useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import { row } from '../../lib/keyboardNav'
 import { ArrowDown, ArrowUp, ArrowUpToLine, Check, FastForward, MoreHorizontal, Pause, Play } from 'lucide-react'
 import { Popover } from '../Popover'
@@ -40,13 +40,19 @@ export function JobRow({
   onOpen?: () => void
   rowRef?: Ref<HTMLLIElement>
 }) {
+  const id = useId()
   return (
-    <li ref={rowRef} {...(onOpen ? row() : {})} className={`wjob${onOpen ? ' opens' : ''} ${className}`.trimEnd()} title={title} onClick={onOpen}>
-      {lead}
-      <div className="wjob-main">
-        <div className="wjob-text">{text || '(empty to-do)'}</div>
+    // (its list is a grid)
+    <li ref={rowRef} {...(onOpen ? row() : {})} role="row" aria-labelledby={`${id}t ${id}m`} className={`wjob${onOpen ? ' opens' : ''} ${className}`.trimEnd()} title={title} onClick={onOpen}>
+      {lead && (
+        <span role="gridcell" className="cell">
+          {lead}
+        </span>
+      )}
+      <div className="wjob-main" role="gridcell">
+        <div className="wjob-text" id={`${id}t`}>{text || '(empty to-do)'}</div>
         {note && <div className={`wjob-note${strongNote ? ' strong' : ''}`}>{note}</div>}
-        <div className="wjob-meta">
+        <div className="wjob-meta" id={`${id}m`}>
           {pill}
           {meta}
         </div>
@@ -56,7 +62,11 @@ export function JobRow({
           </div>
         )}
       </div>
-      {action}
+      {action && (
+        <span role="gridcell" className="cell">
+          {action}
+        </span>
+      )}
     </li>
   )
 }

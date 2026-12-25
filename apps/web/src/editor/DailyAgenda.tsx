@@ -51,17 +51,19 @@ export function DailyAgenda({ noteId, onOpen }: { noteId: string; onOpen: (noteI
       </button>
       {!folded &&
         (items.length ? (
-          <ul>
+          <ul role="grid" aria-label="Due this day">
             {items.map((r) => (
-              <li key={r.id} {...row('note')} className={r.overdue ? 'overdue' : ''} onClick={() => onOpen(r.noteId, findTextFor(r.text))}>
+              <li key={r.id} {...row('note', { role: 'row', label: [r.text || 'Untitled item', r.overdue ? `overdue, ${formatDue(r.date)}` : r.time && formatTime(r.time), `in ${r.noteTitle}`].filter(Boolean).join(', ') })} className={r.overdue ? 'overdue' : ''} onClick={() => onOpen(r.noteId, findTextFor(r.text))}>
+                <span role="gridcell" className="cell">
                 <input
                   type="checkbox"
                   aria-label="Mark done"
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => (refuseIfReadOnly(r.noteId) ? void (e.target.checked = false) : void complete(r.noteId, r.id))}
                 />
-                <span className="daily-agenda-text">{r.text || 'Untitled item'}</span>
-                <span className="daily-agenda-meta">
+                </span>
+                <span className="daily-agenda-text" role="gridcell">{r.text || 'Untitled item'}</span>
+                <span className="daily-agenda-meta" role="gridcell">
                   {r.overdue ? formatDue(r.date) : r.time ? formatTime(r.time) : ''}
                   {r.repeat && <RepeatIcon size={11} aria-label={REPEAT_LABELS[r.repeat]} />}
                   {(r.overdue || r.time || r.repeat) && ' · '}

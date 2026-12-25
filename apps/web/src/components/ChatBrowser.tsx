@@ -143,8 +143,8 @@ export function ChatBrowser({ docked, current }: { docked: boolean; current: { n
   const row = (c: ChatBrief, subject: AskChatTarget, withSubject: boolean) => {
     const answering = busyIds.has(c.id)
     return (
-      <div key={c.id} {...rowKeys()} className={`ask-chat-row${c.unread ? ' unread' : ''}`} onClick={() => openChatAt(subject, c.id)}>
-        <div className="ask-chat-row-text">
+      <div key={c.id} {...rowKeys('item', { role: 'row', label: [c.question, withSubject && (subject.all ? 'All your notes' : subject.title), answering ? 'answering' : when(c.updatedAt), c.unread > 0 && `${c.unread} new answer${c.unread === 1 ? '' : 's'}`].filter(Boolean).join(', ') })} className={`ask-chat-row${c.unread ? ' unread' : ''}`} onClick={() => openChatAt(subject, c.id)}>
+        <div className="ask-chat-row-text" role="gridcell">
           <div className="ask-chat-row-top">
             <span className="ask-chat-row-q">{c.question}</span>
             <span className="ask-chat-row-time">{answering ? <Loader2 size={12} className="spin" /> : when(c.updatedAt)}</span>
@@ -244,7 +244,7 @@ export function ChatBrowser({ docked, current }: { docked: boolean; current: { n
             {!q && <p className="hint">Start one with the new-chat button: about this note, its folder or all your notes.</p>}
           </div>
         )}
-        {sort !== 'subject' && flat.length > 0 && <div className="ask-browser-flat">{flat.map(({ c, subject }) => row(c, subject, true))}</div>}
+        {sort !== 'subject' && flat.length > 0 && <div className="ask-browser-flat" role="grid" aria-label="Chats">{flat.map(({ c, subject }) => row(c, subject, true))}</div>}
         {sort === 'subject' &&
           ordered.map(([key, g]) => (
           <section key={key} className="ask-browser-group">
@@ -252,7 +252,9 @@ export function ChatBrowser({ docked, current }: { docked: boolean; current: { n
               {icon(g.subject)} {g.subject.all ? 'All your notes' : g.subject.title}
               {key === first && <span className="ask-browser-here">this note</span>}
             </div>
-            {g.chats.map((c) => row(c, g.subject, false))}
+            <div className="ask-browser-rows" role="grid" aria-label={`Chats about ${g.subject.all ? 'all your notes' : g.subject.title}`}>
+              {g.chats.map((c) => row(c, g.subject, false))}
+            </div>
           </section>
         ))}
       </div>

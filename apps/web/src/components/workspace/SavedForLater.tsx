@@ -27,7 +27,7 @@ export function SavedForLater({ items, all, onOpen, where, onHandled }: { items:
         {!open && holding > 0 && <span className="wjob-held">{holding === 1 ? '1 holds up others' : `${holding} hold up others`}</span>}
       </button>
       {open && (
-        <ul>
+        <ul role="grid" aria-label="Saved for later">
           {items.map((t) => {
             const n = holds.get(refOf(t))
             return (

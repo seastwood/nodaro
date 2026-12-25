@@ -52,6 +52,7 @@ import {
   moveNote,
   orderedBy,
   updateFolder,
+  type FolderData,
   type SortMode,
   type TreeNode,
   daysUntil,
@@ -76,7 +77,7 @@ import { useSavedSearches } from '../lib/searchHistory'
 import { INSECURE, PasswordDialog, type PasswordMode } from './PasswordDialog'
 import { openBoard } from '../lib/board'
 import { ProjectMenuItems } from './ProjectMenuItems'
-import { OrderMenuItems } from './OrderMenuItems'
+import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
 import { checkForUpdates } from '../lib/webImport'
@@ -228,6 +229,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
   }, [ws.folders, aiApps])
   // workspace projects' AI work, on their notes folders: running, and how many to-dos wait for AI
   const projectWork = useProjectWork()
+  const runningNow = useRunningAutomations()
   const workByFolder = useMemo(() => {
     const m = new Map<string, (typeof projectWork)[number]>()
     for (const w of projectWork) if (w.folderId && (w.ready || w.working || w.running)) m.set(w.folderId, w)
@@ -337,6 +339,31 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
     moveFolder(workspaceDoc, p.id, parentId, idx)
   }
 
+  /** the folders beside this one are in the order they were put in (not A–Z…) */
+  const inOwnOrder = (f: FolderData) => {
+    const parent = f.parentId ? ws.folders.find((x) => x.id === f.parentId && !x.trashedAt) : null
+    return parent ? parent.sort === 'manual' || Boolean(orderedBy(ws.folders, parent.id)) : ws.rootSort === 'manual'
+  }
+  /** a folder's row, for a screen reader: its name, and what its little marks say */
+  const folderSays = (f: FolderData, locked: unknown) => {
+    const work = workByFolder.get(f.id)
+    const n = counts[f.id] ?? 0
+    return [
+      f.name,
+      locked ? 'locked' : n ? `${n} note${n === 1 ? '' : 's'}` : '',
+      f.lock && !locked && 'unlocked',
+      f.id === ws.workspaceFolder && 'the Workspace folder',
+      offlineFolders.includes(f.id) && 'kept offline',
+      f.readOnly && 'read only',
+      sharedWith.has(f.id) && `shared with ${sharedWith.get(f.id)!.join(', ')}`,
+      aiAccess.get(f.id)?.some((x) => x.direct) && 'AI apps can read it',
+      work && workLabel(work, runningNow),
+      f.noSearch && 'left out of search',
+    ]
+      .filter(Boolean)
+      .join(', ')
+  }
+
   const renderNodes = (nodes: TreeNode[], depth: number) =>
     nodes.map((node) => {
       const f = node.folder
@@ -349,9 +376,9 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
       const tint = folderColor(f, ws.workspaceFolder)
       const hint = dropHint?.id === f.id ? dropHint.where : null
       return (
-        <li key={f.id}>
+        <li key={f.id} role="none">
           <div
-            {...row('folder')}
+            {...row('folder', { role: 'treeitem', label: folderSays(f, locked), level: depth + 1, open: node.children.length && !locked ? open : undefined })}
             aria-current={active || undefined}
             className={`folder-row${active ? ' active' : ''}${hint ? ` drop-${hint}` : ''}${renaming === f.id ? ' renaming' : ''}`}
             data-folder={f.id}
@@ -462,6 +489,8 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
             <button
               className="row-menu"
               aria-label="Folder actions"
+              aria-haspopup="menu"
+              aria-expanded={menuFor === f.id}
               onClick={(e) => {
                 e.stopPropagation()
                 openMenu(f.id, e.currentTarget)
@@ -493,6 +522,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                   <Palette size={14} /> Colour and icon…
                 </button>
                 <button onClick={() => onMoveFolder(f.id)}>Move to…</button>
+                {inOwnOrder(f) && nodes.length > 1 && <StepItems kind="folders" id={f.id} among={nodes.map((n) => n.folder.id)} onDone={() => setMenuFor(null)} />}
                 {f.parentId && (
                   <button
                     title="Keep it in its folder’s notes list instead of here: one row that opens in place"
@@ -627,13 +657,13 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
               </Popover>
             )}
           </div>
-          {open && node.children.length > 0 && <ul>{renderNodes(node.children, depth + 1)}</ul>}
+          {open && node.children.length > 0 && <ul role="group">{renderNodes(node.children, depth + 1)}</ul>}
         </li>
       )
     })
 
   const unfiled = (unfiledCount > 0 || view.kind === 'unfiled') && (
-    <div {...row()} className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
+    <div {...row()} aria-current={view.kind === 'unfiled' || undefined} className={`folder-row special${view.kind === 'unfiled' ? ' active' : ''}`} onClick={() => onView({ kind: 'unfiled' })} title="Notes that aren’t in any folder">
       <FolderMinus size={16} /> <span className="folder-name">Not in a folder</span>
       <span className="count">{unfiledCount}</span>
     </div>
@@ -805,6 +835,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
               <div
                 key={n.id}
                 {...row('note')}
+                aria-current={n.id === activeNoteId || undefined}
                 className={`folder-row special pinned-note${n.id === activeNoteId ? ' active' : ''}`}
                 onClick={() => onOpenResult(n.id, '')}
                 title={n.title || 'Untitled'}
@@ -857,6 +888,8 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
         {!phone && unfiled}
         <ul
           className="tree"
+          role={tree.length ? 'tree' : undefined}
+          aria-label="Folders"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             // dropped on empty space: move folder to the top level
@@ -872,11 +905,12 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
             {/* folds away (remembered); open, the most-used few – the rest a tap away */}
             <SectionToggle label="Tags" count={tags.length} folded={tagsFolded} onToggle={() => toggle(TAGS_KEY)} />
             {!tagsFolded && (
-              <ul className="tag-list">
+              <ul className="tag-list" role="group" aria-label="Tags">
                 {shownTags.map(([tag, count]) => (
                   <li
                     key={tag}
                     {...row()}
+                    aria-current={(view.kind === 'tag' && view.tag === tag) || undefined}
                     className={`folder-row tag-row${view.kind === 'tag' && view.tag === tag ? ' active' : ''}`}
                     onClick={() => onView({ kind: 'tag', tag })}
                   >
@@ -894,13 +928,13 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
           </>
         )}
         {templateCount > 0 && (
-          <div {...row()} className={`folder-row special${view.kind === 'templates' ? ' active' : ''}`} onClick={() => onView({ kind: 'templates' })}>
+          <div {...row()} aria-current={view.kind === 'templates' || undefined} className={`folder-row special${view.kind === 'templates' ? ' active' : ''}`} onClick={() => onView({ kind: 'templates' })}>
             <LayoutTemplate size={16} /> <span className="folder-name">Templates</span>
             <span className="count">{templateCount}</span>
           </div>
         )}
         <div
-          {...row()} className={`folder-row special${view.kind === 'trash' ? ' active' : ''}`}
+          {...row()} aria-current={view.kind === 'trash' || undefined} className={`folder-row special${view.kind === 'trash' ? ' active' : ''}`}
           onClick={() => onView({ kind: 'trash' })}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -958,7 +992,7 @@ function Place({
       {inside}
     </button>
   ) : (
-    <div {...row()} className={`folder-row special${active ? ' active' : ''}`} onClick={onClick} title={title}>
+    <div {...row()} aria-current={active || undefined} className={`folder-row special${active ? ' active' : ''}`} onClick={onClick} title={title}>
       {inside}
     </div>
   )
@@ -1056,6 +1090,7 @@ function ProjectWorkBadge({ w }: { w: ProjectWork }) {
     .join(' · ')}`
   return (
     <span
+      role="img"
       className={`project-work${busy ? ' busy' : ''}${w.running > 0 ? ' watch' : ''}`}
       title={busy ? `${title}. Tap to watch it.` : title}
       aria-label={`${w.name}: ${workLabel(w, running)}`}

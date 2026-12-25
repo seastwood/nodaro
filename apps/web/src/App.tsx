@@ -68,6 +68,7 @@ import { useMedia } from './lib/media'
 import { topLayer } from './lib/layers'
 import { type Column, useSideSwipe, type Pane, usePaneSwipe } from './appSwipe'
 import { useTheme } from './useTheme'
+import { startAnnouncer } from './lib/announce'
 import { controlsHelp, startKeyboardNav } from './lib/keyboardNav'
 import { ringIn, setPadApp, startController, toList } from './lib/controller'
 import { noteBesideInList } from './lib/stepNote'
@@ -793,6 +794,7 @@ export function App() {
   inputRef.current = { stepNote, padBack, cyclePanels, openNext, narrow, noteShown }
   useEffect(() => {
     const stop = [
+      startAnnouncer(),
       startKeyboardNav(),
       startController(),
       setPadApp({

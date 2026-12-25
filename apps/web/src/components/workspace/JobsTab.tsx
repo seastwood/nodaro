@@ -154,7 +154,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       {view.you.length > 0 && (
         <section className="ws-jobs-group you">
           <h3>Waiting on you · {view.you.length}</h3>
-          <ul>
+          <ul role="grid" aria-label="Waiting on you">
             {view.you.map((t) => (
               <JobRow
                 key={refOf(t)}
@@ -190,7 +190,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       {(runNow || view.working.length > 0) && (
         <section className="ws-jobs-group">
           <h3>Running now</h3>
-          <ul>
+          <ul role="grid" aria-label="Running now">
             {running.map((r) => (
               <JobRow
                 key={r.id}
@@ -250,7 +250,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
         {!view.finished.length ? (
           <p className="ws-jobs-empty">Nothing finished lately.</p>
         ) : (
-          <ul>
+          <ul role="grid" aria-label="Finished">
             {view.finished.map((f) =>
               f.kind === 'task' ? (
                 <JobRow

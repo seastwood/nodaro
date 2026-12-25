@@ -271,7 +271,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
           {!opts.related && <Chip label="Exact matches only" onClear={() => setOpts({ related: true })} />}
         </div>
       )}
-      <ul className="notes search-results">
+      <ul className="notes search-results" role="group" aria-label="Search results">
         {parsed.text.length > 2 && !asked && (
           <li
             {...row()}
@@ -323,9 +323,9 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
             )}
           </li>
         ))}
-        {results && results.length > shown.limit && <li ref={shown.sentinel} className="empty-hint" />}
+        {results && results.length > shown.limit && <li ref={shown.sentinel} role="none" className="empty-hint" />}
         {results && !results.length && (
-          <li className="empty-hint">
+          <li role="none" className="empty-hint">
             {found?.length ? (
               <>
                 No matches with these filters.{' '}
@@ -494,13 +494,15 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
       {savedList.length > 0 && (
         <>
           <div className="section-label">Saved searches</div>
+          <div role="grid" aria-label="Saved searches">
           {savedList.map((s) => (
-            <div key={s.id} {...row()} className="suggestion" onClick={() => onPick(s.query, s.folders)}>
+            <div key={s.id} {...row('item', { role: 'row', label: [s.query, s.folders.length > 0 && `in ${s.folders.map(name).join(', ')}`].filter(Boolean).join(', ') })} className="suggestion" onClick={() => onPick(s.query, s.folders)}>
               <Star size={14} fill="currentColor" className="suggestion-icon" />
-              <span className="suggestion-text">
+              <span className="suggestion-text" role="gridcell">
                 {s.query}
                 {s.folders.length > 0 && <span className="muted"> · in {s.folders.map(name).join(', ')}</span>}
               </span>
+              <span role="gridcell" className="cell">
               <button
                 className={`icon${s.pinned ? ' on' : ''}`}
                 aria-label={s.pinned ? `Take ${s.query} out of the sidebar` : `Show ${s.query} in the sidebar as a smart folder`}
@@ -522,8 +524,10 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
               >
                 <X size={13} />
               </button>
+              </span>
             </div>
           ))}
+          </div>
         </>
       )}
       {recent.length > 0 && (

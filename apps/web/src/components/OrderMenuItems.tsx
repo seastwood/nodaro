@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, BookOpenText } from 'lucide-react'
 import { stepInOrder, type FolderData } from '@nodaro/core'
+import { announce } from '../lib/announce'
 import { useFolderAccess } from '../lib/folderLock'
 import { openReading, switchOrdered, useOrderedBy } from '../lib/readOrder'
 import { workspaceDoc } from '../lib/workspace'
@@ -31,15 +32,19 @@ export function OrderMenuItems({ folder: f, onDone }: { folder: FolderData; onDo
   )
 }
 
-/** Move up / Move down, for a note or a part in a folder that's read in order. */
-export function StepItems({ kind, id, onDone }: { kind: 'notes' | 'folders'; id: string; onDone: () => void }) {
-  const step = (by: -1 | 1) => () => (onDone(), stepInOrder(workspaceDoc, kind, id, by))
+/** Move up / Move down, for a note or a folder in a list that's in the order things were put in. `among`: that list, as shown. */
+export function StepItems({ kind, id, among, onDone }: { kind: 'notes' | 'folders'; id: string; among: string[]; onDone: () => void }) {
+  const at = among.indexOf(id)
+  const step = (by: -1 | 1) => () => {
+    onDone()
+    if (stepInOrder(workspaceDoc, kind, id, by, among)) announce(`Moved ${by === 1 ? 'down' : 'up'}: ${at + 1 + by} of ${among.length}`)
+  }
   return (
     <>
-      <button onClick={step(-1)}>
+      <button disabled={at <= 0} onClick={step(-1)}>
         <ArrowUp size={16} /> Move up
       </button>
-      <button onClick={step(1)}>
+      <button disabled={at >= among.length - 1} onClick={step(1)}>
         <ArrowDown size={16} /> Move down
       </button>
     </>

@@ -1,11 +1,18 @@
+import { useEffect } from 'react'
 import { X } from 'lucide-react'
+import { announce } from '../lib/announce'
 import { dismissToast, useToast } from '../lib/toast'
 
 export function Toaster() {
   const t = useToast()
+  // (what appears along with its words isn't reliably said: lib/announce)
+  useEffect(() => {
+    if (t) announce([t.text, t.undo ? 'Undo is available' : t.action?.label].filter(Boolean).join('. '))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t?.id])
   if (!t) return null
   return (
-    <div className="toast" role="status" key={t.id}>
+    <div className="toast" role="group" aria-label="Message" key={t.id}>
       <span>{t.text}</span>
       {t.undo && (
         <button

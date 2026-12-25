@@ -119,18 +119,20 @@ export function UpNext({
   const held = upNext.find((t) => t.pause)
   const number = new Map([...upNext, ...waiting].map((t, i) => [refOf(t), i + 1]))
   return (
-    <ol>
+    <ol role="grid" aria-label="Up next">
       {list.map((t, i) => {
         const r = refOf(t)
         return [
           t.pause && (
-            <li key={`pause:${r}`} className="wjob-pause">
-              <span>
+            <li key={`pause:${r}`} className="wjob-pause" role="row">
+              <span role="gridcell">
                 <Pause size={12} /> {held === t ? 'Runs stop here' : 'Pause point'}
               </span>
-              <button onClick={() => void pause(t, false)} title="Remove the pause point and start the next run now">
-                <Play size={12} /> Continue
-              </button>
+              <div role="gridcell" className="cell">
+                <button onClick={() => void pause(t, false)} title="Remove the pause point and start the next run now">
+                  <Play size={12} /> Continue
+                </button>
+              </div>
             </li>
           ),
           <JobRow

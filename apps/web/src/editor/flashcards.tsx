@@ -14,6 +14,7 @@ import { tap } from './nodes'
 import { useDragFromHandle } from './nodeCommon'
 import { useMakers } from '../lib/makers'
 import { topLayer } from '../lib/layers'
+import { announce } from '../lib/announce'
 import { padFocus, padIsIn, registerPad, type PadAction } from '../lib/controller'
 import { copyBlock } from './blockClipboard'
 
@@ -222,6 +223,24 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
   }
   useEffect(() => registerPad({ el: () => box.current, on: (a, held) => pad.current(a, held) }), [])
 
+  // said aloud as it changes (the card you start on is read by going to it, below)
+  const backSide = flipped !== reverse
+  const pics = (card && (backSide ? card.backImgs : card.frontImgs)) ?? []
+  const shown = !card ? '' : backSide ? card.back || (pics.length ? '' : '(no back)') : card.front || (pics.length ? '' : '(no front)')
+  const says = card
+    ? `${backSide ? 'Answer' : 'Question'}: ${[shown, pics.length > 0 && (pics.length === 1 ? 'a picture' : `${pics.length} pictures`)].filter(Boolean).join(', ')}`
+    : `Done. ${tally.right} got right, ${tally.wrong} missed`
+  const said = useRef(`${card?.id} ${flipped} ${reverse} ${tally.right + tally.wrong}`)
+  const inside = useRef(false)
+  useEffect(() => {
+    const now = `${card?.id} ${flipped} ${reverse} ${tally.right + tally.wrong}`
+    if (said.current === now) return
+    said.current = now
+    announce(says)
+    // the button that was pressed went away with its side of the card: on from the card, not from the top of the page
+    if (inside.current && document.activeElement === document.body) (box.current?.querySelector<HTMLElement>('.fc-card') ?? box.current?.querySelector<HTMLElement>('.fc-tools button'))?.focus({ preventScroll: true })
+  })
+
   // started from its button: onto the card, so space turns it (and doesn't press Stop)
   useEffect(() => {
     const deck = box.current?.closest('.fc-deck')
@@ -250,10 +269,18 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  // (one of its buttons has the focus, or had it when it went away)
+  const within = {
+    onFocus: () => (inside.current = true),
+    onBlur: (e: React.FocusEvent) => {
+      // (nowhere: a button that goes away, too)
+      if (e.relatedTarget) inside.current = Boolean(box.current?.contains(e.relatedTarget as HTMLElement))
+    },
+  }
   if (!card) {
     const left = cards.filter((c) => isDue(known(c))).length
     return (
-      <div ref={box} className="fc-study fc-finished" onMouseDown={(e) => e.preventDefault()}>
+      <div ref={box} className="fc-study fc-finished" {...within} onMouseDown={(e) => e.preventDefault()}>
         <p>
           <strong>Done!</strong> {tally.right + tally.wrong > 0 && `${tally.right} got right, ${tally.wrong} missed along the way.`}
         </p>
@@ -274,12 +301,9 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
       </div>
     )
   }
-  const backSide = flipped !== reverse
-  const pics = (backSide ? card.backImgs : card.frontImgs) ?? []
-  const shown = backSide ? card.back || (pics.length ? '' : '(no back)') : card.front || (pics.length ? '' : '(no front)')
   return (
     // a press anywhere while studying mustn't move the caret into the note (it opens the keyboard on phones)
-    <div ref={box} className="fc-study" onMouseDown={(e) => e.preventDefault()}>
+    <div ref={box} className="fc-study" {...within} onMouseDown={(e) => e.preventDefault()}>
       <div className="fc-progress">
         <span>
           {Math.max(0, total.current - live.length) + 1} of {Math.max(total.current, live.length)}
@@ -300,8 +324,8 @@ function Study({ cards, save, done }: { cards: Flashcard[]; save: ((c: Flashcard
           <ArrowLeftRight size={14} /> Answer first
         </button>
       </div>
-      <button className={`fc-card${flipped ? ' flipped' : ''}`} {...tap(() => setFlipped((f) => !f))} aria-label={flipped ? 'Turned over – tap to turn back' : 'Tap to turn over'}>
-        <span className="fc-side">{flipped !== reverse ? 'Answer' : 'Question'}</span>
+      <button className={`fc-card${flipped ? ' flipped' : ''}`} {...tap(() => setFlipped((f) => !f))}>
+        <span className="fc-side">{backSide ? 'Answer' : 'Question'}</span>
         {pics.length > 0 && (
           <span className="fc-pics">
             {pics.map((id) => (

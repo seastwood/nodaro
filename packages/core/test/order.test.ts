@@ -71,6 +71,18 @@ describe('notes read in order', () => {
     expect(titles(p)).toEqual(['1 a'])
   })
 
+  it('moves among the ones a list shows', () => {
+    const doc = new Y.Doc()
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => createFolder(doc, { name, parentId: null }))
+    const names = () => listFolders(doc).sort((x, y) => (x.order < y.order ? -1 : 1)).map((f) => f.name).join('')
+    // (b isn't shown: a goes past c, not only past b)
+    expect(stepInOrder(doc, 'folders', a, 1, [a, c])).toBe(true)
+    expect(names()).toBe('bca')
+    expect(stepInOrder(doc, 'folders', a, 1, [a, c])).toBe(false)
+    expect(stepInOrder(doc, 'folders', b, 1)).toBe(true)
+    expect(names()).toBe('cba')
+  })
+
   it('still moves notes that got the same place on two devices', () => {
     const { doc, book, titles, note } = setup()
     setOrdered(doc, book, true)

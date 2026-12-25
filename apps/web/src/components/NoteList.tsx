@@ -309,6 +309,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     if (notes.length && view.kind !== 'trash' && view.kind !== 'templates') setListedNotes(notes.map((n) => n.id))
   }, [notes, view.kind])
   const shown = useProgressive(notes.length, JSON.stringify(view), notes.findIndex((n) => n.id === noteId))
+  // (Calendar and Tasks have lists of their own in it; an empty one only says so)
+  const isGrid = view.kind !== 'due' && view.kind !== 'tasks' && notes.length + subfolders.length + trashedFolders.length > 0
   const canSelect = notes.length > 0 && view.kind !== 'due' && view.kind !== 'tasks'
   const ids = [...selected].filter((id) => notes.some((n) => n.id === id))
 
@@ -552,14 +554,16 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
       )}
 
       {lockedBy && <LockedScreen folderId={lockedBy} what="folder" />}
-      <ul className="notes" hidden={Boolean(lockedBy)}>
+      <ul className="notes" hidden={Boolean(lockedBy)} {...(isGrid ? { role: 'grid', 'aria-label': title, 'aria-multiselectable': selecting || undefined } : {})}>
         {view.kind === 'due' && <DueList activeNoteId={noteId} onOpen={onOpen} />}
         {view.kind === 'tasks' && <TasksList activeNoteId={noteId} onOpen={onOpen} />}
 
         {trashedFolders.map((f) => (
-          <li key={f.id} className="note-row trashed-folder">
-            <div className="note-title">📁 {f.name}</div>
-            <div className="row-actions">
+          <li key={f.id} className="note-row trashed-folder" role="row">
+            <div className="note-title" role="gridcell">
+              📁 {f.name}
+            </div>
+            <div className="row-actions" role="gridcell">
               <button onClick={() => restoreFolder(workspaceDoc, f.id)}>
                 <RotateCcw size={14} /> Restore folder
               </button>
@@ -572,10 +576,11 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             const notesIn = inFolder.get(f.id) ?? 0
             const foldersIn = inFolder.get(`/${f.id}`) ?? 0
             const locked = access.lockedFolder(f.id)
+            const holds = locked ? 'Locked' : [foldersIn ? `${foldersIn} folder${foldersIn === 1 ? '' : 's'}` : '', `${notesIn} note${notesIn === 1 ? '' : 's'}`].filter(Boolean).join(' · ')
             return (
               <li
                 key={f.id}
-                {...row('folder')}
+                {...row('folder', { role: 'row', label: [f.name, f.kind === 'binder' ? 'binder' : 'folder', holds].join(', ') })}
                 className={`note-row subfolder-row${f.kind === 'binder' ? ' binder-row' : ''}${dropOn === f.id ? ' drop-into' : ''}`}
                 onClick={() => onOpenFolder?.(f.id)}
                 onDragOver={(e) => (e.preventDefault(), setDropOn(f.id))}
@@ -587,23 +592,22 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                   if (p?.kind === 'note') moveNotes(p.ids ?? [p.id], f.id)
                 }}
               >
-                <div className="note-title">
+                <div className="note-title" role="gridcell">
                   {numbers.has(f.id) && <span className="order-number">{numbers.get(f.id)}</span>}
                   <FolderGlyph folder={f} size={15} className="file-mark" />{' '}
                   <TintText color={folderColor(f, ws.workspaceFolder)}>{f.name}</TintText>
                   {locked && <Lock size={12} className="pin" aria-label="Locked" />}
                 </div>
-                <div className="note-meta">
-                  <span className="note-snippet">
-                    {locked
-                      ? 'Locked'
-                      : [foldersIn ? `${foldersIn} folder${foldersIn === 1 ? '' : 's'}` : '', `${notesIn} note${notesIn === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
-                  </span>
+                <div className="note-meta" role="gridcell">
+                  <span className="note-snippet">{holds}</span>
                 </div>
                 {!locked && (
+                  <span role="gridcell">
                   <button
                     className={`row-more${folderMenu?.id === f.id ? ' open' : ''}`}
                     aria-label={f.kind === 'binder' ? 'Binder actions' : 'Folder actions'}
+                    aria-haspopup="menu"
+                    aria-expanded={folderMenu?.id === f.id}
                     title="More"
                     onClick={(e) => {
                       e.stopPropagation()
@@ -612,6 +616,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                   >
                     <MoreHorizontal size={18} />
                   </button>
+                  </span>
                 )}
                 <ChevronRight size={16} className="subfolder-go" />
               </li>
@@ -622,6 +627,16 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             key={n.id}
             id={n.id}
             className={`note-row${n.id === noteId && !selecting ? ' active' : ''}${dropAt === n.id ? ' drop-before' : ''}`}
+            label={[
+              numbers.get(n.id),
+              n.title || 'New Note',
+              n.pinned && 'pinned',
+              n.file && fileKind(n.file.name, n.file.mime),
+              noteReadOnly(n, folderRuleMap).readOnly && 'read only',
+              sort === 'viewed' ? viewedText(viewedAt(views, n.id), Boolean(views[n.id])) : formatDate(n.updatedAt),
+            ]
+              .filter(Boolean)
+              .join(', ')}
             selecting={selecting}
             selected={selected.has(n.id)}
             draggable={view.kind !== 'trash'}
@@ -645,7 +660,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               onDrop: (e) => onDropNote(e, n, i),
             }}
           >
-            <div className="note-title">
+            <div className="note-title" role="gridcell">
               {numbers.has(n.id) && <span className="order-number">{numbers.get(n.id)}</span>}
               {n.pinned && <Pin size={12} className="pin" />} {n.file && <FileText size={14} className="file-mark" />}
               {noteReadOnly(n, folderRuleMap).readOnly && <PenOff size={12} className="pin" aria-label="Read only" />}
@@ -662,7 +677,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               {view.kind !== 'trash' && aiHere.has(n.id) && <NoteAiBadge here={aiHere.get(n.id)!} running={runningAutos.some((a) => a.projectId === aiHere.get(n.id)!.project.projectId)} />}
               <TintText color={n.titleColor ?? n.color}>{n.title || 'New Note'}</TintText>
             </div>
-            <div className="note-meta">
+            <div className="note-meta" role="gridcell">
               <span className="note-date">{sort === 'viewed' ? viewedText(viewedAt(views, n.id), Boolean(views[n.id])) : formatDate(n.updatedAt)}</span>{' '}
               {sort === 'folder' && folderName(n) && <span className="note-date">{folderName(n)}</span>}{' '}
               <span className="note-snippet">
@@ -672,7 +687,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               </span>
             </div>
             {selecting ? null : view.kind === 'trash' ? (
-              <div className="row-actions">
+              <div className="row-actions" role="gridcell">
                 <button onClick={(e) => (e.stopPropagation(), restoreNotes([n.id]))}>
                   <RotateCcw size={14} /> Restore
                 </button>
@@ -681,9 +696,12 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 </button>
               </div>
             ) : (
+              <span role="gridcell">
               <button
                 className={`row-more${menuFor?.id === n.id ? ' open' : ''}`}
                 aria-label="Note actions"
+                aria-haspopup="menu"
+                aria-expanded={menuFor?.id === n.id}
                 title="More"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
@@ -693,10 +711,11 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               >
                 <MoreHorizontal size={18} />
               </button>
+              </span>
             )}
           </NoteRow>
         ))}
-        {shown.limit < notes.length && <li ref={shown.sentinel} className="empty-hint">Loading more notes…</li>}
+        {shown.limit < notes.length && <li ref={shown.sentinel} role="none" className="empty-hint">Loading more notes…</li>}
         {view.kind !== 'due' && view.kind !== 'tasks' && !notes.length && !trashedFolders.length && !subfolders.length && (
           <li className="empty-hint">{view.kind === 'trash' ? 'Nothing here.' : 'No notes yet.'}</li>
         )}
@@ -709,7 +728,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           </li>
         )}
         {view.kind === 'folder' && notes.length > 0 && (
-          <li className="drop-end" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropNote(e, notes[notes.length - 1], -1)} />
+          <li className="drop-end" aria-hidden onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDropNote(e, notes[notes.length - 1], -1)} />
         )}
       </ul>
       {recentStrip}
@@ -730,7 +749,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button onClick={act(() => onMoveFolder(b.id))}>
                 <FolderInput size={14} /> Move to…
               </button>
-              {ordered && <StepItems kind="folders" id={b.id} onDone={() => setFolderMenu(null)} />}
+              {sort === 'manual' && subfolders.length > 1 && <StepItems kind="folders" id={b.id} among={subfolders.map((x) => x.id)} onDone={() => setFolderMenu(null)} />}
               <OrderMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (
@@ -769,13 +788,16 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button onClick={act(() => openRefs(n.id))}>
                 <BookOpen size={16} /> References…
               </button>
-              {ordered && (
+              {view.kind === 'folder' && sort === 'manual' && (
                 <>
                   <div className="menu-sep" />
-                  <StepItems kind="notes" id={n.id} onDone={() => setMenuFor(null)} />
-                  <button onClick={act(() => newNoteAfter(n.id))}>
-                    <ListPlus size={16} /> New note after this
-                  </button>
+                  {/* (pinned ones stay at the top, among themselves; read in order, pins don't count) */}
+                  <StepItems kind="notes" id={n.id} among={notes.filter((x) => ordered || x.pinned === n.pinned).map((x) => x.id)} onDone={() => setMenuFor(null)} />
+                  {ordered && (
+                    <button onClick={act(() => newNoteAfter(n.id))}>
+                      <ListPlus size={16} /> New note after this
+                    </button>
+                  )}
                 </>
               )}
               <div className="menu-sep" />
@@ -902,6 +924,7 @@ function NoteAiBadge({ here, running }: { here: NoteWork; running: boolean }) {
   const watch = here.busy && running
   return (
     <span
+      role="img"
       className={`project-work${here.busy ? ' busy' : ''}${watch ? ' watch' : ''}`}
       title={watch ? `${title}. Tap to watch it.` : title}
       aria-label={title}

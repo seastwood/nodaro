@@ -430,3 +430,8 @@ a.job-commit:hover {
   line-height: 14px;
   text-align: center;
 }
+/* (the handle's cell: as tall as the row, for the handle to be) */
+.wjob > .cell:has(> .wjob-handle) {
+  align-self: stretch;
+  align-items: stretch;
+}

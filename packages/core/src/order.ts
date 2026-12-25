@@ -100,15 +100,18 @@ export function placeNotes(doc: Y.Doc, ids: string[], folderId: string, before: 
   })
 }
 
-/** A note, or a folder among its neighbours, one place up (-1) or down (1). false: it's already first or last. */
-export function stepInOrder(doc: Y.Doc, kind: 'folders' | 'notes', id: string, by: -1 | 1): boolean {
+/**
+ * A note, or a folder among its neighbours, one place up (-1) or down (1). false: it's already first or last.
+ * `among`: the ones its list shows with it, when that isn't all of them (pinned notes are apart; the folder panel has no binders).
+ */
+export function stepInOrder(doc: Y.Doc, kind: 'folders' | 'notes', id: string, by: -1 | 1, among?: string[]): boolean {
   const all: (Ordered & { in: string | null })[] =
     kind === 'folders'
       ? listFolders(doc).filter((f) => !f.trashedAt).map((f) => ({ id: f.id, order: f.order, in: f.parentId }))
       : listNotes(doc).filter((n) => !n.trashedAt && !n.template).map((n) => ({ id: n.id, order: n.order, in: n.folderId }))
   const me = all.find((x) => x.id === id)
   if (!me) return false
-  const list = all.filter((x) => x.in === me.in).sort(compareByOrder)
+  const list = all.filter((x) => (among ? among.includes(x.id) : x.in === me.in)).sort(compareByOrder)
   const to = list.findIndex((x) => x.id === id) + by
   if (to < 0 || to >= list.length) return false
   const rest = list.filter((x) => x.id !== id)

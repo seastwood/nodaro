@@ -98,7 +98,7 @@ export function AskPanel({
       .catch((e) => setError((e as Error).message))
 
   return (
-    <li className="ask-panel">
+    <li className="ask-panel" role="none">
       <div className="ask-q">
         <Sparkles size={16} /> {question}
       </div>

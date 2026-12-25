@@ -112,6 +112,9 @@ export function DueList({ activeNoteId, onOpen }: { activeNoteId: string | null;
   return <DueGroups rows={rows} switcher={switcher} activeNoteId={activeNoteId} onOpen={onOpen} />
 }
 
+/** a row, for a screen reader: `day`, the one it's listed on */
+const rowSays = (r: Row, day: string) => [r.text || 'Untitled item', formatDue(day), r.time && formatTime(r.time), r.repeat && REPEAT_LABELS[r.repeat], `in ${r.noteTitle}`].filter(Boolean).join(', ')
+
 /** "Fri 16" */
 const shortDay = (date: string) => new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8))).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })
 
@@ -224,16 +227,18 @@ function DueGroups({ rows, switcher, activeNoteId, onOpen }: { rows: Row[]; swit
             >
               {g.label}
             </div>
-            <ul>
+            <ul role="grid" aria-label={g.label}>
               {items.map((r) => (
-                <li key={r.id} {...row('note')} className={`note-row due-row movable${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => onOpen(r.noteId, findTextFor(r.text))} {...drag.handle(r)}>
+                <li key={r.id} {...row('note', { role: 'row', label: rowSays(r, r.date) })} className={`note-row due-row movable${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => onOpen(r.noteId, findTextFor(r.text))} {...drag.handle(r)}>
+                  <span role="gridcell" className="cell">
                   <input
                     type="checkbox"
                     aria-label="Mark done"
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => (refuseIfReadOnly(r.noteId) ? void (e.target.checked = false) : void complete(r.noteId, r.id))}
                   />
-                  <div>
+                  </span>
+                  <div role="gridcell">
                     <div className="note-title">{r.text || 'Untitled item'}</div>
                     <div className="note-snippet">
                       {formatDue(r.date)}
@@ -241,7 +246,9 @@ function DueGroups({ rows, switcher, activeNoteId, onOpen }: { rows: Row[]; swit
                       {r.repeat && <RepeatIcon size={11} className="due-repeat" aria-label={REPEAT_LABELS[r.repeat]} />} · {r.noteTitle}
                     </div>
                   </div>
-                  <Snooze r={r} />
+                  <span role="gridcell" className="cell">
+                    <Snooze r={r} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -286,24 +293,30 @@ function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; active
   const item = (r: Row, d: string) => (
     <li
       key={`${r.id}-${d}`}
-      {...row('note')}
+      {...row('note', { role: 'row', label: rowSays(r, d) })}
       className={`note-row due-row${r.noteId === activeNoteId ? ' active' : ''}${r.date === d ? ' movable' : ''}`}
       onClick={() => open(r)}
       {...(r.date === d ? drag.handle(r) : {})}
     >
+      <span role="gridcell" className="cell">
       {r.date === d ? (
         <input type="checkbox" aria-label="Mark done" onClick={(e) => e.stopPropagation()} onChange={(e) => (refuseIfReadOnly(r.noteId) ? void (e.target.checked = false) : void complete(r.noteId, r.id))} />
       ) : (
         <RepeatIcon size={15} className="due-repeat" aria-label="Repeats" />
       )}
-      <div>
+      </span>
+      <div role="gridcell">
         <div className="note-title">{r.text || 'Untitled item'}</div>
         <div className="note-snippet">
           {r.time ? `${formatTime(r.time)} · ` : ''}
           {r.noteTitle}
         </div>
       </div>
-      {r.date === d && <Snooze r={r} />}
+      {r.date === d && (
+        <span role="gridcell" className="cell">
+          <Snooze r={r} />
+        </span>
+      )}
     </li>
   )
   return (
@@ -333,7 +346,7 @@ function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; active
       {overdue.length > 0 && (
         <div className="week-overdue">
           <div className="due-group-label overdue">Overdue</div>
-          <ul>{overdue.map((r) => item(r, r.date))}</ul>
+          <ul role="grid" aria-label="Overdue">{overdue.map((r) => item(r, r.date))}</ul>
         </div>
       )}
       <div className="week-days">
@@ -356,7 +369,11 @@ function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; active
                   </button>
                 )}
               </div>
-              <ul>{here.map((r) => item(r, d))}</ul>
+              {here.length > 0 && (
+                <ul role="grid" aria-label={formatDue(d)}>
+                  {here.map((r) => item(r, d))}
+                </ul>
+              )}
               {!here.length && <div className="week-empty">{roomy ? '' : 'Nothing due'}</div>}
             </section>
           )
@@ -593,7 +610,8 @@ function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; ac
               className={`cal-day${d === today ? ' today' : ''}${d === picked ? ' picked' : ''}${d < today && here.length ? ' overdue' : ''}${drag.over === d ? ' drop-over' : ''}${dayNotes?.has(d) ? ' has-note' : ''}`}
               onClick={() => setPicked(d)}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setPicked(d)}
-              aria-label={`${d}${here.length ? `, ${here.length} due` : ''}${dayNotes?.has(d) ? ', has a note' : ''}`}
+              aria-pressed={d === picked}
+              aria-label={`${new Date(month.getFullYear(), month.getMonth(), Number(d.slice(8))).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${d === today ? ', today' : ''}${here.length ? `, ${here.length} due` : ''}${dayNotes?.has(d) ? ', has a note' : ''}`}
             >
               <span className="cal-num">{Number(d.slice(8))}</span>
               {roomy ? (
@@ -622,21 +640,23 @@ function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; ac
         {formatDue(picked)}
         {dayNotes && picked !== today && <DayNoteButton date={picked} has={dayNotes.has(picked)} onOpen={(id) => onOpen(id)} />}
       </div>
-      <ul>
+      <ul {...(items.length ? { role: 'grid', 'aria-label': `Due ${formatDue(picked)}` } : {})}>
         {items.map((r) => (
           <li
             key={`${r.id}-${picked}`}
-            {...row('note')}
+            {...row('note', { role: 'row', label: rowSays(r, picked) })}
             className={`note-row due-row${r.noteId === activeNoteId ? ' active' : ''}${r.date === picked ? ' movable' : ''}`}
             onClick={() => open(r)}
             {...(r.date === picked ? drag.handle(r) : {})}
           >
+            <span role="gridcell" className="cell">
             {r.date === picked ? (
               <input type="checkbox" aria-label="Mark done" onClick={(e) => e.stopPropagation()} onChange={(e) => (refuseIfReadOnly(r.noteId) ? void (e.target.checked = false) : void complete(r.noteId, r.id))} />
             ) : (
               <RepeatIcon size={15} className="due-repeat" aria-label="Repeats" />
             )}
-            <div>
+            </span>
+            <div role="gridcell">
               <div className="note-title">{r.text || 'Untitled item'}</div>
               <div className="note-snippet">
                 {r.time ? `${formatTime(r.time)} · ` : ''}
@@ -645,16 +665,19 @@ function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; ac
               </div>
             </div>
             {r.date === picked && (
-              <label className="due-move" title="Move to another day" onClick={(e) => e.stopPropagation()}>
-                <CalendarDays size={16} />
-                <input type="date" value={r.date} aria-label="Due date" onChange={(e) => e.target.value && void moveDue(r, e.target.value)} />
-              </label>
+              <span role="gridcell" className="cell">
+                <label className="due-move" title="Move to another day" onClick={(e) => e.stopPropagation()}>
+                  <CalendarDays size={16} />
+                  <input type="date" value={r.date} aria-label="Due date" onChange={(e) => e.target.value && void moveDue(r, e.target.value)} />
+                </label>
+              </span>
             )}
           </li>
         ))}
         {!items.length && <li className="empty-hint">Nothing due this day.</li>}
-        <li className="due-add">
+        <li className="due-add" role={items.length ? 'row' : undefined}>
           <Plus size={16} />
+          <span role={items.length ? 'gridcell' : undefined} className="cell">
           <input
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
@@ -667,6 +690,7 @@ function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; ac
             placeholder={`Add a to-do for ${formatDue(picked)}…`}
             aria-label="Add a to-do for this day"
           />
+          </span>
         </li>
       </ul>
       <Suspense fallback={null}>

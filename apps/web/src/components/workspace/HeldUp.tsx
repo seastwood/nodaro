@@ -67,7 +67,7 @@ export function HeldUp({ held, halted = [], onOpen }: { held: Held[]; halted?: H
   }
   const waits = (items: QueueItem[]) => `Waiting for it: ${items.slice(0, 3).map(named).join(', ')}${items.length > 3 ? ` and ${items.length - 3} more` : ''}`
   return (
-    <ul>
+    <ul role="grid" aria-label="Held up by you">
       {halted.map((h) => {
         const key = `halted:${h.id}`
         return (

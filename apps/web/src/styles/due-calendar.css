@@ -429,6 +429,10 @@
 .due-week.roomy .week-day .due-snooze {
   display: none;
 }
+/* (with the keyboard there's no dragging it to another day) */
+.due-week.roomy .week-day .due-row:is(:focus-visible, :focus-within) .due-snooze {
+  display: inline-flex;
+}
 .week-overdue {
   margin-bottom: 4px;
 }

@@ -149,11 +149,13 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
             {list[0].title || 'Untitled'}
             {list[0].folder.length > 0 && <span className="muted"> · {list[0].folder.join(' › ')}</span>}
           </div>
-          <ul>
+          <ul role="grid" aria-label={`To-dos in ${list[0].title || 'Untitled'}`}>
             {list.map((t) => (
-              <li key={`${t.i}|${t.text}`} {...row('note')} className={`note-row due-row${t.done ? ' done' : ''}`} onClick={() => onOpen(t.noteId, findTextFor(t.text))}>
-                <input type="checkbox" checked={t.done} aria-label={t.done ? 'Mark not done' : 'Mark done'} onClick={(e) => e.stopPropagation()} onChange={() => void toggle(t)} />
-                <div>
+              <li key={`${t.i}|${t.text}`} {...row('note', { role: 'row', label: [t.text, t.done && 'done', t.due && formatDue(t.due)].filter(Boolean).join(', ') })} className={`note-row due-row${t.done ? ' done' : ''}`} onClick={() => onOpen(t.noteId, findTextFor(t.text))}>
+                <span role="gridcell" className="cell">
+                  <input type="checkbox" checked={t.done} aria-label={t.done ? 'Mark not done' : 'Mark done'} onClick={(e) => e.stopPropagation()} onChange={() => void toggle(t)} />
+                </span>
+                <div role="gridcell">
                   <div className="note-title">{t.text}</div>
                   {t.due && (
                     <div className={`note-snippet${!t.done && daysUntil(t.due) < 0 ? ' overdue' : ''}`}>

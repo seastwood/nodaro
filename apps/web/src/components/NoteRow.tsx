@@ -4,6 +4,8 @@ import { row } from '../lib/keyboardNav'
 interface Props {
   id: string
   className: string
+  /** what a screen reader calls it */
+  label: string
   selecting: boolean
   selected: boolean
   draggable: boolean
@@ -16,11 +18,12 @@ interface Props {
 
 /**
  * A note in the list. Pin, move and delete are in its ⋯ menu – a sideways swipe on the list moves
- * the panels, not the row. In select mode it shows a tick circle.
+ * the panels, not the row. In select mode it shows a tick circle. Its list is a grid: what's in it
+ * (`children`) is in gridcells.
  */
-export function NoteRow({ className, selecting, selected, draggable, todoDrop, onClick, children, liProps }: Props) {
+export function NoteRow({ className, label, selecting, selected, draggable, todoDrop, onClick, children, liProps }: Props) {
   return (
-    <li {...liProps} {...row('note')} aria-current={/\bactive\b/.test(className) || undefined} className={`${className} swipe-row${selected ? ' selected' : ''}`} draggable={draggable} data-todo-drop={todoDrop} onClick={onClick}>
+    <li {...liProps} {...row('note', { role: 'row', label, selected: selecting ? selected : undefined })} aria-current={/\bactive\b/.test(className) || undefined} className={`${className} swipe-row${selected ? ' selected' : ''}`} draggable={draggable} data-todo-drop={todoDrop} onClick={onClick}>
       <div className="swipe-content">
         {selecting && (
           <span className={`select-tick${selected ? ' on' : ''}`} aria-hidden="true">

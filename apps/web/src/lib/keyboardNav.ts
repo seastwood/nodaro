@@ -11,10 +11,32 @@ import { Store } from './store'
 /** "Keyboard and controller" (the ? key) is showing */
 export const controlsHelp = new Store<{ open: boolean }>({ open: false })
 
-/** For a row that's clicked to open something: Tab reaches it, Enter or space opens it. */
-export const row = (kind: 'note' | 'folder' | 'item' = 'item') => ({
+/** What a screen reader is told about a row. */
+export interface RowSays {
+  /**
+   * 'button' (as it comes): a row with nothing else to press in it.
+   * 'row': one that holds buttons or a checkbox, which a button would hide. Its list is a `role="grid"`, and what's in it is in `role="gridcell"`s.
+   * 'treeitem': a folder in the `role="tree"`.
+   */
+  role?: 'button' | 'row' | 'treeitem'
+  /** its name, when what's in it would say too much (its buttons' names as well) */
+  label?: string
+  /** a tree: how deep it is (from 1), and whether it's open (undefined: nothing in it) */
+  level?: number
+  open?: boolean
+  /** ticked, while choosing several */
+  selected?: boolean
+}
+
+/** For a row that's clicked to open something: Tab reaches it, Enter or space opens it, a screen reader knows what it is. */
+export const row = (kind: 'note' | 'folder' | 'item' = 'item', says: RowSays = {}) => ({
   tabIndex: 0,
   'data-row': kind,
+  role: says.role ?? 'button',
+  'aria-label': says.label,
+  'aria-level': says.level,
+  'aria-expanded': says.open,
+  'aria-selected': says.selected,
   onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
     if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ') || e.metaKey || e.ctrlKey || e.altKey) return
     e.preventDefault()
@@ -49,6 +71,15 @@ function moveInRows(from: HTMLElement, to: 1 | -1 | 'first' | 'last') {
   const rows = [...list.querySelectorAll<HTMLElement>('[data-row]')].filter(shown)
   const next = to === 'first' ? rows[0] : to === 'last' ? rows[rows.length - 1] : rows[rows.indexOf(from) + to]
   next?.focus()
+}
+
+/** In the folders: into an open one, or out to the one this is in. */
+function moveInTree(from: HTMLElement, into: boolean) {
+  const rows = [...(from.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])].filter(shown)
+  const level = (el?: HTMLElement) => Number(el?.getAttribute('aria-level'))
+  const at = rows.indexOf(from)
+  if (!into) rows.slice(0, at).reverse().find((r) => level(r) < level(from))?.focus()
+  else if (level(rows[at + 1]) > level(from)) rows[at + 1].focus()
 }
 
 function moveInMenu(menu: HTMLElement, key: string) {
@@ -115,6 +146,7 @@ function onKey(e: KeyboardEvent) {
     // folders open and close; from a note in the list, into the note (a book's arrows turn its pages again)
     const fold = active.querySelector<HTMLElement>(`:scope > .twisty[aria-label="${e.key === 'ArrowRight' ? 'Expand' : 'Collapse'}"]`)
     if (fold && shown(fold)) (e.preventDefault(), fold.click())
+    else if (active.getAttribute('role') === 'treeitem') (e.preventDefault(), moveInTree(active, e.key === 'ArrowRight'))
     else if (e.key === 'ArrowRight' && active.dataset.row === 'note') (e.preventDefault(), active.blur())
   }
 }
