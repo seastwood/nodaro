@@ -12,7 +12,7 @@ export interface Waits {
   open: string[];
   /** their ids, in the same order */
   openIds: string[];
-  /** none of them is handed to AI: it waits for you to tick them */
+  /** none of them is handed to AI: it waits for you to mark them done */
   onYou: boolean;
   /** what it comes down to, following the waits down, that only you can settle (one waiting on AI's work has none) */
   held: Held[];
@@ -207,12 +207,12 @@ export const label = (
   const names = [...waits.open, ...waits.away];
   if (l.cls === "ready" && names.length) {
     const n = names.length;
-    // say plainly what has to happen, and who does it: you ticking it, or an AI finishing it
+    // say plainly what has to happen, and who does it: you finishing it, or an AI finishing it
     const what = n === 1 ? `“${clip(names[0], 22)}”` : `${n} to-dos`;
     return {
-      text: `⏳ ${waits.onYou ? `Waits for you to tick ${what}` : waits.held.length ? `Waits for ${heldText(waits.held[0], 22)}` : `Waits for ${what}`}${pri ? ` · ${pri}` : ""}`,
+      text: `⏳ ${waits.onYou ? `Waits for you to finish ${what}` : waits.held.length ? `Waits for ${heldText(waits.held[0], 22)}` : `Waits for ${what}`}${pri ? ` · ${pri}` : ""}`,
       cls: "waiting",
-      title: `Not started yet: it comes after ${names.map((t) => `“${clip(t, 60)}”`).join(", ")}. No agent picks it up until ${n === 1 ? "that is" : "those are"} ticked (or done by AI).${waits.held.length && !waits.onYou ? ` It’s waiting for ${waits.held.map((h) => heldText(h, 60)).join("; ")}.` : ""} Tap for where ${n === 1 ? "it is" : "they are"}, or to start it without waiting.`,
+      title: `Not started yet: it comes after ${names.map((t) => `“${clip(t, 60)}”`).join(", ")}. No agent picks it up until ${n === 1 ? "that is" : "those are"} marked done (by you or an AI).${waits.held.length && !waits.onYou ? ` It’s waiting for ${waits.held.map((h) => heldText(h, 60)).join("; ")}.` : ""} Tap for where ${n === 1 ? "it is" : "they are"}, or to start it without waiting.`,
     };
   }
   const elsewhere = waits.elsewhere
@@ -326,7 +326,7 @@ export function shortLabel(
         return `${h.kind === "question" ? "Answer first" : h.kind === "dropped" ? "AI dropped" : "Needs you"}: ${h.text ? `“${clip(h.text, 40)}”` : "a to-do in a locked note"}`;
       }
       const names = [...waits.open, ...waits.away];
-      return `${waits.onYou ? "Tick first" : "After"}: ${names.length === 1 ? `“${clip(names[0], 40)}”` : `${names.length} to-dos`}`;
+      return `${waits.onYou ? "Finish first" : "After"}: ${names.length === 1 ? `“${clip(names[0], 40)}”` : `${names.length} to-dos`}`;
     case "ready":
       return a.aiAsk ? "Question" : a.aiFor === YOUR_AI ? "Your AI" : "Ready";
     case "working":

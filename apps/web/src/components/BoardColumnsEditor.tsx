@@ -7,7 +7,7 @@ const HINTS: Record<string, string> = {
   todo: 'New to-dos start here',
   doing: 'Also where AI’s to-dos are while it works on them',
   waiting: 'Also where AI’s to-dos are when it needs you',
-  done: 'Ticks the to-do in its note',
+  done: 'Marks the to-do done in its note',
 }
 
 /** A project's columns: rename them, add your own between the first and the last, and put those in order. */

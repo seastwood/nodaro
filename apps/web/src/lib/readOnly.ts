@@ -53,10 +53,16 @@ export function setFolderReadOnly(folderId: string, readOnly: boolean) {
  * the note.) Says so when it is.
  */
 export function refuseIfReadOnly(noteId: string): boolean {
-  const m = getNotes(workspaceDoc).get(noteId)
-  if (!m) return false
-  const note = readNote(m)
-  if (!noteReadOnly(note, folderRules(listFolders(workspaceDoc))).readOnly) return false
-  showToast(`“${note.title || 'This note'}” is read only – open it and make it editable (⋯) to tick this`)
+  const note = readOnlyNote(noteId)
+  if (!note) return false
+  showToast(`“${note.title || 'This note'}” is read only – open it and make it editable (⋯) to mark this done`)
   return true
+}
+
+/** The note, if it's read only now (null: it can be changed, or isn't known here). Says nothing. */
+export function readOnlyNote(noteId: string) {
+  const m = getNotes(workspaceDoc).get(noteId)
+  if (!m) return null
+  const note = readNote(m)
+  return noteReadOnly(note, folderRules(listFolders(workspaceDoc))).readOnly ? note : null
 }

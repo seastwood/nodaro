@@ -24,7 +24,7 @@ import { askable } from "./aiActions";
 
 const pillKey = new PluginKey<DecorationSet>("aiPills");
 
-/** "🔗 “Tier 2…” waits for this – tick it when it's done": on a to-do others wait for. A tap goes to the (first) one waiting. */
+/** "🔗 “Tier 2…” waits for this – mark it done when it's finished": on a to-do others wait for. A tap goes to the (first) one waiting. */
 function waitedMark(
   at: number,
   a: Record<string, unknown>,
@@ -32,8 +32,8 @@ function waitedMark(
 ): Decoration {
   const n = waiters.length;
   const ai = Boolean(a.aiStatus);
-  const text = `🔗 ${n === 1 ? `“${clip(waiters[0].text, 24)}” waits for this` : `${n} to-dos wait for this`}${ai ? "" : " – tick it when it’s done"}`;
-  const title = `${waiters.map((w) => `“${clip(w.text, 60)}”`).join(", ")} ${n === 1 ? "comes" : "come"} after this one: no agent starts ${n === 1 ? "it" : "them"} until this is ${ai ? "done" : "ticked"}. Tap to go there.`;
+  const text = `🔗 ${n === 1 ? `“${clip(waiters[0].text, 24)}” waits for this` : `${n} to-dos wait for this`}${ai ? "" : " – mark it done when it’s finished"}`;
+  const title = `${waiters.map((w) => `“${clip(w.text, 60)}”`).join(", ")} ${n === 1 ? "comes" : "come"} after this one: no agent starts ${n === 1 ? "it" : "them"} until this is ${ai ? "done" : "marked done"}. Tap to go there.`;
   return Decoration.widget(
     at,
     () => {
@@ -65,7 +65,7 @@ export function pills(doc: PMNode): DecorationSet {
     if (node.type.name !== "taskItem") return true;
     const a = node.attrs as Record<string, unknown>;
     const first = node.firstChild;
-    // to-dos wait for this one: say so on it, so it's plain that ticking it is what lets them start
+    // to-dos wait for this one: say so on it, so it's plain that finishing it is what lets them start
     const waiters = a.aiId ? waited.get(a.aiId as string) : undefined;
     if (waiters?.length && first?.isTextblock)
       decos.push(waitedMark(pos + 1 + first.nodeSize - 1, a, waiters));

@@ -60,7 +60,7 @@ export function SubscribeCalendar() {
           <button className="text" onClick={() => void copy()}>
             <Copy size={13} /> Copy address
           </button>
-          . It stays up to date as you add and tick to-dos; locked folders are left out. (Settings › Calendar & weekly digest has it too.)
+          . It stays up to date as you add and finish to-dos; locked folders are left out. (Settings › Calendar & weekly digest has it too.)
         </p>
       )}
       {error && <p className="error-text">{error}</p>}
@@ -119,7 +119,7 @@ export function CalendarDigestSection() {
   return (
     <>
       <p className="hint">
-        Your to-dos with a due date, in Apple Calendar, Google Calendar or Outlook – kept up to date as you add and tick them. Locked folders are left out.
+        Your to-dos with a due date, in Apple Calendar, Google Calendar or Outlook – kept up to date as you add and finish them. Locked folders are left out.
         The address is private: anyone with it can see your dated to-dos.
       </p>
       {feed && (

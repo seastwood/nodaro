@@ -3,6 +3,7 @@ import { Bot, Check, FastForward, MessageCircle, Play } from 'lucide-react'
 import { JobRow } from './JobRow'
 import { isForYou, postQueue, refOf, refreshAfterChange, unblock, type Halted, type Held, type QueueItem, type QueueWhy } from '../../lib/aiQueue'
 import { startNow } from '../../lib/aiStart'
+import { markDone } from '../../lib/markDone'
 import { showToast } from '../../lib/toast'
 
 /**
@@ -22,7 +23,7 @@ const PILL: Record<'question' | 'todo' | 'dropped' | 'loop' | 'unreachable', str
 }
 const SAYS = {
   question: 'An AI asked you something about it and goes on once you answer.',
-  todo: 'No AI is on this one: tick it if it’s done, or hand it over.',
+  todo: 'No AI is on this one: mark it done if it’s finished, or hand it to AI.',
   dropped: 'An AI gave up on it, so it won’t get done by itself.',
   loop: 'These to-dos wait for each other, so none of them can ever start.',
   unreachable: 'It’s Ready for AI, but no AI may open its note (a locked folder, or one no AI app or project can see). Move it to a note they can see, or do it yourself.',
@@ -98,7 +99,7 @@ export function HeldUp({ held, halted = [], onOpen }: { held: Held[]; halted?: H
         // (in a locked note: it can only be opened there, or not waited for)
         const seen = Boolean(w.title)
         const off = busy === key
-        const fix = (how: 'tick' | 'hand' | 'skip', done: string) => () => void act(key, () => unblock(w, how), done)
+        const fix = (how: 'hand' | 'skip', done: string) => () => void act(key, () => unblock(w, how), done)
         return (
           <JobRow
             key={key}
@@ -127,8 +128,8 @@ export function HeldUp({ held, halted = [], onOpen }: { held: Held[]; halted?: H
                     <button className="main" disabled={off} onClick={fix('hand', 'Ready for AI')} title="Mark it Ready for AI: what waits for it goes on once it’s done">
                       <Bot size={14} /> {kind === 'dropped' ? 'Hand to AI again' : 'Hand to AI'}
                     </button>
-                    <button disabled={off} onClick={fix('tick', 'Ticked')} title="It’s done: tick it in its note">
-                      <Check size={14} /> Tick
+                    <button disabled={off} onClick={() => void act(key, () => markDone(w))} title="Already finished? This checks it off in its note">
+                      <Check size={14} /> Mark done
                     </button>
                   </>
                 )}

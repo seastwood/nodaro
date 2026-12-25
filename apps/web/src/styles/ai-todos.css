@@ -337,7 +337,7 @@
 }
 
 
-/* on a to-do others wait for: "🔗 “…” waits for this – tick it when it's done" (aiPills.ts waitedMark) */
+/* on a to-do others wait for: "🔗 “…” waits for this – mark it done when it's finished" (aiPills.ts waitedMark) */
 .ai-waited {
   display: inline-flex;
   align-items: center;

@@ -397,7 +397,7 @@ const TASK_TOOLS = [
     name: 'complete_task',
     title: 'Finish a task',
     description:
-      'Mark a task you claimed as done: it is ticked, and your summary goes under the item in the user’s note. If the user must do something now (run a command, test, decide), say what in needs_you, not only in the summary: that flags it for them. Put a longer write-up (Markdown: what you changed, links, a pull request…) in details: it becomes a result note, linked from the item.',
+      'Mark a task you claimed as done: it is checked off, and your summary goes under the item in the user’s note. If the user must do something now (run a command, test, decide), say what in needs_you, not only in the summary: that flags it for them. Put a longer write-up (Markdown: what you changed, links, a pull request…) in details: it becomes a result note, linked from the item.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -462,7 +462,7 @@ const TASK_TOOLS = [
     name: 'link_tasks',
     title: 'Order tasks',
     description:
-      'Say which to-dos a task comes after (it isn’t offered to agents until they’re ticked or done), set its priority, and suggest the Claude model its run uses. `after` replaces what it waited for before ([] clears it). Any to-do can be one it comes after: give a task id, or a to-do’s exact text in the same note.',
+      'Say which to-dos a task comes after (it isn’t offered to agents until they’re done), set its priority, and suggest the Claude model its run uses. `after` replaces what it waited for before ([] clears it). Any to-do can be one it comes after: give a task id, or a to-do’s exact text in the same note.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -972,9 +972,9 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           type: 'text',
           text:
             asked && status !== 'question'
-              ? `${status === 'done' ? 'Answered' : 'Dropped'} – your ${status === 'done' ? 'answer' : 'reason'} is under the item, and it’s back with the user to decide (not ticked).`
+              ? `${status === 'done' ? 'Answered' : 'Dropped'} – your ${status === 'done' ? 'answer' : 'reason'} is under the item, and it’s back with the user to decide (not marked done).`
               : status === 'done'
-              ? `Done – the item is ticked, with your summary under it${link ? ` and a link to the result note “${link.title}” (id: ${link.id})` : ''}.${needs ? ` It’s flagged “For you”: ${needs}` : ''}${link && left.length ? `${leftPictures(left)} (append_to_note to “${link.id}”)` : ''}${freed(ctx, v, `${note.id}:${aiId}`)}`
+              ? `Done – the item is marked done, with your summary under it${link ? ` and a link to the result note “${link.title}” (id: ${link.id})` : ''}.${needs ? ` It’s flagged “For you”: ${needs}` : ''}${link && left.length ? `${leftPictures(left)} (append_to_note to “${link.id}”)` : ''}${freed(ctx, v, `${note.id}:${aiId}`)}`
               : status === 'dropped'
                 ? 'Dropped – your reason is under the item.'
                 : 'Asked – your question is under the item, and the task waits for the user. Look again later with list_tasks.',

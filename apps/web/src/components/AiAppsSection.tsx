@@ -181,7 +181,7 @@ export function AiAppsSection() {
         Let Claude Code, Claude Desktop or another AI app that speaks MCP read your notes while it works – search them, read whole notes and look at their
         pictures – so there’s nothing to copy and paste. Each app gets its own key and sees only the folders you choose. Password-protected folders are never
         shown. It can’t change your notes – but if you allow it, it can work on to-dos you mark <strong>Ready for AI</strong> (tap the robot beside a
-        to-do, or ⋯ › Hand open to-dos to AI): it takes one, shows it’s working on it, then ticks it with what it did written under it – or drops it, or
+        to-do, or ⋯ › Hand open to-dos to AI): it takes one, shows it’s working on it, then marks it done with what it did written under it – or drops it, or
         asks you something.
       </p>
       {yourAi && (
@@ -276,7 +276,7 @@ export function AiAppsSection() {
           )}
           <label className="check ai-app-tasks">
             <input type="checkbox" checked={editing.tasks} onChange={(e) => setEditing({ ...editing, tasks: e.target.checked })} />
-            It may work on to-dos marked Ready for AI: take them, then tick them off with its result, drop them, or ask you something
+            It may work on to-dos marked Ready for AI: take them, then mark them done with its result, drop them, or ask you something
           </label>
           <label className="check ai-app-tasks">
             <input type="checkbox" checked={editing.write} onChange={(e) => setEditing({ ...editing, write: e.target.checked })} />

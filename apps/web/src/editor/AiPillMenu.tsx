@@ -1,5 +1,5 @@
 // AI to-dos (aiTask.tsx): the menu of a tapped pill, and the dialog for answering an AI's question.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -35,13 +35,14 @@ import {
   effectiveFolderId,
   folderRules,
   isGoAhead,
+  noteDocName,
   readAiModel,
   type AiStatus,
 } from "@nodaro/core";
 import { Popover } from "../components/Popover";
 import { refreshAiApps, useYourAi } from "../lib/aiApps";
 import { PRIORITIES, levelOf, priorityName } from "../lib/priority";
-import { aiQueueStore, moveInQueue, queueRowOf, refreshAiQueue, showSavedForLater } from "../lib/aiQueue";
+import { aiQueueStore, moveInQueue, queueRowOf, refreshAfterChange, refreshAiQueue, showSavedForLater } from "../lib/aiQueue";
 import { useStore } from "../lib/store";
 import { useWorkspace } from "../lib/workspace";
 import type { QuickTap } from "./aiHead";
@@ -50,6 +51,9 @@ import { showActionToast, showToast } from "../lib/toast";
 import { watchAiWork } from "../lib/terminal";
 import { isSyncConfigured } from "../lib/settings";
 import { putAwayFinished } from "../lib/putAway";
+import { markDone } from "../lib/markDone";
+import { readOnlyNote } from "../lib/readOnly";
+import { sync } from "../lib/sync";
 import { SaveLaterDialog } from "../components/SaveLaterDialog";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { openItem } from "../lib/itemJump";
@@ -319,6 +323,28 @@ export function AiPillMenu({
     setOpen(null);
   };
   const editable = editor.isEditable;
+  // a waited-for to-do that's only yours to finish: marked done from here, as in Held up by you
+  const markButton = (id: string) => {
+    const h = waits.held.find((x) => x.id === id);
+    if (!h?.text || (h.kind !== "todo" && h.kind !== "dropped") || !isSyncConfigured()) return null;
+    if (h.noteId ? readOnlyNote(h.noteId) : !editable) return null;
+    // (the server can't read an encrypted note, so it can't check anything off there)
+    if (sync.modeFor(noteDocName(h.noteId ?? noteId)).kind !== "plain") return null;
+    return (
+      <button
+        onClick={() => {
+          close();
+          void markDone({ noteId: h.noteId ?? noteId, aiId: id })
+            .catch((e: Error) => showToast(`Couldn’t do that: ${e.message}`))
+            .then(refreshAfterChange);
+        }}
+        title="Already finished? This checks it off in its note"
+      >
+        <Check size={16} />{" "}
+        <span className="ai-order-text">Mark done: “{clip(h.text, 50)}”</span>
+      </button>
+    );
+  };
   // (needs: of those, still flagged For you)
   const { count: finished, needs: needsYou } = finishedIn(editor.state.doc);
   // its place in the queue, when it's free to start: moved from the priority page
@@ -457,7 +483,7 @@ export function AiPillMenu({
               </div>
             )}
             <div className="menu-label">
-              Comes after (no agent starts it before these are ticked or done)
+              Comes after (no agent starts it before these are done)
             </div>
             {(() => {
               const choices = orderChoices(editor, open.aiId);
@@ -506,9 +532,9 @@ export function AiPillMenu({
                 <div className="menu-label">
                   Not started yet: it comes after{" "}
                   {behind === 1 ? "this to-do" : "these to-dos"}.{" "}
-                  {waits.onYou ? "Tick" : "Once"}{" "}
-                  {behind === 1 ? "it" : waits.onYou ? "them" : "they"}{" "}
-                  {waits.onYou ? "when it’s done" : behind === 1 ? "is done" : "are done"}, and it starts.
+                  {waits.onYou
+                    ? `Mark ${behind === 1 ? "it done when it’s" : "them done when they’re"} finished, and this one starts.`
+                    : `It starts once ${behind === 1 ? "that is" : "those are"} done.`}
                 </div>
                 {!waits.onYou && waits.held.length > 0 && (
                   <div className="menu-label">
@@ -519,21 +545,24 @@ export function AiPillMenu({
                 {waits.held
                   .filter((h) => !waits.openIds.includes(h.id) && !waits.elsewhereRefs.some((r) => r.endsWith(`:${h.id}`)) && h.id !== open.aiId)
                   .map((h) => (
-                    <button key={h.id} onClick={() => (close(), h.noteId ? void openItem(h.noteId, h.id) : goToItem(editor, h.id, false))}>
-                      <LocateFixed size={16} />{" "}
-                      <span className="ai-order-text">Go to {h.text ? `“${clip(h.text, 50)}”` : "the to-do in a locked note"}</span>
-                    </button>
+                    <Fragment key={h.id}>
+                      <button onClick={() => (close(), h.noteId ? void openItem(h.noteId, h.id) : goToItem(editor, h.id, false))}>
+                        <LocateFixed size={16} />{" "}
+                        <span className="ai-order-text">Go to {h.text ? `“${clip(h.text, 50)}”` : "the to-do in a locked note"}</span>
+                      </button>
+                      {markButton(h.id)}
+                    </Fragment>
                   ))}
                 {waits.openIds.map((id, i) => (
-                  <button
-                    key={id}
-                    onClick={() => (close(), goToItem(editor, id, false))}
-                  >
-                    <LocateFixed size={16} />{" "}
-                    <span className="ai-order-text">
-                      Go to “{clip(waits.open[i], 50)}”
-                    </span>
-                  </button>
+                  <Fragment key={id}>
+                    <button onClick={() => (close(), goToItem(editor, id, false))}>
+                      <LocateFixed size={16} />{" "}
+                      <span className="ai-order-text">
+                        Go to “{clip(waits.open[i], 50)}”
+                      </span>
+                    </button>
+                    {markButton(id)}
+                  </Fragment>
                 ))}
                 {editable && (
                   <button
@@ -549,15 +578,15 @@ export function AiPillMenu({
             )}
             {/* what it comes after in another note: opened there, at that to-do */}
             {waits.elsewhereRefs.map((r) => (
-              <button
-                key={r}
-                onClick={() => (close(), void openItem(r.split(":")[0], r.split(":")[1]))}
-              >
-                <LocateFixed size={16} />{" "}
-                <span className="ai-order-text">
-                  Go to the to-do it comes after in another note
-                </span>
-              </button>
+              <Fragment key={r}>
+                <button onClick={() => (close(), void openItem(r.split(":")[0], r.split(":")[1]))}>
+                  <LocateFixed size={16} />{" "}
+                  <span className="ai-order-text">
+                    Go to the to-do it comes after in another note
+                  </span>
+                </button>
+                {l.cls === "waiting" && markButton(r.split(":")[1])}
+              </Fragment>
             ))}
             {editable && status === "question" && (
               <>
