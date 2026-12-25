@@ -10,12 +10,15 @@ import { fileURLToPath } from 'node:url'
  * visible area is shrunk as iOS does it, a moment after a tap. (iOS sliding the page itself can't be tried here.)
  *
  *   npm run build && npm run e2e:keyboard     (BROWSER=webkit: Safari's engine)
+ *
+ * PART=open or PART=close does one half: run both at once, each with its own PORT.
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-e2e-keyboard-'))
 const TOKEN = 'e2e-token-0123456789abcdef'
 const PORT = Number(process.env.PORT ?? 8897)
 const KEYBOARD = 380
+const PART = process.env.PART ?? ''
 if (await fetch(`http://127.0.0.1:${PORT}/`).then(() => true, () => false)) throw new Error(`port ${PORT} is in use`)
 const browser = await (process.env.BROWSER === 'webkit' ? webkit : chromium).launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
 const server = spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
@@ -117,6 +120,8 @@ try {
   const above = 874 - KEYBOARD
   await page.evaluate(() => document.querySelectorAll('.ai-chat textarea').forEach((t, i) => (t.id = `reply${i}`)))
 
+  let r
+  if (PART !== 'close') {
   for (const [name, id] of [['the first time', 'reply0'], ['once its height is known', 'reply0'], ['at the end of the note', 'reply1']]) {
     const r = await open(`#${id}`, 760)
     check(r.open && r.focus === 'TEXTAREA' && r.bottom < above - 8, `a reply box low on the screen ends up above the keyboard, ${name}`, r)
@@ -129,7 +134,7 @@ try {
   const box = await page.evaluate(() => { const b = document.querySelector('#reply0').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height } })
   check(box.height > 100 && box.bottom < above, 'a box that grows as you write stays above the keyboard', box)
   await page.locator('#reply0').fill('')
-  let r = await open('#reply0', 250)
+  r = await open('#reply0', 250)
   check(r.open && r.steps === 0, 'a box high on the screen: the note stays where it is', r)
 
   // the bar with the note's path lies over the top of the note: a box there isn't left under it
@@ -195,6 +200,64 @@ try {
   await page.waitForTimeout(900)
   const after = await line()
   check(held.reply > 400 && after.reply < 100 && after.cursor === 'After 7' && Math.abs(after.top - held.top) < 3, 'tapping another line with the keyboard up: it stays where it is', { held, after })
+  }
+
+  if (PART !== 'open') {
+  // the keyboard goes: the text stays exactly where it is in every frame, at the end of a note too, and also when iOS
+  // had slid the page up (pretended: the visible area says it's lower down, and is back at the top as the keyboard goes)
+  await page.evaluate(() => {
+    let slid = 0
+    Object.defineProperty(window.visualViewport, 'offsetTop', { get: () => slid })
+    window.slidBy = (px) => ((slid = px), window.visualViewport.dispatchEvent(new Event('scroll')))
+  })
+  const last = '.ProseMirror > :last-child'
+  for (const [name, selector, slid, late] of [['in the middle of a note', '.ProseMirror > :nth-child(40)', 0, 0], ['at the end of a note', last, 0, 0], ['at its end, told late', last, 0, 600], ['the page slid up', last, 90, 300]]) {
+    r = await open(selector, 700)
+    check(r.open, `the keyboard is open, ${name}`, r)
+    if (slid) await page.evaluate((px) => window.slidBy(px), slid)
+    // (as far down as it goes: with the keyboard gone there's too little below to fill the screen)
+    if (selector === last) await page.evaluate(() => (document.querySelector('.editor-scroll').scrollTop = 1e6))
+    await page.waitForTimeout(500)
+    const got = await page.evaluate(async ([s, late]) => {
+      const el = document.querySelector(s)
+      const root = document.getElementById('root')
+      const seen = []
+      const from = performance.now()
+      // (where it is in the app: the app itself follows the page)
+      const at = () => el.getBoundingClientRect().top - root.getBoundingClientRect().top
+      const was = at()
+      document.activeElement.blur()
+      let gone = false
+      let heightAt = 0
+      while (performance.now() - from < 1900) {
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+        const t = performance.now() - from
+        if (!heightAt && root.getBoundingClientRect().height > 800) heightAt = t
+        if (!gone && t > late) (gone = true), window.slidBy(0), window.keyboardIs(0)
+        seen.push({ off: Math.round(at() - was), root: Math.round(root.getBoundingClientRect().top) })
+      }
+      return { off: Math.max(...seen.map((x) => Math.abs(x.off))), heightAt, open: document.documentElement.classList.contains('keyboard-open'), roots: [...new Set(seen.map((x) => x.root))] }
+    }, [selector, late])
+    check(got.off <= 1 && !got.open, `closing it, ${name}: the text stays where it is`, got)
+    if (selector === last) check(await page.evaluate(() => parseFloat(document.querySelector('.editor-scroll').style.paddingBottom) > 100), '…with room under it')
+    if (late) check(got.heightAt < 200, '…and the app is its full height before the keyboard is gone', got)
+    if (slid) check(got.roots.length > 4 && got.roots.every((v, i) => !i || v <= got.roots[i - 1]) && got.roots.at(-1) === 0, '…while the app follows the page down, one way', got)
+  }
+  // scrolling up gives the empty room under the note back
+  await page.evaluate(() => (document.querySelector('.editor-scroll').scrollTop -= 700))
+  await page.waitForTimeout(600)
+  check((await page.evaluate(() => document.querySelector('.editor-scroll').style.paddingBottom)) === '', 'scrolling up leaves no empty room under the note')
+  // straight into another box: the keyboard stays, and so does the app's height
+  await open(last, 500)
+  const swapped = await page.evaluate(async () => {
+    document.activeElement.blur()
+    await new Promise((r) => setTimeout(r, 150))
+    document.querySelector('.ProseMirror').focus()
+    await new Promise((r) => setTimeout(r, 1300))
+    return { open: document.documentElement.classList.contains('keyboard-open'), height: document.getElementById('root').getBoundingClientRect().height }
+  })
+  check(swapped.open && swapped.height === above, 'typing again before it has gone: the app ends above the keyboard', swapped)
+  }
   if (errors.length) throw new Error(errors.join('\n'))
 } catch (e) {
   failed = e

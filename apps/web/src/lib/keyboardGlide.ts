@@ -1,5 +1,6 @@
 import { holdCaretScroll, keyboard, takesTyping } from './keyboard'
 import { calm } from './layers'
+import { holdRoom, roomOf, setRoom, trimRoom, trimSoon } from './noteRoom'
 import { safeLocalGet, safeLocalSet } from './store'
 
 /**
@@ -203,8 +204,8 @@ export function glideWithKeyboard() {
     const to = Math.max(0, from + by)
     // near the note's end there's nothing left to scroll until the app has shrunk above the keyboard: room for it meanwhile
     const missing = to - (box.scrollHeight - box.clientHeight)
-    const padding = box.style.paddingBottom
-    if (missing > 0) box.style.paddingBottom = `${parseFloat(getComputedStyle(box).paddingBottom) + missing}px`
+    holdRoom(1300)
+    if (missing > 0) setRoom(box, roomOf(box) + missing)
 
     const quiet = (e: Event) => e.target === box && e.stopImmediatePropagation()
     const unquiet = () => window.removeEventListener('scroll', quiet, true)
@@ -221,19 +222,15 @@ export function glideWithKeyboard() {
     const end = () => {
       opened()
       clearTimeout(late)
-      if (missing <= 0) return
-      box.style.paddingBottom = padding
-      // little follows the box: the room between it and the keyboard stays until the keyboard goes, or it would drop back
+      if (missing <= 0) return trimSoon(box)
+      // no keyboard came: the note stays where it went
+      if (!keyboard.get().open) return trimRoom(box)
+      // little follows the box: the room between it and the keyboard stays, or it would drop back
+      // (and once the keyboard goes, main.tsx keeps the note where it is)
       const place = to + moved()
-      const short = keyboard.get().open ? Math.min(ABOVE_KEYBOARD, place + box.clientHeight - box.scrollHeight) : 0
-      if (short <= 0) return
-      box.style.paddingBottom = `${parseFloat(getComputedStyle(box).paddingBottom) + short}px`
-      box.scrollTop = place
-      const closed = keyboard.subscribe(() => {
-        if (keyboard.get().open) return
-        closed()
-        box.style.paddingBottom = padding
-      })
+      const short = Math.min(ABOVE_KEYBOARD, place + box.clientHeight - (box.scrollHeight - roomOf(box)))
+      setRoom(box, short)
+      if (short > 0) box.scrollTop = place
     }
     const late = setTimeout(() => {
       setNone(!keyboard.get().open)

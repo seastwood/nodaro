@@ -34,6 +34,15 @@ body {
   position: fixed;
   inset: 0;
 }
+/* the keyboard is going: if iOS had slid the page up for it, the app follows it back down (main.tsx) */
+@property --app-top {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+html.keyboard-closing {
+  transition: --app-top 0.25s cubic-bezier(0.38, 0.7, 0.125, 1);
+}
 #root {
   height: var(--app-height, 100%);
   position: relative;

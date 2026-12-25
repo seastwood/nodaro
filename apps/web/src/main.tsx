@@ -8,8 +8,9 @@ import { syncScribbleSetting } from './lib/deviceOcr'
 import { handleConnectHash } from './lib/connectLink'
 import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
-import { caretScrollHeld, keyboard } from './lib/keyboard'
+import { caretScrollHeld, keyboard, takesTyping } from './lib/keyboard'
 import { glideWithKeyboard, lowestAbove, rememberKeyboard, scrollerOf, scrollNeeded, visibleTop } from './lib/keyboardGlide'
+import { giveUpRoom, keepPlace } from './lib/noteRoom'
 import { startIcloudBackup } from './lib/icloudBackup'
 import { startSecureConnect } from './lib/secureConnect'
 import './theme.css'
@@ -97,7 +98,61 @@ function pinToViewport() {
     }
     frame = requestAnimationFrame(look)
   }
+  /** how tall the visible area was with no keyboard, by width */
+  const closed = new Map<number, number>()
+  /** the last box typed in */
+  let typedIn: HTMLElement | null = null
+  /** the app's height; the notes stay where they are when it grows as the keyboard goes */
+  const setHeight = (px: number) => {
+    const set = () => setVar('--app-height', px)
+    const boxes = new Set(document.querySelectorAll<HTMLElement>('.editor-scroll'))
+    // (turned on its side: all is laid out anew)
+    if (width !== window.innerWidth) giveUpRoom(boxes, Infinity, set)
+    else if (px < height) giveUpRoom(boxes, height - px, set)
+    else if (!keyboard.get().open || px === height) set()
+    else {
+      const list = typedIn?.isConnected && !typedIn.closest('.dialog-backdrop, .menu, .ws-overlay, .ask-chat') ? scrollerOf(typedIn) : null
+      if (list) boxes.add(list)
+      keepPlace(boxes, set)
+    }
+    height = px
+  }
+  /**
+   * The keyboard is going (the box typed in lost the cursor). iOS says so only once it's gone: until then the app
+   * would end where the keyboard was, and if iOS had slid the page up, the text would ride down with it and then jump
+   * back. So the app is its full height at once, behind the keyboard, and moves up as the page slides down.
+   */
+  let closing = 0
+  let closingTimer: ReturnType<typeof setTimeout> | undefined
+  const startClosing = () => {
+    const tall = closed.get(window.innerWidth)
+    if (closing || !vv || !tall || !touch.matches || !keyboard.get().open || Math.abs(vv.scale - 1) >= 0.01 || vv.height >= tall - 1) return changed()
+    cancelAnimationFrame(frame)
+    frame = 0
+    closing = Date.now()
+    const { classList } = document.documentElement
+    classList.add('keyboard-closing')
+    setHeight(tall)
+    setVar('--app-top', 0)
+    classList.remove('keyboard-open')
+    keyboard.set({ open: false })
+    const look = () => {
+      // (still there after a second: it isn't going after all)
+      if (vv.height < tall - 1 && Date.now() - closing < 1000) closingTimer = setTimeout(look, 100)
+      else endClosing()
+    }
+    closingTimer = setTimeout(look, 400)
+  }
+  const endClosing = () => {
+    if (!closing) return
+    clearTimeout(closingTimer)
+    closing = 0
+    document.documentElement.classList.remove('keyboard-closing')
+    apply()
+  }
   const changed = () => {
+    // (turned on its side meanwhile: another height)
+    if (closing) return width !== window.innerWidth ? endClosing() : undefined
     const keyboardMoves = vv && touch.matches && width === window.innerWidth && Math.abs(vv.scale - 1) < 0.01 && Math.round(vv.height) !== height
     if (!keyboardMoves) return apply()
     // (where the visible area is, at once: or the toolbars would slide out of view meanwhile)
@@ -106,11 +161,11 @@ function pinToViewport() {
     settle()
   }
   const apply = () => {
+    if (closing) return
     // not while pinch-zoomed: then the visible area is smaller on purpose
     if (vv && Math.abs(vv.scale - 1) < 0.01) {
-      height = Math.round(vv.height)
+      setHeight(Math.round(vv.height))
       width = window.innerWidth
-      setVar('--app-height', height)
       // iOS may also slide the visible area down the page as the keyboard
       // opens (and leave it there): keep the app on the visible area
       setVar('--app-top', Math.max(0, Math.round(vv.offsetTop)))
@@ -121,9 +176,11 @@ function pinToViewport() {
       const open = tallest - vv.height > 150
       document.documentElement.classList.toggle('keyboard-open', open)
       if (open) rememberKeyboard(width, Math.round(tallest - vv.height))
+      // (with a box being typed in, it may be on its way)
+      else if (!takesTyping(document.activeElement)) closed.set(width, height)
       if (keyboard.get().open !== open) keyboard.set({ open })
     }
-    if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
+    if (window.scrollX || window.scrollY || (vv?.offsetTop && !keyboard.get().open && Math.abs(vv.scale - 1) < 0.01)) window.scrollTo(0, 0)
   }
   vv?.addEventListener('resize', changed)
   vv?.addEventListener('scroll', changed)
@@ -141,7 +198,24 @@ function pinToViewport() {
     },
     { capture: true, passive: true },
   )
-  document.addEventListener('focusout', () => setTimeout(changed, 50))
+  // (a moment later: the end of a tap must not land on something that has moved, and the cursor may just go to another box)
+  document.addEventListener('focusout', () =>
+    setTimeout(() => {
+      const el = document.activeElement
+      if (takesTyping(el) || el instanceof HTMLIFrameElement) changed()
+      else startClosing()
+    }, 50),
+  )
+  // typing again before it's gone (first of all: lib/keyboardGlide.ts asks whether it's open)
+  document.addEventListener(
+    'focusin',
+    (e) => {
+      if (!takesTyping(e.target)) return
+      typedIn = e.target
+      endClosing()
+    },
+    true,
+  )
   // a text box low in a list ("Add a to-do" under the calendar): once the keyboard is up (and the
   // app has shrunk above it), its list scrolls just enough to show it – if it isn't in view already
   // (lib/keyboardGlide.ts, which brings it there while the keyboard opens)

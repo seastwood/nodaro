@@ -44,6 +44,7 @@ import { registerCommands } from '../lib/commands'
 import { compileNote, convertAllHandwriting, noteAction } from '../lib/ai'
 import { saveAsTemplate } from '../lib/templates'
 import { rememberScroll, scrollPlace } from '../lib/scrollMemory'
+import { placeWithoutRoom } from '../lib/noteRoom'
 import { isSyncConfigured, settings } from '../lib/settings'
 import { noteHasContent } from '../lib/workspace'
 import { useInputDebugLog } from './debugInput'
@@ -548,7 +549,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       if (restoring || pending) return
       pending = requestAnimationFrame(() => {
         pending = 0
-        rememberScroll(noteId, el.scrollTop)
+        rememberScroll(noteId, placeWithoutRoom(el))
       })
     }
     el.addEventListener('scroll', onScroll, { passive: true })

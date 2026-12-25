@@ -67,6 +67,7 @@ import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { sync } from './lib/sync'
 import { hideKeyboardIfTyping } from './lib/keyboard'
+import { placeWithoutRoom } from './lib/noteRoom'
 import { useMedia } from './lib/media'
 import { topLayer } from './lib/layers'
 import { type Column, useSideSwipe, type Pane, usePaneSwipe } from './appSwipe'
@@ -409,7 +410,8 @@ export function App() {
   const restoreScroll = useRef<number | null>(null)
   const followFromNote = (id: string, find?: string) => {
     if (nav.noteId) {
-      const scroll = document.querySelector('.note-main .editor-scroll')?.scrollTop ?? 0
+      const box = document.querySelector<HTMLElement>('.note-main .editor-scroll')
+      const scroll = box ? placeWithoutRoom(box) : 0
       setBackTo((b) => [...b, { noteId: nav.noteId!, scroll }].slice(-30))
       // to another note: that change of note isn't one that forgets the way back
       viaLink.current = id !== nav.noteId
