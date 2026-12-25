@@ -54,6 +54,11 @@ describe('board', () => {
     })
   })
 
+  it('keeps one saved for later in Waiting, marked, with your reason', () => {
+    const doc = make(list([item('For you', ai('aaaaaa5', 'done', { aiNeeds: 'Test it', aiLater: 5, aiLaterWhy: 'No phone here', checked: true })), item('Handled', ai('aaaaaa6', 'done', { aiLater: 5, checked: true })), item('Asked', ai('aaaaaa7', 'question', { aiLater: 5, aiLaterWhy: 'Not now', checked: true }))]))
+    expect(boardCards(doc, 1000).map((c) => [c.column, c.ai?.later, c.ai?.note])).toEqual([['waiting', true, 'No phone here · Test it'], ['done', undefined, undefined], ['done', undefined, undefined]])
+  })
+
   it('says what is current about one for AI', () => {
     const doc = make(
       list([

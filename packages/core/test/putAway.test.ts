@@ -40,6 +40,25 @@ describe('putting away finished AI to-dos', () => {
     expect(finishedAiTasks(doc, ['c']).map((t) => t.id)).toEqual(['c'])
   })
 
+  it('leaves one saved for later, unless it is asked for by name', () => {
+    const doc = new Y.Doc()
+    const saved = item('a', { id: 'a', status: 'done' }, [list([item('a1', { id: 'a1', status: 'done' })])])
+    saved.setAttribute(AI_ATTRS.needs, 'Pay for it')
+    saved.setAttribute(AI_ATTRS.later, 1 as unknown as string)
+    // handled since: the mark that was left means nothing
+    const old = item('b', { id: 'b', status: 'done' })
+    old.setAttribute(AI_ATTRS.later, 1 as unknown as string)
+    getContent(doc).insert(0, [list([saved, old])])
+    expect(finishedAiTasks(doc).map((t) => t.id)).toEqual(['b'])
+    expect(finishedAiTasks(doc, ['a']).map((t) => t.id)).toEqual(['a'])
+    // a finished one it is inside stays too; what's finished under a saved question goes
+    const ask = item('q', { id: 'q', status: 'question' }, [list([item('q1', { id: 'q1', status: 'done' })])])
+    ask.setAttribute(AI_ATTRS.later, 1 as unknown as string)
+    const two = new Y.Doc()
+    getContent(two).insert(0, [list([item('p', { id: 'p', status: 'done' }, [list([saved.clone()])]), ask])])
+    expect(finishedAiTasks(two).map((t) => t.id)).toEqual(['q1'])
+  })
+
   it('moves them to the day note and leaves one line with the links', () => {
     const src = new Y.Doc()
     getContent(src).insert(0, [para('Prompts'), list([item('a', { id: 'a', status: 'done' }, [para('✅ did it')]), item('b', { id: 'b', status: 'ready' })]), para('after')])

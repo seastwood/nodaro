@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Eye, Play } from 'lucide-react'
+import { Check, Clock, Eye, Play } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
 import { JobRow } from './JobRow'
 import { UpNext } from './UpNext'
 import { HeldUp } from './HeldUp'
-import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, upNextOf, useAiQueue, type QueueItem, type QueueRun } from '../../lib/aiQueue'
+import { SavedForLater } from './SavedForLater'
+import { SaveLaterDialog } from '../SaveLaterDialog'
+import { showToast } from '../../lib/toast'
+import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, upNextOf, useAiQueue, waitsOnYou, type QueueItem, type QueueRun } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
 import { startNow } from '../../lib/aiStart'
 import { openItem } from '../../lib/itemJump'
@@ -17,6 +20,7 @@ import { openItem } from '../../lib/itemJump'
  *  - Up next: the to-dos Ready for AI, numbered in the order its runs take them (priority, then where you put them,
  *    then oldest first: core's compareQueue), then those waiting for other to-dos. Its priority
  *    symbol, moving them and pause points: see UpNext.tsx (Tasks › AI shows the same list).
+ *  - Saved for later: what was waiting on you and can't be done yet, folded (SavedForLater.tsx).
  *  - Finished: newest first – each to-do with what the AI wrote, when, how long it took, and where its changes went
  *    (pushed, committed but not pushed, or no commit). Runs that had no to-do (timed ones) are listed too.
  * Kept by the server (GET /api/ai-queue, see lib/aiQueue.ts).
@@ -40,6 +44,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const { q, error } = useAiQueue(10_000)
   const running = useRunningAutomations().filter((a) => a.projectId === project)
   const [starting, setStarting] = useState(false)
+  const [saving, setSaving] = useState<QueueItem | null>(null)
   const [, tick] = useState(0)
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 30_000)
@@ -71,7 +76,9 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
     const above = new Set(held.map((h) => refOf(h.why)))
     return {
       held,
-      you: items.filter((t) => (t.state === 'question' && !above.has(refOf(t))) || t.state === 'needs'),
+      you: items.filter((t) => waitsOnYou(t) && !(t.state === 'question' && above.has(refOf(t)))),
+      saved: items.filter((t) => t.later),
+      items,
       working: items.filter((t) => t.state === 'working'),
       upNext,
       waiting,
@@ -122,6 +129,13 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const queued = view.upNext.length + view.waiting.length
   return (
     <div className="ws-jobs">
+      {saving && (
+        <SaveLaterDialog
+          text={saving.text}
+          onSave={(why) => void saveForLater(saving, { why }).catch((e) => showToast(`Couldn’t save it for later: ${(e as Error).message}`))}
+          onClose={() => setSaving(null)}
+        />
+      )}
       <div className="ws-jobs-bar">
         <span className={stopped ? 'stopped' : undefined}>{status}</span>
         <button className="ws-jobs-start" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title={stopped ? 'Go on with these to-dos: nothing starts by itself until you do' : 'Start the automation that takes these now, instead of at its next look (once a minute)'}>
@@ -156,11 +170,16 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                   </>
                 }
                 action={
-                  t.state === 'needs' && (
-                    <button className="icon" title="Mark it handled: you’ve done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
-                      <Check size={16} />
+                  <>
+                    {t.state === 'needs' && (
+                      <button className="icon" title="Mark it handled: you’ve done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
+                        <Check size={16} />
+                      </button>
+                    )}
+                    <button className="icon" title="Save for later: you can’t do it yet" aria-label="Save for later" onClick={(e) => (e.stopPropagation(), setSaving(t))}>
+                      <Clock size={16} />
                     </button>
-                  )
+                  </>
                 }
               />
             ))}
@@ -220,6 +239,12 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
         )}
       </section>
 
+      {view.saved.length > 0 && (
+        <section className="ws-jobs-group">
+          <SavedForLater items={view.saved} all={view.items} onOpen={open} where={where} onHandled={(t) => void handled(t)} />
+        </section>
+      )}
+
       <section className="ws-jobs-group">
         <h3 title="Newest first: the to-dos AI finished in the last day, and this project’s automation runs">Finished</h3>
         {!view.finished.length ? (
@@ -233,7 +258,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                   text={f.t.text}
                   note={f.t.summary}
                   onOpen={() => open(f.t)}
-                  pill={<span className={`ai-pill ${f.t.state === 'dropped' ? 'dropped' : f.t.state === 'needs' ? 'needs' : 'done'}`}>{f.t.state === 'dropped' ? 'Dropped' : f.t.state === 'needs' ? 'For you' : 'Done'}</span>}
+                  pill={<span className={`ai-pill ${f.t.state === 'dropped' ? 'dropped' : f.t.later ? 'later' : f.t.state === 'needs' ? 'needs' : 'done'}`}>{f.t.state === 'dropped' ? 'Dropped' : f.t.later ? 'For later' : f.t.state === 'needs' ? 'For you' : 'Done'}</span>}
                   meta={
                     <>
                       <span>

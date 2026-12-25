@@ -126,10 +126,10 @@
 .ProseMirror[contenteditable='false'] .ai-foot-act {
   display: none;
 }
-.ai-status:is(.waiting, .dropped, .done) {
+.ai-status:is(.waiting, .dropped, .done, .later) {
   font-weight: 500;
 }
-.ai-status:is(.waiting, .dropped) {
+.ai-status:is(.waiting, .dropped, .later) {
   color: var(--muted);
 }
 .ai-dot {
@@ -140,7 +140,7 @@
   --dot: var(--accent);
   background: var(--dot);
 }
-.ai-status:is(.waiting, .dropped) .ai-dot {
+.ai-status:is(.waiting, .dropped, .later) .ai-dot {
   background: none;
   box-shadow: inset 0 0 0 2px var(--muted);
 }
@@ -259,6 +259,7 @@
   text-decoration: none;
 }
 .note-content ul[data-type='taskList'] li.ai-card-dropped,
+.note-content ul[data-type='taskList'] li.ai-card-later,
 .note-content ul[data-type='taskList'] li.ai-card-waiting {
   --card: var(--muted);
   background: transparent;

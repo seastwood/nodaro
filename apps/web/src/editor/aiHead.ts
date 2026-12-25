@@ -43,16 +43,37 @@ const ICON_BOT = icon(
 
 const ICON_DOWN = icon('<path d="m6 9 6 6 6-6"/>').replace("<svg", '<svg class="ai-down"');
 const ICON_CHECK = icon('<path d="M20 6 9 17l-5-5"/>');
+const ICON_LATER = icon('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>');
+const ICON_BACK = icon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>');
 const ICON_ARCHIVE = icon(
   '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
 );
 
 /** A foot's own button, done in one tap (AiPillMenu.tsx does it). */
-export type QuickAct = "handled" | "putaway";
+export type QuickAct = "handled" | "putaway" | "later" | "back";
 export interface QuickTap {
   aiId: string;
   act: QuickAct;
 }
+
+interface Quick {
+  act: QuickAct;
+  icon: string;
+  name: string;
+  title: string;
+}
+const HANDLED: Quick = { act: "handled", icon: ICON_CHECK, name: "Mark handled", title: "You’ve done what it needed: it no longer shows as For you" };
+const LATER: Quick = { act: "later", icon: ICON_LATER, name: "Save for later", title: "You can’t do it yet: it stops counting as waiting on you until you bring it back" };
+const BACK: Quick = { act: "back", icon: ICON_BACK, name: "Bring back", title: "Waiting on you again" };
+const PUT_AWAY: Quick = { act: "putaway", icon: ICON_ARCHIVE, name: "Put away", title: "Move it to today’s finished to-dos; a link stays here" };
+/** What a foot offers, by how the to-do is going. */
+const QUICK: Record<string, Quick[] | undefined> = {
+  needs: [HANDLED, LATER],
+  question: [LATER],
+  later: [BACK],
+  done: [PUT_AWAY],
+  dropped: [PUT_AWAY],
+};
 
 type Head = HTMLElement & { stopFollowing?: () => void };
 
@@ -135,18 +156,12 @@ export function cardFoot(at: number, h: HeadInfo): Decoration {
     () => {
       const el = row("ai-head ai-foot");
       el.append(...controls(h, el));
-      const quick: [QuickAct, string, string] | null =
-        h.cls === "needs"
-          ? ["handled", "Mark handled", "You’ve done what it needed: it no longer shows as For you"]
-          : h.cls === "done" || h.cls === "dropped"
-            ? ["putaway", "Put away", "Move it to today’s finished to-dos; a link stays here"]
-            : null;
-      if (quick) {
+      for (const q of QUICK[h.cls] ?? []) {
         const b = button("ai-foot-act", () =>
-          tell(b, "ai-quick", { aiId: h.aiId, act: quick[0] } satisfies QuickTap),
+          tell(b, "ai-quick", { aiId: h.aiId, act: q.act } satisfies QuickTap),
         );
-        b.innerHTML = `${quick[0] === "handled" ? ICON_CHECK : ICON_ARCHIVE}<span>${quick[1]}</span>`;
-        b.title = quick[2];
+        b.innerHTML = `${q.icon}<span>${q.name}</span>`;
+        b.title = q.title;
         el.append(b);
       }
       return el;

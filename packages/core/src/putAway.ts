@@ -19,7 +19,14 @@ export const FINISHED_FOLDER = 'Finished AI prompts'
 export const PUT_AWAY_MARK = '📦'
 const LINE_TEXT = `${PUT_AWAY_MARK} Put away: `
 
-/** The finished AI to-dos (done or dropped) in a note – `ids`: only these – leaving out ones inside another that goes. */
+/** Is this to-do, or one inside it, saved for later? */
+const hasSaved = (el: Y.XmlElement): boolean =>
+  (el.nodeName === 'taskItem' && Boolean(readAiTask(el)?.later)) || el.toArray().some((c) => c instanceof Y.XmlElement && hasSaved(c))
+
+/**
+ * The finished AI to-dos (done or dropped) in a note, leaving out ones inside another that goes. `ids`: only these;
+ * without it, one you saved for later stays, and so does one with such a to-do inside it: that isn't done with yet.
+ */
 export function finishedAiTasks(doc: Y.Doc, ids?: string[]): AiTask[] {
   const want = ids ? new Set(ids) : null
   const out: AiTask[] = []
@@ -29,6 +36,7 @@ export function finishedAiTasks(doc: Y.Doc, ids?: string[]): AiTask[] {
       if (c.nodeName === 'taskItem') {
         const t = readAiTask(c)
         if (t && (t.status === 'done' || t.status === 'dropped') && (!want || want.has(t.id))) {
+          if (!want && hasSaved(c)) continue
           out.push(t)
           continue // what's inside it goes with it
         }

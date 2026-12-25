@@ -1,6 +1,6 @@
 // AI to-dos (aiTask.tsx): what the pills and the menu share – who it's by, what it waits for, its pill's label.
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { AI_ATTRS, YOUR_AI, parseAfter, type AiStatus } from "@nodaro/core";
+import { AI_ATTRS, YOUR_AI, parseAfter, savedForLater, type AiStatus } from "@nodaro/core";
 import { aiQueueStore, isForYou, type QueueWhy } from "../lib/aiQueue";
 
 export const by = (a: Record<string, unknown>) =>
@@ -27,10 +27,12 @@ interface Held {
   id: string;
   text: string;
   kind: Exclude<QueueWhy["kind"], "working" | "ready">;
+  /** a question you saved for later */
+  later?: boolean;
   /** in another note */
   noteId?: string;
 }
-type Known = Map<string, { done: boolean; text: string; ai: boolean; status: AiStatus | null; after: string[] }>;
+type Known = Map<string, { done: boolean; text: string; ai: boolean; status: AiStatus | null; after: string[]; later: boolean }>;
 
 /** Every to-do with an id in the note: done (ticked, or done by AI) or not, and its text. */
 export function knownItems(doc: PMNode): Known {
@@ -43,10 +45,35 @@ export function knownItems(doc: PMNode): Known {
         ai: Boolean(n.attrs.aiStatus),
         status: (n.attrs.aiStatus as AiStatus | null) ?? null,
         after: afterOf(n.attrs),
+        later: isLater(n.attrs),
       });
     return true;
   });
   return out;
+}
+
+/** Over to you, but you saved it for later. */
+export const isLater = (a: Record<string, unknown>) => savedForLater(a.aiStatus, a.aiNeeds, a.aiLater);
+
+/** The finished AI to-dos "Put away all" takes, and how many of them are still For you (as finishedAiTasks in core/putAway.ts). */
+export function finishedIn(doc: PMNode): { count: number; needs: number } {
+  let count = 0;
+  let needs = 0;
+  doc.descendants((n) => {
+    if (n.type.name !== "taskItem" || !n.attrs.aiId) return true;
+    if (n.attrs.aiStatus !== "done" && n.attrs.aiStatus !== "dropped") return true;
+    let saved = isLater(n.attrs);
+    n.descendants((c) => {
+      if (c.type.name === "taskItem" && isLater(c.attrs)) saved = true;
+      return !saved;
+    });
+    if (!saved) {
+      count++;
+      if (n.attrs.aiNeeds) needs++;
+    }
+    return false; // what's inside it goes (or stays) with it
+  });
+  return { count, needs };
 }
 
 export const afterOf = (a: Record<string, unknown>) => parseAfter(a.aiAfter);
@@ -79,7 +106,7 @@ function heldBy(a: Record<string, unknown>, known: Known): { held: Held[]; outsi
       }
       seen.add(r);
       if (!k.status) held.push({ id: r, text, kind: "todo" });
-      else if (k.status === "question" || k.status === "dropped") held.push({ id: r, text, kind: k.status });
+      else if (k.status === "question" || k.status === "dropped") held.push({ id: r, text, kind: k.status, ...(k.later ? { later: true } : {}) });
     }
     path.pop();
   };
@@ -96,7 +123,7 @@ export const heldText = (h: Held, n = 40): string => {
   const name = h.text ? `“${clip(h.text, n)}”` : "a to-do in a locked note";
   switch (h.kind) {
     case "question":
-      return `your answer on ${name}`;
+      return `your answer on ${name}${h.later ? " (saved for later)" : ""}`;
     case "dropped":
       return `you: AI dropped ${name}`;
     case "loop":
@@ -130,11 +157,12 @@ export function waitsOf(a: Record<string, unknown>, known: Known): Waits {
     // (one in this note is known better from here)
     for (const x of (t.why ?? []).filter(isForYou))
       if (!known.has(x.aiId) || (x.kind === "loop" && !held.some((h) => h.kind === "loop")))
-        w.held.push({ id: x.aiId, text: x.text, kind: x.kind as Held["kind"], ...(x.noteId !== t.noteId ? { noteId: x.noteId } : {}) });
+        w.held.push({ id: x.aiId, text: x.text, kind: x.kind as Held["kind"], ...(x.later ? { later: true } : {}), ...(x.noteId !== t.noteId ? { noteId: x.noteId } : {}) });
   }
   // what an AI asked or gave up on is easier to miss than a to-do of your own
   const order = ["question", "dropped", "unreachable", "todo", "loop"];
-  w.held.sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
+  // (one you saved for later comes last: the others can be settled now)
+  w.held.sort((x, y) => Number(Boolean(x.later)) - Number(Boolean(y.later)) || order.indexOf(x.kind) - order.indexOf(y.kind));
   return w;
 }
 
@@ -252,6 +280,7 @@ const baseLabel = (
               title: (a.aiNote as string | null) ?? `${by} is working on it`,
             };
     case "done":
+      if (isLater(a)) return laterLabel(a, `For you: ${a.aiNeeds as string}`);
       // finished, and something's over to you (👉 For you): it stands out until you mark it handled
       return a.aiNeeds
         ? {
@@ -267,6 +296,7 @@ const baseLabel = (
         title: `${by} dropped it – the reason is under it`,
       };
     case "question":
+      if (isLater(a)) return laterLabel(a, `${by} has a question`);
       return {
         text: `${by} asks – answer`,
         cls: "question",
@@ -274,6 +304,12 @@ const baseLabel = (
       };
   }
   return { text: "AI", cls: "", title: "" };
+};
+
+/** Its pill while it's saved for later: calm, with your reason. */
+const laterLabel = (a: Record<string, unknown>, what: string) => {
+  const why = (a.aiLaterWhy as string | null) || "";
+  return { text: "Saved for later", cls: "later", title: `Saved for later${why ? ` (${why})` : ""}. ${what}` };
 };
 
 /** The status in a word or two, for the card's header (what it means in full is the label's title, a tap away). */
@@ -299,6 +335,8 @@ export function shortLabel(
       return "Asks you";
     case "needs":
       return "For you";
+    case "later":
+      return `For later${a.aiLaterWhy ? `: ${clip(a.aiLaterWhy as string, 40)}` : ""}`;
     case "done":
       return "Done";
     case "dropped":

@@ -314,6 +314,12 @@ describe('the header of an AI card', () => {
     dom().addEventListener('ai-quick', (e) => got.push((e as CustomEvent).detail))
     feet[0].querySelector<HTMLElement>('.ai-foot-act')!.click()
     expect(got).toEqual([{ aiId: 'aih2', act: 'handled' }])
+    const acts = () => [...dom().querySelectorAll('.ai-foot .ai-foot-act')].map((b) => b.textContent)
+    expect(acts()).toEqual(['Mark handled', 'Save for later'])
+    // saved for later: calm, with the reason
+    editor!.commands.setContent({ type: 'doc', content: [{ type: 'taskList', content: [aiItem('Long '.repeat(80), { ...NEEDS, aiLater: 1, aiLaterWhy: 'needs an account' })] }] })
+    expect(dom().querySelector('.ai-status.later')?.textContent).toBe('For later: needs an account')
+    expect(acts()).toEqual(['Bring back'])
   })
 
   it('a finger’s tap acts once and is kept from the note (no cursor, no keyboard); a scroll is not a tap', () => {

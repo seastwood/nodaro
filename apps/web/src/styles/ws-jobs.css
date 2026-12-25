@@ -81,6 +81,34 @@
   font-size: 13px;
 }
 
+/* Saved for later: its heading folds it */
+:is(.ws-overlay, .ai-jobs) .later-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  margin: 12px 0 5px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--ws-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-jobs > .later-toggle {
+  /* as the other headings there (.due-group-label) */
+  margin: 0;
+  padding: 12px 12px 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.later-toggle .wjob-held {
+  margin-left: 6px;
+  font-weight: 500;
+}
+
 /* one job (workspace/JobRow.tsx). Not .job-row: that's the Jobs panel's (jobs.css) */
 .wjob {
   display: flex;
@@ -321,7 +349,7 @@
 .wjob-meta .job-commit.local {
   color: var(--wjob-attention);
 }
-.wjob-meta :is(.ai-pill.dropped, .ai-pill.waiting, .job-commit.none) {
+.wjob-meta :is(.ai-pill.dropped, .ai-pill.waiting, .ai-pill.later, .job-commit.none) {
   color: var(--ws-soft);
 }
 

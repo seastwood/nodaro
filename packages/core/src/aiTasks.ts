@@ -48,6 +48,10 @@ export const AI_ATTRS = {
   ask: 'aiAsk',
   /** done, but the user has something to do now (test it, run a command, decide): what, in a line (see NEEDS_YOU_MARK) */
   needs: 'aiNeeds',
+  /** saved for later: something of yours to do (a question, or what's in `needs`) that can't be done yet; when, in ms (see savedForLater) */
+  later: 'aiLater',
+  /** …and why, in your words ("needs a paid Gemini account") */
+  laterWhy: 'aiLaterWhy',
   /** where you put it in the queue (dragged in the Workspace's Jobs): a number, lower first, within its priority (see compareQueue) */
   order: 'aiOrd',
   /** a pause point: automations stop before this one until you continue (see QUEUE ORDER) */
@@ -88,6 +92,20 @@ export const strongerModel = (m: unknown): AiModel | null => (m === 'haiku' ? 's
  * "Waiting on you" until it's marked handled (or handed back to AI).
  */
 export const NEEDS_YOU_MARK = '👉 For you:'
+
+/**
+ * Saved for later
+ * ---------------
+ *
+ * Some of what's over to you can't be done yet (it waits for a paid account, say). Such a to-do – a question too – can be
+ * saved for later, with a reason: it's listed apart and no longer counts as waiting on you, until you bring it back.
+ * It's an extra on the item and not a status, so an app that doesn't know it still shows the to-do as For you. It only
+ * counts while there is something of yours to put off: once handled, answered or handed back, it means nothing.
+ */
+export const canSaveForLater = (status: unknown, needs: unknown): boolean => status === 'question' || (status === 'done' && Boolean(needs))
+export const savedForLater = (status: unknown, needs: unknown, later: unknown): boolean => Boolean(later) && canSaveForLater(status, needs)
+/** The most characters a reason keeps. */
+export const MAX_LATER_WHY = 200
 
 /**
  * A summary that still says the user has to do something, without needs_you: what, or null.
@@ -387,6 +405,10 @@ export interface AiTask {
   followUp: string | null
   /** done, and the user has this to do now (see NEEDS_YOU_MARK) */
   needs: string | null
+  /** you saved it for later (see savedForLater) */
+  later: boolean
+  /** why, when you said so */
+  laterWhy: string | null
   /** its place in the queue, when you put it there (see compareQueue) */
   order: number | null
   /** a pause point before it: automations don't start it (or what comes after it) until you continue */
@@ -459,6 +481,8 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
   }
   kids.slice(1).forEach((k) => walk(k, 0))
   const checked = el.getAttribute('checked') as unknown
+  const needs = (el.getAttribute(AI_ATTRS.needs) as string | undefined) || null
+  const later = savedForLater(status, needs, el.getAttribute(AI_ATTRS.later))
   return {
     el,
     id,
@@ -478,7 +502,9 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     from: (el.getAttribute(AI_ATTRS.from) as string | undefined) || null,
     ask: Boolean(el.getAttribute(AI_ATTRS.ask)),
     followUp: followUpOf(el),
-    needs: (el.getAttribute(AI_ATTRS.needs) as string | undefined) || null,
+    needs,
+    later,
+    laterWhy: later ? (el.getAttribute(AI_ATTRS.laterWhy) as string | undefined) || null : null,
     order: finite(el.getAttribute(AI_ATTRS.order)),
     pause: Boolean(el.getAttribute(AI_ATTRS.pause)),
     model: readAiModel(el.getAttribute(AI_ATTRS.model)),

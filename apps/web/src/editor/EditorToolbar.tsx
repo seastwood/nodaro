@@ -15,7 +15,6 @@ import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
-import type { Node as PMNode } from '@tiptap/pm/model'
 import { ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { getNotes, readNote, updateNote } from '@nodaro/core'
@@ -25,6 +24,7 @@ import { HIGHLIGHTS, TEXT_COLORS, highlight, highlightColor, lastHighlight, setT
 import { insertFiles } from './nodes'
 import { copyNoteMarkdown, exportNoteMarkdown } from '../lib/noteBundle'
 import { handAllToAi, startNow } from './aiTask'
+import { finishedIn } from './aiShared'
 import { putAwayFinished } from '../lib/putAway'
 import { putAwayView } from './holdPlace'
 import { useYourAi } from '../lib/aiApps'
@@ -96,17 +96,6 @@ const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list' | 'ai'; label: stri
 
 // cook mode: loaded when a recipe is cooked (Recipes can be turned off, and most notes aren't recipes)
 const CookMode = lazy(() => import('../components/CookMode').then((m) => ({ default: m.CookMode })))
-
-/** Has the note done or dropped AI to-dos to put away? */
-function hasFinishedAi(doc: PMNode): boolean {
-  let found = false
-  doc.descendants((n) => {
-    if (found) return false
-    if (n.type.name === 'taskItem' && (n.attrs.aiStatus === 'done' || n.attrs.aiStatus === 'dropped')) found = true
-    return !found
-  })
-  return found
-}
 
 export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, onTogglePanels, fullScreen, onFind, onLinkNote: linkNote, onHistory, onShareLink, onShareWith, onPrint, readOnly: ro, scroller }: Props) {
   const readOnly = Boolean(ro?.readOnly)
@@ -717,7 +706,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                     <Cpu size={16} /> Hand open to-dos to your AI
                   </button>
                 )}
-                {hasFinishedAi(editor.state.doc) && (
+                {finishedIn(editor.state.doc).count > 0 && (
                   <button onClick={() => (setMenu(null), void putAwayFinished(noteId, undefined, putAwayView(editor)))} title="Moves done and dropped AI to-dos to “Finished AI prompts” (a note per day); a line with links stays here">
                     <Archive size={16} /> Put away finished AI to-dos
                   </button>

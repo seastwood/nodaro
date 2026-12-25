@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react'
-import { Play, Eye, Check } from 'lucide-react'
+import { Play, Eye, Check, Clock } from 'lucide-react'
 import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
-import { dropFromQueue, haltedQueues, heldUp, postQueue, queueGroups, refOf, refreshAiQueue, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { dropFromQueue, haltedQueues, heldUp, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
 import { CommitBadge } from './CommitBadge'
 import { PriorityMark } from './PriorityMark'
 import { JobRow } from './workspace/JobRow'
 import { UpNext } from './workspace/UpNext'
 import { HeldUp } from './workspace/HeldUp'
+import { SavedForLater } from './workspace/SavedForLater'
+import { SaveLaterDialog } from './SaveLaterDialog'
 
 export type { QueueItem }
 
@@ -39,7 +41,7 @@ export function ago(at: number | null, now = Date.now()): string {
 /**
  * The Ready-for-AI queue: every to-do handed to AI across all notes – what you hold up, what else is waiting on you, running,
  * up next (numbered, with priorities, and put in order here: workspace/UpNext.tsx, the same list as the Workspace's
- * Jobs), and what finished today – with Start now. Tap one to open it in its note. With several workspace projects,
+ * Jobs), what you saved for later (folded), and what finished today – with Start now. Tap one to open it in its note. With several workspace projects,
  * up next is one list for each: every project's runs have their own order.
  */
 export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
@@ -69,13 +71,23 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
     void load()
   }
 
+  const [saving, setSaving] = useState<QueueItem | null>(null)
+  const later = async (t: QueueItem, why: string) => {
+    try {
+      await saveForLater(t, { why })
+    } catch (e) {
+      setError(`Couldn’t save it for later: ${(e as Error).message}`)
+    }
+  }
+
   const held = useMemo(() => heldUp(q?.items ?? []), [q])
   const halted = useMemo(() => (q ? haltedQueues(q) : []), [q])
   const groups = useMemo(() => {
     // (a question that holds others up is listed there)
     const above = new Set(held.map((h) => refOf(h.why)))
-    return GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state) && !(t.state === 'question' && above.has(refOf(t)))) })).filter((g) => g.items.length)
+    return GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state) && !t.later && !(t.state === 'question' && above.has(refOf(t)))) })).filter((g) => g.items.length)
   }, [q, held])
+  const saved = useMemo(() => (q?.items ?? []).filter((t) => t.later), [q])
   const queues = useMemo(() => (q ? queueGroups(q) : []), [q])
 
   if (error && !q) return <li className="empty-hint">{error}</li>
@@ -111,10 +123,17 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
                 </>
               }
               action={
-                t.state === 'needs' ? (
-                  <button className="icon" title="Mark it handled: you've done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
-                    <Check size={16} />
-                  </button>
+                forYou ? (
+                  <>
+                    {t.state === 'needs' && (
+                      <button className="icon" title="Mark it handled: you've done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
+                        <Check size={16} />
+                      </button>
+                    )}
+                    <button className="icon" title="Save for later: you can’t do it yet" aria-label="Save for later" onClick={(e) => (e.stopPropagation(), setSaving(t))}>
+                      <Clock size={16} />
+                    </button>
+                  </>
                 ) : (
                   t.state === 'working' && (
                     <button className="icon" title="Watch it work in the Workspace" aria-label="Watch it work" onClick={(e) => (e.stopPropagation(), watchAiWork({ key: t.key, by: t.by ?? 'AI', task: t.aiId }))}>
@@ -131,6 +150,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   )
   return (
     <>
+      {saving && <SaveLaterDialog text={saving.text} onSave={(why) => void later(saving, why)} onClose={() => setSaving(null)} />}
       <li className="ai-queue-bar">
         <div className="ai-queue-status">
           {running.length
@@ -143,7 +163,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           <Play size={13} /> Start now{queued ? ` (${queued})` : ''}
         </button>
       </li>
-      {!groups.length && !queues.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
+      {!groups.length && !saved.length && !queues.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
       {held.length + halted.length > 0 && (
         <li className="due-group ai-jobs held">
           <div className="due-group-label" title="Nothing below these can go on until you settle them. The one holding up most is first.">
@@ -161,6 +181,11 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           <UpNext upNext={g.upNext} waiting={g.waiting} onOpen={open} where={where} />
         </li>
       ))}
+      {saved.length > 0 && (
+        <li className="due-group ai-jobs">
+          <SavedForLater items={saved} all={q.items} onOpen={open} where={where} onHandled={(t) => void handled(t)} />
+        </li>
+      )}
       {groups.filter((g) => g.last).map(group)}
       {notHanded.length > 0 && (
         <li className="due-group ai-jobs">

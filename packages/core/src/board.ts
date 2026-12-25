@@ -79,6 +79,8 @@ export interface BoardCard {
     by: string | null
     priority: Priority | null
     needs: boolean
+    /** you saved it for later: still in Waiting, but nothing to do now */
+    later?: boolean
     /** what to know about it now: what's left for you, the AI's question, or how the work is going */
     note?: string
   }
@@ -150,19 +152,22 @@ export function boardCards(doc: Y.Doc, now = Date.now()): BoardCard[] {
     if (!ai && t.ai === 'handed') continue
     const own = el.getAttribute(BOARD_ATTR) as unknown
     const id = el.getAttribute('aiId') as unknown
-    const says = ai && aiSays(ai)
+    const column = ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : 'todo'
+    // (a question you saved and then ticked is done)
+    const later = Boolean(ai?.later) && column === 'waiting'
+    const says = ai && [later && ai.laterWhy, aiSays(ai)].filter(Boolean).join(' · ')
     const label = labelOf(el, Boolean(id))
     const start = startOf(el)
     out.push({
       i: t.i,
       text: t.text,
       ...(label && label !== t.text ? { label } : {}),
-      column: ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : 'todo',
+      column,
       ...(start ? { start } : {}),
       ...(t.due ? { due: t.due } : {}),
       ...(t.repeat ? { repeat: t.repeat } : {}),
       ...(typeof id === 'string' && id ? { id } : {}),
-      ...(ai ? { ai: { status: ai.status, by: ai.by, priority: ai.priority, needs: Boolean(ai.needs), ...(says ? { note: says } : {}) } } : {}),
+      ...(ai ? { ai: { status: ai.status, by: ai.by, priority: ai.priority, needs: Boolean(ai.needs), ...(later ? { later: true } : {}), ...(says ? { note: says } : {}) } } : {}),
     })
   }
   return out

@@ -131,6 +131,48 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
     }
   })
 
+  it('what you saved for later is folded away and not counted, but says it still holds others up', async () => {
+    localStorage.clear()
+    const calls: unknown[] = []
+    const why = { kind: 'question' as const, noteId: 'note1', aiId: 'a1', text: 'Pick a name', title: 'Prompts', note: null, again: false, later: true }
+    const saved: Queue = {
+      ...q,
+      items: [
+        item('a1', 'Pick a name', 'question', { note: 'Which one?', later: true, laterWhy: 'Ask Sam first' }),
+        item('n1', 'Pictures', 'needs', { note: 'Add a key', at: now, later: true }),
+        item('n2', 'Update', 'needs', { note: 'Run it', at: now }),
+        item('w1', 'One', 'waiting', { why: [why] }),
+      ],
+    }
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') calls.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify(saved))
+    })
+    try {
+      expect(waitingOnYou(saved)).toBe(1)
+      render(saved)
+      expect(group('Held up by you')).toBeUndefined()
+      expect([...group('Waiting on you')!.querySelectorAll('.wjob-text')].map((e) => e.textContent)).toEqual(['Update'])
+      expect(group('Up next')!.textContent).toContain('which you saved for later')
+      const fold = host.querySelector<HTMLElement>('.later-toggle')!
+      expect(fold.textContent).toBe('Saved for later · 21 holds up others')
+      act(() => fold.click())
+      const g = fold.parentElement!
+      expect(g.textContent).toContain('Ask Sam first · Which one?')
+      expect(g.textContent).toContain('Still holds up 1')
+      await act(async () => [...g.querySelectorAll('button')].find((b) => b.textContent?.includes('Bring back'))!.click())
+      expect(calls).toEqual([{ noteId: 'note1', aiId: 'a1', later: false }])
+      // saving one asks why
+      await act(async () => [...group('Waiting on you')!.querySelectorAll('.wjob')].find((r) => r.textContent?.includes('Update'))!.querySelector<HTMLElement>('[aria-label="Save for later"]')!.click())
+      await act(async () => document.querySelector<HTMLElement>('.save-later button.primary')!.click())
+      expect(calls[1]).toEqual({ noteId: 'note1', aiId: 'n2', later: true, why: '' })
+      expect(document.querySelector('.save-later')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+      localStorage.clear()
+    }
+  })
+
   it('says when the queue stopped and why, with Start again', () => {
     render({ ...q, projects: [{ ...q.projects![0], stopped: { at: now, reason: 'Claude Code isn’t signed in' } }] })
     const bar = host.querySelector('.ws-jobs-bar')!

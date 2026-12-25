@@ -326,9 +326,9 @@ export async function writeOutcome(
     if (asked) needs = null
     if (t.ask && o.status !== 'question') {
       // only a question about it (ASK_PREFIX): the answer goes under it, and it's back with the user, undecided
-      setAiAttrs(t.el, { status: null, ask: null, at: null, lease: null, note: null, key: null, seen: null, needs: null, by: o.by })
+      setAiAttrs(t.el, { status: null, ask: null, at: null, lease: null, note: null, key: null, seen: null, needs: null, later: null, laterWhy: null, by: o.by })
     } else {
-      setAiAttrs(t.el, { status: o.status, at: now, lease: null, note: null, by: o.by, key: o.key, needs: needs ?? null })
+      setAiAttrs(t.el, { status: o.status, at: now, lease: null, note: null, by: o.by, key: o.key, needs: needs ?? null, later: null, laterWhy: null })
       if (o.status === 'done') t.el.setAttribute('checked', true as unknown as string)
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
@@ -360,7 +360,8 @@ export async function addNeedsYou(ctx: Pick<Ctx, 'sync'>, noteId: string, aiId: 
   if (!line) return
   await changeTask(ctx as Ctx, noteId, aiId, (t) => {
     if (t.status !== 'done') return
-    setAiAttrs(t.el, { needs: t.needs ? `${t.needs} · ${line}`.slice(0, 600) : line })
+    // (something new: no longer saved for later)
+    setAiAttrs(t.el, { later: null, laterWhy: null, needs: t.needs ? `${t.needs} · ${line}`.slice(0, 600) : line })
     t.el.push(stamped(resultBlocks(`${NEEDS_YOU_MARK} ${line}`)))
   }).catch(() => {})
 }

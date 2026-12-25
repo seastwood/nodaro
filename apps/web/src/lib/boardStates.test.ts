@@ -12,6 +12,7 @@ describe('board card states', () => {
     expect(cardState({ column: 'todo', ai: ai('working') })).toBe('ready')
     expect(cardState({ column: 'waiting', ai: ai('question') })).toBe('question')
     expect(cardState({ column: 'waiting', ai: ai('done', true) })).toBe('needs')
+    expect(cardState({ column: 'waiting', ai: { ...ai('question'), later: true } })).toBe('later')
     expect(cardState({ column: 'done', ai: ai('done') })).toBe('done')
     expect(cardState({ column: 'done', ai: ai('dropped') })).toBe('dropped')
     expect(cardState({ column: 'done', ai: ai('ready') })).toBe('ticked')

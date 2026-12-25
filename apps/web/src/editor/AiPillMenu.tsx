@@ -11,6 +11,7 @@ import {
   ArrowUpToLine,
   Bot,
   Check,
+  Clock,
   CheckSquare,
   Cpu,
   CornerDownRight,
@@ -24,6 +25,7 @@ import {
   RotateCcw,
   Send,
   Square,
+  Undo2,
   X,
 } from "lucide-react";
 import {
@@ -44,6 +46,7 @@ import { showActionToast, showToast } from "../lib/toast";
 import { watchAiWork } from "../lib/terminal";
 import { isSyncConfigured } from "../lib/settings";
 import { putAwayFinished } from "../lib/putAway";
+import { SaveLaterDialog } from "../components/SaveLaterDialog";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { openItem } from "../lib/itemJump";
 import { closeKeyboard, holdCaretScroll, keyboard } from "../lib/keyboard";
@@ -55,6 +58,7 @@ import {
   knownItems,
   afterOf,
   waitsOf,
+  finishedIn,
   heldText,
   label,
   clip,
@@ -87,6 +91,10 @@ const MODEL_CHOICES = [
   { value: "haiku", name: "Haiku", hint: "quick edits" },
 ] as const;
 
+/** Brought back from Saved for later; and done what a 👉 For you needed. */
+const NOT_LATER = { aiLater: null, aiLaterWhy: null };
+const HANDLED = { aiNeeds: null, ...NOT_LATER };
+
 /** The menu of a tapped pill. */
 export function AiPillMenu({
   editor,
@@ -113,6 +121,8 @@ export function AiPillMenu({
   const [choosing, setChoosing] = useState(false);
   // "Move to another note…": the to-do's id
   const [moving, setMoving] = useState<string | null>(null);
+  // "Save for later…": the to-do, and the reason it has
+  const [saving, setSaving] = useState<{ aiId: string; why: string } | null>(null);
   const [, redraw] = useState(0);
   const yourAi = useYourAi();
   // its number in the queue, on the priority page
@@ -197,7 +207,9 @@ export function AiPillMenu({
       const since = Date.now() - quickAt;
       quickAt = Date.now();
       if (since < 800 || puttingAway.current.has(aiId)) return;
-      if (act === "handled") patchItem(editor, aiId, { aiNeeds: null });
+      if (act === "handled") patchItem(editor, aiId, HANDLED);
+      else if (act === "later") setSaving({ aiId, why: "" });
+      else if (act === "back") patchItem(editor, aiId, NOT_LATER);
       else {
         puttingAway.current.add(aiId);
         void putAwayFinished(noteId, [aiId], putAwayView(editor)).finally(() =>
@@ -224,9 +236,20 @@ export function AiPillMenu({
       onClose={() => setMoving(null)}
     />
   );
-  const dialog = (answering || moving) && (
+  const dialog = (answering || moving || saving) && (
     <>
       {moveDialog}
+      {saving && (
+        <SaveLaterDialog
+          text={itemTextOf(editor, saving.aiId)}
+          why={saving.why}
+          onClose={() => setSaving(null)}
+          onSave={(why) => {
+            patchItem(editor, saving.aiId, { aiLater: Date.now(), aiLaterWhy: why || null });
+            showToast("Saved for later – it’s in Tasks › AI, under Saved for later");
+          }}
+        />
+      )}
       {answering && (
         <AnswerDialog
           {...answering}
@@ -280,16 +303,8 @@ export function AiPillMenu({
     setOpen(null);
   };
   const editable = editor.isEditable;
-  let finished = 0;
-  let needsYou = 0; // of those, still flagged For you
-  editor.state.doc.descendants((n) => {
-    if (n.type.name !== "taskItem" || !n.attrs.aiId) return true;
-    if (n.attrs.aiStatus !== "done" && n.attrs.aiStatus !== "dropped")
-      return true;
-    finished++;
-    if (n.attrs.aiNeeds) needsYou++;
-    return false; // what's inside it goes with it
-  });
+  // (needs: of those, still flagged For you)
+  const { count: finished, needs: needsYou } = finishedIn(editor.state.doc);
   // its place in the queue, when it's free to start: moved from the priority page
   const row = l.cls === "ready" ? queueRowOf(open.aiId) : null;
   const shift = async (to: number) => {
@@ -568,11 +583,34 @@ export function AiPillMenu({
               )}
             {editable && status === "done" && Boolean(a.aiNeeds) && (
               <button
-                onClick={() => act({ aiNeeds: null })}
+                onClick={() => act(HANDLED)}
                 title="You've done what it needed: it no longer shows as For you"
               >
                 <Check size={16} /> Done – mark it handled
               </button>
+            )}
+            {editable && (l.cls === "needs" || l.cls === "question") && (
+              <button
+                onClick={() => (setSaving({ aiId: open.aiId, why: "" }), close())}
+                title="You can’t do it yet: it stops counting as waiting on you until you bring it back"
+              >
+                <Clock size={16} /> Save for later…
+              </button>
+            )}
+            {editable && l.cls === "later" && (
+              <>
+                <button onClick={() => act(NOT_LATER)} title="Waiting on you again">
+                  <Undo2 size={16} /> Bring back
+                </button>
+                <button
+                  onClick={() => (
+                    setSaving({ aiId: open.aiId, why: (a.aiLaterWhy as string | null) ?? "" }),
+                    close()
+                  )}
+                >
+                  <Clock size={16} /> {a.aiLaterWhy ? "Change the reason…" : "Add a reason…"}
+                </button>
+              </>
             )}
             {editable && (status === "done" || status === "dropped") && (
               <button
@@ -652,7 +690,7 @@ export function AiPillMenu({
             )}
             {editable &&
               (status === "done" || status === "dropped") &&
-              finished > 1 && (
+              finished > (l.cls === "later" ? 0 : 1) && (
                 <button
                   onClick={() => (close(), void putAwayFinished(noteId, undefined, putAwayView(editor)))}
                   title={`Moves every done or dropped AI to-do in this note to “${FINISHED_FOLDER}”${needsYou ? ", marking their For you steps handled" : ""}`}

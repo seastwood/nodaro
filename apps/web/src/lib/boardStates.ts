@@ -4,7 +4,7 @@ import { AI_STATUS_LABELS, type BoardCard, type BoardColumn } from '@nodaro/core
  * The colours and names of how a to-do is going, in one place: the board uses them, and any other view of the same
  * to-dos should too. They match the AI cards in the notes (styles/ai-cards.css).
  */
-export type CardState = 'ready' | 'waits' | 'working' | 'question' | 'needs' | 'done' | 'dropped' | 'ticked'
+export type CardState = 'ready' | 'waits' | 'working' | 'question' | 'needs' | 'later' | 'done' | 'dropped' | 'ticked'
 
 export const CARD_STATES: Record<CardState, { label: string; color: string }> = {
   ready: { label: AI_STATUS_LABELS.ready, color: 'var(--accent)' },
@@ -12,6 +12,8 @@ export const CARD_STATES: Record<CardState, { label: string; color: string }> = 
   working: { label: AI_STATUS_LABELS.working, color: 'var(--working)' },
   question: { label: AI_STATUS_LABELS.question, color: 'var(--attention)' },
   needs: { label: 'For you', color: 'var(--attention)' },
+  // over to you, but not now
+  later: { label: 'Saved for later', color: 'var(--muted)' },
   done: { label: AI_STATUS_LABELS.done, color: 'var(--success)' },
   dropped: { label: AI_STATUS_LABELS.dropped, color: 'var(--muted)' },
   // you ticked it yourself, whatever the AI was at
@@ -25,7 +27,7 @@ export const columnColor = (column: BoardColumn): string => COLUMN_COLORS[column
 /** How a card is going, or null for a to-do of yours that waits for nothing: its column says it all. */
 export function cardState(c: Pick<BoardCard, 'column' | 'ai'> & { waits?: string[] }): CardState | null {
   if (c.ai && c.column === 'done') return c.ai.status === 'dropped' || c.ai.status === 'done' ? c.ai.status : 'ticked'
-  if (c.ai && c.column === 'waiting') return c.ai.needs ? 'needs' : 'question'
+  if (c.ai && c.column === 'waiting') return c.ai.later ? 'later' : c.ai.needs ? 'needs' : 'question'
   if (c.ai && c.column === 'doing') return 'working'
   if (c.waits?.length && c.column === 'todo') return 'waits'
   // (also one whose AI went quiet: free to be taken again)

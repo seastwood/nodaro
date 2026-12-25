@@ -45,7 +45,7 @@ export function countFinished(doc: Y.Doc): number {
 }
 
 /**
- * Put away the note's finished AI to-dos (`ids`: just these). Returns how many went.
+ * Put away the note's finished AI to-dos (`ids`: just these; else all but those saved for later). Returns how many went.
  * Putting one away also marks its 👉 For you step handled (Undo brings it back).
  * They leave the note only once the notes they go to have loaded.
  */
@@ -114,7 +114,7 @@ export async function putAwayFinished(noteId: string, ids?: string[], view?: Put
       if (!n) return
       doc.transact(() => {
         // put away = handled: no "For you" left on it, here or in the day note
-        for (const t of going) if (t.el.getAttribute(AI_ATTRS.needs)) t.el.removeAttribute(AI_ATTRS.needs)
+        for (const t of going) for (const a of [AI_ATTRS.needs, AI_ATTRS.later, AI_ATTRS.laterWhy]) if (t.el.getAttribute(a)) t.el.removeAttribute(a)
         const links: { noteId: string; title: string; label: string }[] = []
         for (const [key, day] of days) {
           const group = going.filter((t) => dayOf(t) === key)

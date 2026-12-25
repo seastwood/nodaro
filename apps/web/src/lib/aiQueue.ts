@@ -37,6 +37,8 @@ export interface QueueWhy {
   note: string | null
   /** it was finished, and your follow-up opened it again */
   again: boolean
+  /** a question you saved for later (older servers don't send it) */
+  later?: boolean
 }
 
 export interface QueueItem {
@@ -50,6 +52,9 @@ export interface QueueItem {
   key: string | null
   at: number | null
   note: string | null
+  /** over to you, but saved for later, and why (older servers don't send it) */
+  later?: boolean
+  laterWhy?: string | null
   priority: 'force' | 'high' | 'low' | null
   /** its place in the queue, when dragged there (older servers don't send it) */
   order?: number | null
@@ -137,11 +142,11 @@ export interface Held {
   items: QueueItem[]
 }
 
-/** What holds these to-dos up and is yours to settle, the one holding up most first. */
-export function heldUp(items: QueueItem[]): Held[] {
+/** What holds these to-dos up and is yours to settle, the one holding up most first. `later`: only the questions you saved for later, which are else left out. */
+export function heldUp(items: QueueItem[], later = false): Held[] {
   const by = new Map<string, Held>()
   for (const t of items)
-    for (const w of (t.why ?? []).filter(isForYou)) {
+    for (const w of (t.why ?? []).filter((w) => isForYou(w) && Boolean(w.later) === later)) {
       const h = by.get(refOf(w))
       if (h) h.items.push(t)
       else by.set(refOf(w), { why: w, items: [t] })
@@ -179,11 +184,14 @@ export function haltedQueues(q: Queue, project?: string | null): Halted[] {
   })
 }
 
-/** How many things are waiting on you: questions, what finished to-dos left you, and whatever else holds the queue up. `project`: only that one's. */
+/** Over to you now: a question, or what a finished to-do left you, unless you saved it for later. */
+export const waitsOnYou = (t: QueueItem) => (t.state === 'question' || t.state === 'needs') && !t.later
+
+/** How many things are waiting on you: questions, what finished to-dos left you, and whatever else holds the queue up – not what you saved for later. `project`: only that one's. */
 export function waitingOnYou(q: Queue, project?: string | null): number {
   const notes = project === undefined ? null : new Set(q.projects?.find((p) => p.id === project)?.notes ?? [])
   const items = notes ? q.items.filter((t) => notes.has(t.noteId)) : q.items
-  const asked = new Set(items.filter((t) => t.state === 'question' || t.state === 'needs').map(refOf))
+  const asked = new Set(items.filter(waitsOnYou).map(refOf))
   // (a question that holds others up counts once)
   const held = heldUp(items).filter((h) => !asked.has(refOf(h.why))).length
   return asked.size + held + haltedQueues(q, project).length
@@ -205,8 +213,8 @@ export function queuePlace(aiId: string): number | null {
   return places.get(aiId) ?? null
 }
 
-/** Change something in the queue on the server (…/priority, /pause, /reorder, /handled, /unblock). */
-export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reorder' | 'handled' | 'unblock', body: unknown): Promise<T> {
+/** Change something in the queue on the server (…/priority, /pause, /reorder, /handled, /later, /unblock). */
+export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reorder' | 'handled' | 'later' | 'unblock', body: unknown): Promise<T> {
   const r = await fetch(apiUrl(`/api/ai-queue/${what}?unlocked=${encodeURIComponent(unlockedKey())}`), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `the server said ${r.status}`)
   return (await r.json()) as T
@@ -283,6 +291,17 @@ export async function refreshAfterChange() {
 export function dropFromQueue(noteId: string, aiId: string) {
   const { q } = aiQueueStore.get()
   if (q) aiQueueStore.set({ q: { ...q, items: q.items.filter((t) => !(t.noteId === noteId && t.aiId === aiId)) } })
+}
+
+/** Save what's over to you for later (`why`: your reason), or bring it back (null). Shown at once; it throws when the server doesn't take it. */
+export async function saveForLater(t: { noteId: string; aiId: string }, save: { why: string } | null) {
+  const { q } = aiQueueStore.get()
+  if (q) aiQueueStore.set({ q: { ...q, items: q.items.map((x) => (refOf(x) === refOf(t) ? { ...x, later: Boolean(save), laterWhy: save?.why || null } : x)) } })
+  try {
+    await postQueue('later', { noteId: t.noteId, aiId: t.aiId, later: Boolean(save), why: save?.why })
+  } finally {
+    await refreshAfterChange()
+  }
 }
 
 // how many on screen want it, and how often: the fastest one wins

@@ -307,7 +307,7 @@ interface CardRowProps {
 }
 
 /** what an opened card's note from the AI is */
-const SAYS: Partial<Record<string, string>> = { needs: 'For you', question: 'Question', working: 'Now', dropped: 'Why' }
+const SAYS: Partial<Record<string, string>> = { needs: 'For you', later: 'For later', question: 'Question', working: 'Now', dropped: 'Why' }
 
 function CardRow({ card: c, column, cols, own, where, open, lifted, onPointerDown, onToggle, onOpenInNote, onMove }: CardRowProps) {
   const btn = useRef<HTMLButtonElement>(null)

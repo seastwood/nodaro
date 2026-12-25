@@ -35,6 +35,8 @@ export const readyAgain = (attrs: Record<string, unknown>) => ({
   aiAsk: null,
   // back with AI: what was for you is settled
   aiNeeds: null,
+  aiLater: null,
+  aiLaterWhy: null,
   checked: false,
 })
 

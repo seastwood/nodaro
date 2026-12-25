@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards, type Flashcard } from '@nodaro/core'
+import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards, type Flashcard } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -1954,9 +1954,25 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (!meta || !noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null })(b.noteId)) throw new HttpError(404, 'No such note.')
     const ws = sync.getDoc(WORKSPACE_DOC)
     if (ws && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly) throw new HttpError(403, 'That note is read only.')
-    await changeTask({ store, sync }, b.noteId, b.aiId, (t) => t.el.removeAttribute(AI_ATTRS.needs)).catch(() => {
+    await changeTask({ store, sync }, b.noteId, b.aiId, (t) => setAiAttrs(t.el, { needs: null, later: null, laterWhy: null })).catch(() => {
       throw new HttpError(409, 'That to-do is gone.')
     })
+    json(res, 200, { ok: true })
+  })
+  // what's over to you (a question, or a 👉 For you), saved for later with a reason of your own – or brought back
+  route('POST', '/api/ai-queue/later', async (req, res, _p, url) => {
+    const b = await readJson<{ noteId?: string; aiId?: string; later?: unknown; why?: unknown }>(req)
+    if (typeof b.later !== 'boolean') throw new HttpError(400, 'later is true or false')
+    queueNote(url, b.noteId, b.aiId)
+    const why = typeof b.why === 'string' ? b.why.replace(/\s+/g, ' ').trim().slice(0, MAX_LATER_WHY) : ''
+    const ok = await changeTask({ store, sync }, b.noteId!, b.aiId!, (t) => {
+      if (b.later && !canSaveForLater(t.status, t.needs)) return false
+      setAiAttrs(t.el, { later: b.later ? Date.now() : null, laterWhy: b.later && why ? why : null })
+      return true
+    }).catch(() => {
+      throw new HttpError(409, 'That to-do is gone.')
+    })
+    if (!ok) throw new HttpError(409, 'Nothing there is waiting on you any more.')
     json(res, 200, { ok: true })
   })
   // up or down the queue: a to-do Ready for AI made force, high, normal or low priority (the ⋯ menu in Jobs and Tasks › AI)

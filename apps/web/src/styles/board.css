@@ -294,7 +294,7 @@
   height: 8px;
 }
 /* nothing to do about it now: a ring, as in the notes */
-.bcard-state:is(.waits, .dropped) .board-dot {
+.bcard-state:is(.waits, .dropped, .later) .board-dot {
   background: none;
   box-shadow: inset 0 0 0 2px var(--state);
 }

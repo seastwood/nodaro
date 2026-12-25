@@ -30,11 +30,12 @@ const SAYS = {
 
 /** What a waiting to-do comes down to, in words (empty: only what it comes after, which is moving). `number`: a to-do's place in the list shown. */
 export function waitText(t: QueueItem, number: (ref: string) => number | undefined): string {
-  const you = (t.why ?? []).filter(isForYou)
+  // (one saved for later still holds it up, but isn't the one to do now)
+  const you = (t.why ?? []).filter(isForYou).sort((a, b) => Number(Boolean(a.later)) - Number(Boolean(b.later)))
   if (you.length) {
     const w = you[0]
     const more = you.length > 1 ? ` (and ${you.length - 1} more)` : ''
-    if (w.kind === 'question') return `Needs your answer on ${named(w)}${more}`
+    if (w.kind === 'question') return `Needs your answer on ${named(w)}${w.later ? ', which you saved for later' : ''}${more}`
     if (w.kind === 'dropped') return `Needs you: AI dropped ${named(w)}${more}`
     if (w.kind === 'loop') return `Needs you: it goes in a circle with ${named(w)}${more}`
     if (w.kind === 'unreachable') return `Needs you: no AI can open the note of ${named(w)}${more}`

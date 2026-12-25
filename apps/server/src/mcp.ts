@@ -714,8 +714,8 @@ const ago = (t: number | null, now = Date.now()) => {
 function taskState(t: AiTask): string {
   if (t.stale) return `ready (${t.by ?? 'an agent'} stopped working on it)`
   if (t.status === 'working') return `working – ${t.by ?? 'an agent'}, since ${ago(t.at)}${t.note ? `: ${t.note}` : ''}`
-  if (t.status === 'done' || t.status === 'dropped') return `${t.status}${t.by ? ` by ${t.by}` : ''}`
-  if (t.status === 'question') return `waiting for the user's answer${t.by ? ` (${t.by} asked)` : ''}`
+  if (t.status === 'done' || t.status === 'dropped') return `${t.status}${t.by ? ` by ${t.by}` : ''}${t.later ? `, what’s left for the user saved for later${t.laterWhy ? `: ${t.laterWhy}` : ''}` : ''}`
+  if (t.status === 'question') return `waiting for the user's answer${t.by ? ` (${t.by} asked)` : ''}${t.later ? `, who saved it for later${t.laterWhy ? `: ${t.laterWhy}` : ''}` : ''}`
   if (t.for === YOUR_AI) return `ready – for ${YOUR_AI_NAME.toLowerCase()} on the user’s server (hand_to_home_ai), not for AI apps`
   return 'ready'
 }

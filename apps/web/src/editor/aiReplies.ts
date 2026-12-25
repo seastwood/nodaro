@@ -87,7 +87,7 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const inside = sel.from < to && sel.to > from
       const needs = NEEDS.test(text)
       const open = needs || inside || opened.has(`${aiId}:${i}`)
-      decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && !node.attrs.aiNeeds ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
+      decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && (!node.attrs.aiNeeds || node.attrs.aiLater) ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
       const at = times.get(i)
       const whose = side(text)
       if (at && whose !== 'context') {

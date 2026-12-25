@@ -27,6 +27,19 @@
 .keyboard-open .dialog-backdrop .dialog {
   max-height: calc(var(--app-height, 100vh) - 32px);
 }
+/* opened from the Workspace as well as from a note: over it */
+.dialog-backdrop.over-ws {
+  z-index: 200;
+}
+.save-later-what {
+  margin: 4px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .dialog {
   background: var(--paper);
   border-radius: var(--radius-xl);

@@ -186,6 +186,11 @@
   color: var(--on-strong);
   background: var(--attention);
 }
+/* over to you, but saved for later */
+.ai-pill.later {
+  color: var(--muted);
+  background: var(--fill);
+}
 /* ready, but it comes after to-dos that aren't finished: no agent picks it up yet */
 .ai-pill.waiting {
   color: var(--muted);

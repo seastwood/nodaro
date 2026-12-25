@@ -11,6 +11,7 @@ import { createApp, type App } from '../src/app'
 import { AgentKeys } from '../src/agentKeys'
 import { Automations } from '../src/automations'
 import { TaskGraph } from '../src/taskGraph'
+import { addNeedsYou } from '../src/aiTaskWrite'
 
 const TOKEN = 'test-token-0123456789abcdef'
 let app: App
@@ -433,9 +434,27 @@ describe('tasks for AI', () => {
     const q = (await api('GET', '/api/ai-queue')).body.items as { aiId: string; state: string; note: string | null }[]
     expect(q.find((t) => t.aiId === 'aitaskneeds01')).toMatchObject({ state: 'needs', note: 'Run `sudo nodaro-update`, then try it on the phone.' })
     expect(q.find((t) => t.aiId === 'aitaskneeds03')?.state).toBe('done')
+    // saved for later, with a reason: still there and still For you to an older app, but marked
+    type Q = { aiId: string; state: string; later: boolean; laterWhy: string | null }
+    const mine = async () => ((await api('GET', '/api/ai-queue')).body.items as Q[]).find((t) => t.aiId === 'aitaskneeds01')
+    const later = (aiId: string, more: object) => api('POST', '/api/ai-queue/later', { noteId: 'notemcptasks0001', aiId, ...more })
+    expect((await later('aitaskneeds01', { later: true, why: ' Needs a \n paid account ' })).status).toBe(200)
+    expect(await mine()).toMatchObject({ state: 'needs', later: true, laterWhy: 'Needs a paid account' })
+    // brought back
+    expect((await later('aitaskneeds01', { later: false })).status).toBe(200)
+    expect(await mine()).toMatchObject({ state: 'needs', later: false, laterWhy: null })
+    // nothing there is the user's to do
+    expect((await later('aitaskneeds03', { later: true })).status).toBe(409)
+    expect((await later('aitaskneeds01', {})).status).toBe(400)
+    // more for the user on it: it doesn't stay hidden
+    await later('aitaskneeds01', { later: true })
+    await addNeedsYou({ sync: app.sync }, 'notemcptasks0001', 'aitaskneeds01', 'Merge it.')
+    expect(await mine()).toMatchObject({ state: 'needs', later: false })
+    await later('aitaskneeds01', { later: true, why: 'x' })
     // handled: the flag goes, the line stays
     expect((await api('POST', '/api/ai-queue/handled', { noteId: 'notemcptasks0001', aiId: 'aitaskneeds01' })).status).toBe(200)
     expect(items().aitaskneeds01.aiNeeds).toBeUndefined()
+    expect(items().aitaskneeds01.aiLater).toBeUndefined()
     expect(items().aitaskneeds01.text).toContain('👉 For you:')
     expect(((await api('GET', '/api/ai-queue')).body.items as { aiId: string; state: string }[]).find((t) => t.aiId === 'aitaskneeds01')?.state).toBe('done')
   })

@@ -30,6 +30,9 @@ export interface QueueItem {
   at: number | null
   /** the AI's progress line, or its question / reason / what's for you */
   note: string | null
+  /** question or needs: you saved it for later, and why */
+  later: boolean
+  laterWhy: string | null
   priority: Priority | null
   /** its place in the queue, when you dragged it there (see compareQueue) */
   order: number | null
@@ -66,6 +69,8 @@ export interface QueueWhy {
   note: string | null
   /** it was finished, and your follow-up opened it again */
   again: boolean
+  /** a question you saved for later */
+  later: boolean
 }
 
 export interface TaskCommit {
@@ -141,13 +146,15 @@ export function aiQueue(
       const seen = visible(r.noteId)
       let note: string | null = null
       let stuck = false
+      let later = false
       if (kind === 'question' || kind === 'dropped' || kind === 'ready') {
         const doc = sync.getDoc(noteDocName(r.noteId))
         const t = doc && findAiTasks(doc, now).find((x) => x.id === r.id)
         if (t && kind === 'ready') stuck = !reach(r.noteId, Boolean(t.for))
-        else if (t && seen) note = t.note ?? replyOf(t.el).summary
+        if (t) later = t.later
+        if (t && kind !== 'ready' && seen) note = t.note ?? replyOf(t.el).summary
       }
-      w = { kind: stuck ? 'unreachable' : kind, noteId: r.noteId, aiId: r.id, text: seen ? r.text : '', title: seen ? meta.get(r.noteId)?.title || 'Untitled' : '', note, again: seen && r.again }
+      w = { kind: stuck ? 'unreachable' : kind, noteId: r.noteId, aiId: r.id, text: seen ? r.text : '', title: seen ? meta.get(r.noteId)?.title || 'Untitled' : '', note, again: seen && r.again, later }
       whys.set(key, w)
     }
     return w
@@ -179,6 +186,8 @@ export function aiQueue(
         key: state === 'working' ? t.key : null,
         at: t.at,
         note: state === 'needs' ? t.needs : state === 'queued' || state === 'waiting' ? null : t.note,
+        later: t.later,
+        laterWhy: t.laterWhy,
         priority: t.priority,
         order: t.order,
         pause: t.pause,
