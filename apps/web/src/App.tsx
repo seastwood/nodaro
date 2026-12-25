@@ -25,6 +25,7 @@ import { startPush } from './lib/push'
 import { resumeRecording } from './lib/recorder'
 import { RecordingPill } from './components/RecordingPill'
 import { LockedScreen } from './components/LockedScreen'
+import { NoteOpening } from './components/NoteOpening'
 import type { ImportTab, PhotoKind } from './components/WebImportDialog'
 import { AskChatHost } from './components/AskChatHost'
 import { useAskLeft } from './components/AskChatDock'
@@ -1084,6 +1085,7 @@ export function App() {
 
   // more than one note open (lib/noteTabs): the tabs under the toolbar, a second note beside or under
   const sideShown = Boolean(!narrow && openTabs.side && nav.noteId && openTabs.side !== nav.noteId && editorVisible)
+  const backFromNote = narrow ? () => setPane(fromSearch && search.trim() ? 'folders' : 'list') : undefined
   const noteTabsBar =
     openTabs.ids.length > 1 ? <NoteTabs ids={openTabs.ids} current={nav.noteId} onOpen={(id) => openNote(id)} onClose={closeNoteTab} onBeside={narrow ? undefined : openBesideNote} /> : null
   return (
@@ -1098,7 +1100,7 @@ export function App() {
             <LockedScreen folderId={noteLockedBy} what="note" />
           ) : noteDoc?.ready && nav.noteId ? (
             !Editor ? (
-              <div className="editor-loading" />
+              <NoteOpening key={nav.noteId} onBack={backFromNote} onShowNotes={!narrow && layout === 1 ? () => setLayout(wide ? 3 : 2) : undefined} />
             ) : (
             <Editor.NoteEditor
               key={nav.noteId}
@@ -1108,7 +1110,7 @@ export function App() {
               folderId={note?.folderId ?? null}
               onOpenNote={openNote}
               onFollowLink={followFromNote}
-              onBack={narrow ? () => setPane(fromSearch && search.trim() ? 'folders' : 'list') : undefined}
+              onBack={backFromNote}
               onTogglePanels={narrow ? undefined : cyclePanels}
               fullScreen={!narrow && (layout === 1 || listAway)}
               initialFind={findOnOpen?.noteId === nav.noteId ? findOnOpen : undefined}
@@ -1125,6 +1127,8 @@ export function App() {
               }}
             />
             )
+          ) : noteDoc && nav.noteId ? (
+            <NoteOpening key={nav.noteId} onBack={backFromNote} onShowNotes={!narrow && layout === 1 ? () => setLayout(wide ? 3 : 2) : undefined} />
           ) : (
             <div className="no-note">
               {narrow ? null : (

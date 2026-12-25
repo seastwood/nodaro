@@ -7,6 +7,7 @@ import { setSplit, stackedSplit, useSplit } from '../lib/noteTabs'
 import { startPaneDrag } from './PaneDrag'
 import { LockedScreen } from './LockedScreen'
 import type { NoteEditor } from '../editor/Editor'
+import { NoteOpening } from './NoteOpening'
 
 interface Props {
   noteId: string
@@ -105,7 +106,7 @@ export function SideNote({ noteId, Editor, onFollow, onOpenNote, onSwap, onInTab
       ) : (
         <>
           {bar}
-          <div className="editor-loading" />
+          <NoteOpening key={noteId} />
         </>
       )}
     </aside>

@@ -32,6 +32,7 @@
     "e2e:later": "node scripts/e2e-later.mjs",
     "e2e:keyboard": "node scripts/e2e-keyboard.mjs",
     "e2e:todo-pictures": "node scripts/e2e-todo-pictures.mjs",
+    "e2e:note-opens": "node scripts/e2e-note-opens.mjs",
     "e2e:encrypted": "node scripts/e2e-encrypted.mjs",
     "e2e:encrypted-files": "node scripts/e2e-encrypted-files.mjs",
     "e2e:encrypted-moves": "node scripts/e2e-encrypted-moves.mjs",

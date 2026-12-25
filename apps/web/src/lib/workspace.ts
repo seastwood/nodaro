@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as Y from 'yjs'
 import { ENCRYPTED_TITLE, effectiveFolderId, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, openMeta, readNote, workspaceFolderId, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
+import { showToast } from './toast'
 import { sync } from './sync'
 import { Store } from './store'
 import { folderKey, folderKeys } from './folderKeys'
@@ -172,7 +173,16 @@ export function useNoteDoc(noteId: string | null): { doc: Y.Doc; ready: boolean;
     const { handle, close } = sync.open(`note:${noteId}`)
     let alive = true
     setState({ doc: handle.doc, ready: false, provider: handle.provider })
-    void handle.loaded.then(() => alive && setState({ doc: handle.doc, ready: true, provider: handle.provider }))
+    void handle.loaded.then(() => {
+      if (!alive) return
+      setState({ doc: handle.doc, ready: true, provider: handle.provider })
+      if (handle.diskRead) return
+      showToast(
+        handle.hadUnsent
+          ? 'Opened from your server: this device’s copy can’t be read right now, so changes made here earlier may be missing.'
+          : 'Opened from your server: this device’s copy can’t be read right now. Stay connected while you write.',
+      )
+    })
     return () => {
       alive = false
       close()

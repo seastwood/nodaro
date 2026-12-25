@@ -7,6 +7,7 @@ import {
   SealedNote,
   WORKSPACE_DOC,
   encryptedFolderOf,
+  getContent,
   extractDue,
   extractNote,
   fileNoteOf,
@@ -111,6 +112,9 @@ const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDet
   ...(file ? { file: { name: file.name, mime: file.mime, size: file.size } } : {}),
 })
 
+/** how long this device's copy of a note may take to be read before the server's is asked for instead */
+const DISK_WAIT = 3000
+
 class DocHandle {
   /** the document as stored here and on the server */
   readonly stored = new Y.Doc()
@@ -123,6 +127,14 @@ class DocHandle {
   files: FileSealer | null = null
   refs = 0
   readonly loaded: Promise<void>
+  /** it may go to the server: this device's copy is read, or (a readable note) is taking too long */
+  readonly mayAttach: Promise<void>
+  /** this device's copy is read: until then, what was changed here before may not have been sent */
+  diskRead = false
+  readonly disk: Promise<void>
+  /** changes made here earlier were still to be sent when it was opened */
+  readonly hadUnsent: boolean
+  private serverSynced: () => void = () => {}
   /** its mode no longer fits (encrypted, moved, locked): replaced as soon as it's free */
   retired = false
   /** its note was made readable, or put under another key: its details aren't this one's to seal any more */
@@ -146,12 +158,61 @@ class DocHandle {
       await legacy.destroy()
       dropLegacyDb(old)
     })
-    const fromDisk = Promise.all([this.idb.whenSynced, fromLegacy.catch(() => {})]).then(() => undefined)
-    this.loaded = mode.kind === 'sealed' && mode.unlocked ? fromDisk.then(() => this.openSealed(mode.folder)) : fromDisk
+    const readable = mode.kind === 'plain' && name !== WORKSPACE_DOC
+    const whole = Promise.all([this.idb.whenSynced, fromLegacy.catch(() => {})]).then(() => undefined)
+    const waited = new Promise<void>((r) => setTimeout(r, DISK_WAIT))
+    // (one damaged piece makes y-indexeddb give up on all of them, without a word)
+    const fromDisk = readable ? Promise.race([whole, waited.then(() => this.readPieces())]) : whole
+    this.hadUnsent = unsynced.has(name)
+    this.disk = fromDisk.then(() => void (this.diskRead = true))
+    if (!readable) {
+      this.loaded = mode.kind === 'sealed' && mode.unlocked ? fromDisk.then(() => this.openSealed(mode.folder)) : fromDisk
+      this.mayAttach = this.loaded
+    } else {
+      // this device's copy can fail to open, or never answer (y-indexeddb then waits for good): the note
+      // opens with the server's copy. If this device's is read after all, the two merge.
+      this.mayAttach = Promise.race([fromDisk, waited])
+      this.loaded = Promise.race([fromDisk, new Promise<void>((r) => {
+        // (nothing on the server, but there's something here still to be sent: not shown as an empty note)
+        this.serverSynced = () => {
+          if (!this.hadUnsent || getContent(this.stored).length) r()
+        }
+      })])
+    }
     // a change made here (not one from the server or read back from this device's copy)
     this.stored.on('update', (_u: Uint8Array, origin: unknown) => {
       if (origin !== this.provider && origin !== this.idb && (!legacy || origin !== legacy)) changedHere(name)
     })
+  }
+
+  /**
+   * This device's copy wasn't read in time: its pieces one by one, leaving out what's damaged (nothing is
+   * deleted). Done only once there's something to show for it, or it really is empty.
+   */
+  private async readPieces(): Promise<void> {
+    const never = new Promise<void>(() => {})
+    const db = this.idb.db
+    if (!db || this.idb.synced) return never
+    const pieces = await new Promise<Uint8Array[] | null>((resolve) => {
+      try {
+        const req = db.transaction('updates', 'readonly').objectStore('updates').getAll()
+        req.onsuccess = () => resolve(req.result as Uint8Array[])
+        req.onerror = () => resolve(null)
+      } catch {
+        resolve(null)
+      }
+    })
+    if (!pieces || this.stored.isDestroyed) return never
+    let damaged = 0
+    for (const piece of pieces) {
+      try {
+        Y.applyUpdate(this.stored, piece, this.idb)
+      } catch {
+        damaged++
+      }
+    }
+    if (damaged) console.warn(`Nodaro: ${damaged} damaged piece(s) left out of ${this.name}`)
+    if (damaged && !getContent(this.stored).length) return never
   }
 
   private async openSealed(folder: string) {
@@ -180,7 +241,10 @@ class DocHandle {
       document: this.stored,
       token: () => settings.get().token,
       onAuthenticationFailed: () => syncStatus.set({ state: 'unauthorized' }),
-      onSynced: () => this.manager.recount(),
+      onSynced: () => {
+        this.serverSynced()
+        this.manager.recount()
+      },
       onUnsyncedChanges: () => this.manager.recount(),
     })
     this.provider.attach()
@@ -193,6 +257,11 @@ class DocHandle {
 
   get synced(): boolean {
     return Boolean(this.provider?.isSynced && this.provider.unsyncedChanges === 0)
+  }
+
+  /** The server has all that was changed here (also what's only in this device's copy). */
+  get allSent(): boolean {
+    return this.synced && (this.diskRead || !this.hadUnsent)
   }
 
   /** In step with the server, if there is one and it's reachable (or there's none to wait for). */
@@ -212,7 +281,14 @@ class DocHandle {
     if (this.refs > 0 || this.name === WORKSPACE_DOC) return
     if (this.retired) return this.manager.destroy(this)
     // Keep recently used notes warm for a bit so switching back is instant.
-    this.releaseTimer = setTimeout(() => this.manager.destroy(this), 60_000)
+    const later = () => {
+      this.releaseTimer = setTimeout(() => {
+        // what was typed is only in memory while this device's copy can't be read: kept until the server has it
+        if (!this.diskRead && this.provider && !this.synced) later()
+        else this.manager.destroy(this)
+      }, 60_000)
+    }
+    later()
   }
 
   beforeDestroy: () => void = () => {}
@@ -299,7 +375,7 @@ export class SyncManager {
         else syncStatus.set({ state: 'connecting' })
       },
     })
-    for (const h of this.handles.values()) void h.loaded.then(() => this.socket && h.attach(this.socket))
+    for (const h of this.handles.values()) void h.mayAttach.then(() => this.socket && this.handles.get(h.name) === h && h.attach(this.socket))
     // Periodically make sure every note is on this device (and on the server).
     this.bgTimer = setInterval(() => void this.backgroundSync(), 10 * 60_000)
   }
@@ -350,7 +426,7 @@ export class SyncManager {
       this.handles.set(name, h)
       const handle = h
       const before = this.closing.get(name)
-      void Promise.all([h.loaded, before]).then(() => {
+      void Promise.all([h.mayAttach, before]).then(() => {
         if (this.socket && this.handles.get(name) === handle) handle.attach(this.socket)
       })
       if (noteIdFromDocName(name)) this.watchNote(h)
@@ -374,7 +450,7 @@ export class SyncManager {
 
   destroy(h: DocHandle) {
     if (h.refs > 0 || this.handles.get(h.name) !== h) return
-    if (h.synced) confirmed(h.name)
+    if (h.allSent) confirmed(h.name)
     this.handles.delete(h.name)
     const done = h.destroy().finally(() => {
       if (this.closing.get(h.name) === done) this.closing.delete(h.name)
@@ -412,7 +488,7 @@ export class SyncManager {
     let pending = 0
     for (const h of this.handles.values()) {
       if (h.provider && h.provider.unsyncedChanges > 0) pending++
-      if (h.synced) confirmed(h.name)
+      if (h.allSent) confirmed(h.name)
     }
     const allSynced = [...this.handles.values()].every((h) => !h.provider || h.synced)
     const now = allSynced && this.socket && syncStatus.get().state === 'online' ? Date.now() : null
@@ -435,6 +511,8 @@ export class SyncManager {
       timer = null
       // a readable note still sealed here (moved out of an encrypted folder, its key not here yet): its details stay as they are
       if (!sealed && sealedBy(h.stored)) return
+      // this device's copy isn't read yet and the server has nothing: the note list knows more
+      if (!h.diskRead && !sealed && !getContent(h.doc).length) return
       const ex = extractNote(h.doc)
       const ws = this.workspace.doc
       const meta = getNotes(ws).get(noteId)
@@ -475,7 +553,10 @@ export class SyncManager {
     }
     void h.loaded.then(async () => {
       if (sealed || h.doc.share.size) flush()
-      if (!sealed && sealedBy(h.stored)) await this.unsealHere(h, noteId)
+      if (!sealed && sealedBy(h.stored)) {
+        await h.disk
+        await this.unsealHere(h, noteId)
+      }
     })
   }
 
@@ -552,12 +633,14 @@ export class SyncManager {
     if (!isSyncConfigured()) return true
     if (!this.online) return false
     await h.settle()
-    return h.synced
+    // (this device's copy may be readable already where the server's isn't: converting both would double the text)
+    return h.synced && h.diskRead
   }
 
   /** A note just made readable: kept that way here, and listed with what it says. */
   private async madeReadable(h: DocHandle, noteId: string, file: FileDetails | null) {
-    await storeState(h.idb, true).catch(() => undefined)
+    // (this device's copy not read: it's written once it is, see y-indexeddb)
+    if (h.diskRead) await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
     updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
@@ -664,7 +747,7 @@ export class SyncManager {
           }
           const { handle, close } = this.open(noteDocName(id))
           try {
-            await handle.loaded
+            await within(handle.loaded, 20_000)
             if (handle.mode.kind === 'sealed' && handle.mode.unlocked && handle.mode.folder !== this.targetFolder(id)) {
               if (!(await this.moveSealed(handle, id))) left++
             } else {
@@ -710,8 +793,9 @@ export class SyncManager {
           if (!this.socket || syncStatus.get().state !== 'online') return
           const { handle, close } = this.open(name)
           try {
-            await handle.loaded
-            await waitUntil(() => handle.synced, 20_000)
+            // (one note that can't be opened here doesn't hold up the others)
+            await within(handle.loaded, 20_000)
+            await waitUntil(() => handle.allSent, 20_000)
             confirmed(name)
           } catch {
             /* slow or offline – picked up next round */
@@ -734,6 +818,13 @@ export class SyncManager {
     if (syncStatus.get().state === 'unauthorized') this.configure()
     else this.socket?.connect()
   }
+}
+
+function within<T>(p: Promise<T>, timeout: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), timeout)
+    p.then(resolve, reject).finally(() => clearTimeout(t))
+  })
 }
 
 function waitUntil(cond: () => boolean, timeout: number): Promise<void> {
