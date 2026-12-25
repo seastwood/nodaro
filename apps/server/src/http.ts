@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards } from '@nodaro/core'
+import { AI_ATTRS, WORKSPACE_DOC, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards, type Flashcard } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -33,7 +33,8 @@ import { checkBackup, lastBackupCheck } from './backupCheck'
 import { listBackups, runBackup } from './backup'
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
-import { addToDeck, deckCards, decksIn, type DeckRef } from './flashcardsWrite'
+import { addDeck, addToDeck, deckCards, decksIn, type DeckRef } from './flashcardsWrite'
+import { MAX_BOOK_BYTES, bookRefusal, bookTextFrom, chapterDeckTitle, hasBookText, loadBookText, passagesOf, saveBookText, textParts } from './bookText'
 import { readAnkiPackage } from './ankiImport'
 import type { Caller, Devices } from './devices'
 import { Shares, type PersonRow, type ShareRow } from './shares'
@@ -62,7 +63,7 @@ import { FORMATS, type Format } from './sculta'
 import { viewFor, serveMcp } from './mcp'
 import type { YourAi } from './yourAi'
 import { importNotes, unpack } from './importNotes'
-import type { Jobs } from './jobs'
+import { jobSignal, reportProgress, type Jobs } from './jobs'
 import type { Notifier } from './notify'
 import { JOB_KINDS, compileMarkdown, removeJobResult, flipEditJob } from './jobHandlers'
 import { backupNotes, describeBackups, restoreFromBackup } from './restoreBackup'
@@ -1091,12 +1092,96 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, result)
   })
 
+  // --- books (bookText.ts): the app sends a book's words the first time something is asked about it
+  const bookNote = (noteId: unknown, book: unknown, unlocked: string[]) => {
+    if (typeof noteId !== 'string' || !/^[a-z0-9]{8,64}$/.test(noteId)) throw new HttpError(400, 'noteId is required')
+    if (typeof book !== 'string' || !/^[a-z0-9-]{3,100}$/.test(book)) throw new HttpError(400, 'Say which book.')
+    const no = bookRefusal(sync, noteId, unlocked)
+    if (no) throw new HttpError(403, no)
+    return { noteId, book }
+  }
+  route('GET', '/api/books/text', (_req, res, _p, url) => {
+    const q = url.searchParams
+    const { noteId, book } = bookNote(q.get('note'), q.get('book'), (q.get('unlocked') ?? '').split(',').filter(Boolean))
+    json(res, 200, { stored: hasBookText(store, noteId, book) })
+  })
+  route('POST', '/api/books/text', async (req, res) => {
+    const body = await readBody(req, MAX_BOOK_BYTES)
+    let b: Record<string, unknown>
+    try {
+      b = JSON.parse(body.toString('utf8')) as Record<string, unknown>
+    } catch {
+      throw new HttpError(400, 'invalid JSON')
+    }
+    const { noteId, book } = bookNote(b.noteId, b.book, Array.isArray(b.unlocked) ? b.unlocked.map(String) : [])
+    if (typeof b.attachmentId !== 'string' || !b.attachmentId) throw new HttpError(400, 'attachmentId is required')
+    const text = bookTextFrom(b)
+    if (!text) throw new HttpError(400, 'There’s no text in this book.')
+    saveBookText(store, noteId, book, b.attachmentId.slice(0, 100), text)
+    json(res, 200, { passages: text.passages.length })
+  })
+
+  /** Flash cards from a book, or a chapter of it: in a deck of their own, at the end of the book's note. */
+  const bookCards = (req: http.IncomingMessage, b: { noteId?: string; book?: { key?: unknown; chapter?: unknown }; unlocked?: unknown; agentId?: string }): string => {
+    const { noteId, book } = bookNote(b.noteId, b.book?.key, Array.isArray(b.unlocked) ? b.unlocked.map(String) : [])
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    if (ws && noteReadOnly(sync.noteMeta().get(noteId)!, folderRules(listFolders(ws))).readOnly) throw new HttpError(409, 'The book’s note is read only, so the cards couldn’t go in it.')
+    const text = loadBookText(store, noteId, book)
+    if (!text) throw new HttpError(404, 'Your server doesn’t have this book’s text any more. Open the book and try again.')
+    const chapter = Number.isInteger(b.book?.chapter) ? Number(b.book!.chapter) : null
+    const passages = passagesOf(text, chapter)
+    // an AI reads at most 60,000 characters at once: a longer chapter goes in parts
+    const parts = textParts(passages, 55_000)
+    if (!parts.length) throw new HttpError(400, 'There’s no text in that chapter.')
+    if (parts.length > 10) throw new HttpError(400, 'That’s too much to make cards from at once: choose one of its chapters.')
+    const size = passages.reduce((n, p) => n + p.text.length, 0)
+    const each = Math.ceil(Math.max(5, Math.min(30, Math.round(size / 1500))) / parts.length)
+    const deckTitle = chapterDeckTitle(text, chapter)
+    let jobId = ''
+    jobs
+      .run(
+        { kind: 'flashcards', title: deckTitle || 'Flash cards', noteId, input: { noteId, book: { key: book, chapter } }, device: deviceName(req) },
+        async () => {
+          const doc = sync.getDoc(noteDocName(noteId))
+          const had = doc ? decksIn(doc).find((d) => d.title === deckTitle) : undefined
+          const avoid = had ? (deckCards(sync, { noteId, deckId: had.deckId }) ?? []).map((c) => c.front) : []
+          const cards: Flashcard[] = []
+          let made = { agent: '', by: '' }
+          let missed = 0
+          for (const [i, source] of parts.entries()) {
+            if (parts.length > 1) reportProgress(`Reading part ${i + 1} of ${parts.length}…`)
+            try {
+              const r = await ai.makeFlashcards({ source, count: each, avoid: [...avoid, ...cards.map((c) => c.front)], agentId: b.agentId, book: text.title || 'Untitled' })
+              cards.push(...r.cards)
+              made = r
+            } catch (e) {
+              // one part that fails (or has nothing to ask about) doesn't lose the others' cards
+              missed++
+              if (jobSignal()?.aborted || (!cards.length && (missed > 1 || i === parts.length - 1))) throw e
+            }
+          }
+          // (it can have been moved, or deleted, while the AI was writing)
+          const no = bookRefusal(sync, noteId, Array.isArray(b.unlocked) ? b.unlocked.map(String) : [])
+          if (no) throw new Error(no)
+          const put = await addDeck(sync, noteId, deckTitle, cards)
+          if (!put) throw new Error('The note with that book was deleted.')
+          if (put.added) await refreshMeta({ sync }, noteId, true)
+          return { ...made, ...put, cards, missed }
+        },
+        (r) => ({ result: { count: r.cards.length, cards: r.cards, added: r.added, skipped: r.skipped, by: r.by, ...(r.missed ? { missed: r.missed, parts: parts.length } : {}) }, agent: r.agent }),
+        (id) => (jobId = id),
+      )
+      .catch(() => {}) // the job keeps its error
+    return jobId
+  }
+
   /**
    * Flash cards from your AI (web: editor/flashcards.tsx): about a topic, from a note, or from a
    * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
    */
   route('POST', '/api/ai/flashcards', async (req, res) => {
-    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string }; agentId?: string }>(req)
+    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string }; agentId?: string; book?: { key?: unknown; chapter?: unknown } }>(req)
+    if (b.book) return json(res, 202, { jobId: bookCards(req, b) })
     const topic = String(b.topic ?? '').trim().slice(0, 500)
     const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
     const unlocked = Array.isArray(b.unlocked) ? b.unlocked.map(String) : []

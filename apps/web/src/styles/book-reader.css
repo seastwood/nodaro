@@ -270,7 +270,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(34px + env(safe-area-inset-bottom));
+  bottom: calc(34px + var(--aloud-h) + env(safe-area-inset-bottom));
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
@@ -280,7 +280,7 @@
   pointer-events: none;
 }
 .book-reader.bars .book-pills {
-  bottom: calc(64px + env(safe-area-inset-bottom));
+  bottom: calc(64px + var(--aloud-h) + env(safe-area-inset-bottom));
 }
 .book-pill {
   display: inline-flex;
@@ -488,7 +488,7 @@
 .book-act {
   position: absolute;
   left: 50%;
-  bottom: calc(34px + env(safe-area-inset-bottom));
+  bottom: calc(34px + var(--aloud-h) + env(safe-area-inset-bottom));
   z-index: 4;
   display: flex;
   flex-direction: column;
@@ -505,7 +505,7 @@
   transform: translateX(-50%);
 }
 .book-reader.bars .book-act {
-  bottom: calc(64px + env(safe-area-inset-bottom));
+  bottom: calc(64px + var(--aloud-h) + env(safe-area-inset-bottom));
 }
 .book-act.top,
 .book-reader.bars .book-act.top {
@@ -582,6 +582,12 @@
 .book-does button:not(.wide) {
   flex-shrink: 0;
 }
+@media (max-width: 440px) {
+  .book-does button {
+    gap: 5px;
+    padding: 0 5px;
+  }
+}
 .book-act textarea {
   width: min(400px, 100%);
   min-width: 100%;
@@ -631,6 +637,102 @@
   }
 }
 
+/* ask, flash cards and read aloud: a menu, in the place of the one for the page's look */
+.book-study {
+  display: flex;
+  flex-direction: column;
+}
+.book-study button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+.book-study button svg {
+  flex-shrink: 0;
+}
+.book-study button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-study .hint {
+  margin: 6px 10px;
+}
+/* a chapter in Contents, with its Ask and Flash cards */
+.book-chapter {
+  display: flex;
+  align-items: center;
+}
+.book-chapter .book-toc {
+  flex: 1;
+  min-width: 0;
+}
+.book-chapter .icon {
+  opacity: 0.65;
+}
+@media (hover: hover) {
+  .book-study button:hover {
+    background: color-mix(in srgb, var(--page-text) 8%, transparent);
+  }
+  .book-chapter .icon:hover {
+    opacity: 1;
+  }
+}
+/* being read aloud: its buttons under the page, which makes room for them */
+.book-reader {
+  --aloud-h: 0px;
+}
+.book-reader[data-aloud] {
+  --aloud-h: 48px;
+}
+.book-reader[data-aloud] .book-page {
+  bottom: calc(var(--aloud-h) + env(safe-area-inset-bottom));
+}
+.book-aloud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--aloud-h);
+  box-sizing: border-box;
+  padding: 3px 8px calc(3px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--page-line);
+  background: var(--page);
+  color: var(--page-text);
+}
+.book-reader.bars .book-aloud {
+  bottom: calc(52px + env(safe-area-inset-bottom));
+  padding-bottom: 3px;
+}
+.book-aloud select {
+  min-height: 36px;
+  max-width: 72px;
+  padding: 0 6px;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius-sm);
+  background: var(--page);
+  color: inherit;
+  font-size: 14px;
+}
+.book-aloud .book-voice {
+  flex: 0 1 150px;
+  min-width: 0;
+  max-width: 150px;
+}
+
 /* a book's card in a note */
 .book-cover {
   flex-shrink: 0;
@@ -667,4 +769,14 @@
     flex-wrap: wrap;
     flex-shrink: 1;
   }
+}
+/* "Back to chat" stays off the reader's own "Back to 12%", and off the box for the selected words */
+body:has(.book-reader .book-pills .book-pill) .ask-chat-pill.ask-chat-pill {
+  --pill-gap: calc(env(safe-area-inset-bottom) + 114px);
+}
+body:has(.book-reader[data-aloud] .book-pills .book-pill) .ask-chat-pill.ask-chat-pill {
+  --pill-gap: calc(env(safe-area-inset-bottom) + 162px);
+}
+body:has(.book-act) .ask-chat-pill {
+  display: none;
 }

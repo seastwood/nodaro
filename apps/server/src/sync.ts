@@ -29,6 +29,7 @@ import { corrections } from './vocabulary'
 import { learnVoice, recordingVoices, seenNames, setSeenNames } from './voices'
 import { groupOfAttachment } from './attachments'
 import { forgetOverview, needsOverview } from './overview'
+import { forgetBookTexts, pruneBookTexts } from './bookText'
 
 const DOC_NAME = /^(workspace|note:[a-z0-9]{8,64})$/
 
@@ -130,6 +131,13 @@ export class SyncEngine {
   }
 
   private afterStore(name: string, doc: Y.Doc) {
+    if (name === WORKSPACE_DOC) {
+      try {
+        pruneBookTexts(this.store, this)
+      } catch (err) {
+        log.error('forgetting the text of deleted books', err)
+      }
+    }
     const noteId = noteIdFromDocName(name)
     if (!noteId) return
     if (sealedBy(doc)) return this.forgetReadable(noteId, name)
@@ -162,6 +170,7 @@ export class SyncEngine {
       this.store.removeNoteFromIndex(noteId)
       this.meaning?.removeNote(noteId)
       forgetOverview(this.store, noteId)
+      forgetBookTexts(this.store, noteId)
       const old = this.store.listVersions(name).map((v) => v.id)
       if (old.length) {
         this.store.deleteVersions(old)
@@ -175,6 +184,8 @@ export class SyncEngine {
   indexNote(noteId: string, doc: Y.Doc) {
     if (sealedBy(doc)) return this.forgetReadable(noteId, noteDocName(noteId))
     const ex = extractNote(doc)
+    // (a book taken out of the note: its text goes too)
+    forgetBookTexts(this.store, noteId, ex.attachments)
     const attTexts = this.store.attachmentTexts(ex.attachments)
     const full = extractNote(doc, attTexts)
     this.store.indexNote(noteId, full.title, full.text, full.attachments)

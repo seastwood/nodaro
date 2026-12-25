@@ -54,6 +54,8 @@ export interface MadeLink {
   label: string
   /** where in the note it opens */
   find?: string
+  /** a passage of the book in that note */
+  place?: { book: string; cfi: string }
 }
 
 /** "[[Title]]" text → links to the notes with those titles; "⟦L<n>⟧" → the link made for it. */
@@ -66,7 +68,7 @@ function linkNotes(node: JSONContent, titles: Map<string, string>, made: MadeLin
         const l = made[Number(m[3])]
         if (m.index! > last) out.push({ ...node, text: node.text.slice(last, m.index) })
         // (not given: the token goes)
-        if (l) out.push({ type: 'noteLink', attrs: { noteId: l.noteId, title: l.title, label: l.label, find: l.find ?? '' } })
+        if (l) out.push({ type: 'noteLink', attrs: { noteId: l.noteId, title: l.title, label: l.label, find: l.find ?? '', ...(l.place ? { book: l.place.book, place: l.place.cfi } : {}) } })
         last = m.index! + m[0].length
         continue
       }

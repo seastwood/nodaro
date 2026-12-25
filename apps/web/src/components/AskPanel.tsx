@@ -5,6 +5,8 @@ import { marked } from '../lib/markdown'
 import { isSyncConfigured } from '../lib/settings'
 import { cancelJob, isFinished, submitJob, useJobs, watchingJob, type Job } from '../lib/jobs'
 import { duration } from '../lib/duration'
+import type { Passage } from '../lib/books'
+import { openPassage } from '../lib/itemJump'
 
 interface Source {
   n: number
@@ -14,6 +16,8 @@ interface Source {
   section?: string
   /** what to find in the note when it's opened (lands on the passage) */
   find?: string
+  /** a passage of the book in the note: the book opens there */
+  place?: Passage
 }
 export interface AskResult {
   answer: string
@@ -297,6 +301,7 @@ export function AskAnswer({ result, onOpen }: { result: AskResult; onOpen: (note
       return result.sources.some((s) => s.n === Number(n)) ? `<button class="cite" data-n="${n}" data-k="${k}">${n}</button>` : m
     })
   }, [result])
+  const openSource = (s: Source, find?: string) => (s.place ? openPassage(s.noteId, s.place, undefined, (id) => onOpen(id)) : onOpen(s.noteId, find ?? s.find))
   return (
     <>
       {result.general && (
@@ -311,7 +316,7 @@ export function AskAnswer({ result, onOpen }: { result: AskResult; onOpen: (note
           const n = (e.target as HTMLElement).closest('.cite') as HTMLElement | null
           const s = n && result.sources.find((x) => x.n === Number(n.dataset.n))
           const cite = n ? result.cites?.[Number(n.dataset.k)] : undefined
-          if (s) onOpen(s.noteId, (cite?.n === s.n ? cite.find : undefined) ?? s.find)
+          if (s) openSource(s, cite?.n === s.n ? cite.find : undefined)
         }}
       />
       {result.sources.length > 0 && (
@@ -320,7 +325,7 @@ export function AskAnswer({ result, onOpen }: { result: AskResult; onOpen: (note
           {groupSources(result.sources).map((g) => {
             const s = g[0]
             return (
-              <button key={s.n} onClick={() => onOpen(s.noteId, s.find)} title={s.section ? `${s.title} › ${s.section}` : s.title}>
+              <button key={s.n} onClick={() => openSource(s)} title={s.section ? `${s.title} › ${s.section}` : s.title}>
                 {g.map((x) => (
                   <span key={x.n} className="cite">
                     {x.n}

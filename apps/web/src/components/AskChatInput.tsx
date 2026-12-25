@@ -9,12 +9,15 @@ import type { TurnToSave } from '../lib/askToNote'
 /** The box at the bottom: grows with what's typed; sends on Return (Shift-Return for a new line). */
 export function ChatInput({
   placeholder,
+  busyText = 'Answering…',
   disabled,
   autoFocus,
   error,
   onSend,
 }: {
   placeholder: string
+  /** shown while it's disabled */
+  busyText?: string
   disabled: boolean
   autoFocus: boolean
   error: string | null
@@ -64,7 +67,7 @@ export function ChatInput({
           rows={1}
           autoFocus={autoFocus}
           value={draft}
-          placeholder={disabled ? 'Answering…' : placeholder}
+          placeholder={disabled ? busyText : placeholder}
           enterKeyHint="send"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

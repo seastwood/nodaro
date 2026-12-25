@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { isFinished, useJobs } from '../lib/jobs'
+import type { BookRef } from '../lib/askChat'
 import type { AskResult } from './AskPanel'
 
 /**
@@ -19,6 +20,8 @@ export interface SavedTurn {
   question: string
   answer: string
   sources: AskResult['sources']
+  /** asked about the book in the note */
+  book?: BookRef
   cites?: AskResult['cites']
   read?: AskResult['read']
   /** the AI's own answer, not from the notes */

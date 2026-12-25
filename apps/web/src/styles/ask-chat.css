@@ -385,6 +385,7 @@ button.ask-chat-title:disabled {
   gap: 6px;
   padding: 6px 8px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .ask-go-chat {
   display: inline-flex;

@@ -23,6 +23,7 @@ vi.mock('../lib/workspace', () => ({ workspaceDoc: {}, getWorkspace: () => ({ lo
 vi.mock('../lib/itemJump', () => ({ addToOpenNote: vi.fn(), noteBeside: () => null }))
 vi.mock('../editor/blockClipboard', () => ({ writeTextClipboard: vi.fn() }))
 vi.mock('../lib/commands', () => ({ registerCommands: () => () => undefined }))
+vi.mock('../lib/features', () => ({ useFeature: () => true }))
 
 const page = (body: string, head = '') => `<html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`
 const parse = (r: { text: string; type: string }) => new DOMParser().parseFromString(r.text, r.type.split(';')[0] as DOMParserSupportedType)

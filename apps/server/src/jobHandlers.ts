@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import * as Y from 'yjs'
 import {
   WORKSPACE_DOC,
+  chatCommand,
   createNote,
   extractNote,
   getContent,
@@ -35,6 +36,7 @@ import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { Ai, compileMarker, isAiImage, keepCompileExtras, renderDrawingPng, type CompilePart } from './ai'
 import { askGeneral, askNotes, noteContext } from './ask'
+import { askBook, bookFromInput } from './askBook'
 import { addTodo, chooseRoute, handToModel3d } from './askTools'
 import { makeOverview, needsOverview } from './overview'
 import { tidyNote } from './tidy'
@@ -612,7 +614,9 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
     }
     // a command ("/3d …", "/todo …") or a request the AI picks a tool for (see askTools.ts): done, not answered
     const scope = scopeFromInput(job.input)
-    const route = await chooseRoute(ai, question, { noteChat: scope.notes?.length === 1 && !scope.folders?.length, history: historyFromInput(job.input.history) })
+    // about the book in the note (unless it's a command)
+    const book = bookFromInput(job.input)
+    const route = book && !chatCommand(question) ? ({ kind: 'answer', question } as const) : await chooseRoute(ai, question, { noteChat: scope.notes?.length === 1 && !scope.folders?.length, history: historyFromInput(job.input.history) })
     if (route.kind === 'model3d') {
       // made by a job of its own in this chat (it keeps the turn); this question only hands it on
       const handedTo = handToModel3d(jobs, job, route.request, historyFromInput(job.input.history))
@@ -627,7 +631,9 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
     const r: Awaited<ReturnType<typeof askNotes>> & { general?: boolean } =
       job.input.mode === 'general'
         ? await askGeneral(ai, route.question, when, historyFromInput(job.input.history), generalAbout(job.input, route.question))
-        : await askNotes(store, sync, ai, route.question, sync.meaning, when, scope, historyFromInput(job.input.history))
+        : book
+          ? await askBook(store, sync, ai, route.question, book, scope, historyFromInput(job.input.history))
+          : await askNotes(store, sync, ai, route.question, sync.meaning, when, scope, historyFromInput(job.input.history))
     // kept as a conversation (to read again, or carry on, from "Ask about this note")
     saveTurn(store, job.id, job.input, {
       question: String(job.input.question ?? ''),
@@ -636,6 +642,7 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
       ...(r.cites ? { cites: r.cites } : {}),
       ...(r.read ? { read: r.read } : {}),
       ...(r.general ? { general: true } : {}),
+      ...(book ? { book } : {}),
       at: Date.now(),
     })
     return { result: { ...r, question: String(job.input.question ?? '') } as unknown as Record<string, unknown>, agent: r.agent }

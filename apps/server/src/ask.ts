@@ -43,6 +43,8 @@ export interface AskSource {
   section?: string
   /** text to find when the note is opened from this source (lands on the passage) */
   find?: string
+  /** a passage of the book in the note (askBook.ts): opened there instead */
+  place?: { book: string; cfi: string }
   /** (while working it out) */
   found?: boolean
 }
@@ -61,7 +63,7 @@ const SMALL_NOTE = 1500
 /** sections given to the AI at most */
 const MAX_SECTIONS = 12
 /** an answer saying the notes don't have it */
-const NOT_FOUND = /\b(?:don't|do not|doesn't|does not) (?:contain|mention|say|specify|include|state)|not (?:explicitly |directly |clearly )?(?:specified|mentioned|found|included|provided|stated|given|listed)|no (?:information|mention|details?)\b/i
+export const NOT_FOUND = /\b(?:don't|do not|doesn't|does not) (?:contain|mention|say|specify|include|state)|not (?:explicitly |directly |clearly )?(?:specified|mentioned|found|included|provided|stated|given|listed)|no (?:information|mention|details?)\b/i
 
 /**
  * A long note cut down to the parts about the question: its first lines,

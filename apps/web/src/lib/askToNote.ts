@@ -18,7 +18,7 @@ import type { ChatModel } from '../components/ChatModel3d'
 export interface TurnToSave {
   question: string
   answer: string
-  sources: { n: number; noteId: string; title: string; section?: string; find?: string }[]
+  sources: { n: number; noteId: string; title: string; section?: string; find?: string; place?: { book: string; cfi: string } }[]
   /** each citation in order: where its own sentence came from */
   cites?: { n: number; find?: string }[]
   /** a 3D model made in the chat: it goes in the note as the model itself */
@@ -47,7 +47,7 @@ function answerMarkdown(t: TurnToSave, links: MadeLink[], blocks: JSONContent[])
     const s = t.sources.find((x) => x.n === Number(n))
     if (!s) return m
     const cite = t.cites?.[k]
-    links.push({ noteId: s.noteId, title: s.title, label: n, find: (cite?.n === s.n ? cite.find : undefined) ?? s.find })
+    links.push({ noteId: s.noteId, title: s.title, label: n, find: (cite?.n === s.n ? cite.find : undefined) ?? s.find, ...(s.place ? { place: s.place } : {}) })
     return `⟦L${links.length - 1}⟧`
   })
   const sources = t.sources.filter((s) => cited.has(s.n))

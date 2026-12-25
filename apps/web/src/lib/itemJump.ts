@@ -127,16 +127,21 @@ export async function openResultSource(resultId: string, noteId: string, open: (
  * --------------------------
  *
  * The same links, to a note with a book in it: they also say which book, and where. The note opens
- * (or it's open already), and its book over it, at that place.
+ * (or it's open already), and its book over it, at that place. `openWith`: how to open the note, when
+ * the link isn't in one (a source of an answer).
  */
 let passage: { noteId: string; to: Passage; at: number } | null = null
-export function openPassage(noteId: string, to: Passage, from?: string) {
+export function openPassage(noteId: string, to: Passage, from?: string, openWith?: (noteId: string) => void) {
   turn++
   if (!isLive(noteId)) return showToast('The note with that book was deleted')
   const there = openers.get(noteId)
-  if (there?.read) return there.read(to)
+  if (there?.read) {
+    // (a phone shows the note first)
+    openWith?.(noteId)
+    return there.read(to)
+  }
   passage = { noteId, to, at: Date.now() }
-  const open = (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
+  const open = openWith ?? (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
   open?.(noteId)
 }
 /** The place in its book this note was opened for (until `passageShown`; a note that has to be unlocked first takes a while). */

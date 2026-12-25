@@ -1,0 +1,257 @@
+import { safeLocalGet, safeLocalSet } from '../lib/store'
+import { blocksOf, sentenceSpans } from './words'
+
+/**
+ * Reading a book aloud
+ * ====================
+ *
+ * With the voices the device has (`speechSynthesis`): free, and mostly offline. A sentence at a time,
+ * so the page can follow and outline what's being said, and so a pause can stop at once and go on from
+ * the start of that sentence (the browsers' own pause doesn't work on Android).
+ */
+
+export interface Sentence {
+  text: string
+  range: Range
+  lang: string
+}
+
+/** Chrome's online voices stop after some 15 seconds: longer sentences are said in parts. */
+const LONGEST = 220
+
+/** What there is to say in a chapter. `lang`: the book's, where a chapter doesn't say. */
+export function sentencesOf(doc: Document, lang = ''): Sentence[] {
+  const langOf = (el: Element) => {
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      const l = e.getAttribute('lang') || e.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang')
+      if (l) return l
+    }
+    return lang
+  }
+  return blocksOf(doc).flatMap((b) => {
+    const l = langOf(b.el)
+    return sentenceSpans(b.text, l, LONGEST)
+      .map(([from, to]) => ({ text: b.text.slice(from, to), range: b.range(from, to), lang: l }))
+      .filter((s) => /[\p{L}\p{N}]/u.test(s.text))
+  })
+}
+
+/** The first sentence that starts at or after this place; `inside`: the one it's in. */
+export function sentenceAt(list: Sentence[], at: Range | null | undefined, inside = false): number {
+  if (!at) return 0
+  let holds = -1
+  let before = false
+  for (const [i, s] of list.entries()) {
+    if (s.range.startContainer.getRootNode() !== at.startContainer.getRootNode()) continue
+    const from = s.range.compareBoundaryPoints(Range.START_TO_START, at)
+    if (from >= 0) return !inside || from === 0 || holds < 0 ? i : holds
+    before = true
+    // (it began before: does it reach here?)
+    if (s.range.comparePoint(at.startContainer, at.startOffset) === 0) holds = i
+  }
+  // (after the last one, at a picture that ends the chapter: past the end, so on to the next chapter)
+  return holds >= 0 ? holds : before ? list.length : 0
+}
+
+// --- voices --------------------------------------------------------------------
+
+export const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
+const primary = (l: string) => l.toLowerCase().split(/[-_]/)[0]
+
+const KEPT = 'nodaro.readAloud'
+interface Kept {
+  rate?: number
+  /** the voice chosen for each language */
+  voices?: Record<string, string>
+}
+const kept = () => safeLocalGet<Kept>(KEPT, {})
+export const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
+
+/** The voices for a language. `local`: only those that work on this device, for text that mustn't leave it. */
+export const voicesFor = (lang: string, local: boolean): SpeechSynthesisVoice[] => (canSpeak() ? speechSynthesis.getVoices() : []).filter((v) => (!lang || primary(v.lang) === primary(lang)) && (!local || v.localService))
+
+/** The one to use: the one you chose, else one on the device, in the book's own kind of the language. */
+export function voiceFor(lang: string, local: boolean): SpeechSynthesisVoice | null {
+  const all = voicesFor(lang, local)
+  const chosen = kept().voices?.[primary(lang)]
+  const same = (v: SpeechSynthesisVoice) => v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase()
+  const score = (v: SpeechSynthesisVoice) => (v.voiceURI === chosen ? 100 : 0) + (v.localService ? 4 : 0) + (same(v) ? 2 : 0) + (v.default ? 1 : 0)
+  return [...all].sort((a, b) => score(b) - score(a))[0] ?? null
+}
+
+// --- the reader --------------------------------------------------------------------
+
+export type AloudState = 'off' | 'playing' | 'paused'
+export interface AloudPage {
+  /** the next chapter's sentences, turned to; null at the end of the book */
+  next: () => Promise<Sentence[] | null>
+  /** show what's being said (null: nothing any more) */
+  show: (s: Sentence | null) => void
+  onState: (s: AloudState) => void
+  onProblem: (why: string) => void
+  /** only voices that work on this device */
+  local: () => boolean
+}
+
+/** one book at a time */
+let speaking: ReadAloud | null = null
+
+export class ReadAloud {
+  state: AloudState = 'off'
+  private list: Sentence[] = []
+  private at = 0
+  /** what an utterance has to be of to count: anything after a pause or a skip is too late */
+  private turn = 0
+  /** the next chapter is on its way: a pause or another speed doesn't stop that, going elsewhere does */
+  private coming: object | null = null
+  private timers = new Set<ReturnType<typeof setTimeout>>()
+  /** (kept: Chrome forgets to say when one ends that nothing points to) */
+  private saying: SpeechSynthesisUtterance | null = null
+  constructor(private page: AloudPage) {
+    // (Chrome only looks for its voices once asked)
+    if (canSpeak()) speechSynthesis.getVoices()
+  }
+
+  get lang() {
+    return this.list[this.at]?.lang ?? ''
+  }
+
+  /** Read from here. On an iPhone it has to come from a tap. */
+  play(list: Sentence[], at: number) {
+    if (speaking && speaking !== this) speaking.stop()
+    speaking = this
+    this.coming = null
+    this.list = list
+    this.at = at
+    this.set('playing')
+    this.say()
+  }
+  /** Somewhere else in the book: on from there. */
+  move(list: Sentence[], at: number) {
+    if (this.state === 'off') return
+    this.coming = null
+    this.list = list
+    this.at = at
+    if (this.state === 'playing') this.say()
+    else this.page.show(list[at] ?? null)
+  }
+  pause() {
+    if (this.state !== 'playing') return
+    this.hush()
+    this.set('paused')
+  }
+  resume() {
+    if (this.state !== 'paused') return
+    this.set('playing')
+    this.say()
+  }
+  /** a sentence back or on */
+  skip(by: 1 | -1) {
+    if (this.coming) return
+    this.move(this.list, Math.max(0, Math.min(this.list.length, this.at + by)))
+  }
+  stop() {
+    if (this.state === 'off') return
+    this.hush()
+    this.coming = null
+    this.list = []
+    if (speaking === this) speaking = null
+    this.page.show(null)
+    this.set('off')
+  }
+
+  setRate(rate: number) {
+    safeLocalSet(KEPT, { ...kept(), rate })
+    if (this.state === 'playing') this.say()
+  }
+  setVoice(uri: string) {
+    const k = kept()
+    safeLocalSet(KEPT, { ...k, voices: { ...k.voices, [primary(this.lang)]: uri } })
+    if (this.state === 'playing') this.say()
+  }
+  static rate = () => (RATES.includes(kept().rate ?? 1) ? (kept().rate ?? 1) : 1)
+
+  private set(s: AloudState) {
+    this.state = s
+    this.page.onState(s)
+  }
+  private hush() {
+    this.turn++
+    for (const t of this.timers) clearTimeout(t)
+    this.timers.clear()
+    this.saying = null
+    speechSynthesis.cancel()
+  }
+  private fail(why: string) {
+    this.stop()
+    this.page.onProblem(why)
+  }
+  private later(f: () => void, ms: number) {
+    const turn = this.turn
+    const t = setTimeout(() => {
+      this.timers.delete(t)
+      if (turn === this.turn) f()
+    }, ms)
+    this.timers.add(t)
+  }
+
+  private say(waited = false) {
+    const busy = speechSynthesis.speaking || speechSynthesis.pending
+    this.hush()
+    const turn = this.turn
+    const s = this.list[this.at]
+    if (!s) return void this.nextChapter()
+    this.page.show(s)
+    const local = this.page.local()
+    const voice = voiceFor(s.lang, local)
+    // the voices can still be loading; and a voice that isn't on the device never gets this text
+    if (!voice && local) {
+      if (!waited) return this.later(() => this.say(true), 1500)
+      return this.fail('This book is in an encrypted folder, so only a voice kept on this device may read it, and there’s none for its language.')
+    }
+    const u = new SpeechSynthesisUtterance(s.text)
+    if (voice) u.voice = voice
+    u.lang = voice?.lang || s.lang
+    u.rate = ReadAloud.rate()
+    let started = false
+    u.onstart = () => (started = true)
+    u.onend = () => {
+      if (turn !== this.turn) return
+      this.at++
+      this.say()
+    }
+    u.onerror = (e) => {
+      if (turn !== this.turn) return
+      if (e.error === 'not-allowed') return this.pause()
+      this.fail(e.error === 'network' ? 'That voice needs the internet: choose another, or try again when you’re online.' : 'This device couldn’t read that aloud.')
+    }
+    this.saying = u
+    // (said right after a cancel, some browsers drop it)
+    if (busy) this.later(() => speechSynthesis.speak(u), 60)
+    else speechSynthesis.speak(u)
+    this.later(() => {
+      if (!started && !speechSynthesis.getVoices().length) this.fail('This device has no voices to read with. You can add them in its settings.')
+    }, 4000)
+  }
+
+  private async nextChapter() {
+    if (this.coming) return
+    const mine = (this.coming = {})
+    // (a page with only a picture has nothing to say)
+    for (;;) {
+      const list = await this.page.next().catch(() => null)
+      if (mine !== this.coming) return
+      if (!list) {
+        this.stop()
+        return this.page.onProblem('That’s the end of the book')
+      }
+      if (!list.length) continue
+      this.coming = null
+      this.list = list
+      this.at = 0
+      if (this.state === 'playing') this.say()
+      else this.page.show(list[0])
+      return
+    }
+  }
+}

@@ -10,8 +10,22 @@ import { workspaceDoc } from './workspace'
  * across restarts), so you can read a chat and write a note at once; on a phone it covers the note,
  * stepping aside while a source is read ("Back to chat" brings it back).
  */
+/** A book in a note, to ask about (server: askBook.ts). */
+export interface BookRef {
+  /** lib/books.ts bookKey */
+  key: string
+  title: string
+  /** its file, to read its text from */
+  attachmentId: string
+  name: string
+  /** only this chapter: its number in the table of contents */
+  chapter?: { id: number; label: string }
+}
+
 export interface AskChatTarget {
   noteId?: string
+  /** asked from the reader: about the book in that note */
+  book?: BookRef
   folderId?: string
   /** a chat about all your notes */
   all?: boolean
@@ -78,7 +92,15 @@ export const askWithDraft = (draft: string) => {
   openChatAt(ALL_NOTES, null)
   askChat.set({ draft })
 }
-/** The same, asking about some words from a note. */
+/** A chat about the book in a note, or a chapter of it. `draft`: put in its box. Asked from the reader again, the chat that's open goes on. */
+export const askAboutBook = (noteId: string, title: string, book: BookRef, draft?: string) => {
+  const s = askChat.get()
+  const same = s.target?.noteId === noteId && s.target.book?.key === book.key
+  const target = { noteId, title, book }
+  openChatAt(target, same ? (s.chat[chatKey(target)] ?? null) : null)
+  if (draft) askChat.set({ draft })
+}
+/** A new chat asking what your notes say about some words from one. */
 export const askNotesAbout = (words: string) => askWithDraft(`What do my notes say about “${words}”?`)
 export const closeAskChat = () => askChat.set({ target: null, hidden: false, browsing: false, dragX: null, draft: null })
 export const hideAskChat = () => askChat.set({ hidden: true })

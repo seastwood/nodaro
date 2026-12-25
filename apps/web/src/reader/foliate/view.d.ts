@@ -21,6 +21,9 @@ export interface Book {
   dir?: string
   rendition?: { layout?: string }
   transformTarget?: EventTarget
+  /** which part of the book a contents entry is in, and what in it */
+  splitTOCHref?: (href: string) => unknown[] | Promise<unknown[]>
+  getTOCFragment?: (doc: Document, fragment: unknown) => unknown
   getCover?: () => Promise<Blob | null> | Blob | null
   /** EPUB only: a file inside the book */
   loadText?: (name: string) => Promise<string | null> | null
@@ -43,6 +46,7 @@ export interface Renderer extends HTMLElement {
   getContents: () => { doc: Document; index?: number; overlayer?: { hitTest: (at: { x: number; y: number }, skip?: (key: string) => boolean) => [string, Range] | [] } }[]
   /** pages of text, scrolling: moves them by this much */
   drag?: (dy: number) => void
+  scrollToAnchor?: (anchor: Range) => Promise<void>
   readonly start?: number
   readonly end?: number
   readonly viewSize?: number

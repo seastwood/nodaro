@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BookOpen, MessagesSquare, MessageSquare, PencilLine, ChevronLeft, FilePlus2, MessageCircleQuestion, Sparkles, SquarePen, X } from 'lucide-react'
+import { Book, BookOpen, MessagesSquare, MessageSquare, PencilLine, ChevronLeft, FilePlus2, MessageCircleQuestion, Sparkles, SquarePen, X } from 'lucide-react'
 import { useFolderAccess } from '../lib/folderLock'
 import { isFinished, redoJob, submitJob, trackJob, useJobs, watchingJob, type Job } from '../lib/jobs'
 import { safeLocalGet, safeLocalSet, useStore } from '../lib/store'
 import { isSyncConfigured } from '../lib/settings'
 import { chatList, markChatSeen } from '../lib/chatList'
-import { askChat, browseChats, chatKey, closeAskChat, hideAskChat, notePart, type AskChatTarget } from '../lib/askChat'
+import { askChat, browseChats, chatKey, closeAskChat, hideAskChat, notePart, type AskChatTarget, type BookRef } from '../lib/askChat'
 import { Popover } from './Popover'
 import { useAskHistory, when, type EditChange } from './AskHistory'
 import { AskAnswer, Turn, type AskResult } from './AskPanel'
@@ -14,6 +14,7 @@ import { ChatModel3d, type ChatModel } from './ChatModel3d'
 import { SaveAsNoteDialog } from './SaveAsNoteDialog'
 import { useNoteReadOnly } from '../lib/readOnly'
 import { api } from '../lib/api'
+import { ensureBookText } from '../lib/bookText'
 import { asksFor3dModel, chatCommand, FROM_NOTES } from '@nodaro/core'
 import { lastMaker } from '../lib/makers'
 import type { TurnToSave } from '../lib/askToNote'
@@ -56,10 +57,11 @@ export function AskChat({
   }, [chatId, unread])
   // what it answers from: your notes, or anything (the AI's own answer: a recipe for the Recipes
   // folder) – kept for each chat window (a note's, a folder's, all notes')
-  const [mode, setModeState] = useState<'notes' | 'general'>(() => safeLocalGet<Record<string, 'notes' | 'general'>>(MODES, {})[key] ?? 'notes')
-  const setMode = (m: 'notes' | 'general') => {
+  // – or the book in this note, opened from the reader
+  const [chosenMode, setModeState] = useState<Mode>(() => (target.book ? 'book' : (safeLocalGet<Record<string, Mode>>(MODES, {})[key] ?? 'notes')))
+  const setMode = (m: Mode) => {
     setModeState(m)
-    safeLocalSet(MODES, { ...safeLocalGet<Record<string, 'notes' | 'general'>>(MODES, {}), [key]: m })
+    safeLocalSet(MODES, { ...safeLocalGet<Record<string, Mode>>(MODES, {}), [key]: m })
   }
   // Ask, or Edit: the note changed as asked (only a note's chat, and not a read-only note) – kept for each chat window
   const ro = useNoteReadOnly(target.noteId ?? '')
@@ -70,6 +72,13 @@ export function AskChat({
     safeLocalSet(EDITS, { ...safeLocalGet<Record<string, boolean>>(EDITS, {}), [key]: v })
   }
   const edit = canEdit && editing
+  // asked from the reader (again): about the book, whatever this chat was set to
+  const asked = target.book
+  useEffect(() => {
+    if (!asked) return
+    setModeState('book')
+    setEditingState(false)
+  }, [asked])
   // the part of the note selected in it: an edit changes just that (unless set aside)
   const part = useStore(notePart, (p) => (p.part && p.part.noteId === target.noteId ? p.part : null))
   const [partOff, setPartOff] = useState<string | null>(null)
@@ -96,6 +105,18 @@ export function AskChat({
     if (target.all) return !notes.length && !folders.length
     return target.folderId ? !notes.length && folders.length === 1 && folders[0] === target.folderId : notes.length === 1 && notes[0] === target.noteId
   }
+  // the book it's about: the one asked from, else the one its last question was about
+  const lastBook = (live.filter((j) => j.input.mode === 'book').at(-1)?.input.book as BookRef | undefined) ?? [...saved].reverse().find((t) => t.book)?.book
+  const book = target.noteId ? (target.book ?? lastBook ?? null) : null
+  const mode: Mode = chosenMode === 'book' && !book ? 'notes' : chosenMode
+  // a chat that was about the book, opened again: it still is
+  const turnedTo = useRef<string | null>(null)
+  const lastWasBook = Boolean(saved.at(-1)?.book)
+  useEffect(() => {
+    if (!chatId || !conversation || turnedTo.current === chatId) return
+    turnedTo.current = chatId
+    if (lastWasBook) setModeState('book')
+  }, [chatId, conversation, lastWasBook])
   const answering = jobs.filter((j) => isChatJob(j) && !isFinished(j) && ofThis(j)).sort((a, b) => b.createdAt - a.createdAt)
   const rootOf = (j: Job) => (typeof j.input.thread === 'string' && j.input.thread ? j.input.thread : j.id)
   // opened with no chat chosen while one is being answered: that one
@@ -107,7 +128,7 @@ export function AskChat({
   const drafted = useRef(false)
   if (draft) drafted.current = true
   useEffect(() => {
-    if (draft) setModeState('notes')
+    if (draft) setModeState(askChat.get().target?.book ? 'book' : 'notes')
   }, [draft])
   useEffect(() => {
     if (decided.current || !loaded) return
@@ -119,6 +140,8 @@ export function AskChat({
   const empty = !chatId
   const busy = live.some((j) => !isFinished(j))
   const [error, setError] = useState<string | null>(null)
+  /** the book's text is being read, before its first question goes */
+  const [reading, setReading] = useState(false)
 
   // a question handed to the 3D builder: that job is followed like one asked for here
   const handed = jobs.map(handedTo).filter((id): id is string => Boolean(id) && !jobs.some((j) => j.id === id)).join(',')
@@ -142,7 +165,7 @@ export function AskChat({
         notes: [target.noteId!],
         unlocked: access.unlockedIds,
       }
-  const send = async (question: string, as: 'notes' | 'general' | 'edit' = edit ? 'edit' : mode) => {
+  const send = async (question: string, as: Mode | 'edit' = edit ? 'edit' : mode) => {
     setError(null)
     if (!isSyncConfigured()) return setError('Asking uses the AI agents on your Nodaro server – connect one in Settings.')
     // the chat so far, so a follow-up can say "it" and "that" (a model made in it: what it is, and its script)
@@ -170,7 +193,7 @@ export function AskChat({
     // typed commands decide for themselves: "/3d a hook" is made; "/ask …" is answered, whatever it says
     // (the server picks other requests' tools: a 3D model or a to-do, where the AI can call tools)
     const command = chatCommand(question)
-    if (as !== 'edit' && command?.command !== 'ask' && (asksFor3dModel(question) || (command?.command === '3d' && command.rest))) {
+    if (as !== 'edit' && command?.command !== 'ask' && ((as !== 'book' && asksFor3dModel(question)) || (command?.command === '3d' && command.rest))) {
       try {
         // the notes it's about: this note, or those the chat's answers came from
         const fromChat = turns.flatMap((t) => t.sources)
@@ -201,10 +224,15 @@ export function AskChat({
       ...scope,
       tzOffset: new Date().getTimezoneOffset(),
       question,
-      ...(as === 'general' ? { mode: 'general' } : as === 'edit' ? { mode: 'edit' } : {}),
+      ...(as === 'general' ? { mode: 'general' } : as === 'edit' ? { mode: 'edit' } : as === 'book' && book ? { mode: 'book', book } : {}),
       ...(as === 'edit' && selected ? { part: { from: selected.from, to: selected.to, text: selected.text } } : {}),
     }
     try {
+      // (the first question about a book: its text goes to your server)
+      if (as === 'book' && book) {
+        setReading(true)
+        await ensureBookText(target.noteId!, book).finally(() => setReading(false))
+      }
       if (!chatId) {
         // a new chat (asked with no chat open, or from the list of chats): its first question's job names it
         const j = await submitJob({ kind: 'ask', title: question, input })
@@ -224,11 +252,8 @@ export function AskChat({
   const retry = (j: Job) =>
     j.kind === 'model3d'
       ? void redoJob(j.id).catch((e) => setError((e as Error).message))
-      : void submitJob({
-      kind: 'ask',
-      title: String(j.input.question),
-      input: j.input,
-    })
+      : void (j.input.mode === 'book' && target.noteId ? ensureBookText(target.noteId, j.input.book as BookRef) : Promise.resolve())
+      .then(() => submitJob({ kind: 'ask', title: String(j.input.question), input: j.input }))
       // the chat's first question asked again: the chat is the new one
       .then((n) => j.id === chatId && setChat(n.id))
       .catch((e) => setError((e as Error).message))
@@ -248,9 +273,9 @@ export function AskChat({
   /** an answer from the notes that found nothing in them: the same question, answered without them */
   const notFound = (r: { answer: string; sources: unknown[]; general?: boolean }) =>
     !r.general && !r.sources.length && /don['’]t contain|do not contain|doesn['’]t (?:say|mention|contain)|no (?:information|mention)|not (?:mentioned|found|in (?:the|your) notes)/i.test(r.answer)
-  const withoutNotes = (q: string) => (
+  const withoutNotes = (q: string, ofBook = false) => (
     <button className="text ask-save" onClick={() => void send(q, 'general').catch(() => {})} disabled={busy}>
-      <Sparkles size={14} /> Answer without my notes
+      <Sparkles size={14} /> Answer without {ofBook ? 'the book' : 'my notes'}
     </button>
   )
   // asked in Ask what reads like a change to make ("make this a checklist"): one tap does it as an edit
@@ -323,7 +348,7 @@ export function AskChat({
   // brought in by a finger (it places it) – or with a button: it slides in by itself
   const startX = useStore(askChat, (s) => s.dragX)
   const [slidIn] = useState(() => askChat.get().dragX !== null)
-  const about = target.all ? 'Ask your notes' : target.folderId ? 'Ask this folder' : 'Ask about this note'
+  const about = target.all ? 'Ask your notes' : target.folderId ? 'Ask this folder' : mode === 'book' ? 'Ask about this book' : 'Ask about this note'
   const openSubject = () => (target.noteId ? go(target.noteId) : target.folderId ? onShowFolder(target.folderId) : undefined)
   return (
     <div
@@ -376,7 +401,15 @@ export function AskChat({
       >
         {empty ? (
           <div className="ask-chat-empty">
-            {mode === 'general' ? (
+            {mode === 'book' ? (
+              <>
+                <Book size={34} />
+                <p>
+                  Ask about “{book!.title}”. Your AI reads the passages that fit your question, and each source opens the book at its place.
+                </p>
+                <p className="hint">The first question sends the book’s text to your own server. A long book isn’t read whole for each question: ask about one chapter for a fuller summary.</p>
+              </>
+            ) : mode === 'general' ? (
               <>
                 <Sparkles size={34} />
                 <p>Ask your AI anything – a recipe, an email, an idea. It answers from what it knows, not from your notes.</p>
@@ -414,8 +447,8 @@ export function AskChat({
                     <>
                       <AskAnswer result={{ answer: t.answer, sources: t.sources, cites: t.cites, read: t.read, general: t.general }} onOpen={go} />
                       {saveButton({ question: t.question, answer: t.answer, sources: t.sources, cites: t.cites })}
-                      {notFound(t) && i === saved.length - 1 && !live.length && withoutNotes(t.question)}
-                      {i === saved.length - 1 && !live.length && asEdit(t.question)}
+                      {notFound(t) && i === saved.length - 1 && !live.length && withoutNotes(t.question, Boolean(t.book))}
+                      {!t.book && i === saved.length - 1 && !live.length && asEdit(t.question)}
                     </>
                   )}
                 </div>
@@ -439,8 +472,8 @@ export function AskChat({
                     <Turn job={j} onRetry={() => retry(j)} onOpen={go} />
                   )}
                   {j.status === 'done' && typeof j.result?.answer === 'string' && saveButton(doneLive.find((t) => t.question === String(j.input.question))!)}
-                  {j.kind === 'ask' && j.status === 'done' && j === live[live.length - 1] && notFound(j.result as unknown as AskResult) && withoutNotes(String(j.input.question))}
-                  {j.kind === 'ask' && j.input.mode !== 'edit' && j.status === 'done' && j === live[live.length - 1] && asEdit(String(j.input.question))}
+                  {j.kind === 'ask' && j.status === 'done' && j === live[live.length - 1] && notFound(j.result as unknown as AskResult) && withoutNotes(String(j.input.question), j.input.mode === 'book')}
+                  {j.kind === 'ask' && j.input.mode !== 'edit' && j.input.mode !== 'book' && j.status === 'done' && j === live[live.length - 1] && asEdit(String(j.input.question))}
                 </div>
               </div>
             ))}
@@ -451,6 +484,11 @@ export function AskChat({
 
       <div className="ask-modes">
         <div className={`ask-mode${edit ? ' off' : ''}`} role="radiogroup" aria-label="Answer from" aria-disabled={edit}>
+          {book && (
+            <button role="radio" disabled={edit} aria-checked={mode === 'book'} className={mode === 'book' ? 'on' : ''} onClick={() => setMode('book')} title={`Answers come only from “${book.title}”`}>
+              <Book size={14} /> This book
+            </button>
+          )}
           <button role="radio" disabled={edit} aria-checked={mode === 'notes'} className={mode === 'notes' ? 'on' : ''} onClick={() => setMode('notes')} title="Answers come only from your notes, with their sources">
             <BookOpen size={14} /> {target.all ? 'Your notes' : target.folderId ? 'This folder' : 'This note'}
           </button>
@@ -469,6 +507,18 @@ export function AskChat({
           </div>
         )}
       </div>
+      {!edit && mode === 'book' && book?.chapter && (
+        <div className="ask-edit-tools">
+          <span className="ask-edit-part" title={book.chapter.label}>
+            <span>
+              Only the chapter <q>{book.chapter.label}</q>
+            </span>
+            <button className="icon" onClick={() => askChat.set({ target: { ...target, book: { ...book, chapter: undefined } } })} aria-label="Ask about the whole book instead" title="Ask about the whole book instead">
+              <X size={13} />
+            </button>
+          </span>
+        </div>
+      )}
       {edit && (
         <div className="ask-edit-tools">
           {selected && (
@@ -496,6 +546,10 @@ export function AskChat({
             ? selected
               ? 'What to change in the selected part…'
               : 'Tell your AI what to change – “make the list a checklist”…'
+            : mode === 'book'
+            ? chatId
+              ? 'Ask a follow-up…'
+              : 'What happens in…? Who is…?'
             : mode === 'general'
             ? chatId
               ? 'Ask a follow-up…'
@@ -508,7 +562,8 @@ export function AskChat({
                   ? 'Ask about this folder’s notes…'
                   : 'What does it say about…?'
         }
-        disabled={busy}
+        disabled={busy || reading}
+        busyText={reading ? 'Reading the book…' : undefined}
         // (a touch screen: no keyboard until the box is tapped)
         autoFocus={empty && !window.matchMedia?.('(pointer: coarse)').matches}
         error={error}
@@ -531,7 +586,8 @@ export function AskChat({
 const handedTo = (j: Job) => (j.status === 'done' && typeof j.result?.handedTo === 'string' ? j.result.handedTo : null)
 const isChatJob = (j: Job) => j.kind === 'ask' || (j.kind === 'model3d' && j.input.chat === true)
 
-/** what each chat window answers from (by its key): 'notes' or 'general' */
+type Mode = 'notes' | 'general' | 'book'
+/** what each chat window answers from (by its key) */
 const MODES = 'nodaro.askMode'
 /** a request to change the note, not a question about it ("turn this into a checklist", "sort the list") */
 const CHANGE_REQUEST =

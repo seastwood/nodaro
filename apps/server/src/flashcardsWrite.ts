@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent, noteDocName, readCards, writeCards, mergeCards, type Flashcard } from '@nodaro/core'
+import { getContent, newId, noteDocName, readCards, writeCards, mergeCards, type Flashcard } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -77,4 +77,31 @@ export async function addToDeck(
     out = { added: r.added, skipped: r.skipped }
   })
   return out
+}
+
+/**
+ * Cards made from a book, in the note it's in: a new deck at its end – or, made again, in the deck
+ * with that name. Null when the note is gone.
+ */
+export async function addDeck(sync: SyncEngine, noteId: string, title: string, cards: Partial<Flashcard>[]): Promise<{ added: number; skipped: number } | null> {
+  const name = noteDocName(noteId)
+  const doc = sync.getDoc(name)
+  if (!doc) return null
+  const had = decksIn(doc).find((d) => d.title === title)
+  if (had) return addToDeck(sync, { noteId, deckId: had.deckId }, cards, { sameFront: true })
+  const { cards: all, added, skipped } = mergeCards([], cards, { sameFront: true })
+  if (!added) return { added, skipped }
+  await sync.change(name, (d) => {
+    const root = getContent(d)
+    const deck = new Y.XmlElement('flashcards')
+    deck.setAttribute('deckId', newId())
+    deck.setAttribute('title', title)
+    deck.setAttribute('cards', writeCards(all))
+    // before an empty last line, which stays there to write on
+    const last = root.length ? root.get(root.length - 1) : null
+    const blank = last instanceof Y.XmlElement && last.nodeName === 'paragraph' && !last.toArray().some((c) => !(c instanceof Y.XmlText) || c.length)
+    if (blank) root.insert(root.length - 1, [deck])
+    else root.insert(root.length, [deck, new Y.XmlElement('paragraph')])
+  })
+  return { added, skipped }
 }

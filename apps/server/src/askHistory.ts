@@ -1,5 +1,6 @@
 import type { Store } from './store'
 import type { AskCite, AskSource } from './ask'
+import type { BookRef } from './askBook'
 import type { ModelVersion } from './models3d'
 
 /**
@@ -22,6 +23,8 @@ export interface AskTurnSaved {
   read?: string[]
   /** answered by the AI itself, not from the notes ("Anything" in the chat) */
   general?: boolean
+  /** asked about the book in the note, not the note */
+  book?: BookRef
   /** a change made to the note ("Edit"): its job, how many blocks changed, whether it was taken back */
   edit?: { job: string; changed: number; reverted?: boolean; changes?: { before: string; after: string }[] }
   /** a 3D model made in the chat ("make a 3D model of…"): shown there, to add to a note if you want it */

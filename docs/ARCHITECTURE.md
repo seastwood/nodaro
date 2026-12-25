@@ -84,6 +84,13 @@ that share the app's origin, so `reader/safeBook.ts` cleans every chapter and pu
  (no scripts, nothing from the network). Bookmarks are in the note's document (`bookmarks`). Books are known by
 a hash of the file (`bookKey`), as attachment ids change when a note is encrypted.
 
+For AI, the device takes the text out of the book (`reader/words.ts`) the first time it's needed and sends it to
+`POST /api/books/text`. The server keeps it per note and book in `book_texts` (`bookText.ts`), not in the note, and
+only hands it out through a note the caller may read; never for encrypted folders. It's deleted when the note is
+encrypted, trashed or gone, or no longer has the file. `askBook.ts` answers from it with a prompt of its own; its
+sources carry a `place` (book and CFI) that opens the reader there. Reading aloud (`reader/readAloud.ts`) uses the
+browser's `speechSynthesis`, a sentence at a time; in encrypted folders only with voices on the device.
+
 ## Search
 
 - **On device:** a MiniSearch index over each note's extracted text (typed text, transcripts,

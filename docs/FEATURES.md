@@ -56,7 +56,12 @@ It's built for one person's daily notes, and anyone can run it.
   about it, copy it, or add it as a quote to the note beside the book (or the book's own note); the quote links
   back to its place. Tap a highlight to change it; *Contents › Highlights* lists them all. Highlights are kept
   in the book's note, so they sync and are encrypted with it. Your place follows you: another device opens the book there,
-  and one that's behind offers to go on from where you were. Scripts in a book never run, and
+  and one that's behind offers to go on from where you were. The sparkles button **asks AI** about the book or the
+  chapter you're in (each source in the answer opens the book at its place), makes **flash cards** from a chapter into
+  the book's note, and **reads aloud** from the page you're on with your device's voices, outlining each sentence and
+  turning the pages; *Contents* has Ask and Flash cards for every chapter, and selected words have *Ask* and
+  *Read aloud from here*. For AI, the book's text is kept on your server, so asking and flash cards aren't there for books in encrypted folders;
+  reading aloud is, with voices that stay on the device. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
 - **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left
   stick moves a ring from button to button, A presses, B goes back, the right stick scrolls, the
