@@ -114,8 +114,16 @@ export function earlierPlans(queued: PlanTask[], plans: PlanRecord[]): EarlierPl
 
 const short = (s: string, max: number) => s.replace(/\s+/g, ' ').slice(0, max)
 
-/** The prompt for the planning session. */
-export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: string }, earlier: EarlierPlans = { plans: [], queued: [] }, pickModels = false): string {
+/** What each model is for, as the planning session is told. */
+const MODEL_GUIDE: [AiModel, string][] = [
+  ['sonnet', 'small and clear, in a few files, with an approach your plan settles'],
+  ['haiku', 'only trivial edits (a text, a label, a colour)'],
+  ['opus', 'anything else that needs judgement, touches many files, or where a mistake is costly (data, sync, security, migrations)'],
+  ['fable', 'only the few that are exceptionally hard'],
+]
+
+/** The prompt for the planning session (skipModels: those it may not choose). */
+export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: string }, earlier: EarlierPlans = { plans: [], queued: [] }, pickModels = false, skipModels: readonly AiModel[] = []): string {
   const list = tasks.map((t, i) => `${i + 1}. to-do "${t.ref}": ${short(t.text, 400)}`).join('\n')
   const before = earlier.plans.length
     ? [
@@ -143,7 +151,7 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
     `4. Where one to-do must wait for another, order them with link_tasks (after). Set a priority only when the order clearly needs it.`,
     ...(pickModels
       ? [
-          `5. Choose the Claude model for each to-do above, with link_tasks (model). The aim is the best result first, and fewer tokens where that costs no quality. sonnet: small and clear, in a few files, with an approach your plan settles. haiku: only trivial edits (a text, a label, a colour). opus: anything else that needs judgement, touches many files, or where a mistake is costly (data, sync, security, migrations). fable: only the few that are exceptionally hard. When in doubt, take the stronger one: a failed try costs more than it saves. A model the user chose themselves is used instead of yours. Don't list the models in the plan.`,
+          `5. Choose the Claude model for each to-do above, with link_tasks (model). The aim is the best result first, and fewer tokens where that costs no quality. ${MODEL_GUIDE.filter(([m]) => !skipModels.includes(m)).map(([m, what]) => `${m}: ${what}.`).join(' ')}${skipModels.length ? ` The user switched off ${skipModels.join(' and ')} for this: never choose ${skipModels.length > 1 ? 'those' : 'it'}, take the closest of the others.` : ''} When in doubt, take the stronger one: a failed try costs more than it saves. A model the user chose themselves is used instead of yours. Don't list the models in the plan.`,
         ]
       : []),
     '',

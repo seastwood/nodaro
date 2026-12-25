@@ -79,6 +79,11 @@ export type AiModel = (typeof AI_MODELS)[number]
 export const readAiModel = (v: unknown): AiModel | null => ((AI_MODELS as readonly unknown[]).includes(v) ? (v as AiModel) : null)
 /** The model to try once when a smaller one didn't finish a to-do (Opus is as far as it goes by itself). */
 export const strongerModel = (m: unknown): AiModel | null => (m === 'haiku' ? 'sonnet' : m === 'sonnet' ? 'opus' : null)
+/** A model an AI picked, without those you switched off for that: the next smaller one, or else the next stronger (AI_MODELS goes from strong to small). */
+export function allowedPick(pick: AiModel, skip: readonly AiModel[]): AiModel {
+  const i = AI_MODELS.indexOf(pick)
+  return [...AI_MODELS.slice(i), ...AI_MODELS.slice(0, i).reverse()].find((m) => !skip.includes(m)) ?? pick
+}
 
 /**
  * Done, and over to you

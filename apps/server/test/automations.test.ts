@@ -632,6 +632,31 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     expect(commands[3]).toMatch(/--model '\\''opus/)
   })
 
+  it('never runs a planned to-do on a model you switched off, but does on one you chose yourself', async () => {
+    const { a, commands, settings } = make()
+    const auto = a.create({ projectId: 'p1', onReady: true, planFirst: true, autoModel: true, model: 'sonnet', skipModels: ['fable'] })
+    const on = (t: { model?: 'fable'; pick?: 'fable' | 'opus' | 'haiku' }) => a.modelFor(a.get(auto.id), t)
+    expect(on({ pick: 'fable' })).toBe('opus')
+    expect(on({ pick: 'opus' })).toBe('opus')
+    expect(on({ model: 'fable', pick: 'opus' })).toBe('fable')
+    // the planning session is told
+    a.readyItems = () => [{ ref: 'n1:t3', text: 'x' }, { ref: 'n1:t4', text: 'y' }]
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(commands[0]).toContain('switched off fable')
+    expect(commands[0]).not.toContain('fable: only')
+    // kept by other edits; the next smaller one, else the next stronger; also when credits ran out
+    a.update(auto.id, { enabled: false })
+    expect(a.get(auto.id).skipModels).toEqual(['fable'])
+    a.update(auto.id, { skipModels: ['fable', 'opus', 'haiku'] })
+    expect(on({ pick: 'fable' })).toBe('sonnet')
+    expect(on({ pick: 'haiku' })).toBe('sonnet')
+    a.update(auto.id, { skipModels: ['opus'] })
+    settings.set('claudeNoCredits', { server: { fable: Date.now() } })
+    expect(on({ pick: 'fable' })).toBe('sonnet')
+    expect(() => a.update(auto.id, { skipModels: ['fable', 'opus', 'sonnet', 'haiku'] })).toThrow(/at least one/)
+  })
+
   it('a timed run is for the first to-do when that one has a model of its own', async () => {
     const { a, commands } = make()
     a.create({ projectId: 'p1', onReady: false, everyMinutes: 5, model: 'opus' })
@@ -691,6 +716,33 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     // once: it isn't tried on Opus after that
     expect(await a.tick()).toEqual([])
     expect(items()[0].pick).toBe('sonnet')
+  })
+
+  it('the stronger second try skips models you switched off', async () => {
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    setAiAttrs(item, { id: 'aitask1', status: 'ready', pick: 'haiku' })
+    const { a, commands } = make([], [], undefined, undefined, { exec: () => ({ code: 1, stdout: '✗ gave up\n@@usage {"usage":{"model":"claude-haiku","turns":3}}' }) })
+    const sync = (a as unknown as { ctx: { sync: Record<string, unknown> } }).ctx.sync
+    sync.getDoc = () => doc
+    sync.change = async (_n: string, fn: (d: Y.Doc) => void) => fn(doc)
+    const auto = a.create({ projectId: 'p1', onReady: true, planFirst: true, autoModel: true, model: 'opus', skipModels: ['sonnet'] })
+    a.readyItems = () => findAiTasks(doc).filter((t) => t.status === 'ready').map((t) => ({ ref: 'note0001:aitask1', text: 'x', model: t.model, pick: t.pick }))
+    await a.tick()
+    await settle()
+    expect(commands[0]).toMatch(/--model '\\''haiku/)
+    expect(findAiTasks(doc)[0].pick).toBe('opus')
+    // picked haiku, but run on sonnet as haiku is off: it still gets its second try
+    ;(a as unknown as { retries: Map<string, unknown> }).retries.clear()
+    a.update(auto.id, { skipModels: ['haiku'] })
+    setAiAttrs(item, { status: 'ready', pick: 'haiku' })
+    await a.tick(Date.now(), true)
+    await settle()
+    expect(commands[1]).toMatch(/--model '\\''sonnet/)
+    expect(findAiTasks(doc)[0].pick).toBe('opus')
   })
 
   it('a claimed to-do whose run failed is Ready for AI again at once, and goes on on the next model when credits ran out', async () => {

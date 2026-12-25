@@ -239,6 +239,24 @@
 .ws-auto-edit small {
   overflow-wrap: anywhere;
 }
+/* the models Claude may choose from, under that setting */
+.ws-auto-edit .ws-may-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding-left: 24px;
+}
+.ws-auto-edit .ws-may-choose .ws-check {
+  flex-wrap: nowrap;
+}
+.ws-auto-edit .ws-may-choose > span,
+.ws-auto-edit .ws-may-choose > small {
+  flex-basis: 100%;
+}
+.ws-auto-edit .ws-may-choose > small {
+  color: var(--ws-soft);
+}
 .ws-phone .ws-auto-edit textarea,
 .ws-phone .ws-auto-edit input:not([type='checkbox']):not([type='radio']),
 .ws-phone .ws-auto-edit select {

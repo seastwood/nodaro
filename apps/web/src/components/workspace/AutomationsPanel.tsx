@@ -48,6 +48,8 @@ export interface Automation {
   lowOnSpare?: boolean
   /** with planFirst: the planning session chooses each to-do's Claude model */
   autoModel?: boolean
+  /** with autoModel: the models Claude may not choose */
+  skipModels?: Exclude<ClaudeModel, ''>[]
   /** on Codex: its model and effort ('' = Codex's default) */
   codexModel?: string
   codexEffort?: Effort
@@ -75,6 +77,7 @@ export const MODELS: Record<ClaudeModel, string> = {
   sonnet: 'Sonnet – for smaller, clear jobs, uses less',
   haiku: 'Haiku – quick small jobs, uses least',
 }
+const modelName = (m: ClaudeModel) => m && m[0].toUpperCase() + m.slice(1)
 export interface RunUsage {
   model: string | null
   turns: number | null
@@ -496,6 +499,30 @@ function Editor({
             </span>
           </label>
         )}
+        {(a.onReady ?? true) && a.planFirst && a.autoModel && onClaude && (
+          <div className="ws-may-choose" role="group" aria-label="Models Claude may choose">
+            <span>It may choose:</span>
+            {(Object.keys(MODELS) as ClaudeModel[]).map((m) => {
+              if (!m) return null
+              const skip = a.skipModels ?? []
+              const on = !skip.includes(m)
+              return (
+                <label key={m} className="ws-check" title={MODELS[m]}>
+                  {/* (one has to stay on) */}
+                  <input type="checkbox" checked={on} disabled={on && skip.length === 3} onChange={() => set({ skipModels: on ? [...skip, m] : skip.filter((x) => x !== m) })} />
+                  <span>{modelName(m)}</span>
+                </label>
+              )
+            })}
+            <small>
+              {a.model && a.skipModels?.includes(a.model)
+                ? `${modelName(a.model)} is still the model chosen below, so planning and to-dos that aren’t planned use it. Change it there too to save tokens.`
+                : a.fallback && a.skipModels?.includes(a.fallback)
+                  ? `${modelName(a.fallback)} is still the backup model below, so it can step in when another is overloaded. Change it there too to save tokens.`
+                  : 'Switch one off to save tokens: Fable uses the most. A to-do meant for it gets the next smaller model instead.'}
+            </small>
+          </div>
+        )}
         {(a.onReady ?? true) && onClaude && (
           <label className="ws-check">
             <input type="checkbox" checked={a.lowOnSpare ?? false} onChange={(e) => set({ lowOnSpare: e.target.checked })} />
@@ -573,7 +600,7 @@ function Editor({
                   .filter((m) => m && (m !== a.model || m === a.fallback))
                   .map((m) => (
                     <option key={m} value={m}>
-                      {m[0].toUpperCase() + m.slice(1)}
+                      {modelName(m)}
                     </option>
                   ))}
               </select>

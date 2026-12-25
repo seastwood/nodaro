@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { blockedUntil, limitLine, limitsFrom, needsCredits, spareLimit, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
 import { currentRef } from './itemLinks'
-import { beforePause, findAiTasks, noteDocName, setAiAttrs, strongerModel, type AiModel, type Priority } from '@nodaro/core'
+import { AI_MODELS, allowedPick, beforePause, findAiTasks, noteDocName, readAiModel, setAiAttrs, strongerModel, type AiModel, type Priority } from '@nodaro/core'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
 import type { Notifier } from './notify'
@@ -188,6 +188,8 @@ export interface Automation {
   lowOnSpare?: boolean
   /** with planFirst: the planning session chooses each to-do's model (those you chose one for keep yours) */
   autoModel?: boolean
+  /** with autoModel: the models Claude may not choose (say Fable, which costs most). One you chose yourself still counts */
+  skipModels?: AiModel[]
   /** on Codex: its model ('' = Codex's default) and effort. Of their own, so Claude's are still there when you switch back */
   codexModel?: string
   codexEffort?: Effort
@@ -558,7 +560,7 @@ export function outcomeOf(output: string): string | null {
   return out ? (out.length > 300 ? `${out.slice(0, 299).trimEnd()}…` : out) : null
 }
 
-type ModelChoice = Pick<Automation, 'projectId' | 'engine' | 'model' | 'autoModel' | 'planFirst'>
+type ModelChoice = Pick<Automation, 'projectId' | 'engine' | 'model' | 'autoModel' | 'skipModels' | 'planFirst'>
 
 export interface ProjectWork {
   projectId: string
@@ -756,7 +758,10 @@ export class Automations {
     const lowOnSpare = (o.lowOnSpare ?? base?.lowOnSpare ?? false) === true
     const planFirst = (o.planFirst ?? base?.planFirst ?? false) === true
     const autoModel = (o.autoModel ?? base?.autoModel ?? false) === true
-    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, codexModel, codexEffort, enabled: o.enabled ?? base?.enabled ?? true }
+    const skip: unknown = o.skipModels ?? base?.skipModels ?? []
+    const skipModels = AI_MODELS.filter((m) => Array.isArray(skip) && skip.includes(m))
+    if (skipModels.length === AI_MODELS.length) throw new AutomationError(400, 'Leave at least one model for Claude to choose from.')
+    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, skipModels, codexModel, codexEffort, enabled: o.enabled ?? base?.enabled ?? true }
   }
 
   create(o: Partial<Automation>): Automation {
@@ -836,15 +841,22 @@ export class Automations {
   modelFor(a: ModelChoice, t?: { model?: AiModel | null; pick?: AiModel | null }): ClaudeModel {
     const chosen = this.chosenModel(a, t)
     if (!this.onClaude(a)) return chosen
+    const skip: ClaudeModel[] = this.picked(a, t) ? (a.skipModels ?? []) : []
     let model: ClaudeModel | null = chosen
-    while (model !== null && this.lacksCredits(a.projectId, model)) model = WITHOUT_CREDITS[model]
+    while (model !== null && (this.lacksCredits(a.projectId, model) || skip.includes(model))) model = WITHOUT_CREDITS[model]
     // none left: the chosen one says why it can't
     return model ?? chosen
   }
 
   private chosenModel(a: ModelChoice, t?: { model?: AiModel | null; pick?: AiModel | null }): ClaudeModel {
     if (!this.onClaude(a)) return a.model ?? ''
-    return t?.model ?? (a.autoModel && a.planFirst ? t?.pick : null) ?? a.model ?? ''
+    const pick = this.picked(a, t)
+    return t?.model ?? (pick && allowedPick(pick, a.skipModels ?? [])) ?? a.model ?? ''
+  }
+
+  /** The model an AI picked for a to-do, when that's what counts: you chose none, and the automation lets Claude choose. */
+  private picked(a: ModelChoice, t?: { model?: AiModel | null; pick?: AiModel | null }): AiModel | null {
+    return (!t?.model && a.autoModel && a.planFirst && t?.pick) || null
   }
 
   /** Was this model refused lately for want of usage credits, on the project's computer? */
@@ -1297,10 +1309,15 @@ export class Automations {
 
   /** What became of a to-do: its status and who has it (null: it's gone). */
   private taskState(ref: string): { status: string | null; by: string | null } {
+    const t = this.liveTask(ref)
+    return t ? { status: t.stale ? 'ready' : t.status, by: t.by } : { status: null, by: null }
+  }
+
+  /** The to-do as it is in its note now. */
+  private liveTask(ref: string) {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const doc = this.ctx.sync.getDoc(noteDocName(noteId))
-    const t = doc ? findAiTasks(doc).find((x) => x.id === aiId) : undefined
-    return t ? { status: t.stale ? 'ready' : t.status, by: t.by } : { status: null, by: null }
+    return doc ? findAiTasks(doc).find((x) => x.id === aiId) : undefined
   }
 
   /**
@@ -1311,12 +1328,13 @@ export class Automations {
   private async tryStronger(a: Automation, p: { keyId?: string | null }, run: AutomationRun, model: ClaudeModel, before: Snapshot | null, repos: RepoSnapshots): Promise<AiModel | null> {
     const t = run.tasks?.length === 1 ? run.tasks[0] : null
     if (!t || !a.enabled || !a.onReady || !a.autoModel || !a.planFirst || !run.usage || this.retries.has(t.ref)) return null
-    const next = strongerModel(model)
+    let next = strongerModel(model)
+    while (next && a.skipModels?.includes(next)) next = strongerModel(next)
     if (!next || this.lacksCredits(a.projectId, next) || (t.status !== 'ready' && t.status !== 'working')) return null
     const { noteId, aiId } = currentRef(this.ctx.sync, t.ref)
     const done = await changeTask(this.ctx, noteId, aiId, (x) => {
       // yours to choose, or another agent has it by now
-      if (x.model || x.pick !== model || (x.status === 'working' && x.key !== p.keyId)) return false
+      if (x.model || !x.pick || this.modelFor(a, x) !== model || (x.status === 'working' && x.key !== p.keyId)) return false
       if (x.status !== 'ready' && x.status !== 'working') return false
       setAiAttrs(x.el, { status: 'ready', key: null, lease: null, note: null, pick: next })
       return true
@@ -1691,7 +1709,7 @@ export class Automations {
         planning = { at: run.at, ...made, refs: [...now] }
         // kept, so a session Nodaro picks up after restarting still counts as this plan
         this.setPending(id, { at: run.at, id: run.id, engine: on, tasks: [], ...(chosen || codex ? {} : { model }), plan: planning, before: null })
-        prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && !chosen)
+        prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && !chosen, a.skipModels)
       }
       if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
@@ -1835,7 +1853,9 @@ export class Automations {
     // the model needs usage credits you don't have: its to-dos go on on the next model down
     const noCredits = !run.ok && !chosen && !codex && !signedOut && needsCredits(run.output)
     if (noCredits) this.setNoCredits(p.machineId ?? null, model, run.ended)
-    const instead = noCredits ? this.modelFor({ ...a, engine: 'claude', model }) : model
+    // (a run picked up after a restart knows only which to-do it's for: what was picked for it is in the note)
+    const its = tasks[0] ?? (noCredits && run.tasks?.[0] && this.liveTask(run.tasks[0].ref))
+    const instead = noCredits ? this.modelFor({ ...a, engine: 'claude', model }, opts.plan || !its ? undefined : { pick: this.picked(a, its) && readAiModel(model) }) : model
     const moved = noCredits && !this.lacksCredits(a.projectId, instead) ? instead : null
     // (that wasn't its second try yet)
     if (moved && firstTry) this.retries.set(tasks[0].ref, firstTry)
