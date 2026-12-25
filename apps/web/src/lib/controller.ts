@@ -1,3 +1,4 @@
+import { holdCaretScroll } from './keyboard'
 import { openExternal, openableUrl, ownNoteLink } from './appLinks'
 import { openNoteAddress } from './itemJump'
 import { controlsHelp } from './keyboardNav'
@@ -321,6 +322,7 @@ function settle() {
 }
 
 function scrollBy(el: HTMLElement, dy: number, held: boolean) {
+  holdCaretScroll(400)
   el.scrollBy({ top: dy, behavior: held || calm() ? 'instant' : 'smooth' })
 }
 const canScroll = (el: HTMLElement, by: number) => (by > 0 ? el.scrollTop < el.scrollHeight - el.clientHeight - 2 : el.scrollTop > 2)
@@ -529,6 +531,7 @@ export function readPads(t: number) {
         const sum = turned[rest] + by * px
         const whole = Math.trunc(sum)
         turned[rest] = sum - whole
+        holdCaretScroll(100)
         el?.scrollBy({ [axis === 'x' ? 'left' : 'top']: whole, behavior: 'instant' })
       }
     }

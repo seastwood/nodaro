@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { holdCaretScroll } from '../lib/keyboard'
 
 /**
  * Find in note (⌘F)
@@ -243,5 +244,6 @@ export function revealCurrentMatch(view: EditorView, behavior: ScrollBehavior = 
   const box = scroller.getBoundingClientRect()
   // already comfortably visible: don't move
   if (top >= box.top + 60 && bottom <= box.bottom - 80) return
+  holdCaretScroll()
   scroller.scrollTo({ top: scroller.scrollTop + (top - box.top) - box.height / 3, behavior })
 }

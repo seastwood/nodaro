@@ -47,6 +47,7 @@ import { rememberScroll, scrollPlace } from '../lib/scrollMemory'
 import { placeWithoutRoom } from '../lib/noteRoom'
 import { isSyncConfigured, settings } from '../lib/settings'
 import { noteHasContent } from '../lib/workspace'
+import { holdCaretScroll } from '../lib/keyboard'
 import { useInputDebugLog } from './debugInput'
 import { FindInNote } from './find'
 import { FindBar } from './FindBar'
@@ -316,7 +317,9 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       if (scroll)
         requestAnimationFrame(() => {
           const dom = editor.isDestroyed ? null : editor.view.nodeDOM(at)
-          if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          if (!(dom instanceof HTMLElement)) return
+          holdCaretScroll()
+          dom.scrollIntoView({ block: 'center', behavior: 'smooth' })
         })
       return true
     }

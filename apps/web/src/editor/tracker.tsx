@@ -5,7 +5,7 @@ import { CalendarDays, Check, ChevronDown, ChevronRight, MoreHorizontal, Pencil,
 import { addSet, deleteSet, trackerSets, formatValue, graphPoints, parseValue, sessionDayLabel, sessionSummary, setDone, setText, updateSet, updateTracker, type FieldKind, type Session, type TrackerField, type TrackerSet, type TrackerValue } from '@nodaro/core'
 import { workspaceDoc, useWorkspace } from '../lib/workspace'
 import { showToast } from '../lib/toast'
-import { keyboard, keyboardNext } from '../lib/keyboard'
+import { holdCaretScroll, keyboard, keyboardNext } from '../lib/keyboard'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
 import { DragGrip, useDragFromHandle } from './nodeCommon'
@@ -343,7 +343,9 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
   // an earlier day: logged in the top section (with + Set), which is scrolled into view
   const pickDay = (d: string | null) => {
     setPicked(d && d < today ? d : null)
-    if (d) requestAnimationFrame(() => cardRef.current?.querySelector('.tk-today')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    if (!d) return
+    holdCaretScroll()
+    requestAnimationFrame(() => cardRef.current?.querySelector('.tk-today')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   }
 
   const newSet = () => {

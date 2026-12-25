@@ -1,3 +1,5 @@
+import { holdCaretScroll } from '../lib/keyboard'
+
 export type End = 'top' | 'bottom'
 
 /** This close to the bottom counts as being there. */
@@ -18,6 +20,7 @@ export function jumpFrom(el: HTMLElement): End | null {
 export function jumpTo(el: HTMLElement, end: End) {
   const target = () => (end === 'top' ? 0 : room(el))
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  holdCaretScroll()
   const far = Math.abs(target() - el.scrollTop) > el.clientHeight * 6
   el.scrollTo({ top: target(), behavior: still || far ? 'instant' : 'smooth' })
 
@@ -102,6 +105,7 @@ export function pageInUse(open: HTMLElement | null, way: 1 | -1, held = false): 
   const to = Math.max(0, Math.min(room(el), from + way * el.clientHeight * 0.88))
   going = { el, to, at: performance.now() }
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  holdCaretScroll()
   el.scrollTo({ top: to, behavior: held || still ? 'instant' : 'smooth' })
   return true
 }

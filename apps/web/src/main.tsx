@@ -10,6 +10,7 @@ import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
 import { caretScrollHeld, keyboard, takesTyping } from './lib/keyboard'
 import { glideWithKeyboard, lowestAbove, rememberKeyboard, scrollerOf, scrollNeeded, visibleTop } from './lib/keyboardGlide'
+import { holdAsKeyboardGoes, pageSlid } from './lib/keyboardHold'
 import { giveUpRoom, keepPlace } from './lib/noteRoom'
 import { startIcloudBackup } from './lib/icloudBackup'
 import { startSecureConnect } from './lib/secureConnect'
@@ -33,6 +34,7 @@ startSecureConnect()
 pinToViewport()
 stopSidewaysScroll()
 glideWithKeyboard()
+holdAsKeyboardGoes()
 keepCaretAboveKeyboard()
 keepStorage()
 
@@ -73,6 +75,8 @@ function pinToViewport() {
   const touch = matchMedia('(pointer: coarse)')
   let height = 0
   let width = 0
+  /** how far iOS has slid the page up */
+  const slid = () => (vv ? pageSlid(vv.offsetTop, vv.height, Math.max(full.get(window.innerWidth) ?? 0, window.innerHeight)) : 0)
   let frame = 0
   /** set only what changed: every change lays the whole app out again */
   const setVar = (name: string, px: number) => {
@@ -156,7 +160,7 @@ function pinToViewport() {
     const keyboardMoves = vv && touch.matches && width === window.innerWidth && Math.abs(vv.scale - 1) < 0.01 && Math.round(vv.height) !== height
     if (!keyboardMoves) return apply()
     // (where the visible area is, at once: or the toolbars would slide out of view meanwhile)
-    setVar('--app-top', Math.max(0, Math.round(vv.offsetTop)))
+    setVar('--app-top', slid())
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
     settle()
   }
@@ -168,7 +172,7 @@ function pinToViewport() {
       width = window.innerWidth
       // iOS may also slide the visible area down the page as the keyboard
       // opens (and leave it there): keep the app on the visible area
-      setVar('--app-top', Math.max(0, Math.round(vv.offsetTop)))
+      setVar('--app-top', slid())
       // the keyboard covers the home-indicator area, so bottom toolbars
       // shouldn't keep their safe-area gap above it
       const tallest = Math.max(full.get(window.innerWidth) ?? 0, vv.height, window.innerHeight)

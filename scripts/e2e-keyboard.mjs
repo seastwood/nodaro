@@ -288,6 +288,75 @@ try {
     if (late) check(got.heightAt < 200, '…and the app is its full height before the keyboard is gone', got)
     if (slid) check(got.roots.length > 4 && got.roots.every((v, i) => !i || v <= got.roots[i - 1]) && got.roots.at(-1) === 0, '…while the app follows the page down, one way', got)
   }
+  // …also when something else moves it as the keyboard goes: iOS still saying the page is slid once the keyboard has
+  // gone, iOS scrolling the note itself, something above that grows. It's put back within the frame
+  for (const what of ['the page still said to be slid', 'the note scrolled by something else', 'something above it growing']) {
+    r = await open('.ProseMirror > :nth-child(40)', 700)
+    check(r.open, `the keyboard is open: ${what}`, r)
+    const got = await page.evaluate(async (what) => {
+      const el = document.querySelector('.ProseMirror > :nth-child(40)')
+      const box = document.querySelector('.editor-scroll')
+      const was = el.getBoundingClientRect().top
+      const seen = []
+      const from = performance.now()
+      document.activeElement.blur()
+      let done = false
+      window.keyboardIs(0)
+      while (performance.now() - from < 1000) {
+        await new Promise((next) => requestAnimationFrame(() => setTimeout(next)))
+        seen.push(Math.round(el.getBoundingClientRect().top - was))
+        if (done || performance.now() - from < 300) continue
+        done = true
+        if (what.startsWith('the page')) window.slidBy(240)
+        else if (what.startsWith('the note')) box.scrollTop -= 300
+        else document.querySelector('.ProseMirror').style.paddingTop = '300px'
+      }
+      window.slidBy(0)
+      return { off: Math.max(...seen.map(Math.abs)), end: seen.at(-1), frames: seen.length }
+    }, what)
+    check(got.frames > 20 && got.off <= 1, `closing it, ${what}: the text stays where it is`, got)
+    await page.evaluate(() => (document.querySelector('.ProseMirror').style.paddingTop = ''))
+  }
+  // …but your own scroll is left alone, and so is the app going somewhere (clicks from here send no touch, which would end it too)
+  for (const who of ['you scroll it yourself', 'the ⋯ menu goes to the bottom']) {
+    const menu = who.startsWith('the')
+    r = await open('.ProseMirror > :nth-child(40)', 700)
+    const went = await page.evaluate(async (menu) => {
+      const box = document.querySelector('.editor-scroll')
+      const wait = (ms) => new Promise((next) => setTimeout(next, ms))
+      document.activeElement.blur()
+      window.keyboardIs(0)
+      await wait(200)
+      const was = box.scrollTop
+      if (menu) {
+        document.querySelector('button[aria-label="More"]').click()
+        await wait(100)
+        ;[...document.querySelectorAll('.menu button')].find((b) => /bottom/i.test(b.textContent)).click()
+      } else {
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }))
+        box.scrollTop -= 200
+      }
+      await wait(700)
+      // (or the jump goes on to the end when the note is scrolled next)
+      window.dispatchEvent(new WheelEvent('wheel'))
+      return { by: box.scrollTop - was, left: box.scrollHeight - box.clientHeight - box.scrollTop }
+    }, menu)
+    check(menu ? went.by > 100 && went.left < 2 : went.by === -200, `…but not when ${who}`, went)
+  }
+  // a follow-up sent from a to-do's box, with the note's own cursor left far from it: the note doesn't go to that
+  await page.evaluate(() => document.querySelector('.ProseMirror').editor.commands.setTextSelection(3))
+  r = await open('.ai-chat[data-ai-id="middle0001"] textarea', 700)
+  check(r.open && r.focus === 'TEXTAREA', "the keyboard is open in a to-do's box", r)
+  await page.keyboard.type('Still moves')
+  const sent = await page.evaluate(async () => {
+    const row = () => document.querySelector('.ai-chat[data-ai-id="middle0001"]')
+    const was = row().getBoundingClientRect().top
+    row().querySelector('.ai-chat-send').click()
+    window.keyboardIs(0)
+    await new Promise((next) => setTimeout(next, 900))
+    return { off: Math.round(row().getBoundingClientRect().top - was), sent: /Follow-up:.*Still moves/.test(document.querySelector('.ProseMirror').textContent) }
+  })
+  check(sent.sent && Math.abs(sent.off) <= 1, 'a follow-up sent: its box stays where it is', sent)
   // scrolling up gives the empty room under the note back
   await page.evaluate(() => (document.querySelector('.editor-scroll').scrollTop -= 700))
   await page.waitForTimeout(600)

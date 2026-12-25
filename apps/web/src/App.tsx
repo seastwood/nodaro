@@ -67,7 +67,7 @@ import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { sync } from './lib/sync'
-import { hideKeyboardIfTyping } from './lib/keyboard'
+import { hideKeyboardIfTyping, holdCaretScroll } from './lib/keyboard'
 import { placeWithoutRoom } from './lib/noteRoom'
 import { useMedia } from './lib/media'
 import { topLayer } from './lib/layers'
@@ -747,7 +747,10 @@ export function App() {
           : nav.view.kind === 'tasks' && pane !== 'folders'
             ? 'tasks'
             : 'notes'
-  const toTop = () => document.querySelector('.app .panel:not(.panel-exit) :is(.notes, .folders, .editor-scroll)')?.scrollTo({ top: 0, behavior: 'smooth' })
+  const toTop = () => {
+    holdCaretScroll()
+    document.querySelector('.app .panel:not(.panel-exit) :is(.notes, .folders, .editor-scroll)')?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   const onPhoneTab = (t: PhoneTab) => {
     // the chat covers the screen on a phone: any other tab puts it aside
     if (t !== 'chats' && chatOnScreen) closeChatScreen()

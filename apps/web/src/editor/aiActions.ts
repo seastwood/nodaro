@@ -174,7 +174,8 @@ export function followUp(editor: Editor, aiId: string, reply: string, pictures: 
   const para = state.schema.nodes.paragraph.create({ [REPLY_AT]: Date.now() }, [state.schema.text(`${FOLLOW_UP_PREFIX} `), ...lines(state.schema, reply || '(what’s below)')])
   const tr = state.tr.insert(found + node.nodeSize - 1, [para, ...pictures])
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiFor: node.attrs.aiFor ?? null })
-  editor.view.dispatch(tr.scrollIntoView())
+  // (not scrolled to the note's cursor: that's wherever you last wrote in the text, maybe far from this box)
+  editor.view.dispatch(tr)
 }
 
 /**

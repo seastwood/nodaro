@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpToLine, Mic, Pause, Play, X } from 'lucide-react'
+import { holdCaretScroll } from '../lib/keyboard'
 
 const clock = (s: number) => {
   if (!Number.isFinite(s)) return '–:––'
@@ -99,7 +100,7 @@ export function DockedPlayer({ audio, anchor, name }: { audio: HTMLAudioElement 
         aria-label="Position"
       />
       <span className="docked-time">{clock(duration)}</span>
-      <button className="icon" aria-label="Show the recording" title="Show the recording" onClick={() => anchor?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
+      <button className="icon" aria-label="Show the recording" title="Show the recording" onClick={() => (holdCaretScroll(), anchor?.scrollIntoView({ block: 'center', behavior: 'smooth' }))}>
         <ArrowUpToLine size={17} />
       </button>
       <button
