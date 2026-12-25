@@ -254,6 +254,7 @@ function chatBox(
   const row = document.createElement("div");
   row.className = `ai-chat ${mode}`;
   row.contentEditable = "false";
+  row.dataset.aiId = aiId;
   const send = (detail: Omit<ChatSend, "aiId" | "mode">) =>
     row.dispatchEvent(
       new CustomEvent("ai-chat", {
@@ -417,6 +418,19 @@ function chatBox(
     if (t && !/^https?:\/\/\S+$/.test(t.trim()))
       input.setRangeText(t, input.selectionStart, input.selectionEnd, "end");
     addPics(files);
+  });
+  // …and so does one dropped on it (left to the browser, it would open the picture instead of the app)
+  row.addEventListener("dragover", (e) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  row.addEventListener("drop", (e) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    addPics(mediaIn(e.dataTransfer.files));
   });
   // pick pictures in the tap itself (iOS only opens the picker from a tap), then on to the dialog with them
   const picker = document.createElement("input");

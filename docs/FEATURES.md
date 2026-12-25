@@ -201,7 +201,8 @@ It's built for one person's daily notes, and anyone can run it.
   works, with nothing to paste. Each app has its own key that sees only the folders you choose
   (never password-protected ones). Mark a to-do **Ready for AI** (the robot beside it) and the app can
   claim it, work on it and report back in the note – done, dropped or a question for you – with a
-  version saved first and a notification when it's done. Each reply, theirs and yours, shows its day and time above it, and a
+  version saved first and a notification when it's done. Pictures go right into a to-do: paste them in its text, use the
+  toolbar's photo button, or *Add photo or video* in its *⋯* menu. Each reply, theirs and yours, shows its day and time above it, and a
   result note says under its title when it was finished. The to-do being worked on stands out from those
   waiting: its card has a colour of its own, moving slowly down the left edge. To-dos can wait for others; *Tasks › AI*
   and the Workspace's *Jobs* list what only you can settle under *Held up by you* (a question, a to-do no AI has, one it

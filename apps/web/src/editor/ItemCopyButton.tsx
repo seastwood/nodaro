@@ -9,6 +9,7 @@ import {
   CopyPlus,
   Cpu,
   FileInput,
+  ImagePlus,
   IndentDecrease,
   IndentIncrease,
   Link,
@@ -31,6 +32,7 @@ import {
   itemsUnder,
   moveItem,
 } from "./itemActions";
+import { pickForItem } from "./addFiles";
 import { Popover } from "../components/Popover";
 import { MoveToNoteDialog } from "../components/MoveToNoteDialog";
 import { getNotes, itemLabel, newId, readNote } from "@nodaro/core";
@@ -479,6 +481,9 @@ function ItemMenu({
         </button>
         <button onClick={() => run(addItemBelow(editor.state, item))}>
           <Plus size={16} /> Add an item below
+        </button>
+        <button onClick={() => (onClose(), pickForItem(editor, item - 1))}>
+          <ImagePlus size={16} /> Add photo or video
         </button>
         <button onClick={() => run(duplicateItem(editor.state, item))}>
           <CopyPlus size={16} /> Duplicate

@@ -21,7 +21,7 @@ import { getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
 import { checklistInfo, uncheckAll } from './checklistKind'
 import { HIGHLIGHTS, TEXT_COLORS, highlight, highlightColor, lastHighlight, setTextColor, textColor } from './colors'
-import { insertFiles } from './nodes'
+import { addFiles } from './addFiles'
 import { copyNoteMarkdown, exportNoteMarkdown } from '../lib/noteBundle'
 import { handAllToAi, startNow } from './aiTask'
 import { finishedIn } from './aiShared'
@@ -240,7 +240,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
   const onFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
     e.target.value = ''
-    if (files.length) void insertFiles(editor, files)
+    if (files.length) void addFiles(editor, files)
   }
 
   const noteTitle = () => ((meta?.get('title') as string) || 'Note')

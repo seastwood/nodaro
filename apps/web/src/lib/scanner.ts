@@ -3,7 +3,7 @@ import type { Editor } from '@tiptap/core'
 import { getTranscripts, noteDocName, wordsKey } from '@nodaro/core'
 import { recognizeImageOnDevice, recognizeImageWords, useDeviceOcr } from './deviceOcr'
 import { sync } from './sync'
-import { insertFiles } from '../editor/nodes'
+import { addFiles } from '../editor/addFiles'
 
 interface DocumentScannerPlugin {
   scan(): Promise<{ pages: string[]; title?: string }>
@@ -33,19 +33,22 @@ export async function scanDocument(): Promise<File[]> {
 export async function scanIntoNote(editor: Editor, noteId: string) {
   const files = await scanDocument()
   if (!files.length) return
-  const ids = await insertFiles(editor, files)
+  // (none for pages waiting in a to-do's message box: the server reads those once they're sent)
+  const ids = await addFiles(editor, files)
   if (!useDeviceOcr()) return
   const { handle, close } = sync.open(noteDocName(noteId))
   try {
     await handle.loaded
     for (let i = 0; i < ids.length; i++) {
+      const id = ids[i]
+      if (!id) continue
       try {
         const text = (await recognizeImageOnDevice(files[i])).trim()
         const words = await recognizeImageWords(files[i])
         const tr = getTranscripts(handle.doc)
         handle.doc.transact(() => {
-          if (text && !tr.get(`att:${ids[i]}`)) tr.set(`att:${ids[i]}`, text)
-          tr.set(wordsKey(ids[i]), JSON.stringify(words))
+          if (text && !tr.get(`att:${id}`)) tr.set(`att:${id}`, text)
+          tr.set(wordsKey(id), JSON.stringify(words))
         })
       } catch {
         /* the server can still read it */

@@ -30,6 +30,7 @@ import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette, PencilToolsButton } from '../drawing/PencilPalette'
 import { inkUi, useInkUi } from '../drawing/toolState'
 import { AudioNode, FileNode, ImageNode, insertFiles } from './nodes'
+import { RememberPlace } from './lastPlace'
 import { Model3dNode, insertModel3d } from './model3d'
 import { PictureNode, insertPicture } from './picture'
 import { FlashcardsNode, insertFlashcards } from './flashcards'
@@ -169,6 +170,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         TaskList,
         AiTaskItem.configure({ nested: true }),
         ItemButtonsRoom,
+        RememberPlace,
         ItemAddRow,
         BlockIndent,
         JobTag,
@@ -225,7 +227,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           // copied from Nodaro (a checklist item with its pictures…): the blocks, not just the picture
           if (event.clipboardData?.getData('text/html').includes('data-nodaro-blocks')) return false
           event.preventDefault()
-          void insertFiles(editorRef.current!, files)
+          void insertFiles(editorRef.current!, files, 'cursor')
           return true
         },
         handleDrop: (view, event, _slice, moved) => {

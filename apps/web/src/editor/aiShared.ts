@@ -364,7 +364,7 @@ export const clip = (t: string, n: number) =>
 
 /** The pictures and videos in what was pasted, dropped or picked. */
 export const mediaIn = (
-  list: FileList | DataTransferItemList | null | undefined,
+  list: FileList | File[] | DataTransferItemList | null | undefined,
 ): File[] => {
   if (!list) return [];
   const out: File[] = [];
