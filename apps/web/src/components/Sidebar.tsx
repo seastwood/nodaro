@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { row } from '../lib/keyboardNav'
+import { keyboardPlaced } from '../lib/keyboardGlide'
 import { LookDialog, type LookTarget } from './LookDialog'
 import { FolderGlyph, TintIcon, TintText, WORKSPACE_COLOR, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
@@ -399,6 +400,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                 onClick={(e) => e.stopPropagation()}
                 onFocus={(e) => {
                   e.target.select()
+                  if (keyboardPlaced()) return
                   // a new folder can land anywhere in the list: bring its name into view,
                   // and again once the keyboard has opened (it takes up the bottom half)
                   const el = e.target

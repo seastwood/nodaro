@@ -1,0 +1,143 @@
+import { chromium, webkit } from 'playwright'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/**
+ * The note moves once, one way, when the on-screen keyboard opens. Browsers for testing have no such keyboard, so the
+ * visible area is shrunk as iOS does it, a moment after a tap. (iOS sliding the page itself can't be tried here.)
+ *
+ *   npm run build && npm run e2e:keyboard     (BROWSER=webkit: Safari's engine)
+ */
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-e2e-keyboard-'))
+const TOKEN = 'e2e-token-0123456789abcdef'
+const PORT = Number(process.env.PORT ?? 8897)
+const KEYBOARD = 380
+if (await fetch(`http://127.0.0.1:${PORT}/`).then(() => true, () => false)) throw new Error(`port ${PORT} is in use`)
+const browser = await (process.env.BROWSER === 'webkit' ? webkit : chromium).launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
+const server = spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
+  env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_HTTPS_PORT: String(PORT + 1), NODARO_SHARE_PORT: '0', NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
+  stdio: 'ignore',
+})
+const errors = []
+const check = (ok, what, got) => {
+  if (!ok) throw new Error(`check failed: ${what} (${JSON.stringify(got)})`)
+  console.log(`✓ ${what}`)
+}
+let failed = null
+try {
+  for (let i = 0; i < 50 && !(await fetch(`http://127.0.0.1:${PORT}/`).then(() => true, () => false)); i++) await new Promise((r) => setTimeout(r, 200))
+  const page = await (await browser.newContext({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true })).newPage()
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', (e) => errors.push(e.stack || e.message))
+  await page.addInitScript(([port, token]) => {
+    localStorage.setItem('nodaro.tourSeen', '1')
+    localStorage.setItem('nodaro.workspaceShown', JSON.stringify({ v: false }))
+    localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, token }))
+    let covered = 0
+    const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height').get
+    Object.defineProperty(window.visualViewport, 'height', { get: () => real.call(window.visualViewport) - covered })
+    window.keyboardIs = (px) => ((covered = px), window.visualViewport.dispatchEvent(new Event('resize')))
+  }, [PORT, TOKEN])
+  await page.goto(`http://127.0.0.1:${PORT}/`)
+  await page.waitForSelector('.sync-online', { state: 'attached', timeout: 8000 })
+  await page.locator('.folder-row', { hasText: 'All Notes' }).click()
+  await page.waitForTimeout(400)
+  await page.locator('button[aria-label="New note"]:visible').first().click()
+  await page.waitForSelector('.note-content')
+  await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    const { editor } = document.querySelector('.ProseMirror')
+    const para = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const lines = (from, n) => Array.from({ length: n }, (_, i) => para(`Line ${from + i}`))
+    const item = (aiId) => ({ type: 'taskItem', attrs: { checked: true, aiId, aiBy: 'Claude', aiAt: Date.now(), aiStatus: 'done', aiNeeds: 'Try it' }, content: [para('Fix the search'), para('✅ Claude: Fixed.'), para('👉 For you: Try it')] })
+    editor.commands.setContent({ type: 'doc', content: [...lines(0, 30), { type: 'taskList', content: [item('middle0001')] }, ...lines(30, 40), { type: 'taskList', content: [item('last000001')] }] })
+    document.activeElement?.blur()
+  })
+  await page.waitForTimeout(400)
+
+  /** Put `selector` at `y` on the screen, tap `tap`, open the keyboard, and record how the note scrolled. */
+  const open = async (selector, y, tap = selector) => {
+    await page.evaluate(() => (document.activeElement?.blur(), getSelection()?.removeAllRanges(), window.keyboardIs(0)))
+    await page.waitForTimeout(1400)
+    await page.evaluate(([s, at]) => {
+      const el = document.querySelector(s)
+      const box = el.closest('.editor-scroll')
+      box.scrollTop += el.getBoundingClientRect().top - at
+    }, [selector, y])
+    await page.waitForTimeout(400)
+    const before = await page.evaluate((s) => {
+      const box = document.querySelector(s).closest('.editor-scroll')
+      window.went = [box.scrollTop]
+      // (once the frame is drawn: what you'd see)
+      const look = () => {
+        setTimeout(() => window.went.at(-1) !== box.scrollTop && window.went.push(box.scrollTop))
+        window.looking = requestAnimationFrame(look)
+      }
+      look()
+      return document.querySelector(s).getBoundingClientRect().top
+    }, selector)
+    const r = await page.locator(tap).first().boundingBox()
+    await page.touchscreen.tap(r.x + Math.min(30, r.width / 2), r.y + r.height / 2)
+    await page.waitForTimeout(60)
+    for (const px of [120, 300, KEYBOARD]) {
+      await page.evaluate((h) => window.keyboardIs(h), px)
+      await page.waitForTimeout(50)
+    }
+    await page.waitForTimeout(1500)
+    return page.evaluate(([s, top]) => {
+      cancelAnimationFrame(window.looking)
+      const steps = window.went.slice(1).map((v, i) => v - window.went[i])
+      const now = document.querySelector(s).getBoundingClientRect()
+      return {
+        before: top,
+        top: now.top,
+        bottom: now.bottom,
+        steps: steps.length,
+        backwards: steps.filter((d) => Math.sign(d) !== Math.sign(window.went.at(-1) - window.went[0])).length,
+        moved: window.went.at(-1) - window.went[0],
+        text: document.querySelector(s).textContent,
+        focus: document.activeElement?.tagName,
+        cursor: getSelection()?.anchorNode?.textContent,
+        open: document.documentElement.classList.contains('keyboard-open'),
+        padding: document.querySelector('.editor-scroll').style.paddingBottom,
+      }
+    }, [selector, before])
+  }
+  const above = 874 - KEYBOARD
+  await page.evaluate(() => document.querySelectorAll('.ai-chat textarea').forEach((t, i) => (t.id = `reply${i}`)))
+
+  for (const [name, id] of [['the first time', 'reply0'], ['once its height is known', 'reply0'], ['at the end of the note', 'reply1']]) {
+    const r = await open(`#${id}`, 760)
+    check(r.open && r.focus === 'TEXTAREA' && r.bottom < above - 8, `a reply box low on the screen ends up above the keyboard, ${name}`, r)
+    check(r.steps > 3 && r.backwards === 0, '…gliding there in one movement', r)
+    check(r.padding === '', '…leaving no extra room behind', r)
+  }
+  let r = await open('#reply0', 250)
+  check(r.open && r.steps === 0, 'a box high on the screen: the note stays where it is', r)
+
+  // (one of the lines between the two to-dos)
+  await page.evaluate(() => document.addEventListener('mouseup', (e) => (window.upOn = e.target.textContent), true))
+  r = await open('.ProseMirror > :nth-child(52)', 760)
+  check((await page.evaluate(() => window.upOn)) === r.text, 'the end of a tap in the text is still on what was tapped')
+  check(r.open && /^Line \d+$/.test(r.text) && r.cursor === r.text, 'a line low on the screen: the cursor is on the line that was tapped', r)
+  check(r.bottom < above - 8 && r.steps > 3 && r.backwards === 0, '…which glides above the keyboard in one movement', r)
+
+  r = await open('#reply0', 760, '.ai-needs-reply')
+  check(r.open && r.focus === 'TEXTAREA' && r.bottom < above - 8 && r.backwards === 0, 'Reply on a For you line goes to its box in one movement', r)
+  if (errors.length) throw new Error(errors.join('\n'))
+} catch (e) {
+  failed = e
+} finally {
+  await browser.close()
+  server.kill()
+  fs.rmSync(DATA, { recursive: true, force: true })
+}
+if (failed) {
+  console.error(failed, errors)
+  process.exit(1)
+}
+console.log('keyboard: all good')

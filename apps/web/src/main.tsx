@@ -9,6 +9,7 @@ import { handleConnectHash } from './lib/connectLink'
 import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
 import { caretScrollHeld, keyboard } from './lib/keyboard'
+import { ABOVE_KEYBOARD, glideWithKeyboard, rememberKeyboard, scrollerOf, scrollNeeded } from './lib/keyboardGlide'
 import { startIcloudBackup } from './lib/icloudBackup'
 import { startSecureConnect } from './lib/secureConnect'
 import './theme.css'
@@ -30,6 +31,7 @@ startIcloudBackup()
 startSecureConnect()
 pinToViewport()
 stopSidewaysScroll()
+glideWithKeyboard()
 keepCaretAboveKeyboard()
 keepStorage()
 
@@ -118,6 +120,7 @@ function pinToViewport() {
       full.set(window.innerWidth, tallest)
       const open = tallest - vv.height > 150
       document.documentElement.classList.toggle('keyboard-open', open)
+      if (open) rememberKeyboard(width, Math.round(tallest - vv.height))
       if (keyboard.get().open !== open) keyboard.set({ open })
     }
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
@@ -140,7 +143,8 @@ function pinToViewport() {
   )
   document.addEventListener('focusout', () => setTimeout(changed, 50))
   // a text box low in a list ("Add a to-do" under the calendar): once the keyboard is up (and the
-  // app has shrunk above it), its list scrolls just enough to show it
+  // app has shrunk above it), its list scrolls just enough to show it – if it isn't in view already
+  // (lib/keyboardGlide.ts, which brings it there while the keyboard opens)
   document.addEventListener('focusin', (e) => {
     const el = e.target
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.type === 'checkbox' || el.type === 'date') return
@@ -148,7 +152,11 @@ function pinToViewport() {
       if (!el.isConnected || document.activeElement !== el) return
       const r = el.getBoundingClientRect()
       const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight
-      if (r.bottom > bottom - 8 || r.top < 0) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      if (r.bottom <= bottom - 8 && r.top >= 0) return
+      const box = scrollerOf(el)
+      if (!box) return el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      const b = box.getBoundingClientRect()
+      box.scrollBy({ top: scrollNeeded(r.top, r.bottom, b.top + 12, Math.min(b.bottom, bottom) - ABOVE_KEYBOARD), behavior: 'smooth' })
     }
     setTimeout(show, 350)
     setTimeout(show, 750)

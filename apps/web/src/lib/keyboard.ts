@@ -43,7 +43,7 @@ export function hideKeyboardIfTyping() {
 }
 
 /** Would typing here bring up the on-screen keyboard? */
-function takesTyping(el: EventTarget | null): el is HTMLElement {
+export function takesTyping(el: EventTarget | null): el is HTMLElement {
   if (!(el instanceof HTMLElement) || el.inputMode === 'none') return false
   if (el instanceof HTMLTextAreaElement) return !el.readOnly
   if (el instanceof HTMLInputElement) return !el.readOnly && /^(text|search|email|url|password|tel|number)$/.test(el.type)

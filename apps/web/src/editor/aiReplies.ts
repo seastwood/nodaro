@@ -3,6 +3,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
+import { keyboardPlaced } from '../lib/keyboardGlide'
 import { onTap } from './noteButton'
 import { fullWhen, noteMadeAt, replyAt, whenLabel } from './replyTime'
 
@@ -152,8 +153,9 @@ function replyButton(): HTMLElement {
     const input = box?.querySelector<HTMLTextAreaElement>('textarea')
     if (!box || !input) return
     box.classList.add('opened')
-    box.scrollIntoView({ block: 'center', behavior: 'smooth' })
     input.focus({ preventScroll: true })
+    // (on a phone it glides there with the keyboard)
+    if (!keyboardPlaced()) box.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })
   return b
 }
