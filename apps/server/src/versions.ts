@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { extractNote, getContent } from '@nodaro/core'
+import { extractNote, getContent, canvasPrint } from '@nodaro/core'
 import type { Store, VersionRow } from './store'
 
 /**
@@ -24,7 +24,7 @@ function summary(doc: Y.Doc) {
   // what makes two versions different: text plus how much ink there is
   let ink = 0
   for (const key of doc.share.keys()) if (key.startsWith('ink:')) ink += doc.getArray(key).length
-  return { title: ex.title, chars: ex.text.length, fingerprint: `${ex.text}\u0000${ink}\u0000${getContent(doc).length}` }
+  return { title: ex.title, chars: ex.text.length, fingerprint: `${ex.text}\u0000${ink}\u0000${getContent(doc).length}${canvasPrint(doc)}` }
 }
 
 /** Called after a note is saved: take a snapshot if it's due and the note changed. */

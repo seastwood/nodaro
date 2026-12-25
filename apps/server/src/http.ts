@@ -7,7 +7,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards, type Flashcard } from '@nodaro/core'
+import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards, type Flashcard, isCanvas } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -1578,6 +1578,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         const noteId = name.slice('note:'.length)
         if (!doc || meta.get(noteId)?.trashedAt) continue
         for (const drawingId of extractNote(doc).drawings) {
+          if (isCanvas(doc, drawingId)) continue
           jobs.submit({ kind: 'recognise', title: meta.get(noteId)?.title || 'Untitled', noteId, input: { noteId, drawingId }, origin: 'auto', dedupeKey: `recognise:${noteId}/${drawingId}` })
           drawings++
         }

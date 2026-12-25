@@ -12,6 +12,9 @@ import {
   noteDocName,
   readNote,
   DRAWING_WIDTH,
+  canvasSvg,
+  getCanvasData,
+  isCanvas,
 } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -395,6 +398,7 @@ export function noteHas(doc: Y.Doc, kind: 'attachment' | 'drawing', id: string):
 
 /** A drawing as an SVG picture (its real colours), cropped to the drawing's height. */
 export function drawingSvg(doc: Y.Doc, drawingId: string, overlay = false): string {
+  if (!overlay && isCanvas(doc, drawingId)) return canvasSvg(doc, drawingId, { size: true, bg: getCanvasData(doc, drawingId).bg ?? '#ffffff' })
   const strokes = getStrokes(doc, drawingId).toArray()
   const height = overlay ? Math.max(1, ...strokes.flatMap((s) => s.pts.filter((_, i) => i % 3 === 1))) + 20 : getDrawingHeight(doc, drawingId)
   const svg = drawingToSvg(strokes, DRAWING_WIDTH, height)

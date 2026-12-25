@@ -16,6 +16,7 @@ import {
   parseSpeakerNames,
   speakerNamesKey,
   sealedBy,
+  isCanvas,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -363,6 +364,12 @@ export class SyncEngine {
   }
 
   private maybeScheduleHandwriting(noteId: string, drawingId: string, doc: Y.Doc) {
+    if (isCanvas(doc, drawingId)) {
+      // artwork, not writing (it may have become one just after its first strokes)
+      clearTimeout(this.hwTimers.get(`${noteId}/${drawingId}`))
+      this.hwTimers.delete(`${noteId}/${drawingId}`)
+      return
+    }
     const strokes = getStrokes(doc, drawingId).toArray()
     const hash = strokesHash(strokes)
     if (this.store.drawingHash(noteId, drawingId) === hash) {
@@ -393,6 +400,8 @@ export class SyncEngine {
   ): Promise<{ text: string; agent: string | null; raw?: string }> {
     const doc = this.getDoc(noteDocName(noteId))
     if (!doc) throw new Error('note not found')
+    // became a canvas while it waited to be read
+    if (!opts.requireText && isCanvas(doc, drawingId)) return { text: '', agent: null }
     const only = opts.strokeIds?.length ? new Set(opts.strokeIds) : null
     const strokes = getStrokes(doc, drawingId)
       .toArray()

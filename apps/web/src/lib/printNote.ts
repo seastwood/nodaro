@@ -2,7 +2,7 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import type * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, readCards, readNote, strokeOpacity, strokePath, unionBounds, videoInfo, DRAWING_WIDTH } from '@nodaro/core'
+import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, readCards, readNote, strokeOpacity, strokePath, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from './attachments'
 import { getWorkspace, workspaceDoc } from './workspace'
 
@@ -28,6 +28,7 @@ type Media = 'paper' | 'screen'
 const esc = (s: string) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 export function inkSvg(doc: Y.Doc, drawingId: string, opts: { overlay?: { aspect: number } } = {}): string {
+  if (!opts.overlay && isCanvas(doc, drawingId)) return canvasSvg(doc, drawingId, { className: 'drawing' })
   const strokes = getStrokes(doc, drawingId).toArray()
   if (!strokes.length) return ''
   const b = unionBounds(strokes)!

@@ -2,12 +2,13 @@ import { errorText } from '../lib/jobs'
 import { Capacitor } from '@capacitor/core'
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { Suspense, createContext, lazy, useContext, useEffect, useState } from 'react'
 import * as Y from 'yjs'
-import { ArrowDown, ArrowUp, Copy, GripVertical, Loader2, Palette, ScanText, Scissors, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, GripVertical, Loader2, Maximize2, Palette, ScanText, Scissors, Sparkles, Trash2 } from 'lucide-react'
 import { copyBlock } from '../editor/blockClipboard'
 import { getStrokes, getTranscripts, inkHash, newId, tidyHandwriting, transcriptSourceKey } from '@nodaro/core'
 import { DrawingCanvas } from './LazyDrawingCanvas'
+import { CanvasPicture, useIsCanvas } from './CanvasPicture'
 import { DRAW_ORIGIN, useUndoManager } from '../editor/undo'
 import { inkUi, useInkUi } from './toolState'
 import { convertHandwriting, drawingImageUrl, recognizeDrawingLocally } from '../lib/ai'
@@ -15,6 +16,10 @@ import { preferServerOcr, useDeviceOcr } from '../lib/deviceOcr'
 import { settings } from '../lib/settings'
 import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFindInNode, useInkMatches } from '../editor/findHighlights'
+
+const CanvasEditor = lazy(() => import('./CanvasEditor'))
+/** how many times each drawing is on the page */
+const onPage = new Map<string, number>()
 
 export interface NoteContextValue {
   doc: Y.Doc
@@ -27,6 +32,8 @@ declare module '@tiptap/core' {
     drawing: {
       /** Insert an ink drawing at the cursor. */
       insertDrawing: () => ReturnType
+      /** Insert a drawing and open it full screen, as a canvas. */
+      insertCanvas: () => ReturnType
     }
   }
 }
@@ -66,6 +73,14 @@ export const DrawingNode = Node.create({
           if (ok) inkUi.set({ activeDrawing: drawingId })
           return ok
         },
+      insertCanvas:
+        () =>
+        ({ commands }) => {
+          const drawingId = newId()
+          const ok = commands.insertContent([{ type: this.name, attrs: { drawingId } }, { type: 'paragraph' }])
+          if (ok) inkUi.set({ canvas: drawingId })
+          return ok
+        },
     }
   },
 
@@ -81,6 +96,24 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
   const um = useUndoManager()
   const drawingId = node.attrs.drawingId as string
   const active = useInkUi((s) => s.activeDrawing === drawingId)
+  // with layers it's shown as a picture, and drawn on full screen
+  const layered = useIsCanvas(ctx?.doc, drawingId)
+  const full = useInkUi((s) => s.canvas === drawingId)
+  const openCanvas = () => inkUi.set({ activeDrawing: null, palette: null, canvas: drawingId })
+  const closeCanvas = () => inkUi.set({ canvas: null })
+  // gone from the page (another note, or deleted): it doesn't open by itself when it's back.
+  // (Not when it's only drawn anew, as an edit from another device can do.)
+  useEffect(() => {
+    onPage.set(drawingId, (onPage.get(drawingId) ?? 0) + 1)
+    return () => {
+      onPage.set(drawingId, onPage.get(drawingId)! - 1)
+      setTimeout(() => {
+        if (onPage.get(drawingId)) return
+        onPage.delete(drawingId)
+        if (inkUi.get().canvas === drawingId) inkUi.set({ canvas: null })
+      })
+    }
+  }, [drawingId])
   // Find in note: highlight the matching words in the handwriting
   const find = useFindInNode(editor, getPos)
   const inkMatches = useInkMatches(ctx?.doc, drawingId, find.query)
@@ -93,6 +126,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
   useEffect(() => {
     // (with your server's models first, the server makes it searchable instead)
     if (!ctx || !drawingId || !useDeviceOcr() || preferServerOcr() || !settings.get().backgroundOcr || !editor.isEditable) return
+    if (layered) return // artwork, not writing
     const strokes = getStrokes(ctx.doc, drawingId)
     let timer: ReturnType<typeof setTimeout> | null = null
     let running = false
@@ -117,7 +151,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       strokes.unobserve(check)
       if (timer) clearTimeout(timer)
     }
-  }, [ctx, drawingId, editor])
+  }, [ctx, drawingId, editor, layered])
 
   useEffect(() => {
     if (!ctx) return
@@ -280,7 +314,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
     inkUi.set({ palette: inkUi.get().palette ? null : { x: r.left + r.width / 2, y: r.bottom - 16 } })
   }
 
-  const footer = active && editor.isEditable && (
+  const footer = (active || layered) && editor.isEditable && (
     <div className="drawing-footer-actions" onPointerDown={(e) => e.stopPropagation()}>
       <span className="drag-grip" onPointerDown={startDrag} title="Drag to move this drawing" aria-label="Drag to move">
         <GripVertical size={20} />
@@ -291,16 +325,19 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       <button onClick={() => move(1)} title="Move down" aria-label="Move drawing down">
         <ArrowDown size={16} />
       </button>
-      <button onClick={openTools} title={`Pens, colours and sizes${Capacitor.isNativePlatform() ? ' (or squeeze / double-tap the Pencil)' : ''}`} aria-label="Drawing tools">
+      <button onClick={openCanvas} title="Open full screen, with zoom and layers">
+        <Maximize2 size={15} /> Canvas
+      </button>
+      {!layered && <button onClick={openTools} title={`Pens, colours and sizes${Capacitor.isNativePlatform() ? ' (or squeeze / double-tap the Pencil)' : ''}`} aria-label="Drawing tools">
         <Palette size={16} /> Tools
-      </button>
+      </button>}
       <span className="spacer" />
-      <button onClick={tidy} title="Make the handwriting neater: straighter lines, even words and margins, smoother strokes (undo restores it)">
+      {!layered && <button onClick={tidy} title="Make the handwriting neater: straighter lines, even words and margins, smoother strokes (undo restores it)">
         <Sparkles size={16} /> Tidy
-      </button>
-      <button onClick={convert} disabled={busy} title="Convert handwriting to text below this drawing">
+      </button>}
+      {!layered && <button onClick={convert} disabled={busy} title="Convert handwriting to text below this drawing">
         {busy ? <Loader2 size={16} className="spin" /> : <ScanText size={16} />} Convert to text
-      </button>
+      </button>}
       <button onClick={() => void copyBlock(editor, getPos(), ctx.doc)} title="Copy this handwriting (paste it in any note)" aria-label="Copy drawing">
         <Copy size={16} />
       </button>
@@ -320,6 +357,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       // Pencil/mouse open the drawing at once; a finger only on a tap, so
       // scrolling past a drawing doesn't open it.
       onPointerDownCapture={(e: React.PointerEvent) => {
+        if (layered) return
         // (its menus are drawn elsewhere on the page, but their taps come through here too)
         if (!e.currentTarget.contains(e.target as HTMLElement)) return
         // the ink area opens the drawing itself (so it can tell a first tap from writing)
@@ -328,17 +366,29 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
         if (e.pointerType !== 'touch') inkUi.set({ activeDrawing: drawingId })
       }}
       onClickCapture={(e: React.MouseEvent) => {
-        if (!active && e.currentTarget.contains(e.target as HTMLElement)) inkUi.set({ activeDrawing: drawingId })
+        if (!layered && !active && e.currentTarget.contains(e.target as HTMLElement)) inkUi.set({ activeDrawing: drawingId })
       }}
     >
-      <DrawingCanvas
-        doc={ctx.doc}
-        drawingId={drawingId}
-        undoManager={um}
-        editable={editor.isEditable}
-        footer={footer}
-        highlights={{ rects: inkMatches, current: find.current }}
-      />
+      {layered ? (
+        <>
+          {footer && <div className="drawing-header">{footer}</div>}
+          <CanvasPicture doc={ctx.doc} drawingId={drawingId} paused={full} onOpen={openCanvas} />
+        </>
+      ) : (
+        <DrawingCanvas
+          doc={ctx.doc}
+          drawingId={drawingId}
+          undoManager={um}
+          editable={editor.isEditable}
+          footer={footer}
+          highlights={{ rects: inkMatches, current: find.current }}
+        />
+      )}
+      {full && (
+        <Suspense fallback={null}>
+          <CanvasEditor doc={ctx.doc} drawingId={drawingId} noteId={ctx.noteId} editable={editor.isEditable} noteUndo={um} onClose={closeCanvas} />
+        </Suspense>
+      )}
       {error && (
         <div className="drawing-error" role="alert">
           {error}{' '}

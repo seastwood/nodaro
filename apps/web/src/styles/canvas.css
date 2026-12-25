@@ -1,0 +1,250 @@
+/* a drawing full screen, with layers (drawing/CanvasEditor.tsx), and as the note shows it */
+.canvas-picture {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.canvas-picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+.canvas-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 280; /* over the app and its windows, under toasts */
+  background: var(--paper);
+  color: var(--text);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.canvas-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+  background: color-mix(in srgb, var(--text) 9%, var(--paper));
+}
+.canvas-stage.tool-none {
+  cursor: grab;
+}
+.canvas-stage.tool-eraser {
+  cursor: cell;
+}
+.canvas-paper {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow);
+}
+.canvas-painted {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.canvas-painted > div,
+.canvas-painted canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.canvas-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.canvas-marks path,
+.canvas-marks rect {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+.canvas-marks circle {
+  fill: var(--paper);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.canvas-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 8px) 6px calc(env(safe-area-inset-left) + 8px);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.canvas-bar .icon,
+.canvas-layers .icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+.canvas-bar .icon.on {
+  background: var(--active);
+}
+.canvas-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.canvas-zoom {
+  min-width: 52px;
+  height: 34px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: var(--fill-soft);
+}
+.menu.floating.canvas-menu {
+  z-index: 290;
+}
+.canvas-backgrounds {
+  display: flex;
+  gap: 10px;
+  padding: 8px 12px 10px;
+}
+.canvas-backgrounds .swatch {
+  width: 28px;
+  height: 28px;
+}
+.canvas-layers {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 64px);
+  right: calc(env(safe-area-inset-right) + 10px);
+  width: min(260px, calc(100vw - 20px));
+  max-height: calc(100% - 170px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.canvas-layers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 4px 14px;
+}
+.canvas-layers-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 4px 10px;
+  color: var(--accent-text);
+}
+.canvas-layers ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px;
+  overflow-y: auto;
+  min-height: 44px;
+}
+.canvas-layers li {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+}
+.canvas-layers li.on {
+  background: var(--active);
+}
+.canvas-layers li.off .name,
+.canvas-layers .faint {
+  opacity: 0.45;
+}
+.canvas-layers .name {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 4px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-layers li input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.canvas-opacity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.canvas-opacity input {
+  flex: 1;
+  min-width: 0;
+}
+.canvas-opacity span,
+.ink-size-slider span {
+  width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-layer-actions {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 6px 6px;
+}
+.ink-size-slider {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ink-size-slider input {
+  width: 110px;
+}
+@media (max-width: 599px) {
+  .canvas-bar .wide-only {
+    display: none;
+  }
+}
+.canvas-editor input[type='range'] {
+  accent-color: var(--accent);
+}
+/* messages: above the pens, not over them */
+body:has(.canvas-editor) .toast {
+  bottom: calc(88px + env(safe-area-inset-bottom));
+}

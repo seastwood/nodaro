@@ -137,7 +137,7 @@ export function drawingToSvg(
       const d = strokePath(s)
       if (!d) return ''
       const op = strokeOpacity(s)
-      return `<path d="${d}" fill="${escapeAttr(s.color)}"${op < 1 ? ` fill-opacity="${op}"` : ''}/>`
+      return `<path d="${d}" fill="${strokeColor(s.color)}"${op < 1 ? ` fill-opacity="${op}"` : ''}/>`
     })
     .join('')
   return (
@@ -146,7 +146,8 @@ export function drawingToSvg(
   )
 }
 
-function escapeAttr(v: string) {
+/** A colour that's safe to put in SVG (black when it isn't one). */
+export function strokeColor(v: string) {
   return /^#[0-9a-fA-F]{3,8}$|^[a-z]+$/.test(v) ? v : '#000000'
 }
 

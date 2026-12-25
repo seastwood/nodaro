@@ -12,7 +12,6 @@ import {
   extractNote,
   getContent,
   getNotes,
-  getDrawingMeta,
   getStrokes,
   getTranscripts,
   noteDocName,
@@ -30,11 +29,14 @@ import {
   mergeMinorVoices,
   voiceCount,
   extractMarkdownTags,
+  copyDrawing,
+  putDrawing,
+  isCanvas,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
-import { Ai, compileMarker, isAiImage, keepCompileExtras, renderDrawingPng, type CompilePart } from './ai'
+import { Ai, compileMarker, isAiImage, keepCompileExtras, renderDrawingPng, type CompilePart, drawingPng } from './ai'
 import { askGeneral, askNotes, noteContext } from './ask'
 import { askBook, bookFromInput } from './askBook'
 import { addTodo, chooseRoute, handToModel3d } from './askTools'
@@ -895,12 +897,8 @@ The request again: ${request}`
       if (frag.length) frag.delete(0, frag.length)
       const nodes = markdownToNodes(markdown, { attach: () => null, noteFor: () => null, ...ctx })
       if (nodes.length) frag.insert(0, nodes)
-      const meta = getDrawingMeta(doc)
       for (const id of inks) {
-        const strokes = getStrokes(d, id)
-        if (strokes.length) strokes.delete(0, strokes.length)
-        strokes.push(getStrokes(doc, id).toArray().map((st) => ({ ...st, pts: [...st.pts] })))
-        if (meta.has(id)) getDrawingMeta(d).set(id, { ...meta.get(id)! })
+        putDrawing(d, id, copyDrawing(doc, id))
         const t = getTranscripts(doc).get(id)
         if (t) getTranscripts(d).set(id, t)
       }
@@ -1249,8 +1247,10 @@ export async function compileMarkdown(store: Store, ai: Ai, doc: Y.Doc): Promise
     if (!m) {
       parts.push({ text: piece })
     } else if (m[1] === 'DRAWING') {
-      const strokes = getStrokes(doc, m[2]).toArray()
-      const png = renderDrawingPng(strokes)
+      // (a canvas is a picture, not writing to read)
+      const canvas = isCanvas(doc, m[2])
+      const strokes = canvas ? [] : getStrokes(doc, m[2]).toArray()
+      const png = canvas ? drawingPng(doc, m[2]) : renderDrawingPng(strokes)
       if (png) {
         parts.push({ image: png, mime: 'image/png', kind: 'drawing', strokes, id: m[2] })
         markers.push(compileMarker('drawing', m[2]))

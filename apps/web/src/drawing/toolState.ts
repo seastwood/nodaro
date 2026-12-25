@@ -79,9 +79,11 @@ export interface InkUi {
   activeDrawing: string | null
   /** quick palette opened by Pencil squeeze / double-tap, in viewport coords */
   palette: { x: number; y: number } | null
+  /** the drawing open full screen, as a canvas (CanvasEditor) */
+  canvas: string | null
   /** true once an Apple Pencil has been used in this session */
   pencilSeen: boolean
 }
 
-export const inkUi = new Store<InkUi>({ activeDrawing: null, palette: null, pencilSeen: false })
+export const inkUi = new Store<InkUi>({ activeDrawing: null, palette: null, canvas: null, pencilSeen: false })
 export const useInkUi = <S,>(select: (s: InkUi) => S) => useStore(inkUi, select)

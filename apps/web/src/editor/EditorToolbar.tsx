@@ -7,7 +7,7 @@ import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
 import { openBoard, useHasTimeline, useProjectOf } from '../lib/board'
 import { canIndentAt } from './indent'
 import { jumpFrom, jumpTo } from './noteJump'
-import { Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
+import { useContext, Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
 import { insertModel3d } from './model3d'
 import { insertPicture } from './picture'
 import { insertFlashcards } from './flashcards'
@@ -29,6 +29,7 @@ import { putAwayFinished } from '../lib/putAway'
 import { putAwayView } from './holdPlace'
 import { useYourAi } from '../lib/aiApps'
 import { checkForUpdates } from '../lib/webImport'
+import { NoteContext } from '../drawing/DrawingNode'
 import { cleanUpSelection, compileNote, convertAllHandwriting, noteAction } from '../lib/ai'
 import { workspaceDoc } from '../lib/workspace'
 import { duplicateNote, newNoteFromTemplate, saveAsTemplate } from '../lib/templates'
@@ -98,6 +99,7 @@ const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list' | 'ai'; label: stri
 const CookMode = lazy(() => import('../components/CookMode').then((m) => ({ default: m.CookMode })))
 
 export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, onTogglePanels, fullScreen, onFind, onLinkNote: linkNote, onHistory, onShareLink, onShareWith, onPrint, readOnly: ro, scroller }: Props) {
+  const note = useContext(NoteContext)
   const readOnly = Boolean(ro?.readOnly)
   // read only: nothing offered that would change the note
   const onLinkNote = readOnly ? undefined : linkNote
@@ -664,7 +666,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                   <button
                     onClick={() =>
                       run('Converting handwriting…', async () => {
-                        const { converted, errors } = await convertAllHandwriting(editor, noteId)
+                        const { converted, errors } = await convertAllHandwriting(editor, noteId, note!.doc)
                         if (!converted && !errors.length) throw new Error('This note has no handwriting to convert.')
                         if (errors.length) throw new Error(`Converted ${converted} drawing(s); ${errors.length} failed: ${errors[0]}`)
                       })

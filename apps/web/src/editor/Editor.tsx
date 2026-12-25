@@ -24,7 +24,7 @@ import { ColorMarks } from './colors'
 import { BlockClipboard } from './blockClipboard'
 import { CatchUpSelection, KeepPlace } from './keepPlace'
 import type * as Y from 'yjs'
-import { CONTENT_FIELD, getTranscripts, newId } from '@nodaro/core'
+import { CONTENT_FIELD, getDrawingMeta, getTranscripts, newId, setCanvasData } from '@nodaro/core'
 import { DrawingNode, NoteContext } from '../drawing/DrawingNode'
 import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette, PencilToolsButton } from '../drawing/PencilPalette'
@@ -471,6 +471,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'find', label: 'Find in note', section: S, shortcut: '⌘F', keywords: 'search replace', run: () => openFindRef.current() },
       ...jumps,
       { id: 'drawing', label: 'Add drawing', section: S, keywords: 'pen handwriting sketch ink', run: () => c().insertDrawing().run() },
+      { id: 'canvas', label: 'Add canvas', section: S, keywords: 'draw art artwork paint layers zoom design svg sketch full screen', run: () => insertCanvas(editor, doc) },
       ...(scannerAvailable() ? [{ id: 'scan', label: 'Scan a document', section: S, keywords: 'camera paper pages', run: () => void scanIntoNote(editor, noteId) }] : []),
       { id: 'table', label: 'Insert table', section: S, keywords: 'grid rows columns', run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
       { id: 'model3d', feature: 'model3d' as const, label: 'Add 3D model', section: S, keywords: '3d print stl cad sculta object design', run: () => insertModel3d(editor) },
@@ -484,7 +485,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'history', label: 'Version history', section: S, keywords: 'restore earlier undo', run: () => setHistoryOpen(true) },
       { id: 'share', label: 'Share a read-only link', section: S, keywords: 'public url send', run: () => setShareOpen(true) },
       { id: 'print', label: 'Print or save as PDF', section: S, keywords: 'share pdf export', run: () => void printNote(editor, doc, noteId) },
-      { id: 'convert', label: 'Convert all handwriting to text', section: S, keywords: 'ocr recognise', run: () => void convertAllHandwriting(editor, noteId) },
+      { id: 'convert', label: 'Convert all handwriting to text', section: S, keywords: 'ocr recognise', run: () => void convertAllHandwriting(editor, noteId, doc) },
       { id: 'summary', label: 'Summarise with AI', section: S, keywords: 'summary ai', run: () => void noteAction(editor, noteId, 'summary').catch((e) => errorText(e) && alert(errorText(e))) },
       { id: 'todos', label: 'Extract to-dos with AI', section: S, keywords: 'tasks ai', run: () => void noteAction(editor, noteId, 'todos').catch((e) => errorText(e) && alert(errorText(e))) },
       { id: 'suggest-title', label: 'Suggest a title and tags with AI', section: S, keywords: 'name tag ai', run: () => void suggestTitle(noteId).catch((e) => errorText(e) && alert(errorText(e))) },
@@ -725,6 +726,17 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       </UndoContext.Provider>
     </NoteContext.Provider>
   )
+}
+
+/** A new canvas at the cursor, opened full screen: artwork from the start, so never read as handwriting. */
+function insertCanvas(editor: TiptapEditor, doc: Y.Doc) {
+  if (!editor.chain().focus().insertCanvas().run()) return
+  const id = inkUi.get().canvas
+  if (!id) return
+  doc.transact(() => {
+    setCanvasData(doc, id, { art: true })
+    getDrawingMeta(doc).set(id, { height: 750 })
+  })
 }
 
 /** the books in this note */

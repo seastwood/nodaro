@@ -32,6 +32,11 @@ It's built for one person's daily notes, and anyone can run it.
   eraser, previous tool, or palette). **Squeeze** on Apple Pencil Pro opens a palette with
   undo/redo, tools, colours and sizes. The Pencil can start a drawing anywhere in a note, or you
   can use iPadOS Scribble instead.
+- **Canvas.** *Canvas* above any open drawing (or *Add canvas* in the commands, ⌘K) opens it full screen, for
+  artwork: pinch or scroll to zoom, any line width, and **layers** you can add, name, hide, lock, reorder,
+  duplicate, merge and make see-through. Choose its size and background, and save it as a PNG (with or without the
+  background) or an SVG. It has its own undo. The note shows all its layers as a picture – tap it to draw on –
+  and so do printing, exports, shared links and AI. A drawing without layers stays the simple drawing it was.
 - **Hold a finger on handwriting** (or right-click it) to pick up the word: copy its text, look it up
   in Apple's dictionary (iPhone and iPad app), ask your notes about it, move it, or turn just that into
   typed text. For more than a word, slide on without lifting, or drag the knob at either end of the

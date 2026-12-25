@@ -4,7 +4,6 @@ import {
   WORKSPACE_DOC,
   buildTree,
   extractNote,
-  getStrokes,
   listFolders,
   listNotes,
   noteDocName,
@@ -13,7 +12,7 @@ import {
 } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
-import { renderDrawingPng } from './ai'
+import { drawingPng } from './ai'
 import { safeName } from './backup'
 import { writeZip } from './zip'
 
@@ -74,7 +73,7 @@ export function exportZip(store: Store, sync: SyncEngine): { zip: Buffer; notes:
         const name = `_drawings/${id}.png`
         let ok = false
         addFile(`${ROOT}/${name}`, () => {
-          const png = renderDrawingPng(getStrokes(doc, id).toArray())
+          const png = drawingPng(doc, id)
           ok = Boolean(png)
           return png
         })

@@ -9,7 +9,7 @@ document can always be merged, the result is the same on every device, and no ed
 | --- | --- |
 | `workspace` | `folders` and `notes` maps: one nested `Y.Map` per folder or note (name, parent, order, sort mode, pinned, trashed…) and a `settings` map |
 | `workspace` › `reading` | where you are in each note's books, one entry per note and device (sealed for a note in an encrypted folder; `lib/readingPlaces.ts`); not in the note, so turning a page isn't an edit |
-| `note:<id>` | `content`: the rich text (a ProseMirror tree in a `Y.XmlFragment`) · `ink:<drawingId>`: one top-level `Y.Array` of strokes per drawing · `drawings`: per-drawing height · `transcripts`: recognised handwriting and text extracted from attachments |
+| `note:<id>` | `content`: the rich text (a ProseMirror tree in a `Y.XmlFragment`) · `ink:<drawingId>`: one top-level `Y.Array` of strokes per drawing · `ink:<drawingId>/<layer>/0`: the strokes of a canvas's other layers · `drawings`: per-drawing height · `canvas`: each canvas's background and layers (packages/core/src/canvas.ts) · `transcripts`: recognised handwriting and text extracted from attachments |
 
 Design decisions that make concurrent offline editing safe:
 

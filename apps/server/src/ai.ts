@@ -1,3 +1,4 @@
+import type * as Y from 'yjs'
 import { Resvg } from '@resvg/resvg-js'
 import { promptText, standing } from './prompts'
 import { cosine, cutAt, isMeant, likeness, pointText, stretches, topicCuts, type Embed, type Stretch } from './meetingMeaning'
@@ -6,7 +7,7 @@ import { extraInstructions, isRedo, jobSignal, withExtra } from './jobs'
 import type { Store } from './store'
 import { fixHeard, Vocabulary } from './vocabulary'
 import { reportProgress } from './jobs'
-import { DRAWING_WIDTH, drawingToSvg, extractMarkdownTags, isTag, linesToMarkdown, segmentLines, unionBounds, type Stroke, cardsFromAi, type Flashcard } from '@nodaro/core'
+import { DRAWING_WIDTH, drawingToSvg, extractMarkdownTags, isTag, linesToMarkdown, segmentLines, unionBounds, type Stroke, cardsFromAi, type Flashcard, canvasSvg, getCanvasData, getDrawingHeight, getStrokes, isCanvas, layerStrokes, listLayers } from '@nodaro/core'
 import type { Config } from './config'
 import { EmptyReplyError, NoTextError, describeError, freeOllamaGpu, readingMode, rememberSpeechNeedsRoom, speechNeedsRoom, speechUsed, streaming, tracing, type AgentConfig, type AgentRegistry, type AiTask, type Backend, type Part, type ToolPick, type ToolSpec } from './agents'
 import { log } from './log'
@@ -41,6 +42,15 @@ export function renderDrawingPng(allStrokes: Stroke[]): Buffer | null {
   const scale = Math.min(3, 1500 / Math.max(w, h))
   const svg = drawingToSvg(shifted, w, h, scale, { recognition: true })
   return new Resvg(svg, { background: '#ffffff' }).render().asPng()
+}
+
+/** A drawing as a picture to look at: a canvas with its layers and colours, other drawings as `renderDrawingPng` has them. */
+export function drawingPng(doc: Y.Doc, drawingId: string): Buffer | null {
+  if (!isCanvas(doc, drawingId)) return renderDrawingPng(getStrokes(doc, drawingId).toArray())
+  if (!listLayers(doc, drawingId).some((l) => !l.hidden && layerStrokes(doc, drawingId, l.id).length)) return null
+  const svg = canvasSvg(doc, drawingId, { size: true, bg: getCanvasData(doc, drawingId).bg ?? '#ffffff' })
+  const tall = getDrawingHeight(doc, drawingId) > DRAWING_WIDTH
+  return new Resvg(svg, { background: '#ffffff', fitTo: { mode: tall ? 'height' : 'width', value: 1500 } }).render().asPng()
 }
 
 const HANDWRITING_PROMPT = `Transcribe the handwriting in this image.
@@ -1080,7 +1090,7 @@ ${c.diff}`
         for (const p of parts) {
           if ('text' in p) text += p.text
           else if (p.kind === 'drawing') {
-            const t = (await this.transcribeDrawing(p.strokes)).text.trim()
+            const t = p.strokes.length ? (await this.transcribeDrawing(p.strokes)).text.trim() : ''
             text += `\n${compileMarker('drawing', p.id)}\n${t || '(a sketch with no writing)'}\n\n`
           } else {
             const t = await this.transcribePhoto(p.image, p.mime, { format: false }).then((r) => r.text.trim(), () => '')

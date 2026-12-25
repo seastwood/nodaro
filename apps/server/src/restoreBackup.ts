@@ -12,6 +12,7 @@ import {
   readNote,
   restoreNoteContent,
   type FolderData,
+  canvasPrint,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -82,6 +83,7 @@ function fingerprint(doc: Y.Doc | null): string {
     const ink = doc.getArray<{ id: string }>(key)
     parts.push(`${key}:${ink.length}:${ink.length ? ink.get(ink.length - 1)?.id : ''}`)
   }
+  parts.push(canvasPrint(doc))
   return parts.join('|')
 }
 

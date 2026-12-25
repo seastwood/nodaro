@@ -18,7 +18,6 @@ import {
   findAiTasks,
   folderRules,
   getContent,
-  getStrokes,
   listFolders,
   noteDocName,
   noteFileIds,
@@ -49,7 +48,7 @@ import type { Store } from './store'
 import { clipText, inlineImageAttacher, leftPictures } from './inlineImages'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
-import { renderDrawingPng } from './ai'
+import { drawingPng } from './ai'
 import { fitForAi } from './images'
 import { isVideo, videoStills } from './videoStills'
 import { TaskError, changeTask, flatLines, refreshMeta, writeOutcome } from './aiTaskWrite'
@@ -777,7 +776,7 @@ async function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragme
     }
     let pic: { data: Buffer; mime: string } | null = null
     if (o.kind === 'drawing') {
-      const png = renderDrawingPng(getStrokes(doc, o.id).toArray())
+      const png = drawingPng(doc, o.id)
       pic = png ? { data: png, mime: 'image/png' } : null
     } else {
       const att = ctx.store.getAttachment(o.id)

@@ -4,7 +4,7 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import * as Y from 'yjs'
-import { getDrawingMeta, getStrokes, getTranscripts, newId, transcriptSourceKey, wordsKey, type Stroke } from '@nodaro/core'
+import { getTranscripts, newId, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
 import { blocksToText } from './checklistCopy'
 import { showToast } from '../lib/toast'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -26,9 +26,7 @@ import { attachmentBlob } from '../lib/attachments'
 const ATOMS = new Set(['drawing', 'image', 'audio', 'file'])
 const MARK = 'data-nodaro-blocks'
 
-interface InkCopy {
-  strokes: Stroke[]
-  height?: number
+interface InkCopy extends DrawingCopy {
   transcripts: Record<string, string>
 }
 interface Payload {
@@ -61,7 +59,7 @@ function payloadFor(slice: Slice, doc: Y.Doc): Payload {
         const v = tr.get(k)
         if (v) transcripts[k] = v
       }
-      inks[drawingId] = { strokes: getStrokes(doc, drawingId).toArray(), height: getDrawingMeta(doc).get(drawingId)?.height, transcripts }
+      inks[drawingId] = { ...copyDrawing(doc, drawingId), transcripts }
     }
     const att = n.attrs?.attachmentId as string | undefined
     if (att) {
@@ -290,8 +288,7 @@ function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
     for (const [oldId, newDrawing] of ids) {
       const ink = p.inks[oldId]
       if (!ink) continue
-      getStrokes(doc, newDrawing).push(ink.strokes.map((s) => ({ ...s, pts: [...s.pts] })))
-      if (ink.height) getDrawingMeta(doc).set(newDrawing, { height: ink.height })
+      putDrawing(doc, newDrawing, ink)
       for (const [k, v] of Object.entries(ink.transcripts)) tr.set(k === oldId ? newDrawing : k.replace(oldId, newDrawing), v)
     }
     for (const [k, v] of Object.entries(p.texts)) if (!tr.has(k)) tr.set(k, v)

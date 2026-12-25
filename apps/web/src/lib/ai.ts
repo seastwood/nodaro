@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { marked } from './markdown'
 import * as Y from 'yjs'
-import { encodeWordTimes, getNotes, readNote, getStrokes, getTranscripts, heardByKey, inkHash, noteDocName, timingKey, transcriptSourceKey } from '@nodaro/core'
+import { encodeWordTimes, getNotes, readNote, getStrokes, getTranscripts, heardByKey, inkHash, noteDocName, timingKey, transcriptSourceKey, isCanvas } from '@nodaro/core'
 import { preferServerOcr, recognizeDrawingOnDevice, recognizeImageOnDevice, renderStrokesForRecognition, useDeviceOcr } from './deviceOcr'
 import { apiUrl, authHeaders, isSyncConfigured, settings } from './settings'
 import { sync } from './sync'
@@ -128,10 +128,10 @@ async function convertOnDevice(editor: Editor, noteId: string, drawingId: string
  * right below it. Server jobs are all queued at once. Returns how many
  * drawings were converted and any errors.
  */
-export async function convertAllHandwriting(editor: Editor, noteId: string): Promise<{ converted: number; errors: string[] }> {
+export async function convertAllHandwriting(editor: Editor, noteId: string, doc: Y.Doc): Promise<{ converted: number; errors: string[] }> {
   const ids: string[] = []
   editor.state.doc.descendants((node) => {
-    if (node.type.name === 'drawing' && node.attrs.drawingId) ids.push(node.attrs.drawingId)
+    if (node.type.name === 'drawing' && node.attrs.drawingId && !isCanvas(doc, node.attrs.drawingId)) ids.push(node.attrs.drawingId)
   })
   let converted = 0
   const errors: string[] = []

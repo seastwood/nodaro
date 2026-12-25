@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getStrokes, noteDocName, noteToMarkdown } from '@nodaro/core'
+import { getContent, getStrokes, noteDocName, noteToMarkdown, isCanvas } from '@nodaro/core'
 import { attachmentBlob } from './attachments'
 import { inkSvg } from './printNote'
 import { saveBlob } from './files'
@@ -50,7 +50,7 @@ export const safeFileName = (s: string, fallback = 'Note') =>
 
 /** A drawing as a PNG on white (2× for sharpness). */
 export async function drawingPng(doc: Y.Doc, drawingId: string): Promise<Blob | null> {
-  if (!getStrokes(doc, drawingId).length) return null
+  if (!getStrokes(doc, drawingId).length && !isCanvas(doc, drawingId)) return null
   const svg = inkSvg(doc, drawingId)
   if (!svg) return null
   const vb = /viewBox="0 0 (\d+) (\d+)"/.exec(svg)

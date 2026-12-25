@@ -1,11 +1,12 @@
 import * as Y from 'yjs'
+import { CANVAS_FIELD } from './canvas'
 import { BOOK_INK, CONTENT_FIELD, DRAWINGS_FIELD, TRANSCRIPTS_FIELD } from './schema'
 
 const INK_PREFIX = 'ink:'
 
 /**
  * Make `target` (the live note) look like `source` (an older version):
- * text, drawings' ink, drawing sizes and recognised text. Done as ordinary
+ * text, drawings' ink, drawing sizes and layers and recognised text. Done as ordinary
  * edits, so it syncs to every device and merges like any other change.
  *
  * What you marked in the note's books (bookmarks, highlights, ink) isn't part of its text and stays as
@@ -29,7 +30,8 @@ export function restoreNoteContent(target: Y.Doc, source: Y.Doc) {
       if (src.length) dst.insert(0, src.toArray())
     }
 
-    for (const field of [DRAWINGS_FIELD, TRANSCRIPTS_FIELD]) {
+    for (const field of [DRAWINGS_FIELD, CANVAS_FIELD, TRANSCRIPTS_FIELD]) {
+      if (field === CANVAS_FIELD && !source.share.has(field) && !target.share.has(field)) continue
       const src = source.getMap(field)
       const dst = target.getMap(field)
       for (const k of [...dst.keys()]) if (!src.has(k) && !inBook(k)) dst.delete(k)

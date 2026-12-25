@@ -140,14 +140,28 @@ export function SizeRow() {
   )
 }
 
+/** Any width from a hair to a broad brush (the slider's steps grow with the width). */
+function SizeSlider() {
+  const tool = useTools((s) => s.tool)
+  const sizes = useTools((s) => s.sizes)
+  const size = sizes[INK_TOOLS.includes(tool as Tool) ? (tool as Tool) : 'pen']
+  return (
+    <label className="ink-size-slider" title="Line width" onPointerDown={(e) => e.stopPropagation()}>
+      <input type="range" min={0} max={100} value={Math.round((Math.log(size / 0.5) / Math.log(120)) * 100)} aria-label="Line width" onChange={(e) => setSize(Math.round(0.5 * 120 ** (Number(e.target.value) / 100) * 10) / 10)} />
+      <span>{size}</span>
+    </label>
+  )
+}
+
 /**
  * Toolbar shown at the bottom of the screen while drawing (like Apple Notes).
  * With `hideForPencil`, it stays out of the way once an Apple Pencil is in
  * use (its squeeze / double-tap, or Tools above the drawing, open the same
  * tools next to the pen) unless there's a lasso selection to act on, or the
  * "always show" setting is on. `convert`: selected writing can become text here.
+ * `canvas`: in the full-screen canvas, with any line width, and closed with the canvas itself.
  */
-export function InkToolbar({ hideForPencil = false, convert = true }: { hideForPencil?: boolean; convert?: boolean }) {
+export function InkToolbar({ hideForPencil = false, convert = true, canvas = false }: { hideForPencil?: boolean; convert?: boolean; canvas?: boolean }) {
   const activeDrawing = useInkUi((s) => s.activeDrawing)
   const pencilSeen = useInkUi((s) => s.pencilSeen)
   const alwaysShow = useSettings((s) => s.inkToolbar === 'always')
@@ -219,12 +233,17 @@ export function InkToolbar({ hideForPencil = false, convert = true }: { hideForP
           {shapeTool && <ShapeRow />}
           <ColorRow />
           <SizeRow />
+          {canvas && <SizeSlider />}
         </>
       )}
-      <span className="sep" />
-      <button onClick={() => inkUi.set({ activeDrawing: null })} aria-label="Done drawing" title="Done">
-        <X size={20} />
-      </button>
+      {!canvas && (
+        <>
+          <span className="sep" />
+          <button onClick={() => inkUi.set({ activeDrawing: null })} aria-label="Done drawing" title="Done">
+            <X size={20} />
+          </button>
+        </>
+      )}
     </div>
   )
 }
