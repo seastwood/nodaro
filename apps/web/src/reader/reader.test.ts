@@ -8,7 +8,7 @@ import { bookKey, bookmarksOf, drawingOf, highlightsOf, listBookmarks, listHighl
 import { DRAWING_WIDTH, SealedNote, getDrawingMeta, getStrokes, hasPlainContent, newFolderKey, unsealNote, type Stroke } from '@nodaro/core'
 import { DRAW_ORIGIN } from '../editor/undo'
 import { createUndoManager } from '../editor/undoManager'
-import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml } from './highlights'
+import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, sharedText } from './highlights'
 import { convertPlaces, deviceLabel, readingMap } from '../lib/readingPlaces'
 import { sha1 } from './sha1'
 import { sync } from '../lib/sync'
@@ -21,7 +21,7 @@ vi.mock('../lib/sync', async () => {
   const { Doc } = await import('yjs')
   return { sync: { workspace: { doc: new Doc(), stored: new Doc() }, modeFor: () => place.mode } }
 })
-vi.mock('../lib/attachments', () => ({ addAttachment: vi.fn(), addSealedAttachment: vi.fn(), attachmentBlob: vi.fn(), attachmentUrl: vi.fn() }))
+vi.mock('../lib/attachments', () => ({ addAttachment: vi.fn(), addSealedAttachment: vi.fn(), attachmentBlob: vi.fn(), attachmentUrl: vi.fn(), keptBlob: vi.fn() }))
 vi.mock('../lib/workspace', () => ({ workspaceDoc: {}, getWorkspace: () => ({ lockedNoteIds: new Set() }) }))
 vi.mock('../lib/itemJump', () => ({ addToOpenNote: vi.fn(), noteBeside: () => null }))
 vi.mock('../editor/blockClipboard', () => ({ writeTextClipboard: vi.fn() }))
@@ -260,5 +260,24 @@ describe('ink in books', () => {
     sealed.destroy?.()
     expect(await unsealNote(stored, key, 'n')).toBe(true)
     expect([highlightsOf(stored).get('h')?.drawingId, getStrokes(stored, passageInk('h')).length, getStrokes(stored, pageInk('k', 3)).length]).toEqual([passageInk('h'), 2, 1])
+  })
+})
+
+describe('selected words and the highlight they are in', () => {
+  const range = (a: number, b: number) => {
+    const t = document.querySelector('#shared')!.firstChild!
+    const r = document.createRange()
+    r.setStart(t, a)
+    r.setEnd(t, b)
+    return r
+  }
+  it('counts the characters they share', () => {
+    document.body.innerHTML = '<p id="shared">0123456789</p>'
+    expect(sharedText(range(2, 6), range(0, 10))).toBe(4)
+    expect(sharedText(range(0, 10), range(2, 6))).toBe(4)
+    expect(sharedText(range(0, 5), range(3, 9))).toBe(2)
+    expect(sharedText(range(3, 9), range(0, 5))).toBe(2)
+    expect(sharedText(range(0, 3), range(3, 9))).toBe(0)
+    expect(sharedText(range(6, 9), range(0, 3))).toBe(0)
   })
 })

@@ -99,8 +99,10 @@ export class FixedLayout extends HTMLElement {
         over.name = pass.name = pass.slot = `page-${index}`
         element.append(over)
         this.append(pass)
-        return new Promise(resolve => {
-            iframe.addEventListener('load', () => {
+        return new Promise((resolve, reject) => {
+            // Nodaro: an error in here is the caller's to handle (see paginator.js)
+            const loaded = f => () => { try { f() } catch (e) { reject(e) } }
+            iframe.addEventListener('load', loaded(() => {
                 const doc = iframe.contentDocument
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
                 // Nodaro: highlights, drawn inside the page so they scale with it
@@ -121,7 +123,7 @@ export class FixedLayout extends HTMLElement {
                     height: parseFloat(height),
                     onZoom,
                 })
-            }, { once: true })
+            }), { once: true })
             iframe.src = src
         })
     }
@@ -296,18 +298,24 @@ export class FixedLayout extends HTMLElement {
         const old = this.#spreads[this.#index]
         this.#index = index
         const spread = this.#spreads[index]
-        if (spread.center) {
-            const index = this.book.sections.indexOf(spread.center)
-            const src = await spread.center?.load?.()
-            await this.#showSpread({ center: { index, src } })
-        } else {
-            const indexL = this.book.sections.indexOf(spread.left)
-            const indexR = this.book.sections.indexOf(spread.right)
-            const srcL = await spread.left?.load?.()
-            const srcR = await spread.right?.load?.()
-            const left = { index: indexL, src: srcL }
-            const right = { index: indexR, src: srcR }
-            await this.#showSpread({ left, right, side })
+        try {
+            if (spread.center) {
+                const index = this.book.sections.indexOf(spread.center)
+                const src = await spread.center?.load?.()
+                await this.#showSpread({ center: { index, src } })
+            } else {
+                const indexL = this.book.sections.indexOf(spread.left)
+                const indexR = this.book.sections.indexOf(spread.right)
+                const srcL = await spread.left?.load?.()
+                const srcR = await spread.right?.load?.()
+                const left = { index: indexL, src: srcL }
+                const right = { index: indexR, src: srcR }
+                await this.#showSpread({ left, right, side })
+            }
+        } catch (e) {
+            // Nodaro: it isn't shown, so going to it again loads it again
+            this.#index = -1
+            throw e
         }
         // Nodaro: pages left behind don't stay in memory
         if (old && old !== this.#spreads[this.#index])

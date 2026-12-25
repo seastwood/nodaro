@@ -257,8 +257,11 @@ class View {
     }
     async load(src, afterLoad, beforeRender) {
         if (typeof src !== 'string') throw new Error(`${src} is not string`)
-        return new Promise(resolve => {
-            this.#iframe.addEventListener('load', () => {
+        return new Promise((resolve, reject) => {
+            // Nodaro: an error in here is the caller's to handle: it used to
+            // leave the book waiting for this chapter for good
+            const loaded = f => () => { try { f() } catch (e) { reject(e) } }
+            this.#iframe.addEventListener('load', loaded(() => {
                 const doc = this.document
                 afterLoad?.(doc)
 
@@ -281,7 +284,7 @@ class View {
                 doc.fonts.ready.then(() => this.expand())
 
                 resolve()
-            }, { once: true })
+            }), { once: true })
             this.#iframe.src = src
         })
     }
@@ -1097,7 +1100,11 @@ export class Paginator extends HTMLElement {
                     console.warn(e)
                     console.warn(new Error(`Failed to load section ${index}`))
                     return {}
-                }))
+                })).catch(e => {
+                    // Nodaro: it isn't shown, so going to it again loads it again
+                    this.#index = -1
+                    throw e
+                })
         }
     }
     async goTo(target) {

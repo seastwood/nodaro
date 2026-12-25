@@ -142,6 +142,30 @@ const highlights = async () => {
   await until(async () => (await p.locator('.book-act').count()) === 0, 'Escape closes it')
   check((await marks())[0].n > 2, 'one with a note has a line under it')
 
+  // selecting its words again is about it, not a second highlight; its own colour takes it away
+  const pressed = () => p.evaluate(() => document.querySelector('.book-colors [aria-pressed=true]')?.getAttribute('aria-label') ?? '')
+  await drag(0, 24)
+  await until(async () => (await pressed()) === 'Highlight in pink', 'selecting highlighted words shows their colour')
+  await shot('3b-its-colour')
+  await p.click('[aria-label="Highlight in pink"]')
+  await until(async () => (await marks()).length === 0 && !(await p.locator('.book-act').count()), 'its own colour again removes the highlight')
+  await p.click('.toast >> text=Undo')
+  await until(async () => (await marks()).length === 1, 'which can be undone')
+  await p.mouse.click(l0.x + 60, l0.y)
+  await until(async () => (await pressed()) === 'Highlight in pink', 'a tap on it shows its colour too')
+  await p.click('[aria-label="Highlight in blue"]')
+  await until(async () => (await pressed()) === 'Highlight in blue', 'another colour changes it')
+  await p.click('[aria-label="Highlight in pink"]')
+  await until(async () => (await pressed()) === 'Highlight in pink' && (await marks()).length === 1, 'and back')
+  await p.keyboard.press('Escape')
+  await until(async () => (await p.locator('.book-act').count()) === 0, 'the box closes')
+
+  // words that go on past it are new ones: its colour there doesn't take it away
+  await drag(0, 72)
+  check((await pressed()) === '', 'selecting more than a highlight is a new selection')
+  await p.keyboard.press('Escape')
+  await until(async () => (await p.locator('.book-act').count()) === 0, 'which can be let go')
+
   // another size, and the way back
   const wordsAt = () => p.evaluate(() => {
     const c = document.querySelector('foliate-view').renderer.getContents()[0]

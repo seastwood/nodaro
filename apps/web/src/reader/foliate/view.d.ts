@@ -69,6 +69,8 @@ export class View extends HTMLElement {
   close(): void
   init(o: { lastLocation?: string | null; showTextStart?: boolean }): Promise<void>
   goTo(target: string | number): Promise<unknown>
+  /** which chapter a place is in, and what finds it there (undefined: nowhere in this book) */
+  resolveNavigation(target: string | number): { index: number; anchor?: (doc: Document) => Range | null } | undefined
   goToFraction(f: number): Promise<void>
   goLeft(): Promise<void>
   goRight(): Promise<void>

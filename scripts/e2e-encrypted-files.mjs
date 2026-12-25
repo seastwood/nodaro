@@ -170,7 +170,7 @@ try {
   check((await p.getByText('hushnote').count()) === 0, 'locked: the title is gone from the screen')
   await p.locator('.recording-pill-stop, .tb.recording').first().click()
   check(await until(() => uploads() > had), 'the recording is uploaded')
-  await p.getByText('kept on this device, encrypted').waitFor()
+  await p.getByText('kept on this device, encrypted').first().waitFor()
   check(true, 'and waits for its folder to be unlocked')
   check(!sent.some((s) => /audio\/webm|audio\/mp4|Recording \d|webmB/.test(s)), 'nothing of it was sent readable')
   await row(p, 'Vault').click()

@@ -9,16 +9,27 @@ interface MetaDB extends DBSchema {
 
 let dbp: Promise<IDBPDatabase<MetaDB>> | null = null
 
+/** Open it anew the next time it's needed: this connection doesn't answer. */
+export const reopenMetaDb = () => void (dbp = null)
+
 export function metaDb() {
   dbp ??= openDB<MetaDB>('nodaro-meta', 1, {
     upgrade(db) {
       db.createObjectStore('texts', { keyPath: 'id' })
       db.createObjectStore('blobs', { keyPath: 'id' })
     },
+    // (iOS can drop the connection while the app is in the background: the next use opens a new one)
+    terminated() {
+      dbp = null
+    },
   }).then(async (db) => {
     // what this device kept under the app's old name (Reconnotes)
     await moveLegacyMeta(db).catch((e) => console.warn('Couldn’t move the old local data', e))
     return db
+  })
+  const opening = dbp
+  opening.catch(() => {
+    if (dbp === opening) dbp = null
   })
   return dbp
 }

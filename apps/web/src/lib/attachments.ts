@@ -175,8 +175,42 @@ async function dropReadableCopies() {
 /** Not to be had now (offline, the server had a problem), or neither here nor on the server. */
 type NoFile = 'later' | 'missing'
 
-/** The file as kept (sealed or not), from this device or downloaded (and then kept, with `keep`). */
-async function findRecord(id: string, keep: boolean): Promise<BlobRec | NoFile> {
+/** no more of a download for this long: the connection is gone, whatever the browser says */
+const STALLED_MS = 30_000
+
+/** A download, given up when nothing arrives any more (a connection lost while the app slept can hang for good). `null`: the server said no, with `status`. */
+export async function download(id: string, onProgress?: (part: number) => void, stalled = STALLED_MS): Promise<{ blob: Blob | null; status: number }> {
+  const stop = new AbortController()
+  let timer = setTimeout(() => stop.abort(), stalled)
+  const alive = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => stop.abort(), stalled)
+  }
+  try {
+    const res = await fetch(apiUrl(`/api/attachments/${id}`), { headers: authHeaders(), signal: stop.signal })
+    if (!res.ok) return { blob: null, status: res.status }
+    const type = res.headers.get('Content-Type') ?? ''
+    if (!res.body) return { blob: await res.blob(), status: res.status }
+    const total = Number(res.headers.get('Content-Length')) || 0
+    const parts: Uint8Array<ArrayBuffer>[] = []
+    let got = 0
+    const reader = res.body.getReader()
+    for (;;) {
+      alive()
+      const { done, value } = await reader.read()
+      if (done) break
+      parts.push(value)
+      got += value.length
+      if (total) onProgress?.(Math.min(1, got / total))
+    }
+    return { blob: new Blob(parts, { type }), status: res.status }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The file as kept (sealed or not), from this device or downloaded (and then kept, with `keep`; 'try': if there's room for it). */
+async function findRecord(id: string, keep: boolean | 'try', onProgress?: (part: number) => void): Promise<BlobRec | NoFile> {
   const db = await metaDb()
   const rec = await db.get('blobs', id)
   // (a note names it, so it's in use: the app closed just before saying so)
@@ -184,10 +218,15 @@ async function findRecord(id: string, keep: boolean): Promise<BlobRec | NoFile> 
   if (rec) return rec
   if (!isSyncConfigured()) return 'missing'
   try {
-    const res = await fetch(apiUrl(`/api/attachments/${id}`), { headers: authHeaders() })
-    if (!res.ok) return res.status === 404 ? 'missing' : 'later'
-    const got: BlobRec = { id, blob: await res.blob(), name: '', uploaded: true }
-    if (keep) await db.put('blobs', got)
+    const { blob, status } = await download(id, onProgress)
+    if (!blob) return status === 404 ? 'missing' : 'later'
+    const got: BlobRec = { id, blob, name: '', uploaded: true }
+    if (keep) {
+      await db.put('blobs', got).catch((e: unknown) => {
+        if (keep !== 'try') throw e
+        console.warn('No room to keep the file on this device', e)
+      })
+    }
     return got
   } catch {
     return 'later' /* offline */
@@ -218,6 +257,12 @@ async function readable(rec: BlobRec): Promise<{ blob: Blob; name: string; folde
 export async function attachmentBlob(id: string): Promise<Blob | null> {
   const rec = await rawRecord(id, false)
   return rec ? ((await readable(rec))?.blob ?? null) : null
+}
+
+/** The same, kept on this device from now on if there's room: it's there offline too (a book). */
+export async function keptBlob(id: string, onProgress?: (part: number) => void): Promise<Blob | null> {
+  const rec = await findRecord(id, 'try', onProgress)
+  return typeof rec === 'string' ? null : ((await readable(rec))?.blob ?? null)
 }
 
 /** Get a displayable URL for an attachment, fetching and caching it if needed. */

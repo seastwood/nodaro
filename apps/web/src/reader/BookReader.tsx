@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
 import { BOOK_INK, getNotes, newId, noteDocName, readNote } from '@nodaro/core'
 import { announce } from '../lib/announce'
 import { api } from '../lib/api'
 import { askAboutBook, type BookRef } from '../lib/askChat'
-import { attachmentBlob, attachmentUrl } from '../lib/attachments'
+import { keptBlob } from '../lib/attachments'
+import { reopenMetaDb } from '../lib/db'
 import { ensureBookText, isEncryptedNote, whyNoAi } from '../lib/bookText'
 import {
   MARK_COLORS,
@@ -53,7 +54,7 @@ import { getWorkspace, unlockedFolders, workspaceDoc } from '../lib/workspace'
 import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
 import { collapse, compare } from './foliate/epubcfi.js'
 import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './bookInk'
-import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, type MarkLook, type Quote } from './highlights'
+import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, sharedText, type MarkLook, type Quote } from './highlights'
 import { openBookFile, plain } from './openBook'
 import { RATES, ReadAloud, canSpeak, sentenceAt, sentencesOf, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
 import { WordCursor } from './pickWords'
@@ -82,6 +83,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const l = useStore(look, (s) => s)
   const [status, setStatus] = useState<'loading' | 'ready' | { error: string }>('loading')
   const [attempt, setAttempt] = useState(0)
+  /** how much of the book has been downloaded (0–1), while it is */
+  const [got, setGot] = useState<number | null>(null)
+  /** opening it at the saved place failed: the next try goes by how far that was */
+  const badPlace = useRef(false)
   const [book, setBook] = useState<{ title: string; author: string; toc: TocItem[]; fixed: boolean; rtl: boolean; key: string; words: boolean; lang: string } | null>(null)
   const [place, setPlace] = useState<Place | null>(null)
   const [bars, setBars] = useState(true)
@@ -443,6 +448,24 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const f = frame.getBoundingClientRect()
     return f.top + range.getBoundingClientRect().bottom * (f.height / (frame.offsetHeight || f.height)) > box.top + box.height * 0.6
   }, [])
+  /** the highlight these words are in (give or take a space or a full stop): choosing them is about it. Words that go on past it are new ones */
+  const markOver = useCallback((index: number, range: Range): Highlight | undefined => {
+    const d = range.startContainer.ownerDocument
+    const all = range.toString().trim().length
+    if (!d || !all) return
+    let best: { h: Highlight; n: number } | undefined
+    for (const h of highlightsRef.current) {
+      try {
+        const at = viewRef.current?.resolveNavigation(h.cfi)
+        const r = at?.index === index ? at.anchor?.(d) : null
+        const n = r ? sharedText(range, r) : 0
+        if (n > 0 && n >= all - 2 && n > (best?.n ?? 0)) best = { h, n }
+      } catch {
+        /* its place isn't in this copy of the book */
+      }
+    }
+    return best?.h
+  }, [])
   /** these words are selected: what can be done with them shows */
   const pick = useCallback(
     (index: number, range: Range) => {
@@ -450,9 +473,9 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       const text = passageText(range)
       if (!view || !text) return
       setLooks(false)
-      setPicked({ cfi: view.getCFI(index, range), range, text, chapter: view.getProgressOf(index, range).tocItem?.label?.trim() ?? '', top: low(range) })
+      setPicked({ id: markOver(index, range)?.id, cfi: view.getCFI(index, range), range, text, chapter: view.getProgressOf(index, range).tocItem?.label?.trim() ?? '', top: low(range) })
     },
-    [low],
+    [low, markOver],
   )
   /** what's selected in a chapter, and taps on its highlights. Returns whether a click was one of those. */
   const listenPicks = useCallback(
@@ -568,6 +591,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     }
     const onHide = () => document.visibilityState === 'hidden' && save()
     setStatus('loading')
+    setGot(null)
     setPicked(null)
     cursor.current = null
     setChoosing(null)
@@ -577,10 +601,32 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setInkPages([])
     setInking(false)
 
+    // Never a spinner for good: when nothing has happened for a while, say so and offer another try.
+    // (Only seconds with the app on the screen count. If it opens after all, it shows.)
+    let quiet = 0
+    let opening = true
+    let placing = false
+    const watch = setInterval(() => {
+      if (!opening || document.visibilityState === 'hidden' || ++quiet < SLOW_S) return
+      quiet = 0
+      if (placing) badPlace.current = true
+      // (the device's storage may be what doesn't answer: the next try asks it afresh)
+      reopenMetaDb()
+      if (live) setStatus((s) => (s === 'loading' ? { error: 'The book is taking too long to open.' } : s))
+    }, 1000)
+    const settled = () => {
+      opening = false
+      clearInterval(watch)
+    }
+
     const start = async () => {
-      // (attachmentUrl keeps a downloaded file on this device, so the book is there offline too)
-      await attachmentUrl(attachmentId)
-      const blob = await attachmentBlob(attachmentId)
+      // (kept on this device, so the book is there offline too)
+      const blob = await keptBlob(attachmentId, (part) => {
+        quiet = 0
+        if (live) setGot(part)
+      })
+      quiet = 0
+      if (live) setGot(null)
       if (!blob) throw new Error('This book hasn’t been downloaded to this device yet. Connect to your server and try again.')
       key = await bookKey(blob)
       opened = await openBookFile(blob, name)
@@ -667,10 +713,25 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       const places = await readPlaces(noteId, key)
       const from = places.find((p) => p.mine) ?? places[0]
       knownAt = from?.at ?? 0
-      await view.init({ lastLocation: from?.cfi })
+      quiet = 0
+      placing = Boolean(from?.cfi) && !badPlace.current
+      if (placing) await view.init({ lastLocation: from?.cfi }).catch((e: unknown) => console.warn('Couldn’t open the book at its saved place', e))
+      else if (!from) await view.init({})
+      placing = false
       if (!live) return
-      if (!view.lastLocation) await view.goToFraction(from?.fraction ?? 0)
+      if (!view.lastLocation) {
+        await view
+          .goToFraction(from?.fraction ?? 0)
+          // (that chapter can't be shown: the start of the book, from where the others can be reached)
+          .catch(() => view!.goToFraction(0))
+          .catch((e: unknown) => {
+            console.warn('Couldn’t show the book', e)
+            throw new Error('This book’s pages couldn’t be shown.')
+          })
+      }
       if (!live) return
+      settled()
+      badPlace.current = false
       setStatus('ready')
       const news = async () => {
         const other = (await readPlaces(noteId, key)).find((p) => !p.mine)
@@ -681,11 +742,15 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       // (the first pages settle for a moment: that isn't reading)
       setTimeout(() => (started = true), 300)
     }
-    start().catch((e: Error) => live && setStatus({ error: e.message || 'The book couldn’t be opened.' }))
+    start().catch((e: Error) => {
+      settled()
+      if (live) setStatus({ error: e.message || 'The book couldn’t be opened.' })
+    })
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', save)
     return () => {
       live = false
+      settled()
       save()
       stopPlaces()
       document.removeEventListener('visibilitychange', onHide)
@@ -805,7 +870,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const unhighlight = (id: string) => {
     const putBack = removeHighlight(doc, id)
     if (!putBack) return
-    setPicked(null)
+    letGo()
     showToast('Highlight removed', () => {
       if (!doc.isDestroyed) return putBack(doc)
       // (the note was closed meanwhile)
@@ -1446,6 +1511,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       {status === 'loading' && (
         <div className="book-message">
           <Loader2 className="spin" size={22} aria-label="Opening the book" />
+          {got !== null && <p>Downloading the book… {Math.round(got * 100)}%</p>}
         </div>
       )}
       {error && (
@@ -1585,6 +1651,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           target={targetName}
           onTouch={() => (actTouched.current = Date.now())}
           onColor={(c) => {
+            // (its own colour again: not highlighted any more)
+            if (open?.color === c) return unhighlight(open.id)
             if (highlight(c) && !picked.id) letGo()
           }}
           onWrite={() => {
@@ -1730,7 +1798,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
 }
 
 interface Picked {
-  /** the highlight that was tapped; none: selected words */
+  /** the highlight that was tapped, or that the selected words are in; none: other selected words */
   id?: string
   cfi: string
   range: Range
@@ -1741,6 +1809,9 @@ interface Picked {
   /** start writing its note */
   write?: boolean
 }
+
+/** seconds without anything happening before opening a book counts as stuck */
+const SLOW_S = 40
 
 const textHtml = (text: string) => {
   const box = document.createElement('div')
@@ -1820,8 +1891,8 @@ function PassageBox({
       <div className="book-colors">
         {!readOnly &&
           MARK_COLORS.map((c) => (
-            <button key={c} type="button" aria-label={`Highlight in ${c}`} title={c[0].toUpperCase() + c.slice(1)} aria-pressed={mark?.color === c} onClick={() => onColor(c)}>
-              <i style={{ background: `var(--mark-${c})` }} />
+            <button key={c} type="button" aria-label={`Highlight in ${c}`} title={mark?.color === c ? `Highlighted in ${c}: press to remove it` : c[0].toUpperCase() + c.slice(1)} aria-pressed={mark?.color === c} onClick={() => onColor(c)}>
+              <i style={{ background: `var(--mark-${c})` }}>{mark?.color === c && <Check size={15} strokeWidth={3} aria-hidden />}</i>
             </button>
           ))}
         {onDraw && (

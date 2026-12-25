@@ -80,6 +80,15 @@ export function passageText(range: Range): string {
     .join('\n')
 }
 
+/** How many characters two ranges of one chapter have in common. */
+export function sharedText(a: Range, b: Range): number {
+  if (a.compareBoundaryPoints(Range.END_TO_START, b) >= 0 || a.compareBoundaryPoints(Range.START_TO_END, b) <= 0) return 0
+  const both = a.cloneRange()
+  if (a.compareBoundaryPoints(Range.START_TO_START, b) < 0) both.setStart(b.startContainer, b.startOffset)
+  if (a.compareBoundaryPoints(Range.END_TO_END, b) > 0) both.setEnd(b.endContainer, b.endOffset)
+  return both.toString().trim().length
+}
+
 /** In the order of the book. */
 export const inBookOrder = (all: Highlight[]): Highlight[] =>
   [...all].sort((a, b) => {

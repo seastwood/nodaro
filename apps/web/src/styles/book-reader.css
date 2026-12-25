@@ -549,6 +549,9 @@
   border-radius: 50%;
 }
 .book-colors button[aria-pressed='true'] i {
+  display: grid;
+  place-items: center;
+  color: var(--page-text);
   box-shadow:
     0 0 0 2px var(--page),
     0 0 0 4px var(--page-text);

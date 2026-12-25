@@ -59,7 +59,7 @@ It's built for one person's daily notes, and anyone can run it.
   page), font, line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
   of contents, search (⌘F) and bookmarks. Select text to **highlight** it in one of six colours, write a note
   about it, copy it, or add it as a quote to the note beside the book (or the book's own note); the quote links
-  back to its place. Tap a highlight to change it; *Contents › Highlights* lists them all. The pen in a passage's box adds
+  back to its place. Tap a highlight to change it (its colour is ticked; tap that colour again to remove the highlight); *Contents › Highlights* lists them all. The pen in a passage's box adds
   a small **drawing** about it, with the notes' own pens and colours. In comics and books with fixed pages, the pen in the top bar draws
   right on the page: the ink keeps its place as you zoom, a Pencil draws while a finger turns, pinches and taps (unless
   *draw with finger* is on), and the drawing has its own undo. Handwriting in books isn't searchable yet. Highlights and drawings are kept
@@ -237,7 +237,8 @@ It's built for one person's daily notes, and anyone can run it.
   the bottom*, or *Back to the top* once you're there (also ⌘↓ and ⌘↑ when you aren't typing). Page Up and Page Down move a screen at a time. You can select several notes, or
   swipe a note for Move, Pin or Delete, and Undo is offered after each. Notes can have tables,
   due dates with a time for the reminder (`!friday 3pm`), repeating ones (`!every monday`) and a
-  calendar. Folders can be *kept offline*, and a single
+  calendar. Folders can be *kept offline* (⋯ on a folder › *Keep offline on this device*): every picture, recording, file
+  and book in them is downloaded ahead of time, and new ones by themselves soon after they're added. A single
   note can be shared as a **read-only link**. Saved searches can be pinned to the sidebar as
   smart folders, and folders can have a password (opened with Face ID in the app). A locked folder
   can also be **encrypted**: its notes and titles are encrypted on your devices, so the server only
