@@ -248,6 +248,10 @@
   /* (what find scrolls to isn't left under it) */
   scroll-padding-top: var(--crumb-bar-h);
 }
+/* folded: its small tab hangs over the note's top right corner */
+.editor:has(.crumb-bar-tab) .editor-scroll {
+  scroll-padding-top: 30px;
+}
 /* what sticks to the top of the note: under the bar while it shows */
 .editor:has(.crumb-bar:not(.away), .side-note-bar) {
   --sticky-top: var(--crumb-bar-h);

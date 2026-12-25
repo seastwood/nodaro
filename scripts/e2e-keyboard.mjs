@@ -60,15 +60,20 @@ try {
   await page.waitForTimeout(400)
 
   /** Put `selector` at `y` on the screen, tap `tap`, open the keyboard, and record how the note scrolled. */
-  const open = async (selector, y, tap = selector) => {
+  const open = async (selector, y, tap = selector, up = 0) => {
     await page.evaluate(() => (document.activeElement?.blur(), getSelection()?.removeAllRanges(), window.keyboardIs(0)))
     await page.waitForTimeout(1400)
     await page.evaluate(([s, at]) => {
       const el = document.querySelector(s)
       const box = el.closest('.editor-scroll')
       box.scrollTop += el.getBoundingClientRect().top - at
-    }, [selector, y])
+    }, [selector, y - up])
     await page.waitForTimeout(400)
+    if (up) {
+      await page.evaluate(([s, by]) => (document.querySelector(s).closest('.editor-scroll').scrollTop -= by), [selector, up])
+      await page.waitForTimeout(300)
+    }
+    const barWas = await page.evaluate(() => !!document.querySelector('.crumb-bar.away'))
     const before = await page.evaluate((s) => {
       const box = document.querySelector(s).closest('.editor-scroll')
       window.went = [box.scrollTop]
@@ -81,19 +86,21 @@ try {
       return document.querySelector(s).getBoundingClientRect().top
     }, selector)
     const r = await page.locator(tap).first().boundingBox()
-    await page.touchscreen.tap(r.x + Math.min(30, r.width / 2), r.y + r.height / 2)
+    // (its lower part: the top can be under a bar)
+    await page.touchscreen.tap(r.x + Math.min(30, r.width / 2), r.y + r.height * (y < 200 ? 0.85 : 0.5))
     await page.waitForTimeout(60)
     for (const px of [120, 300, KEYBOARD]) {
       await page.evaluate((h) => window.keyboardIs(h), px)
       await page.waitForTimeout(50)
     }
     await page.waitForTimeout(1500)
-    return page.evaluate(([s, top]) => {
+    return page.evaluate(([s, top, barWas]) => {
       cancelAnimationFrame(window.looking)
       const steps = window.went.slice(1).map((v, i) => v - window.went[i])
       const now = document.querySelector(s).getBoundingClientRect()
       return {
         before: top,
+        barWas,
         top: now.top,
         bottom: now.bottom,
         steps: steps.length,
@@ -105,7 +112,7 @@ try {
         open: document.documentElement.classList.contains('keyboard-open'),
         padding: document.querySelector('.editor-scroll').style.paddingBottom,
       }
-    }, [selector, before])
+    }, [selector, before, barWas])
   }
   const above = 874 - KEYBOARD
   await page.evaluate(() => document.querySelectorAll('.ai-chat textarea').forEach((t, i) => (t.id = `reply${i}`)))
@@ -116,8 +123,28 @@ try {
     check(r.steps > 3 && r.backwards === 0, '…gliding there in one movement', r)
     check(r.padding === '', '…leaving no extra room behind', r)
   }
+  await open('#reply0', 760)
+  for (let i = 0; i < 8; i++) (await page.keyboard.type(`more ${i}`), await page.keyboard.press('Enter'), await page.waitForTimeout(80))
+  await page.waitForTimeout(500)
+  const box = await page.evaluate(() => { const b = document.querySelector('#reply0').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height } })
+  check(box.height > 100 && box.bottom < above, 'a box that grows as you write stays above the keyboard', box)
+  await page.locator('#reply0').fill('')
   let r = await open('#reply0', 250)
   check(r.open && r.steps === 0, 'a box high on the screen: the note stays where it is', r)
+
+  // the bar with the note's path lies over the top of the note: a box there isn't left under it
+  const barAt = () => page.evaluate(() => { const b = document.querySelector('.crumb-bar'); return { bottom: b.getBoundingClientRect().bottom, away: b.classList.contains('away') } })
+  const noteTop = await page.evaluate(() => document.querySelector('.editor-scroll').getBoundingClientRect().top)
+  for (const [name, up, at] of [['showing', 60, 20], ['slid away', 0, -8], ['about to come back', 38, -8]]) {
+    // (scrolled there downwards, which slides the bar away – then up again by `up`)
+    await page.evaluate(() => (document.activeElement?.blur(), window.keyboardIs(0), (document.querySelector('.editor-scroll').scrollTop = 0)))
+    await page.waitForTimeout(100)
+    const got = await open('#reply0', noteTop + at, '#reply0', up)
+    const bar = await barAt()
+    check(got.barWas === (up !== 60), `the path bar is ${name} before the tap`, got)
+    check(got.open && got.focus === 'TEXTAREA' && got.top >= noteTop + 38 && (bar.away || got.top >= bar.bottom) && got.bottom < above, `a box at the top of the note, the path bar ${name}: ends up in full view`, { ...got, bar })
+    check(got.backwards === 0, '…in one movement', got)
+  }
 
   // (one of the lines between the two to-dos)
   await page.evaluate(() => document.addEventListener('mouseup', (e) => (window.upOn = e.target.textContent), true))

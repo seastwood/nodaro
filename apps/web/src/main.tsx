@@ -9,7 +9,7 @@ import { handleConnectHash } from './lib/connectLink'
 import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
 import { caretScrollHeld, keyboard } from './lib/keyboard'
-import { ABOVE_KEYBOARD, glideWithKeyboard, rememberKeyboard, scrollerOf, scrollNeeded } from './lib/keyboardGlide'
+import { glideWithKeyboard, lowestAbove, rememberKeyboard, scrollerOf, scrollNeeded, visibleTop } from './lib/keyboardGlide'
 import { startIcloudBackup } from './lib/icloudBackup'
 import { startSecureConnect } from './lib/secureConnect'
 import './theme.css'
@@ -145,21 +145,36 @@ function pinToViewport() {
   // a text box low in a list ("Add a to-do" under the calendar): once the keyboard is up (and the
   // app has shrunk above it), its list scrolls just enough to show it – if it isn't in view already
   // (lib/keyboardGlide.ts, which brings it there while the keyboard opens)
+  /** a smooth scroll of ours is still going until then: another on top of it would overshoot */
+  let moving = 0
+  const show = (el: HTMLElement) => {
+    if (!el.isConnected || document.activeElement !== el) return
+    const r = el.getBoundingClientRect()
+    const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight
+    const box = scrollerOf(el)
+    // (in view: not under the bar over the top of the note either)
+    if (r.bottom <= bottom - 8 && r.top >= (box ? visibleTop(box) : 0)) return
+    if (!box) return el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const b = box.getBoundingClientRect()
+    const from = visibleTop(box) + 12
+    const by = scrollNeeded(r.top, r.bottom, from, lowestAbove(Math.min(b.bottom, bottom), from, r.height))
+    if (!by) return
+    moving = Date.now() + 350
+    box.scrollBy({ top: by, behavior: 'smooth' })
+  }
   document.addEventListener('focusin', (e) => {
     const el = e.target
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.type === 'checkbox' || el.type === 'date') return
-    const show = () => {
-      if (!el.isConnected || document.activeElement !== el) return
-      const r = el.getBoundingClientRect()
-      const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight
-      if (r.bottom <= bottom - 8 && r.top >= 0) return
-      const box = scrollerOf(el)
-      if (!box) return el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      const b = box.getBoundingClientRect()
-      box.scrollBy({ top: scrollNeeded(r.top, r.bottom, b.top + 12, Math.min(b.bottom, bottom) - ABOVE_KEYBOARD), behavior: 'smooth' })
-    }
-    setTimeout(show, 350)
-    setTimeout(show, 750)
+    setTimeout(() => show(el), 350)
+    setTimeout(() => show(el), 750)
+  })
+  // a box in a note that grows as you write: its new line isn't left behind the keyboard
+  let grown: ReturnType<typeof setTimeout> | undefined
+  document.addEventListener('input', (e) => {
+    const el = e.target
+    if (!(el instanceof HTMLTextAreaElement) || !keyboard.get().open || !el.closest('.editor-scroll')) return
+    clearTimeout(grown)
+    grown = setTimeout(() => show(el), Math.max(60, moving - Date.now()))
   })
   apply()
 }
@@ -204,11 +219,16 @@ function keepCaretAboveKeyboard() {
     const bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 28
     // taller than the screen: not a line to show, and scrolling to its bottom would lose your place
     if (r.height > (vv ? vv.height : window.innerHeight) / 2) return
-    if (r.bottom <= bottom) return
     const box = scroller(el)
     if (!box) return
+    let by = r.bottom > bottom ? r.bottom - bottom + 48 : 0
+    // or behind the bar over the top of the note, while it shows (further up you scrolled away from it yourself)
+    const bar = parseFloat(getComputedStyle(box).getPropertyValue('--sticky-top')) || 0
+    const top = box.getBoundingClientRect().top
+    if (!by && bar && sel.isCollapsed && r.top < top + bar && r.bottom > top) by = r.top - top - bar - 12
+    if (!by) return
     scrolling = Date.now() + 350
-    box.scrollBy({ top: r.bottom - bottom + 48, behavior: 'smooth' })
+    box.scrollBy({ top: by, behavior: 'smooth' })
   }
   const soon = (ms = 60) => {
     clearTimeout(timer)

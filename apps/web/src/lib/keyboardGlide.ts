@@ -38,6 +38,12 @@ export function scrollNeeded(top: number, bottom: number, from: number, to: numb
   return 0
 }
 
+/**
+ * How far down something `height` tall may reach, above a keyboard that starts at `edge`: the usual room is kept
+ * between them, but less of it when they wouldn't fit otherwise (a phone on its side).
+ */
+export const lowestAbove = (edge: number, from: number, height: number) => Math.max(edge - ABOVE_KEYBOARD, Math.min(edge - 8, from + height))
+
 /** The scrolling box around something typed in: in a note the note itself, as a small list in it (a deck's cards) can't scroll it far enough. */
 export function scrollerOf(el: HTMLElement): HTMLElement | null {
   const note = el.closest<HTMLElement>('.editor-scroll')
@@ -49,9 +55,22 @@ export function scrollerOf(el: HTMLElement): HTMLElement | null {
   return null
 }
 
-/** Where the cursor is, or will be, on the screen. */
-function placeOf(el: HTMLElement, tap: { y: number; target: EventTarget | null }): { top: number; bottom: number } | null {
-  if (!el.isContentEditable) return el.getBoundingClientRect()
+/**
+ * Where the part of a scrolling box you can really see starts. A bar can lie over the top of a note (its path, the
+ * second note's bar): its height is the note's scroll-padding-top. It counts while the path has slid away too, as
+ * scrolling up a little brings it back – over what's being typed in.
+ */
+export function visibleTop(box: HTMLElement): number {
+  return box.getBoundingClientRect().top + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0)
+}
+
+/** Where the cursor is, or will be, on the screen (`room`: how much can be seen above the keyboard). */
+function placeOf(el: HTMLElement, tap: { y: number; target: EventTarget | null }, room: number): { top: number; bottom: number } | null {
+  if (!el.isContentEditable) {
+    const r = el.getBoundingClientRect()
+    // a box too tall to show whole: the line tapped in it
+    return r.height > room && tap.target === el ? { top: tap.y - 20, bottom: tap.y + 20 } : r
+  }
   // a note is far taller than the screen: the line tapped (the cursor isn't there yet)
   if (tap.target instanceof Node && el.contains(tap.target)) return { top: tap.y - 20, bottom: tap.y + 20 }
   const sel = window.getSelection()
@@ -87,12 +106,14 @@ export function glideWithKeyboard() {
     // these move or resize as a whole when the keyboard opens
     if (el.closest('.dialog-backdrop, .menu, .ws-overlay, .ask-chat')) return
     const box = scrollerOf(el)
-    const place = box && placeOf(el, tap)
-    if (!box || !place) return
-    stop?.()
+    if (!box) return
     const full = window.visualViewport?.height ?? window.innerHeight
-    const covered = expectedKeyboard(window.innerWidth, full)
-    const by = Math.round(scrollNeeded(place.top, place.bottom, box.getBoundingClientRect().top + 12, full - covered - ABOVE_KEYBOARD))
+    const seenFrom = visibleTop(box) + 12
+    const edge = full - expectedKeyboard(window.innerWidth, full)
+    const place = placeOf(el, tap, edge - 8 - seenFrom)
+    if (!place) return
+    stop?.()
+    const by = Math.round(scrollNeeded(place.top, place.bottom, seenFrom, lowestAbove(edge, seenFrom, place.bottom - place.top)))
     placed = Date.now() + 1200
     const from = box.scrollTop
     const to = Math.max(0, from + by)

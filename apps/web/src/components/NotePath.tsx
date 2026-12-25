@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, ChevronUp, FileText, Folder, FolderMinus, Inbox } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { keyboardPlaced } from '../lib/keyboardGlide'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import type { FolderData } from '@nodaro/core'
 import { FolderGlyph } from '../lib/folderLook'
@@ -48,6 +49,8 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
       const d = now - last
       last = now
       if (now < 24) return setAway(false)
+      // the keyboard is opening and the note moves by itself: the bar stays as it is, not back over what's typed in
+      if (keyboardPlaced()) return void (run = 0)
       run = Math.sign(d) === Math.sign(run) ? run + d : d
       if (run > 40) setAway(true)
       else if (run < -40) setAway(false)
