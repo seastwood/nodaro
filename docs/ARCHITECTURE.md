@@ -75,6 +75,23 @@ extraction (OCR and description for images, text for PDFs, a transcript for audi
 written into each referencing note's `transcripts` map as `att:<id>`, so it syncs and the
 offline search finds it.
 
+## What's forgotten when a note is encrypted
+
+`forgetReadable` (`sync.ts`) runs each time an encrypted note is saved, and `forgetEncryptedAnswers` when the
+server starts. `store.encryptedNotes` holds which notes are encrypted and since when. `forgetNotes` (`jobs.ts`)
+deletes the jobs that name one (in `note_id`, `input` or `result`) with their files, and stops those at work on
+one; `forgetNotesInChats` (`askHistory.ts`) cuts the chats. A job asked for before a note was encrypted keeps nothing
+when it finishes. One asked for afterwards (cards for a deck in it) keeps its result ten minutes, for the device.
+So a new kind of job must put the ids of the notes it reads in its `input` or `result`, and a chat turn in `sources` or `uses`.
+
+## Readable files of an encrypted note
+
+A copy of a readable note shares its files, so sealing one note's file can't just delete the readable original.
+`dropReadable` (`attachments.ts`) puts it on a list; two seconds after the last one, `fileUse` (`sync.ts`) looks
+through this device's notes once for all of them. Used by a readable note: kept. By none: deleted here, then on the
+server. Not to be told yet (offline, a note not up to date or still to be sealed): kept, not uploaded, and looked at
+again later. A locked note counts only for what it still holds readable.
+
 ## Books
 
 A book is an ordinary `file` block, recognised by its name or type (`lib/bookFile.ts`), so AI edits, exports

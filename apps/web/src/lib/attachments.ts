@@ -105,8 +105,12 @@ export function flushUploads(): Promise<void> {
 async function uploadPending(): Promise<boolean> {
   try {
     const db = await metaDb()
-    for (const rec of await db.getAll('blobs')) {
-      if (rec.uploaded || rec.pending || refused.has(rec.id)) continue
+    for (const { id } of (await db.getAll('blobs')).filter((r) => !r.uploaded)) {
+      // (as it is now: it may have been sealed, and be gone, while the ones before it went up)
+      const rec = await db.get('blobs', id)
+      if (!rec || rec.uploaded || rec.pending || refused.has(id)) continue
+      // sealed, and only kept in case another note uses it: it must not go up readable unless one does
+      if (waiting().some((d) => d.id === rec.id)) continue
       const sealed = rec.blob.type === SEALED_FILE_MIME
       if (!sealed && Date.now() - (rec.created ?? 0) < HOLD_MS && holdPlain()) {
         holdTimer ??= setTimeout(() => ((holdTimer = null), void flushUploads()), HOLD_MS)
@@ -145,13 +149,84 @@ async function uploadPending(): Promise<boolean> {
 // --- the readable copies of files now sealed -------------------------------
 
 const DROPS_KEY = 'nodaro:dropFiles'
-type Drop = { id: string; replacedBy: string; tries?: number }
+/** `check`: still on this device, until it's known that no other note here uses it (a new value each time a note's file is sealed: a look begun before that doesn't count) */
+type Drop = { id: string; replacedBy: string; tries?: number; check?: string }
 const drops = (): Drop[] => safeLocalGet<Drop[]>(DROPS_KEY, [])
+const waiting = () => drops().filter((d) => d.check)
+const sameDrop = (a: Drop, b: Drop) => a.id === b.id && a.replacedBy === b.replacedBy && a.check === b.check
 let dropTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * Which of these files other notes on this device use (sync.ts says). `used`: by a readable note.
+ * `unsure`: by a note that's still to be sealed, or a note couldn't be looked at. Null: can't be told now.
+ */
+export type FileUse = { used: Set<string>; unsure: Set<string> }
+let fileUse: (ids: string[]) => Promise<FileUse | null> = async () => null
+export function setFileUse(fn: typeof fileUse) {
+  fileUse = fn
+  // (the app closed before they were looked for)
+  checkDropsSoon()
+}
+
+/** a moment after the last file is sealed: one look through the notes for all of a note's files, which then points at the sealed ones */
+const CHECK_MS = 2000
+const CHECK_AGAIN_MS = 30_000
+let checkTimer: ReturnType<typeof setTimeout> | null = null
+let checkWait = CHECK_AGAIN_MS
+let checking = false
+
+/** Look soon whether the readable files that were sealed can go (also when that may be known now: connected, a folder unlocked). */
+export function checkDropsSoon() {
+  if (!waiting().length) return
+  checkWait = CHECK_AGAIN_MS
+  checkIn(CHECK_MS)
+}
+function checkIn(ms: number) {
+  if (checkTimer) clearTimeout(checkTimer)
+  checkTimer = setTimeout(() => {
+    checkTimer = null
+    void checkDrops()
+  }, ms)
+}
+
+/** The readable files now sealed: deleted here if no other note uses them, else kept as an ordinary file. */
+async function checkDrops() {
+  // (asked for while it's at it: once more after it)
+  if (checking) return checkIn(CHECK_MS)
+  const todo = waiting()
+  if (!todo.length) return
+  checking = true
+  try {
+    const use = await fileUse(todo.map((d) => d.id))
+    if (!use) return
+    const db = await metaDb()
+    for (const d of todo) {
+      if (use.unsure.has(d.id) && !use.used.has(d.id)) continue
+      // (sealed once more meanwhile: that one gets its own look)
+      if (!drops().some((x) => sameDrop(x, d))) continue
+      const used = use.used.has(d.id)
+      if (!used) {
+        await db.delete('blobs', d.id)
+        forgetUrl(d.id)
+      }
+      safeLocalSet(DROPS_KEY, drops().flatMap((x) => (!sameDrop(x, d) ? [x] : used ? [] : [{ id: d.id, replacedBy: d.replacedBy }])))
+    }
+    // the kept ones go up, the others go from the server
+    void flushUploads()
+  } catch (e) {
+    console.warn('Couldn’t look for notes using a file that was encrypted', e)
+  } finally {
+    checking = false
+    if (waiting().length && !checkTimer) {
+      checkIn(checkWait)
+      checkWait = Math.min(checkWait * 2, 600_000)
+    }
+  }
+}
 
 /** Delete from the server the readable copies of files sealed here (once their sealed copies are up). */
 async function dropReadableCopies() {
-  const todo = drops()
+  const todo = drops().filter((d) => !d.check)
   if (!todo.length) return
   const left: Drop[] = []
   for (const d of todo) {
@@ -165,8 +240,8 @@ async function dropReadableCopies() {
     }
   }
   // (one sealed while this ran)
-  const added = drops().filter((d) => !todo.some((t) => t.id === d.id))
-  safeLocalSet(DROPS_KEY, [...left, ...added])
+  const added = drops().filter((d) => d.check || !todo.some((t) => sameDrop(t, d)))
+  safeLocalSet(DROPS_KEY, [...left.filter((d) => !added.some((a) => a.id === d.id)), ...added])
   if (left.some((d) => d.tries) && !dropTimer) dropTimer = setTimeout(() => ((dropTimer = null), void flushUploads()), 30_000)
 }
 
@@ -289,6 +364,7 @@ function forgetUrl(id: string) {
 folderKeys.subscribe(() => {
   const { keys } = folderKeys.get()
   for (const [id, folder] of [...openedUnder]) if (!keys.has(folder)) forgetUrl(id)
+  checkDropsSoon()
 })
 
 // --- sealing and opening files ----------------------------------------------
@@ -310,8 +386,7 @@ async function replacedBy(id: string): Promise<string | null | undefined> {
 
 /**
  * The file sealed under a folder's key: its id if it already is, else the id of
- * a new sealed copy (the readable one is then deleted here, and from the server
- * once the sealed one is up). Null if it can't be done now (not here and not
+ * a new sealed copy (the readable one then goes, see `dropReadable`). Null if it can't be done now (not here and not
  * downloadable, or sealed under another folder that's locked).
  */
 export async function sealAttachment(id: string, folder: string, key: CryptoKey): Promise<string | null> {
@@ -325,19 +400,30 @@ export async function sealAttachment(id: string, folder: string, key: CryptoKey)
   const r = await readable(rec)
   if (!r) return null
   if (r.folder === folder) return id
+  // sealed for this folder a moment ago, for another note there
+  const before = drops().find((d) => d.id === id)?.replacedBy
+  const copy = before && (await (await metaDb()).get('blobs', before))
+  if (copy && (await sealedFolderOf(copy.blob)) === folder) {
+    dropReadable(id, before)
+    return before
+  }
   const nid = await keepCopy(r, { folder, key })
   // (A copy sealed under another folder stays: another note there may still use it.)
-  if (!r.folder) await dropReadable(id, nid)
+  if (!r.folder) dropReadable(id, nid)
   forgetUrl(id)
   void flushUploads()
   return nid
 }
 
-/** A readable file now sealed as `nid`: gone from here now, from the server once the sealed copy is up. */
-export async function dropReadable(id: string, nid: string) {
-  await (await metaDb()).delete('blobs', id)
-  safeLocalSet(DROPS_KEY, [...drops().filter((d) => d.id !== id), { id, replacedBy: nid }])
+/**
+ * A readable file now sealed as `nid`: gone from here once no other note on this device turns out to
+ * use it (a copy of the note shares its files, and this may be the only place that has them), then
+ * from the server.
+ */
+export function dropReadable(id: string, nid: string) {
+  safeLocalSet(DROPS_KEY, [...drops().filter((d) => d.id !== id), { id, replacedBy: nid, check: newId() }])
   forgetUrl(id)
+  checkDropsSoon()
 }
 
 /** Keep a copy of an opened file for a place (sealed under its key; null: readable). Returns its id. */
@@ -443,7 +529,9 @@ export async function discardCopies(ids: string[]) {
 export async function copiesUploaded(): Promise<boolean> {
   if (!isSyncConfigured()) return true
   await flushUploads()
-  return !(await (await metaDb()).getAll('blobs')).some((r) => !r.uploaded && !r.pending && r.created === COPY)
+  // (a readable one that's sealed since doesn't go up)
+  const kept = new Set(waiting().map((d) => d.id))
+  return !(await (await metaDb()).getAll('blobs')).some((r) => !r.uploaded && !r.pending && r.created === COPY && !kept.has(r.id))
 }
 
 /** Which of these files are kept on this device. */

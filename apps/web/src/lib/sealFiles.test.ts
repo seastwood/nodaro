@@ -6,6 +6,10 @@ import { SEALED_FILE_MIME, getContent, getTranscripts, newFolderKey, noteFileIds
 import { Blob as NodeBlob } from 'node:buffer'
 globalThis.Blob = NodeBlob as unknown as typeof Blob
 
+// the look for other notes using a file comes 2 seconds after the last one is sealed: sooner here
+const realTimeout = globalThis.setTimeout
+globalThis.setTimeout = ((fn: () => void, ms?: number) => realTimeout(fn, ms === 2000 ? 100 : ms)) as typeof setTimeout
+
 // this device's file store, in memory
 const blobs = new Map<string, { id: string; blob: Blob; name: string; uploaded: boolean; created?: number; pending?: boolean }>()
 vi.mock('./db', () => ({
@@ -17,17 +21,158 @@ vi.mock('./db', () => ({
   }),
 }))
 
-const { addAttachment, attachmentBlob, copyFiles, sealAttachment, unsealAttachment } = await import('./attachments')
+const { addAttachment, attachmentBlob, checkDropsSoon, copyFiles, flushUploads, sealAttachment, setFileUse, unsealAttachment } = await import('./attachments')
 const { setFolderKey } = await import('./folderKeys')
 const { FileMove, FileSealer, unsealFiles } = await import('./sealFiles')
 
 const text = async (b: Blob | null) => (b ? new TextDecoder().decode(new Uint8Array(await b.arrayBuffer())) : null)
 
+/** the other readable notes on this device (see sync.ts), and whether they can be looked at */
+let others: Y.Doc[] = []
+let toSeal: Y.Doc[] = []
+let canTell = true
+const looks = vi.fn(async (ids: string[]) => {
+  const by = (docs: Y.Doc[]) => new Set(docs.flatMap(noteFileIds).filter((id) => ids.includes(id)))
+  return canTell ? { used: by(others), unsure: by(toSeal) } : null
+})
+setFileUse(looks)
+type Drop = { id: string; replacedBy: string; check?: string }
+const drops = () => JSON.parse(localStorage.getItem('nodaro:dropFiles') ?? '[]') as Drop[]
+/** the look through the notes comes a moment after the last file */
+const soon = { timeout: 6000 }
+const noteWith = (...ids: string[]) => {
+  const doc = new Y.Doc()
+  getContent(doc).push(
+    ids.map((id) => {
+      const el = new Y.XmlElement('image')
+      el.setAttribute('attachmentId', id)
+      return el
+    }),
+  )
+  return doc
+}
+
 describe('encrypted folders: files', () => {
   beforeEach(() => {
     blobs.clear()
     localStorage.clear()
+    others = []
+    toSeal = []
+    canTell = true
+    looks.mockClear()
   })
+
+  it.each(['sealAttachment', 'FileMove'])('keeps a readable file another note still uses (%s)', async (how) => {
+    const key = await newFolderKey()
+    setFolderKey('s1', key)
+    const shared = await addAttachment(new Blob(['shared'], { type: 'image/png' }), 's.png')
+    const own = await addAttachment(new Blob(['own'], { type: 'image/png' }), 'o.png')
+    others = [noteWith(shared)]
+    if (how === 'FileMove') {
+      const move = new FileMove({ folder: 's1', key })
+      await move.copy(noteWith(shared, own))
+      await move.finish()
+    } else for (const id of [shared, own]) await sealAttachment(id, 's1', key)
+    await vi.waitFor(() => expect(blobs.has(own)).toBe(false), soon)
+    expect(await text(await attachmentBlob(shared))).toBe('shared')
+    await vi.waitFor(() => expect(drops().map((d) => [d.id, d.check])).toEqual([[own, undefined]]))
+    expect(looks).toHaveBeenCalledTimes(1) // once for both
+    // its other note is encrypted too, later: now it goes
+    others = []
+    await sealAttachment(shared, 's1', key)
+    await vi.waitFor(() => expect(blobs.has(shared)).toBe(false), soon)
+  }, 15_000)
+
+  it('keeps it while that can’t be told, also when the app is closed meanwhile, and uses one encrypted copy per folder', async () => {
+    const key = await newFolderKey()
+    setFolderKey('s2', key)
+    const id = await addAttachment(new Blob(['shared'], { type: 'image/png' }), 's.png')
+    canTell = false
+    const sid = await sealAttachment(id, 's2', key)
+    await vi.waitFor(() => expect(looks).toHaveBeenCalled(), soon)
+    expect(blobs.has(id)).toBe(true)
+    // a second note there, not sealed yet
+    canTell = true
+    toSeal = [noteWith(id)]
+    setFileUse(looks) // (as when the app starts)
+    await vi.waitFor(() => expect(looks).toHaveBeenCalledTimes(2), soon)
+    expect(blobs.has(id)).toBe(true)
+    expect(await sealAttachment(id, 's2', key)).toBe(sid)
+    toSeal = []
+    checkDropsSoon()
+    await vi.waitFor(() => expect(blobs.has(id)).toBe(false), soon)
+    expect(drops()).toEqual([{ id, replacedBy: sid }])
+  }, 20_000)
+
+  it('looks again when a second note’s file is sealed during a look', async () => {
+    const key = await newFolderKey()
+    setFolderKey('s4', key)
+    const id = await addAttachment(new Blob(['shared']), 's')
+    let answer = () => {}
+    looks.mockImplementationOnce((ids) => new Promise((r) => (answer = () => r({ used: new Set(ids), unsure: new Set() }))))
+    const sid = await sealAttachment(id, 's4', key)
+    await vi.waitFor(() => expect(looks).toHaveBeenCalledTimes(1), soon)
+    // the other note was readable when it was looked at, and is encrypted now
+    expect(await sealAttachment(id, 's4', key)).toBe(sid)
+    answer()
+    await vi.waitFor(() => expect(blobs.has(id)).toBe(false), soon)
+    expect(looks).toHaveBeenCalledTimes(2)
+    expect(drops()).toEqual([{ id, replacedBy: sid }])
+  })
+
+  it('doesn’t send a readable file that went while the ones before it were sent', async () => {
+    const key = await newFolderKey()
+    setFolderKey('s5', key)
+    const [first, id] = [await addAttachment(new Blob(['a video']), 'v'), await addAttachment(new Blob(['own']), 'o')]
+    const { settings } = await import('./settings')
+    const sent: string[] = []
+    let go = () => {}
+    vi.stubGlobal('fetch', async (url: string, o?: RequestInit) => {
+      sent.push(`${o?.method ?? 'GET'} ${/attachments\/(\w+)/.exec(url)?.[1]}`)
+      if (sent.length === 1) await new Promise<void>((r) => (go = r))
+      return new Response('{}', { status: 200 })
+    })
+    settings.set({ serverUrl: 'http://server', token: 'x' })
+    try {
+      const round = flushUploads()
+      await vi.waitFor(() => expect(sent).toEqual([`PUT ${first}`]))
+      await sealAttachment(id, 's5', key)
+      await vi.waitFor(() => expect(blobs.has(id)).toBe(false), soon)
+      go()
+      await round
+      expect(sent).not.toContain(`PUT ${id}`)
+    } finally {
+      go()
+      settings.set({ serverUrl: '', token: '' })
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('sends a readable file that was sealed only once another note is known to use it', async () => {
+    const key = await newFolderKey()
+    setFolderKey('s3', key)
+    const [shared, own] = [await addAttachment(new Blob(['shared']), 's'), await addAttachment(new Blob(['own']), 'o')]
+    const sealed = [await sealAttachment(shared, 's3', key), await sealAttachment(own, 's3', key)]
+    const { settings } = await import('./settings')
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (url: string, o?: RequestInit) => {
+      sent.push(`${o?.method ?? 'GET'} ${/attachments\/(\w+)/.exec(url)?.[1]}`)
+      return new Response('{}', { status: 200 })
+    })
+    settings.set({ serverUrl: 'http://server', token: 'x' })
+    try {
+      await flushUploads()
+      expect(sent.sort()).toEqual(sealed.map((id) => `PUT ${id}`).sort())
+      others = [noteWith(shared)]
+      await vi.waitFor(() => expect(sent).toContain(`DELETE ${own}`), soon)
+      expect(sent).toContain(`PUT ${shared}`)
+      expect(sent).not.toContain(`PUT ${own}`)
+      expect(sent).not.toContain(`DELETE ${shared}`)
+    } finally {
+      settings.set({ serverUrl: '', token: '' })
+      vi.unstubAllGlobals()
+    }
+  }, 15_000)
 
   it('seals a readable file under a new id, opens it only while unlocked, and makes it readable again', async () => {
     const key = await newFolderKey()
@@ -37,10 +182,10 @@ describe('encrypted folders: files', () => {
     expect(sid).toBeTruthy()
     expect(sid).not.toBe(id)
     // the readable copy is gone from this device, and queued to go from the server
-    expect(blobs.has(id)).toBe(false)
+    await vi.waitFor(() => expect(blobs.has(id)).toBe(false), soon)
     expect(blobs.get(sid!)!.blob.type).toBe(SEALED_FILE_MIME)
     expect(await text(blobs.get(sid!)!.blob)).not.toContain('holiday')
-    expect(JSON.parse(localStorage.getItem('nodaro:dropFiles')!)).toEqual([{ id, replacedBy: sid }])
+    expect(drops()).toEqual([{ id, replacedBy: sid }])
     // already sealed: left as it is
     expect(await sealAttachment(sid!, 'f1', key)).toBe(sid)
     const open = await attachmentBlob(sid!)
@@ -94,7 +239,7 @@ describe('encrypted folders: files', () => {
     const sealed = noteFileIds(doc)
     expect(sealed).toHaveLength(30)
     expect(sealed.every((id) => blobs.get(id)!.blob.type === SEALED_FILE_MIME)).toBe(true)
-    expect(pics.some((id) => blobs.has(id))).toBe(false)
+    await vi.waitFor(() => expect(pics.some((id) => blobs.has(id))).toBe(false), soon)
     expect(await text(await attachmentBlob(sealed[29]))).toBe('picture 29')
     // the deck is written a few times, not once per picture
     expect(updates).toBeLessThan(10)
@@ -113,7 +258,7 @@ describe('encrypted folders: files', () => {
     const doc = new Y.Doc()
     deckWith(doc, pics)
     const sealer = new FileSealer(doc, 'f4')
-    await vi.waitFor(() => expect(blobs.has(pics[2])).toBe(false), { interval: 1 })
+    await vi.waitFor(() => expect(drops().length).toBeGreaterThan(2), { interval: 1 })
     sealer.destroy()
     expect(noteFileIds(doc).slice(0, 2).some((id) => pics.includes(id))).toBe(false)
   })
@@ -136,7 +281,7 @@ describe('encrypted folders: files', () => {
     await move.finish()
     expect([...blobs.values()].some((b) => b.pending)).toBe(false)
     expect(blobs.has(sid)).toBe(true)
-    expect(blobs.has(plain)).toBe(false) // readable, and sealed now
+    await vi.waitFor(() => expect(blobs.has(plain)).toBe(false), soon) // readable, and sealed now
     setFolderKey('m1', null)
     setFolderKey('m2', k2)
     expect(await text(await attachmentBlob(to.get(sid)!))).toBe('a cat')

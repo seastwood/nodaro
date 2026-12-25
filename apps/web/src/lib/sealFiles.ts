@@ -120,7 +120,7 @@ export class FileSealer {
   }
 
   destroy() {
-    // sealed already: the note must point at them (the readable copies are gone)
+    // sealed already: the note must point at them (the readable copies go)
     if (!this.destroyed) this.swaps.flush()
     this.destroyed = true
     if (this.timer) clearTimeout(this.timer)
@@ -169,7 +169,7 @@ export class FileMove {
   /** The note points at the copies: they can go up, and readable files that are now sealed go. */
   async finish() {
     await releaseCopies(this.made)
-    if (this.place) for (const id of this.wereReadable) await dropReadable(id, this.copies.get(id)!)
+    if (this.place) for (const id of this.wereReadable) dropReadable(id, this.copies.get(id)!)
   }
 
   /** The note wasn't converted: the copies go again. */
@@ -188,8 +188,8 @@ export async function unsealFiles(doc: Y.Doc, which: (id: string) => boolean = (
 
 /**
  * Point a copy of a note (`doc`, not written anywhere yet) at files of its own for where it goes
- * (`to`; null: readable), before anything seals them: sealing a file deletes its readable original,
- * which the note it was copied from still uses – and which may be only on this device. `from`: the
+ * (`to`; null: readable), before anything seals them: sealing a file drops its readable original
+ * (see `dropReadable`), which the note it was copied from still uses. `from`: the
  * encrypted folder that note is in, if any. Files already as they should be stay shared (sealed ones
  * are never deleted). Returns the copies made, for `releaseCopies` once the note is written, else
  * `discardCopies`.

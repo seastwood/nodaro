@@ -91,6 +91,7 @@ try {
   const p = await (await browser.newContext({ viewport: { width: 1180, height: 820 } })).newPage()
   p.setDefaultTimeout(15000)
   p.on('pageerror', (e) => errors.push(e.message))
+  p.on('dialog', (d) => void d.accept()) // (moving a note into the encrypted folder asks first)
   p.on('request', (r) => sent.push(`${r.method()} ${decodeURIComponent(r.url())} ${decodeURIComponent(r.headers()['x-file-name'] ?? '')} ${r.postDataBuffer()?.toString('latin1') ?? ''}`))
   p.on('websocket', (w) => w.on('framesent', (f) => sent.push(`WS ${Buffer.from(f.payload).toString('latin1')}`)))
   // (a file's contents aren't in Playwright's requests: read in the page as they're handed to fetch)

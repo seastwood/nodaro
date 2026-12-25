@@ -15,6 +15,7 @@ import {
   hasPlainContent,
   listFolders,
   noteDocName,
+  noteFileIds,
   noteIdFromDocName,
   openMeta,
   openStored,
@@ -32,7 +33,7 @@ import { Store, safeLocalGet, safeLocalSet } from './store'
 import { isSyncConfigured, settings, syncUrl } from './settings'
 import { forgetNoteText, saveNoteText } from './search'
 import { folderKey, folderKeys } from './folderKeys'
-import { flushUploads, setUploadHold } from './attachments'
+import { checkDropsSoon, flushUploads, setFileUse, setUploadHold, type FileUse } from './attachments'
 import { FileMove, FileSealer, SEALER } from './sealFiles'
 import { keepLeftFiles } from './leftFiles'
 import { convertPlaces } from './readingPlaces'
@@ -322,6 +323,8 @@ export class SyncManager {
     // a file just added while an encrypted note is open waits to be sealed before it goes up
     setUploadHold(() => [...this.handles.values()].some((h) => h.refs > 0 && h.mode.kind === 'sealed' && h.mode.unlocked))
     this.configure()
+    // a readable file that was sealed goes only if no other note uses it
+    setFileUse((ids) => this.fileUse(ids))
     // encryption: a note whose mode no longer fits is opened afresh
     let t: ReturnType<typeof setTimeout> | null = null
     const later = () => {
@@ -332,7 +335,8 @@ export class SyncManager {
     this.workspace.stored.on('update', (_u: Uint8Array, origin: unknown) => {
       later()
       // a change made here (a move, a folder encrypted): convert what it affects
-      if (origin === this.workspace.provider || origin === this.workspace.idb || !folderKeys.get().keys.size) return
+      // (with no server there's no provider, and a change made here can have no origin)
+      if ((origin && origin === this.workspace.provider) || origin === this.workspace.idb || !folderKeys.get().keys.size) return
       if (r) clearTimeout(r)
       r = setTimeout(() => void this.reconcile(), 1000)
     })
@@ -371,6 +375,7 @@ export class SyncManager {
           syncStatus.set({ state: 'online' })
           void flushUploads()
           void this.backgroundSync()
+          checkDropsSoon()
         } else if (status === 'disconnected') syncStatus.set({ state: 'offline' })
         else syncStatus.set({ state: 'connecting' })
       },
@@ -810,6 +815,57 @@ export class SyncManager {
       this.bgRunning = false
       syncStatus.set({ backgroundSyncing: false })
       this.recount()
+    }
+  }
+
+  /**
+   * Which of these readable files the notes here use, Recently Deleted included. A note that isn't
+   * read, or not in step with the server, may name any of them. What a locked note says can't be
+   * looked at: it counts only for what it has readable (just moved in, not sealed yet).
+   */
+  private async fileUse(files: string[]): Promise<FileUse | null> {
+    const upToDate = (h: DocHandle) => (isSyncConfigured() ? this.online && h.allSent : h.diskRead)
+    await this.workspace.loaded
+    await this.workspace.settle()
+    if (!upToDate(this.workspace)) return null
+    const used = new Set<string>()
+    const unsure = new Set<string>()
+    const seen = new Set<string>()
+    const notes = getNotes(this.workspace.doc)
+    const look = async (id: string) => {
+      const name = noteDocName(id)
+      const wasOpen = this.handles.has(name)
+      const { handle, close } = this.open(name)
+      try {
+        await within(handle.loaded, 20_000)
+        await waitUntil(() => upToDate(handle), 20_000)
+        // (just sealed by opening it: its files too, or closing it would stop that halfway every time)
+        if (handle.files) await within(handle.files.run(), 20_000)
+        const named = new Set(noteFileIds(handle.stored))
+        if (handle.sealed) for (const f of noteFileIds(handle.doc)) named.add(f)
+        // (one that's to be sealed gets its own copy first, and then drops the file itself)
+        const into = this.modeFor(name).kind === 'plain' ? used : unsure
+        for (const f of files) if (named.has(f)) into.add(f)
+      } catch {
+        for (const f of files) unsure.add(f)
+      } finally {
+        close()
+        if (!wasOpen) this.destroy(handle)
+      }
+    }
+    // (again for notes made meanwhile)
+    for (;;) {
+      const queue = [...notes.keys()].filter((id) => !seen.has(id))
+      if (!queue.length) return { used, unsure }
+      for (const id of queue) seen.add(id)
+      const worker = async () => {
+        for (let id = queue.shift(); id; id = queue.shift()) {
+          if (files.every((f) => used.has(f))) return
+          if (isSyncConfigured() && !this.online) return void files.forEach((f) => unsure.add(f))
+          await look(id)
+        }
+      }
+      await Promise.all([worker(), worker(), worker(), worker()])
     }
   }
 

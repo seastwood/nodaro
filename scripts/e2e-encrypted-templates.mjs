@@ -9,7 +9,8 @@ import * as Y from 'yjs'
 
 /**
  * End-to-end check of a template whose picture was never uploaded, used in an encrypted folder: the
- * new note gets its own encrypted copy, and the template keeps its picture, also on the server.
+ * new note gets its own encrypted copy, and the template keeps its picture, also on the server. And of
+ * a duplicated note moved into one, with uploads failing and with no server: the other keeps its picture.
  *
  *   npm run build && node scripts/e2e-encrypted-templates.mjs [screenshot-dir]
  */
@@ -99,6 +100,7 @@ async function device(name) {
   const p = await (await browser.newContext({ viewport: { width: 1180, height: 820 }, serviceWorkers: 'block' })).newPage()
   p.setDefaultTimeout(15000)
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
+  p.on('dialog', (d) => void d.accept()) // (moving a note into the encrypted folder asks first)
   await p.goto(URL)
   await p.evaluate(([u, t]) => {
     localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: u, token: t }))
@@ -135,8 +137,8 @@ try {
   await p.locator('.menu-label:text("New note from template") ~ button', { hasText: 'formpic' }).click()
   check(await shows(p, 'Vault', 'formpic'), 'a note made from it in the encrypted folder shows the picture')
   await p.waitForTimeout(3000) // (the open note's own sealing looks at its files)
-  const kept = () =>
-    p.evaluate(
+  const kept = (d = p) =>
+    d.evaluate(
       () =>
         new Promise((done, fail) => {
           const open = indexedDB.open('nodaro-meta')
@@ -160,6 +162,66 @@ try {
   check(stored().filter((f) => f.mime !== 'application/x-nodaro-sealed').map((f) => f.id).join() === pic, 'only the template’s is readable')
   check(await readable(template, 'formpic'), 'and it’s the picture the template points at')
   await p.screenshot({ path: path.join(SHOTS, 'template.png') })
+
+  // a duplicated note moved into the encrypted folder: the two share the picture
+  const move = async (d, from, note, to) => {
+    await row(d, from).click()
+    await noteRow(d, note).hover()
+    await noteRow(d, note).locator('.row-more').click()
+    await d.locator('[role="menu"]').getByText('Move to folder…', { exact: true }).click()
+    await d.locator('.move-row', { hasText: to }).click()
+  }
+  const duplicated = async (d, name) => {
+    await row(d, 'Plain').click()
+    await d.locator('button[aria-label="Add files"] ~ input[type="file"]').first().setInputFiles([{ name: `${name}.png`, mimeType: 'image/png', buffer: png(name) }])
+    await noteRow(d, name).hover()
+    await noteRow(d, name).locator('.row-more').click()
+    await d.locator('[role="menu"]').getByText('Duplicate', { exact: true }).click()
+    await until(async () => (await d.locator('li .note-title', { hasText: name }).count()) === 2)
+    await d.waitForTimeout(1500)
+  }
+  const keptReadable = async (d) => (await kept(d)).filter((b) => b.type === 'image/png').map((b) => b.id)
+  const drops = (d) => d.evaluate(() => JSON.parse(localStorage.getItem('nodaro:dropFiles') ?? '[]'))
+  /** move one copy, then the other */
+  const bothMoved = async (d, name, before, uploads) => {
+    await unlocked(d)
+    await move(d, 'Plain', name, 'Vault')
+    check(await until(async () => (await drops(d)).some((x) => x.check), 15000), `${name}: moved in, its readable picture waits to be looked at`)
+    check(await until(async () => !(await drops(d)).some((x) => x.check)), `${name}: looked at`)
+    const now = (await keptReadable(d)).filter((id) => !before.includes(id))
+    check(now.length === 1, `${name}: the other copy’s picture is still on this device`)
+    check(await shows(d, 'Plain', name), `${name}: the other copy still shows it`)
+    check(await shows(d, 'Vault', name), `${name}: and the one moved in shows its own`)
+    await uploads?.(now[0])
+    await move(d, 'Plain', name, 'Vault')
+    check(await until(async () => !(await keptReadable(d)).includes(now[0])), `${name}: both moved in, the readable picture goes`)
+    return now[0]
+  }
+  const unlocked = async (d) => {
+    await row(d, 'Vault').click()
+    const ask = d.locator('.password-dialog')
+    if (await ask.waitFor({ timeout: 1500 }).then(() => true, () => false)) await password(d)
+  }
+  let before = await keptReadable(p)
+  await p.route(files, (r) => r.abort())
+  await duplicated(p, 'twinpic')
+  const twin = await bothMoved(p, 'twinpic', before, async (id) => {
+    await p.unroute(files)
+    await p.reload()
+    await p.waitForSelector('.sync-online')
+    check(await until(() => stored().some((f) => f.id === id)), 'twinpic: connected, the kept picture goes up')
+    await unlocked(p)
+  })
+  check(await until(() => !stored().some((f) => f.id === twin), 60000), 'twinpic: and it goes from the server')
+
+  // with no server
+  await p.evaluate(() => localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: '', token: '' })))
+  await p.reload()
+  await row(p, 'Plain').waitFor()
+  before = await keptReadable(p)
+  await duplicated(p, 'lonepic')
+  await bothMoved(p, 'lonepic', before)
+  await p.screenshot({ path: path.join(SHOTS, 'duplicates.png') })
 } catch (e) {
   failed = true
   console.error(e)
