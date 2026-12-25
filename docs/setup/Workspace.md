@@ -78,6 +78,25 @@ When a project is split up, for example into a frontend and a backend, choose **
   - **Work on its Ready for AI to-dos**: Claude claims, does and completes them.
   - **Save to memory**: Claude adds what it learned in this session to the memory note.
 
+## Run and preview
+
+See a website, a browser game or plain HTML files beside their code. Choose **+ › Run and preview**.
+
+1. **How it's run.** Nodaro looks in the folder and suggests a command, from `package.json`, a Makefile and so on. Check it and its port, then **Save**. Leave the port empty to use the one the command's output names. A folder with an `index.html` needs no command: choose *Plain HTML files*.
+2. **Run.** The page shows as soon as something answers on the port. Live reload works. The project goes on running when you close Nodaro, or when Nodaro updates, until you tap **Stop**, which ends everything the command started.
+3. **Look around.** Type a page's address in the box, reload, choose a phone's or tablet's size, or open it in its own window. The terminal button shows everything the command says.
+
+**Where it runs.** On the project's own computer, or on another one from ⋯ › *Computers*. Another computer runs the copy of the project that's already there, in the folder you give. Nodaro doesn't copy work across: commit and push it, then tap **Pull first**.
+
+**It can't reach your notes.** What you're trying out opens at an address of its own, with its own sign-in: port **8791** of your server. That port has no notes, no API and no sync, and it opens only from your unlocked workspace. Locking the workspace closes it. A command still runs as your user on that computer, as in a terminal.
+
+- **Through a domain:** if you open Nodaro as `https://notes.example.com`, give previews a name of their own, such as `preview.example.com`, that leads to port 8791. Pass WebSockets on too, and set `X-Forwarded-Proto: https`. The Preview tab asks for the address when it can't reach the preview.
+- **A firewall:** allow the port, on your own network only: `sudo ufw allow from 192.168.1.0/24 to any port 8791 proto tcp`.
+- **Another port, or none:** `NODARO_PREVIEW_PORT` (`0` switches previews off). The address can also be set with `NODARO_PREVIEW_URL`.
+- **In the iPhone and iPad app**, the preview may stay signed out inside the app. *Open in its own window* opens it in Safari.
+- Hidden files (`.env`, `.git`) and links that lead outside the folder are never shown for plain HTML files.
+- Projects share the preview address, so a browser shows one at a time. Opening another clears what the first one stored there. Service workers don't run in a preview.
+
 ## Automations: Claude by itself
 
 In the **Auto** tab, Claude can work on a project on its own, on the server (`claude -p` in the project's folder):

@@ -1,16 +1,17 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Zap, Lock, LogIn, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Play, Zap, Lock, LogIn, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
 import { safeLocalGet, safeLocalSet, useStore } from '../../lib/store'
 import { useWorkspace } from '../../lib/workspace'
-import { addDirs, lock, unlockState, wapi, type Project, type Session } from '../../lib/workspaceApi'
+import { RUN_TAB, addDirs, lock, unlockState, wapi, type Project, type Session } from '../../lib/workspaceApi'
 import { TermSession, type TermHandle } from './TermSession'
 import { FileTree } from './FileTree'
 import { DiffTab, GitPanel } from './GitPanel'
 import { NotesPanel } from './NotesPanel'
+import { PreviewTab } from './PreviewTab'
 import { AutomationsPanel } from './AutomationsPanel'
 import { JobsTab } from './JobsTab'
 import { useAiQueue, waitingOnYou } from '../../lib/aiQueue'
@@ -36,7 +37,8 @@ const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab
  * folder of notes. Here: the files (open, edit, find), terminal tabs that are
  * tmux sessions on the server (they keep running when this closes), git's
  * changes, and the project's notes. "To Claude" anywhere types a reference
- * (@path, @path#L3-9, a note) into the terminal running Claude.
+ * (@path, @path#L3-9, a note) into the terminal running Claude. The Preview
+ * tab runs the project and shows it beside its code (PreviewTab.tsx).
  *
  * On a computer or iPad the side panel and the tabs sit side by side; on a
  * phone one at a time, chosen at the bottom. It all works through the
@@ -44,7 +46,7 @@ const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab
  */
 
 /** repo: the file is in one of the project's other repositories (none: the main one) */
-type Tab = { id: string; kind: 'term'; session: string; label: string } | { id: string; kind: 'code'; path: string; repo?: string; dirty?: boolean } | { id: string; kind: 'diff'; path: string; repo?: string }
+type Tab = { id: string; kind: 'term'; session: string; label: string } | { id: string; kind: 'code'; path: string; repo?: string; dirty?: boolean } | { id: string; kind: 'diff'; path: string; repo?: string } | { id: string; kind: 'preview' }
 type Side = 'files' | 'git' | 'notes' | 'auto' | 'jobs'
 /** one of your own AI agents (Ollama) that Claude Code can run on */
 type Engine = { id: string; name: string; model: string; command: string }
@@ -358,7 +360,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
   }
 
   const openTab = (t: Tab) => {
-    const same = tabs.find((x) => (x.kind === t.kind && 'path' in x && 'path' in t && x.path === t.path && x.repo === t.repo) || (x.kind === 'term' && t.kind === 'term' && x.session === t.session && !endedTabs.current.has(x.id)))
+    const same = tabs.find((x) => (x.kind === 'preview' && t.kind === 'preview') || (x.kind === t.kind && 'path' in x && 'path' in t && x.path === t.path && x.repo === t.repo) || (x.kind === 'term' && t.kind === 'term' && x.session === t.session && !endedTabs.current.has(x.id)))
     if (same) return activate(same.id)
     // a tab of an earlier run of this session that has ended: a fresh tab takes its place
     const dead = t.kind === 'term' ? tabs.find((x) => x.kind === 'term' && x.session === t.session && endedTabs.current.has(x.id)) : undefined
@@ -384,6 +386,8 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
     if (open) activate(open.id)
     else openTab({ id: uid(), kind: 'term', session, label: session })
   }
+  /** the project run, and what it shows (one tab per project) */
+  const openPreview = () => openTab({ id: uid(), kind: 'preview' })
   const openTerm = (label?: string) => {
     const used = new Set(tabs.filter((t) => t.kind === 'term').map((t) => (t as { label: string }).label))
     let n = 1
@@ -797,9 +801,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                   }}
                   onDragEnd={() => (setDragTab(null), setDropAt(null))}
                 >
-                  <button onClick={() => activate(t.id)} title={`${'path' in t ? `${t.repo ? `${repoOf(t.repo)?.name ?? 'another repository'}: ` : ''}${t.path}` : `Terminal ${t.label}`}${phone ? '' : ' · drag it into the tabs’ area to see it beside another'}`}>
-                    {t.kind === 'term' ? <SquareTerminal size={13} /> : t.kind === 'diff' ? <FileDiff size={13} /> : <FileCode size={13} />}
-                    {t.kind === 'term' ? t.label : base(t.path)}
+                  <button onClick={() => activate(t.id)} title={`${t.kind === 'preview' ? 'Run the project and see it' : 'path' in t ? `${t.repo ? `${repoOf(t.repo)?.name ?? 'another repository'}: ` : ''}${t.path}` : `Terminal ${t.label}`}${phone ? '' : ' · drag it into the tabs’ area to see it beside another'}`}>
+                    {t.kind === 'term' ? <SquareTerminal size={13} /> : t.kind === 'preview' ? <Play size={13} /> : t.kind === 'diff' ? <FileDiff size={13} /> : <FileCode size={13} />}
+                    {t.kind === 'term' ? t.label : t.kind === 'preview' ? 'Preview' : base(t.path)}
                     {t.kind === 'code' && t.dirty ? ' •' : ''}
                   </button>
                   <button className="ws-tab-x" onClick={() => closeTab(t.id)} aria-label="Close the tab">
@@ -819,6 +823,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                     </button>
                     <button onClick={() => void startClaude()}>
                       <Bot size={15} /> New terminal with Claude
+                    </button>
+                    <button onClick={openPreview}>
+                      <Play size={15} /> Run and preview
                     </button>
                     {info?.engines.map((e) => (
                       <button key={e.id} onClick={() => void startClaude('', e)} title={`Claude Code, running on ${e.model} (your own AI) instead of Anthropic’s`}>
@@ -848,6 +855,9 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                     <button onClick={() => openTerm()}>
                       <SquareTerminal size={15} /> Terminal
                     </button>
+                    <button onClick={openPreview}>
+                      <Play size={15} /> Run and preview
+                    </button>
                   </div>
                 </div>
               )}
@@ -874,6 +884,14 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
                     touch={touch}
                     handle={(h) => handles.current.set(t.id, h)}
                     onEnded={() => (endedTabs.current.add(t.id), setGitKey((k) => k + 1))}
+                  />
+                ) : t.kind === 'preview' ? (
+                  <PreviewTab
+                    key={project.id}
+                    project={project}
+                    machines={info?.machines ?? []}
+                    visible={shown(t.id) && !hidden}
+                    onTerminal={() => openWatched(RUN_TAB)}
                   />
                 ) : t.kind === 'code' ? (
                   <Suspense fallback={<p className="ws-empty">Opening…</p>}>

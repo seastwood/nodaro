@@ -23,6 +23,7 @@
     "e2e:put-away": "node scripts/e2e-put-away.mjs",
     "e2e:order": "node scripts/e2e-read-order.mjs",
     "e2e:timeline": "node scripts/e2e-timeline.mjs",
+    "e2e:preview": "node scripts/e2e-preview.mjs",
     "e2e:later": "node scripts/e2e-later.mjs",
     "e2e:encrypted": "node scripts/e2e-encrypted.mjs",
     "e2e:encrypted-files": "node scripts/e2e-encrypted-files.mjs",

@@ -323,6 +323,16 @@ export class Terminal {
     return { device: r.device, ip: req.socket.remoteAddress ?? '' }
   }
 
+  /** Is this unlock still good? Asking isn't using it: what was opened with it (a preview) closes when it ends. */
+  stillUnlocked(token: string, caller: Caller | undefined): boolean {
+    if (!this.config.terminal || !token) return false
+    const now = Date.now()
+    const u = this.unlocks.get(token)
+    if (u) return u.used >= now - UNLOCK_IDLE_MS && u.at >= now - UNLOCK_MAX_MS
+    const h = sha(token)
+    return this.rememberedList().some((r) => r.hash === h && r.caller === callerKey(caller))
+  }
+
   lock(token: string) {
     this.unlocks.delete(token)
     const h = sha(token)

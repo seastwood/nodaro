@@ -22,6 +22,36 @@ export interface RepoAdding {
   state: 'adding' | 'failed'
   error?: string
 }
+/** How a project is run and previewed (server: runs.ts) */
+export interface RunConfig {
+  /** a command that serves it on a port, or plain HTML files */
+  kind: 'command' | 'files'
+  command: string
+  /** null: the one its output names */
+  port: number | null
+  /** null: the project's own computer; 'server', or a machine's id */
+  where: string | null
+  /** in the project's folder ('' itself), or a folder on the other computer */
+  dir: string
+  pull: boolean
+}
+export interface RunSuggestion {
+  kind: RunConfig['kind']
+  command: string
+  port: number | null
+  dir: string
+  from: string
+}
+export interface RunView {
+  run: RunConfig | null
+  status: { state: 'running' | 'ended' | 'stopped' | 'none' | 'unknown'; code: number | null; log: string; /** the port saved, else the one its output names */ port: number | null; ports: number[]; answering: boolean; error: string | null }
+  /** the address previews open at, apart from Nodaro's own (server: previewServer.ts) */
+  preview: { address: string; port: number; addressSet: boolean; listening: boolean }
+  messages?: string[]
+}
+/** The run's terminal tab (server: RUN_TAB) */
+export const RUN_TAB = 'run'
+
 export interface Project {
   id: string
   name: string
@@ -34,6 +64,8 @@ export interface Project {
   alsoOn?: string[]
   /** when an Automation finishes one of its to-dos: commit and push, a branch per to-do, or nothing; none: commit and push when it has CI */
   commitMode?: 'main' | 'branch' | 'off'
+  /** how it's run (PreviewTab.tsx) */
+  run?: RunConfig
   folderId: string | null
   memoryNoteId: string | null
   keyId: string | null

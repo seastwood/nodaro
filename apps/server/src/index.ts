@@ -120,6 +120,11 @@ To run from it: set NODARO_DATA_DIR=${r.dir} (or copy it to the new machine's da
     app.shareServer.listen(config.sharePort, config.host, () => log.info(`share links on http://${config.host}:${config.sharePort} (shared notes and folders only)`))
     app.shareServer.on('error', (err) => log.error(`The share port ${config.sharePort} couldn't start: ${err.message} (set NODARO_SHARE_PORT to another port, or 0 for none)`))
   }
+  // previews of projects run in the workspace, on a port of their own (only where there's a workspace)
+  if (config.previewPort && config.terminal) {
+    app.previewServer.listen(config.previewPort, config.host, () => log.info(`previews on port ${config.previewPort} (projects run in the workspace)`))
+    app.previewServer.on('error', (err) => log.error(`The preview port ${config.previewPort} couldn't start: ${err.message} (set NODARO_PREVIEW_PORT to another port, or 0 for none)`))
+  }
   app.server.listen(config.port, config.host, () => {
     log.info(`Nodaro server ${VERSION} listening on http://${config.host}:${config.port}`)
     log.info(`data: ${config.dataDir}  backups: ${config.backupDir}`)

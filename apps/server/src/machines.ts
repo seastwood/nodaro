@@ -222,7 +222,7 @@ export class Machines {
 
   remove(id: string) {
     this.get(id)
-    if (this.ctx.inUse().has(id)) throw new MachineError(409, 'Projects are on this machine: remove them first (their files stay on the machine).')
+    if (this.ctx.inUse().has(id)) throw new MachineError(409, 'Projects are on this machine, or run there: remove them first, or run them elsewhere (their files stay on the machine).')
     this.drop(id)
     this.status.delete(id)
     this.save(this.list().filter((m) => m.id !== id))

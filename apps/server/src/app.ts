@@ -8,6 +8,9 @@ import { Ai } from './ai'
 import { AgentRegistry } from './agents'
 import { createHttpServer } from './http'
 import { createShareServer } from './shareServer'
+import { createPreviewServer } from './previewServer'
+import { loadTls } from './tls'
+import type net from 'node:net'
 import { resumePendingAttachments } from './attachments'
 import { scheduleBackups } from './backup'
 import { startDigestSchedule } from './digest'
@@ -37,6 +40,8 @@ export interface App {
   secure: https.Server | null
   /** the share port's server: shared notes and folders only (shareServer.ts) */
   shareServer: http.Server
+  /** the preview port's server: projects run in the Workspace, and nothing else (previewServer.ts) */
+  previewServer: net.Server
   /** before close: let Automation runs that are starting or wrapping up get through it, for at most this long */
   settle(ms: number): Promise<void>
   close(): Promise<void>
@@ -61,8 +66,9 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   jobs.onFinish = (job) => notifier.jobFinished(job, JOB_KINDS[job.kind] ?? 'Job')
   // your AI takes the to-dos marked for it, and work from AI apps
   const yourAi = new YourAi(store, sync, ai, jobs, notifier)
-  const { server, secure, closeSockets, shares, settle } = createHttpServer(config, store, sync, ai, devices, jobs, notifier, samples, yourAi)
+  const { server, secure, closeSockets, shares, previews, settle } = createHttpServer(config, store, sync, ai, devices, jobs, notifier, samples, yourAi)
   const shareServer = createShareServer({ store, sync, shares })
+  const previewServer = createPreviewServer(previews, loadTls(config))
   jobs.start()
   resumePendingAttachments(config, store, ai, sync)
   sync.embedMissing()
@@ -89,6 +95,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
     server,
     secure,
     shareServer,
+    previewServer,
     settle: (ms) => {
       // what was typed last is saved first, in case the wait is cut off
       sync.hocuspocus.flushPendingStores()
@@ -102,6 +109,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
       secure?.close()
       shareServer.close()
       shareServer.closeAllConnections()
+      previewServer.close()
       closeSockets()
       await closed
       store.close()

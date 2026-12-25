@@ -59,6 +59,21 @@ export interface RepoAdding {
   error?: string
 }
 
+/** How a project is run and previewed (runs.ts, previewServer.ts). */
+export interface RunConfig {
+  /** a command that serves it on a port, or plain HTML files that need none */
+  kind: 'command' | 'files'
+  command: string
+  /** where it answers; null: the port its own output names */
+  port: number | null
+  /** the computer it runs on: null, the project's own; 'server', or a machine's id */
+  where: string | null
+  /** the folder: inside the project (none: its top folder), or on another computer the copy of it there */
+  dir: string
+  /** get the latest from git before it starts */
+  pull: boolean
+}
+
 export interface Project {
   id: string
   name: string
@@ -82,6 +97,8 @@ export interface Project {
   /** when an Automation finishes one of its to-dos: commit to the branch it's on and push, a branch per to-do, or nothing
    * (autoCommit.ts); undefined: the branch it's on when the project has CI, else nothing */
   commitMode?: CommitMode
+  /** how to run it, once that's been set */
+  run?: RunConfig
 }
 
 export interface GitStatus {
@@ -351,9 +368,9 @@ export class Projects {
     }
   }
 
-  /** machine ids that have projects */
+  /** machine ids that have projects, or run one */
   machinesInUse(): Set<string> {
-    return new Set(this.list().flatMap((p) => (p.machineId ? [p.machineId] : [])))
+    return new Set(this.list().flatMap((p) => [p.machineId, p.run?.where]).filter((m): m is string => Boolean(m) && m !== 'server'))
   }
 
   private save(list: Project[]) {
@@ -473,6 +490,25 @@ export class Projects {
     await this.ctx.sync.change(noteDocName(id), (doc) => getContent(doc).insert(0, markdownToNodes(md, { attach: () => null, noteFor: () => null })))
     await refreshMeta(this.ctx, id, true)
     return id
+  }
+
+  setRun(id: string, run: RunConfig): Project {
+    this.get(id)
+    return this.patch(id, { run })
+  }
+
+  /**
+   * Where something of the project runs (runs.ts): on its own computer, `dir` inside its folder ('' the folder itself;
+   * a ~/ or absolute path is taken as given), or on another one, `dir` there ('' the same folder under that one's home).
+   */
+  async place(id: string, where: string | null, dir: string): Promise<{ ssh: UserSsh; machineId: string | null; name: string; windows: boolean; dir: string }> {
+    const p = this.get(id)
+    const own = p.machineId ?? null
+    const machineId = where === null ? own : where === 'server' ? null : where
+    const ssh = this.sshOf({ machineId })
+    const given = dir.trim()
+    const at = machineId === own && !/^(~|\/|[a-zA-Z]:[\\/])/.test(given) ? inside(p.dir, given) : await this.resolveDir(ssh, given || (machineId === own ? p.dir : await this.underHome(p, p.dir)), p.name)
+    return { ssh, machineId, name: this.machineName({ machineId }) ?? 'the server', windows: Boolean(machineId && this.ctx.machines?.get(machineId).os === 'windows'), dir: at }
   }
 
   /** A project's folder as given ("~/x", "x" or "/x") on the computer `ssh` reaches, made absolute. */

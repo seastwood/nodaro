@@ -71,6 +71,8 @@ export function CodeTab({
       setDirty(false)
       onDirty(false)
       setStatus('Saved')
+      // a preview of plain files shows it straight away (PreviewTab.tsx)
+      window.dispatchEvent(new CustomEvent('nodaro:file-saved', { detail: { project } }))
       setTimeout(() => setStatus((s) => (s === 'Saved' ? null : s)), 1500)
     } catch (e) {
       setStatus(`❌ ${(e as Error).message}`)

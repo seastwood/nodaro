@@ -19,6 +19,8 @@ services:
       - "${NODARO_DOCKER_BIND-}8787:8787"
       # shared folders and notes only (see docs/setup/Sharing folders.md)
       - "${NODARO_DOCKER_BIND-}8790:8790"
+      # previews of projects run in the Workspace: only with the terminal on (NODARO_TERMINAL)
+      # - "${NODARO_DOCKER_BIND-}8791:8791"
       - "${NODARO_DOCKER_BIND-}8443:8443"   # https, after: docker compose exec nodaro node dist/index.js https-setup <address>
     env_file: .env
     environment:

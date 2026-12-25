@@ -11,6 +11,9 @@ export interface Config {
   httpsPort: number
   sharePort: number
   shareUrl: string | null
+  /** previews of projects, on an address of their own (previewServer.ts); used only with the terminal on */
+  previewPort: number
+  previewUrl: string | null
   /** your own certificate and key (PEM files); otherwise <data>/tls/server.crt from `https-setup` */
   tlsCert: string | null
   tlsKey: string | null
@@ -84,6 +87,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sharePort: Number(env.NODARO_SHARE_PORT ?? 8790),
     /** the address share links are given with (e.g. https://notes-sydney.example.com); else this server's, on the share port */
     shareUrl: env.NODARO_SHARE_URL ? env.NODARO_SHARE_URL.replace(/\/+$/, '') : null,
+    /** the port previews of projects are on, and nothing else (0: none) – see previewServer.ts */
+    previewPort: Number(env.NODARO_PREVIEW_PORT ?? 8791),
+    /** the address previews are opened at (e.g. https://preview.example.com); else this server's, on the preview port */
+    previewUrl: env.NODARO_PREVIEW_URL ? env.NODARO_PREVIEW_URL.replace(/\/+$/, '') : null,
     tlsCert: env.NODARO_TLS_CERT ? path.resolve(env.NODARO_TLS_CERT) : null,
     tlsKey: env.NODARO_TLS_KEY ? path.resolve(env.NODARO_TLS_KEY) : null,
     host: env.NODARO_HOST ?? '0.0.0.0',
@@ -123,6 +130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (config.demo)
     Object.assign(config, {
       sharePort: 0,
+      previewPort: 0,
       anthropicApiKey: null,
       ollamaUrl: null,
       transcribeUrl: null,

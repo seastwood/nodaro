@@ -544,6 +544,100 @@
 .ws-code-editor .cm-scroller {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+/* running the project and seeing it (PreviewTab.tsx) */
+.ws-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ws-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--ws-line);
+}
+.ws-preview-state {
+  color: var(--ws-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.ws-preview-bar form {
+  flex: 1 1 130px;
+  display: flex;
+}
+.ws-preview-bar form input {
+  flex: 1;
+  min-width: 0;
+}
+.ws-preview-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ws-line);
+}
+.ws-preview-note > span {
+  flex: 1 1 220px;
+}
+.ws-preview-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+}
+.ws-preview-stage iframe {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* a page without a background of its own is on white, as in a browser */
+  background: #fff;
+}
+.ws-preview-stage.sized {
+  padding-top: 12px;
+}
+.ws-preview-stage.sized iframe {
+  transform-origin: top center;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--ws-border), 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+/* dragging a bar over the frame: the pointer stays with the app */
+body.col-resizing .ws-preview-stage iframe,
+body.row-resizing .ws-preview-stage iframe {
+  pointer-events: none;
+}
+.ws-preview-log {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.ws-preview-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ws-new label.ws-preview-pull {
+  flex-direction: row;
+  align-items: center;
+}
+.ws-new label.ws-preview-pull input {
+  width: auto;
+}
 .ws-diff pre {
   flex: 1;
   margin: 0;

@@ -46,6 +46,8 @@ import { AutoUpdater, type UpdateMode } from './autoUpdate'
 import { Terminal, TerminalError } from './terminal'
 import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
+import { RUN_TAB, Runs } from './runs'
+import { Previews } from './previewServer'
 import { MachineError, Machines } from './machines'
 import { GithubLogins } from './githubLogin'
 import { ClaudeSignIn } from './claudeSignIn'
@@ -164,6 +166,21 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // other computers projects can be on (machines.ts): logged in to over SSH, with a notes tunnel back here
   const machines: Machines = new Machines({ store, dataDir: config.dataDir, localPort: config.port, localHost, inUse: () => projects.machinesInUse() })
   const projects: Projects = new Projects({ store, sync, keys: agentKeys, ssh: userSsh, machines, mcpUrl: `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${config.port}/mcp` })
+  // running a project, and its preview on an address of its own
+  const runs = new Runs({
+    projects,
+    refusePort: (port, machineId) => {
+      const m = machineId ? machines.list().find((x) => x.id === machineId) : null
+      const taken = m ? [m.tunnelPort, m.port] : [config.port, config.httpsPort, config.sharePort, config.previewPort, config.terminalPort]
+      return taken.includes(port) ? `Port ${port} is Nodaro’s own there (or SSH’s): run the project on another one.` : null
+    },
+  })
+  const previews = new Previews({
+    target: (id) => runs.target(id),
+    alive: (unlock, caller) => terminal.stillUnlocked(unlock, caller) && (caller?.kind !== 'device' || devices.list().some((d) => d.id === caller.id && !d.revokedAt)),
+    isKey: (t) => Boolean(devices.check(t)),
+    cookies: { get: () => store.getSetting('previewCookies') ?? {}, set: (v) => store.setSetting('previewCookies', v) },
+  })
   // Connect GitHub: each computer has its own sign-in (githubLogin.ts)
   const githubLogins = new GithubLogins((machineId) => ({ ssh: projects.sshOf({ machineId }), computer: projects.machineName({ machineId }) }))
   void projects.markParent().catch((e: Error) => console.warn(`Couldn’t mark the Workspace folder: ${e.message}`))
@@ -286,7 +303,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('POST', '/api/terminal/open', async (req, res) => {
     const b = (await readJson(req)) as { password?: string; unlock?: string; project?: string; session?: string }
     const unlock = String(req.headers['x-terminal-unlock'] ?? b.unlock ?? '')
-    const tab = b.project ? projects.terminalCommand(String(b.project), b.session, automations.runningNow().some((r) => r.projectId === b.project && r.session === b.session)) : null
+    // (a run's tab is on the computer it runs on: asked for only once unlocked, as finding it reaches for that computer)
+    if (b.project && b.session === RUN_TAB) unlocked(req)
+    const tab = b.project && b.session === RUN_TAB ? await runs.terminal(String(b.project)) : b.project ? projects.terminalCommand(String(b.project), b.session, automations.runningNow().some((r) => r.projectId === b.project && r.session === b.session)) : null
     const target = tab?.machineId ? () => machines.targetFor(tab.machineId!) : null
     json(res, 200, { ticket: terminal.open(req, callers.get(req), unlock ? { unlock } : { password: String(b.password ?? '') }, tab?.command ?? null, tab?.name ?? null, target), session: tab?.name ?? null })
   })
@@ -444,13 +463,17 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
   route('PATCH', `/api/projects/${ID}`, async (req, res, [id]) => {
     unlocked(req)
+    const stopOld = await runs.leaving(id)
     const r = await projects.update(id, await readJson(req))
+    const left = await stopOld()
+    if (left) r.messages.push(left)
     // now on a machine: its connection (and notes tunnel) is kept open from now on
     if (r.project.machineId) void machines.tick()
     json(res, 200, r)
   })
-  route('DELETE', `/api/projects/${ID}`, (req, res, [id]) => {
+  route('DELETE', `/api/projects/${ID}`, async (req, res, [id]) => {
     unlocked(req)
+    await soon(runs.forget(id))
     projects.remove(id)
     automations.removeProject(id)
     json(res, 200, { ok: true })
@@ -460,6 +483,73 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, { messages: await projects.connectClaude(id) })
   })
   // its other repositories: cloned or added in the background (see soon), and taken off the list (their folders stay)
+  // --- running a project (runs.ts), and seeing it on an address of its own (previewServer.ts)
+  /** Where previews open: the address set in the app (or NODARO_PREVIEW_URL), else this server's name on the preview port. */
+  const hostOf = (req: http.IncomingMessage) => String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost').split(',')[0].trim()
+  const previewBase = (req: http.IncomingMessage) => store.getSetting<string>('previewAddress') || config.previewUrl || `https://${hostOf(req).replace(/:\d+$/, '')}:${config.previewPort}`
+  /** An address that is Nodaro's own (or share links'): a previewed page there would be the app to the browser. */
+  const ownAddress = (req: http.IncomingMessage, address: string) => {
+    const u = new URL(address)
+    const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80))
+    if (u.host.toLowerCase() === hostOf(req).toLowerCase() || u.host === shareBaseHost()) return true
+    return u.hostname === hostOf(req).replace(/:\d+$/, '').toLowerCase() && [config.port, config.httpsPort, config.sharePort].includes(port)
+  }
+  const shareBaseHost = () => {
+    try {
+      return new URL(store.getSetting<string>('shareAddress') || config.shareUrl || '').host
+    } catch {
+      return null
+    }
+  }
+  const previewView = (req: http.IncomingMessage) => ({
+    address: previewBase(req),
+    port: config.previewPort,
+    addressSet: Boolean(store.getSetting<string>('previewAddress') || config.previewUrl),
+    listening: previews.listening,
+  })
+  const runView = async (req: http.IncomingMessage, id: string) => {
+    const status = await runs.status(id)
+    return { run: projects.get(id).run ?? null, status, preview: previewView(req) }
+  }
+  const where_ = (url: URL) => url.searchParams.get('where') || null
+  route('GET', `/api/projects/${ID}/run`, async (req, res, [id]) => {
+    unlocked(req)
+    json(res, 200, await runView(req, id))
+  })
+  route('GET', `/api/projects/${ID}/run/suggest`, async (req, res, [id], url) => {
+    unlocked(req)
+    json(res, 200, await runs.suggest(id, where_(url), url.searchParams.get('dir') ?? ''))
+  })
+  route('PUT', `/api/projects/${ID}/run`, async (req, res, [id]) => {
+    unlocked(req)
+    const messages = await runs.save(id, await readJson(req))
+    json(res, 200, { ...(await runView(req, id)), messages })
+  })
+  route('POST', `/api/projects/${ID}/run/(start|stop|pull)`, async (req, res, [id, what]) => {
+    unlocked(req)
+    const said = what === 'pull' ? await runs.pull(id) : what === 'start' ? await runs.start(id) : await runs.stop(id)
+    json(res, 200, { ...(await runView(req, id)), messages: said ? [said] : [] })
+  })
+  // a ticket to open the preview once: the address to put in the frame, or a window
+  route('POST', `/api/projects/${ID}/preview`, async (req, res, [id]) => {
+    unlocked(req)
+    if (!projects.get(id).run) throw new HttpError(409, 'Say how to run this project first.')
+    if (!config.previewPort) throw new HttpError(409, 'Previews are switched off on the server (NODARO_PREVIEW_PORT is 0).')
+    const b = await readJson<{ to?: string }>(req)
+    const base = previewBase(req)
+    if (ownAddress(req, base)) throw new HttpError(409, `Previews need an address of their own, and ${base} is Nodaro’s: a page there could reach your notes.`)
+    json(res, 200, { url: base + previews.ticket({ project: id, unlock: String(req.headers['x-terminal-unlock'] ?? ''), caller: callers.get(req), to: b.to }) })
+  })
+  route('PUT', '/api/preview-address', async (req, res) => {
+    unlocked(req)
+    const b = await readJson<{ address?: string | null }>(req)
+    const a = String(b.address ?? '').trim().replace(/\/+$/, '')
+    if (a && !/^https:\/\/[a-z0-9._-]+(:\d{1,5})?$|^https:\/\/\[[0-9a-f:]+\](:\d{1,5})?$/i.test(a)) throw new HttpError(400, 'An address like https://preview.example.com (https, without a path).')
+    if (a && ownAddress(req, a)) throw new HttpError(400, 'That’s Nodaro’s own address. Previews need another one, so a page you try out can’t reach your notes.')
+    store.setSetting('previewAddress', a ? a.toLowerCase() : null)
+    json(res, 200, previewView(req))
+  })
+
   route('GET', `/api/projects/${ID}/repos`, (req, res, [id]) => {
     unlocked(req)
     json(res, 200, projects.repos(id))
@@ -2503,6 +2593,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     for (const ws of wss.clients) ws.terminate()
     wss.close()
     terminal.close()
+    previews.close()
     autoUpdate.close()
     automations.stop()
     models3d.sculta.stop()
@@ -2514,5 +2605,5 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     secure?.closeAllConnections()
   }
 
-  return { server, secure, closeSockets, shares, settle: (ms: number) => automations.settle(ms) }
+  return { server, secure, closeSockets, shares, previews, settle: (ms: number) => automations.settle(ms) }
 }

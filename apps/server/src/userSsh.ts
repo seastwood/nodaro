@@ -1,5 +1,7 @@
 import { StringDecoder } from 'node:string_decoder'
 import fs from 'node:fs'
+import net from 'node:net'
+import type { Duplex } from 'node:stream'
 import { Client, type SFTPWrapper } from 'ssh2'
 import type { Config } from './config'
 import { keyBlob, terminalPaths } from './terminal'
@@ -112,11 +114,24 @@ export function serverTarget(config: Pick<Config, 'dataDir' | 'terminalUser' | '
   return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server', prefix: CLAUDE_TOKEN_ENV }
 }
 
+/** This machine's port, on IPv4 or IPv6 (Vite on some systems listens on ::1 only). */
+async function localPort(port: number): Promise<Duplex> {
+  const to = (host: string) =>
+    new Promise<net.Socket>((resolve, reject) => {
+      const s = net.connect(port, host)
+      s.once('connect', () => (s.off('error', reject), resolve(s)))
+      s.once('error', reject)
+    })
+  return to('127.0.0.1').catch((e: Error) => to('::1').catch(() => Promise.reject(e)))
+}
+
 export class UserSsh {
   private conn: Promise<{ client: Client; sftp: SFTPWrapper }> | null = null
   private idle: NodeJS.Timeout | null = null
   private home: string | null = null
   private open = 0
+  /** connections to its ports, and files being streamed, for previews (they aren't among SSH's ~10 sessions) */
+  private through = 0
   private waiting: (() => void)[] = []
 
   /** One of the connection's channels, for as long as `fn` runs (the rest wait their turn). */
@@ -229,7 +244,7 @@ export class UserSsh {
     // idle means nothing running on it: a long command (an automation's run, a terminal tab) keeps it open.
     // Closing it under one cut that run off: the server thought it ended while Claude went on working, and
     // the next run started for the project killed it mid-work (its tokens wasted)
-    this.idle = setTimeout(() => (this.open > 0 ? this.touch() : this.close()), IDLE_MS)
+    this.idle = setTimeout(() => (this.open > 0 || this.through > 0 ? this.touch() : this.close()), IDLE_MS)
     this.idle.unref?.()
   }
 
@@ -307,6 +322,56 @@ export class UserSsh {
     )
   }
 
+  /**
+   * A connection to a port of that computer's own (a dev server on its localhost), for a preview. On this
+   * machine straight to it: the terminal's key may not forward ports (terminal-setup says so in authorized_keys).
+   */
+  async forward(port: number): Promise<Duplex> {
+    const t = this.target()
+    if (!t.prefix?.startsWith(OTHER_MACHINE) && /^(127\.|::1$|localhost$)/.test(t.host)) return localPort(port)
+    const { client } = await this.connect()
+    this.touch()
+    return new Promise((resolve, reject) =>
+      client.forwardOut('127.0.0.1', 0, 'localhost', port, (err, ch) => {
+        if (err) return reject(/prohibited/i.test(err.message) ? new SshError(`SSH on ${t.label ?? 'the server'} doesn’t let Nodaro reach its ports: allow AllowTcpForwarding in its sshd_config.`) : err)
+        this.hold(ch)
+        // what node's http expects of a socket
+        const s = ch as unknown as Record<string, unknown>
+        for (const k of ['setKeepAlive', 'setNoDelay', 'setTimeout', 'ref', 'unref']) s[k] ??= () => ch
+        s.destroySoon ??= () => ch.destroy()
+        resolve(ch)
+      }),
+    )
+  }
+
+  /** keep the connection while this is going */
+  private hold(s: Duplex | NodeJS.ReadableStream) {
+    this.through++
+    let done = false
+    s.once('close', () => {
+      if (done) return
+      done = true
+      this.through--
+      this.touch()
+    })
+  }
+
+  /** A path with its links followed, as the SFTP server has it (null: not there). */
+  async realpath(file: string): Promise<string | null> {
+    const { sftp } = await this.connect()
+    this.touch()
+    return new Promise((resolve) => sftp.realpath(this.fsPath(file), (err, p) => resolve(err || !p ? null : p)))
+  }
+
+  /** A file from byte `start` to `end` (both included), as it's read. */
+  async stream(file: string, start: number, end: number): Promise<NodeJS.ReadableStream> {
+    const { sftp } = await this.connect()
+    this.touch()
+    const s = sftp.createReadStream(this.fsPath(file), { start, end })
+    this.hold(s)
+    return s
+  }
+
   /** The user's home folder. */
   async homeDir(): Promise<string> {
     if (this.home) return this.home
@@ -326,10 +391,10 @@ export class UserSsh {
     )
   }
 
-  async stat(file: string): Promise<{ dir: boolean; size: number; mtime: number } | null> {
+  async stat(file: string): Promise<{ dir: boolean; file: boolean; size: number; mtime: number } | null> {
     const { sftp } = await this.connect()
     this.touch()
-    return new Promise((resolve) => sftp.stat(this.fsPath(file), (err, a) => resolve(err ? null : { dir: a.isDirectory(), size: a.size, mtime: a.mtime * 1000 })))
+    return new Promise((resolve) => sftp.stat(this.fsPath(file), (err, a) => resolve(err ? null : { dir: a.isDirectory(), file: a.isFile(), size: a.size, mtime: a.mtime * 1000 })))
   }
 
   async read(file: string, max: number): Promise<Buffer> {
