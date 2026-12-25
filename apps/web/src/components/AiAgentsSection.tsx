@@ -23,6 +23,7 @@ import {
 } from '../lib/agents'
 import { apiUrl, settings } from '../lib/settings'
 import { AiHealthBox, TestBenchSection } from './AiHealth'
+import { ModelPicker, SEARCH_FROM } from './ModelPicker'
 
 /**
  * Settings › AI agents: add Claude / Ollama / OpenAI-compatible endpoints,
@@ -447,6 +448,9 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
     })
   }
 
+  const pickModel = (m: ModelInfo) => set({ model: m.id, ...(m.vision !== null && !pictures ? { vision: m.vision } : {}) })
+  const ModelField = models && models.length > SEARCH_FROM && !typing ? 'div' : 'label'
+
   const canList = kind === 'anthropic' || kind === 'gemini' ? Boolean(apiKey || agent?.hasApiKey) : Boolean(form.baseUrl)
   const loadModels = async () => {
     if (!canList) {
@@ -573,17 +577,20 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
           )}
         </label>
       )}
-      <label>
-        Model
+      {/* (a long list has a search box and buttons of its own, which a label would pass taps on to) */}
+      <ModelField className="model-field">
+        <span>Model</span>
         <div className="row model-row">
-          {models && models.length > 0 && !typing ? (
+          {models && models.length > SEARCH_FROM && !typing ? (
+            <ModelPicker models={models} value={form.model ?? ''} onPick={pickModel} onType={() => setTyping(true)} />
+          ) : models && models.length > 0 && !typing ? (
             <select
               value={form.model && models.some((m) => m.id === form.model) ? form.model : form.model ? '__missing' : ''}
               onChange={(e) => {
                 const v = e.target.value
                 if (v === '__type') return setTyping(true)
                 const m = models.find((x) => x.id === v)
-                if (m) set({ model: m.id, ...(m.vision !== null ? { vision: m.vision } : {}) })
+                if (m) pickModel(m)
               }}
             >
               {!form.model && <option value="">{kind === 'wyoming' ? 'The server’s model' : 'Choose a model…'}</option>}
@@ -633,7 +640,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
             </button>
           )}
         </span>
-      </label>
+      </ModelField>
       {kind !== 'wyoming' && !pictures && (
         <label className="check">
           <input type="checkbox" checked={form.vision ?? true} onChange={(e) => set({ vision: e.target.checked })} />

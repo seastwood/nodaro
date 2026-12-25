@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getStrokes, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
+import { describeListed } from '../src/agents'
 
 const TOKEN = 'test-token-0123456789abcdef'
 let app: App
@@ -151,6 +152,24 @@ describe('model picker', () => {
     expect(body.models.map((m: { id: string }) => m.id)).toEqual(['strike-ocr:latest', 'qwen3:8b'])
     expect(body.models.find((m: { id: string }) => m.id === 'qwen3:8b').vision).toBe(false)
     expect(body.models.find((m: { id: string }) => m.id === 'strike-ocr:latest').vision).toBe(true)
+  })
+
+  it('says what listed models read, and what they cost only where the prices are known to be per token', async () => {
+    const big = { id: 'a/big', architecture: { input_modalities: ['text', 'image'] }, pricing: { prompt: '0.000003', completion: '0.000015' } }
+    const free = { id: 'b/free', architecture: { input_modalities: ['text'] }, pricing: { prompt: '0', completion: '0' } }
+    expect(describeListed(big, true)).toEqual({ id: 'a/big', detail: '$3 in, $15 out per million tokens', vision: true })
+    expect(describeListed(free, true)).toEqual({ id: 'b/free', detail: 'free', vision: false })
+    expect(describeListed({ ...free, pricing: { ...free.pricing, request: '0.1' } }, true).detail).toBe('')
+    expect(describeListed({ id: 'c/auto', pricing: { prompt: '-1', completion: '-1' } }, true).detail).toBe('')
+
+    const server = http.createServer((_req, res) => res.end(JSON.stringify({ data: [big, { id: 'bare', architecture: null, pricing: null }] })))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    try {
+      const { body } = await api('POST', '/api/ai/models', { kind: 'openai', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` })
+      expect(body.models).toEqual([{ id: 'a/big', detail: '', vision: true }, { id: 'bare', detail: '', vision: null }])
+    } finally {
+      server.close()
+    }
   })
 
   it('explains when the server cannot be reached', async () => {

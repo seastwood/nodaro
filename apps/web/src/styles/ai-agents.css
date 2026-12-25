@@ -125,8 +125,96 @@
   padding: 4px 14px 14px;
   background: var(--bg);
 }
-.agent-form label > .hint {
+.agent-form label > .hint,
+.model-field > .hint {
   margin-top: 2px;
+}
+/* (like a .dialog label, when it can't be one) */
+div.model-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 10px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.model-picker {
+  flex: 1;
+  min-width: 0;
+}
+.dialog .model-picker .model-picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--text);
+  text-align: left;
+}
+.dialog .model-picker .model-picked[hidden] {
+  display: none;
+}
+.model-picked span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* (refresh stays beside the search, not halfway down the list) */
+.model-picker + button {
+  align-self: flex-start;
+}
+.model-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.model-search input {
+  flex: 1;
+  min-width: 0;
+}
+.model-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.model-list:empty {
+  display: none;
+}
+.dialog .model-picker .model-list button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dialog .model-picker .model-list li + li button {
+  border-top: 1px solid var(--line);
+}
+.dialog .model-picker .model-list button[aria-pressed='true'] {
+  background: var(--active);
+}
+.dialog .model-picker button.link {
+  padding: 4px;
+  background: none;
+  color: var(--accent-text);
+}
+.model-list small {
+  display: block;
+  color: var(--muted);
 }
 .model-chips {
   display: flex;
