@@ -9,7 +9,7 @@ import { showToast } from '../lib/toast'
  * Tap or click a link in a note to open it (Safari / a new tab). A drag that
  * selects text, or a long press for the menu, doesn't open it; neither does
  * a tap with Shift (to put the cursor there and edit the link's text).
- * An address of your own Nodaro opens here, at that note or to-do (with Ctrl or ⌘: in a new tab, like the others).
+ * An address of your own Nodaro (also one it no longer has) opens here, at that note or to-do (with Ctrl or ⌘: in a new tab, like the others).
  */
 export const LinkOpener = Extension.create<{ noteId?: string }>({
   name: 'linkOpener',

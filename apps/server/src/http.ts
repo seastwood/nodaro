@@ -8,7 +8,7 @@ import https from 'node:https'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards, type Flashcard, isCanvas } from '@nodaro/core'
+import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readCards, type Flashcard, isCanvas } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -254,8 +254,13 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     (c) => (c?.kind === 'device' ? (devices.list().find((d) => d.id === c.id)?.name ?? 'a device') : 'the main key'),
     (device) => notifier.alert({ title: 'Terminal opened', message: `A terminal on your Nodaro server was opened from ${device}.`, link: null, failed: false }),
   )
-  /** the address people reach this server at (for links in the calendar feed) */
+  /** the address this request reached the server at */
   const origin = (req: http.IncomingMessage) => `${(req.headers['x-forwarded-proto'] as string | undefined) ?? 'http'}://${req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost'}`
+  /** the address links into the app start with: the one chosen for them (Settings › Address for links), else the one this request came to */
+  const linkBase = (req: http.IncomingMessage) => {
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    return (ws && linkAddress(ws)) ?? origin(req)
+  }
   let httpsMemo: { port: number; privateCa: boolean } | null | undefined
   const httpsInfo = () => (httpsMemo ??= loadTls(config) ? { port: config.httpsPort, privateCa: !config.tlsCert && !!caCertificate(config) } : null)
   const routes: [string, RegExp, Handler][] = []
@@ -2342,8 +2347,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
 
   // calendar feed of due dates: its (secret) address, or a new one
-  route('GET', '/api/calendar', (req, res) => json(res, 200, { url: `${origin(req)}/calendar/${tasks.feedToken()}.ics` }))
-  route('POST', '/api/calendar/reset', (req, res) => json(res, 200, { url: `${origin(req)}/calendar/${tasks.feedToken(true)}.ics` }))
+  route('GET', '/api/calendar', (req, res) => json(res, 200, { url: `${linkBase(req)}/calendar/${tasks.feedToken()}.ics` }))
+  route('POST', '/api/calendar/reset', (req, res) => json(res, 200, { url: `${linkBase(req)}/calendar/${tasks.feedToken(true)}.ics` }))
 
   // notes about the same things (by meaning; needs an embedding model)
   route('GET', `/api/notes/${ID}/related`, (_req, res, [id], url) => {
@@ -2576,7 +2581,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         const got = Buffer.from(feed[1])
         if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) throw new HttpError(404, 'not found')
         res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-cache' })
-        return res.end(req.method === 'HEAD' ? undefined : tasks.ics(noteFilter(sync), origin(req)))
+        return res.end(req.method === 'HEAD' ? undefined : tasks.ics(noteFilter(sync), linkBase(req)))
       }
       // AI apps (MCP), with keys of their own
       if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return

@@ -1,7 +1,10 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Store } from './store'
 import { applyConnectData } from './connectLink'
+import { linkAddress } from '@nodaro/core'
+import { knowsItem } from './search'
 import { settings } from './settings'
+import { knowsNote, workspaceDoc } from './workspace'
 
 /**
  * Quick capture links
@@ -98,7 +101,11 @@ function noteHash(hash: string): string | null {
   return m && `nodaro://open?note=${m[1]}${m[2] ? `&find=${m[2]}` : ''}${m[3] ? `&item=${m[3]}` : ''}`
 }
 
-/** The note (and to-do) a web address of your own Nodaro goes to; null for any other address. */
+/**
+ * The note (and to-do) a web address of your own Nodaro goes to; null for any other address.
+ * Its domain or IP can change, a note's id never does: with a note of yours in it, or a to-do (which can outlive its note),
+ * it's yours whatever it starts with.
+ */
 export function ownNoteLink(href: string): Extract<LinkAction, { kind: 'open' }> | null {
   // host and path only: the same server may be reached over http and https
   const place = (u: URL) => u.host + u.pathname.replace(/\/$/, '')
@@ -106,10 +113,10 @@ export function ownNoteLink(href: string): Extract<LinkAction, { kind: 'open' }>
     const url = new URL(href)
     const link = /^https?:$/.test(url.protocol) ? noteHash(url.hash) : null
     if (!link) return null
-    const own = [settings.get().serverUrl, ...(Capacitor.isNativePlatform() ? [] : [location.origin + location.pathname])]
-    if (!own.some((base) => base && place(new URL(base)) === place(url))) return null
+    const own = [settings.get().serverUrl, linkAddress(workspaceDoc), ...(Capacitor.isNativePlatform() ? [] : [location.origin + location.pathname])]
     const a = parseLink(link)
-    return a && a !== 'connected' && a.kind === 'open' ? a : null
+    if (!a || a === 'connected' || a.kind !== 'open') return null
+    return knowsNote(a.noteId) || (a.item && knowsItem(a.item)) || own.some((base) => base && place(new URL(base)) === place(url)) ? a : null
   } catch {
     return null
   }
@@ -125,8 +132,10 @@ export function takeQuickAction(noteId: string, action: 'record' | 'scan' | 'mee
   return true
 }
 
-/** Hand every link (now and later) to `handle`. */
-export function startAppLinks(handle: (a: LinkAction) => void) {
+/** Hand every link (now and later) to `handle`; returns how to stop. */
+export function startAppLinks(handle: (a: LinkAction) => void): () => void {
+  const stop = new AbortController()
+  const { signal } = stop
   const run = (raw: string) => {
     const a = parseLink(raw)
     if (a && a !== 'connected') handle(a)
@@ -143,9 +152,20 @@ export function startAppLinks(handle: (a: LinkAction) => void) {
     run(note ?? `nodaro://${m![1]}`)
   }
   fromHash()
-  window.addEventListener('hashchange', fromHash)
-  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('AppLinks')) return
+  window.addEventListener('hashchange', fromHash, { signal })
+  // an address of your own notes in a page of text (an answer, a folder read in order): here, not in a new tab.
+  // (In a note being edited: editor/linkOpener.ts)
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const a = (e.target as Element | null)?.closest?.('a[href]')
+    const own = a && !a.closest('.ProseMirror') && ownNoteLink(a.getAttribute('href')!)
+    if (!own) return
+    e.preventDefault()
+    handle(own)
+  }, { signal })
+  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('AppLinks')) return () => stop.abort()
   const take = () => void AppLinks.take().then(({ urls }) => urls.forEach(run)).catch(() => undefined)
   take()
-  window.addEventListener('nodaro:app-link', take)
+  window.addEventListener('nodaro:app-link', take, { signal })
+  return () => stop.abort()
 }

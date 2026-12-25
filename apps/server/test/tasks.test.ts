@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, moveNote, updateFolder, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, setLinkAddress, createFolder, createNote, moveNote, updateFolder, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { lastSlot, oneLine, tidySummary } from '../src/digest'
@@ -188,6 +188,12 @@ describe('calendar feed', () => {
     expect(ics).toContain('RRULE:FREQ=WEEKLY')
     expect(ics).toContain('From “Shop\\, plan”') // commas escaped
     expect(ics).not.toContain('Buy milk') // no date (and done)
+    // links start with the address chosen for them, else the one asked at
+    expect(ics.replace(/\r\n /g, '')).toContain(`URL:${base}/#note=`)
+    await app.sync.change(WORKSPACE_DOC, (ws) => setLinkAddress(ws, 'https://notes.example.com'))
+    expect((await (await fetch(base + feedPath)).text()).replace(/\r\n /g, '')).toContain('URL:https://notes.example.com/#note=')
+    expect(((await api('GET', '/api/calendar')).body as { url: string }).url).toBe(`https://notes.example.com${feedPath}`)
+    await app.sync.change(WORKSPACE_DOC, (ws) => setLinkAddress(ws, null))
     // a new address: the old one stops working
     const { url: fresh } = (await api('POST', '/api/calendar/reset')).body as { url: string }
     expect(fresh).not.toBe(url)

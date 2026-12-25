@@ -62,6 +62,7 @@ import { notePart } from '../lib/askChat'
 import { SuggestTitleBar, suggestAfterPaste, suggestTitle } from './SuggestTitle'
 import { ListenButtons } from './listenButtons'
 import { LinkOpener } from './linkOpener'
+import { NoteAddresses } from './noteAddresses'
 import { LinkPicker, LinkedFrom, NoteLink } from './noteLink'
 import { RelatedNotes } from '../components/RelatedNotes'
 import { OrderNav } from '../components/OrderNav'
@@ -193,6 +194,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           },
           onTrigger: (range) => openLinkPicker(range),
         }),
+        NoteAddresses,
         TitleEmoji,
         Hashtags.configure({ onTagClick: (tag, rect) => setTagChip({ tag, x: rect.left, y: rect.bottom }) }),
         FindInNote.configure({

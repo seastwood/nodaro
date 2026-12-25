@@ -1,5 +1,6 @@
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
+import { withNoteLinks } from './noteAddresses'
 
 /**
  * Text with line breaks pasted into a checklist item's line (or a list item's)
@@ -28,7 +29,7 @@ export function pasteIntoItemLine(view: EditorView, slice: Slice | null, text: s
     if (!ok) return false
     lines = blocks.map((b) => b.content)
   } else {
-    lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => (l ? Fragment.from(schema.text(l)) : Fragment.empty))
+    lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => (l ? withNoteLinks(Fragment.from(schema.text(l))) : Fragment.empty))
   }
   // no blank lines at either end, and never two in a row
   while (lines.length && !lines[0].size) lines.shift()

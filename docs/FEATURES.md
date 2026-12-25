@@ -211,7 +211,8 @@ It's built for one person's daily notes, and anyone can run it.
   yet (a *For you*, or a question) can be put aside with *Save for later* and a reason: it moves to a folded *Saved for
   later* list in *Tasks › AI* and *Jobs* (*Saved for later* at their top, *Show* on the message, or ⌘K goes to it) and isn't counted as waiting on you, until *Bring back*. A link to a to-do follows it: moved to another note or
   put away, tapping the link still goes straight to it, and it shows the to-do's current text, with a tick once it's done.
-  Make one with *Copy link* in a to-do's ⋯ menu, or type `[[` and pick the to-do. Or give a to-do to **your own AI** on the server, which
+  Make one with *Copy link* in a to-do's ⋯ menu, or type `[[` and pick the to-do. Links between notes keep only ids, so a new domain or IP never breaks them, and an
+  address copied from an old one still opens here; *Settings › Sync & devices › Address for links* sets what links used elsewhere start with. Or give a to-do to **your own AI** on the server, which
   does it in the background the same way. Connected apps can ask your AI about your notes and hand it routine
   work, so it costs them none of their tokens. See
   [`docs/setup/AI apps (MCP).md`](setup/AI%20apps%20(MCP).md).

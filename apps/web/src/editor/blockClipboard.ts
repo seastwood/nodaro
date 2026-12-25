@@ -6,6 +6,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import * as Y from 'yjs'
 import { getTranscripts, newId, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
 import { blocksToText } from './checklistCopy'
+import { withNoteLinks } from './noteAddresses'
 import { showToast } from '../lib/toast'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { attachmentBlob } from '../lib/attachments'
@@ -279,7 +280,8 @@ function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
   json.content?.forEach(remap)
   let slice: Slice
   try {
-    slice = Slice.fromJSON(view.state.schema, json)
+    const as = Slice.fromJSON(view.state.schema, json)
+    slice = new Slice(withNoteLinks(as.content), as.openStart, as.openEnd)
   } catch {
     return false
   }

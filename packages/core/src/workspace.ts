@@ -6,6 +6,7 @@ import {
   type SortMode,
   getFolders,
   getNotes,
+  getSettings,
   readFolder,
   readNote,
 } from './schema'
@@ -530,4 +531,24 @@ export function noteReadOnly(note: Pick<NoteData, 'readOnly' | 'folderId'>, rule
   if (note.readOnly === true) return { readOnly: true, by: 'note', folderId: folder }
   if (note.readOnly === false) return { readOnly: false, by: folder ? 'note' : null, folderId: folder }
   return { readOnly: Boolean(folder), by: folder ? 'folder' : null, folderId: folder }
+}
+
+/** An address links can start with, tidied (no path's last slash, no #…); null when it isn't one. */
+export function cleanLinkAddress(raw: unknown): string | null {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  if (!s || /\s/.test(s)) return null
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`)
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null
+    return u.origin + u.pathname.replace(/\/+$/, '')
+  } catch {
+    return null
+  }
+}
+
+/** The address chosen for links used outside the app (copied links, the calendar feed); null: whichever is in use. */
+export const linkAddress = (doc: Y.Doc) => cleanLinkAddress(getSettings(doc).get('linkAddress'))
+export const setLinkAddress = (doc: Y.Doc, address: string | null) => {
+  if (address) getSettings(doc).set('linkAddress', address)
+  else getSettings(doc).delete('linkAddress')
 }

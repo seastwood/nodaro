@@ -1,10 +1,14 @@
 import { Capacitor } from '@capacitor/core'
+import { linkAddress } from '@nodaro/core'
 import { settings } from './settings'
+import { workspaceDoc } from './workspace'
 
-/** The web address that opens a note (appLinks handles #note=ID). In the native app, the server's. */
+/** The address this device reaches Nodaro at now. In the native app, the server's. */
+export const addressNow = () => (Capacitor.isNativePlatform() ? settings.get().serverUrl.replace(/\/$/, '') : location.origin + location.pathname.replace(/\/$/, ''))
+
+/** The web address that opens a note (appLinks handles #note=ID): at the address you chose for links, else the one in use now. */
 export function noteUrl(id: string): string {
-  const base = Capacitor.isNativePlatform() ? settings.get().serverUrl.replace(/\/$/, '') : location.origin + location.pathname.replace(/\/$/, '')
-  return `${base}/#note=${id}`
+  return `${linkAddress(workspaceDoc) ?? addressNow()}/#note=${id}`
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

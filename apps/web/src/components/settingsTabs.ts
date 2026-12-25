@@ -115,6 +115,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { tab: 'general', title: 'Help', keywords: 'tips tour guide what can my server do welcome getting started how' },
   { tab: 'sync', title: 'Where your notes are kept', keywords: 'local server icloud storage tier offline' },
   { tab: 'sync', title: 'Sync server', keywords: 'connect address url token disconnect login nodaro_token' },
+  { tab: 'sync', title: 'Address for links', keywords: 'domain ip url copy link note web address change calendar' },
   { tab: 'sync', title: 'Updates', keywords: 'version update upgrade automatic ci release' },
   { tab: 'sync', title: 'Devices', keywords: 'phone ipad mac signed in sessions remove' },
   { tab: 'recognition', keywords: 'ocr handwriting recognition read automatically transcription whisper audio recordings speaker labels voices your words vocabulary' },

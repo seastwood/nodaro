@@ -2,6 +2,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const wapi = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/workspace', async () => ({ workspaceDoc: new (await import('yjs')).Doc(), knowsNote: () => false }))
+vi.mock('../../lib/search', () => ({ knowsItem: () => false }))
 vi.mock('../../lib/workspaceApi', async (original) => ({ ...(await original<object>()), wapi }))
 import type { Project, RunView } from '../../lib/workspaceApi'
 import { PreviewTab, ownOrigin } from './PreviewTab'

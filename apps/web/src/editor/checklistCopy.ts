@@ -1,9 +1,10 @@
-import { Extension } from '@tiptap/core'
+import { Extension, createNodeFromContent } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Fragment, Slice as PMSlice, type Node as PMNode, type Slice } from '@tiptap/pm/model'
 import type * as Y from 'yjs'
 import { copyRich } from './blockClipboard'
 import { pasteIntoItemLine } from './itemPaste'
+import { withNoteLinks } from './noteAddresses'
 import type { EditorView } from '@tiptap/pm/view'
 import { markdownToHtml } from '../lib/ai'
 import { showToast } from '../lib/toast'
@@ -223,7 +224,8 @@ export const ChecklistClipboard = Extension.create<{ doc: Y.Doc | null }>({
             const html = data.types.includes('text/html')
             const text = data.getData('text/plain')
             if (!html && looksLikeList(text)) {
-              editor.chain().focus().insertContent(markdownToHtml(text)).run()
+              const list = createNodeFromContent(markdownToHtml(text), view.state.schema, { parseOptions: { preserveWhitespace: 'full' } })
+              editor.chain().focus().insertContent(list instanceof Fragment ? withNoteLinks(list) : list).run()
               return true
             }
             // copied from Nodaro with its blocks (blockClipboard.ts): pasted as they were

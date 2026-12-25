@@ -54,6 +54,7 @@ const AddonsSection = lazy(() => import('./AddonsSection').then((m) => ({ defaul
 const TierSection = lazy(() => import('./TierSection').then((m) => ({ default: m.TierSection })))
 const TerminalSection = lazy(() => import('./TerminalSection').then((m) => ({ default: m.TerminalSection })))
 const NotificationsSection = lazy(() => import('./NotificationsSection').then((m) => ({ default: m.NotificationsSection })))
+const LinkAddressSection = lazy(() => import('./LinkAddressSection').then((m) => ({ default: m.LinkAddressSection })))
 const CalendarDigestSection = lazy(() => import('./CalendarDigestSection').then((m) => ({ default: m.CalendarDigestSection })))
 
 const LAST_TAB = 'nodaro.settingsTab'
@@ -346,6 +347,12 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
           <>
             <TierSection />
             <SyncServerSection />
+            {connected && (
+              <section>
+                <h3>Address for links</h3>
+                <LinkAddressSection />
+              </section>
+            )}
             {connected && <ServerVersionSection />}
             {connected && (
               <section>

@@ -34,6 +34,7 @@
     "e2e:edge-swipes": "node scripts/e2e-edge-swipes.mjs",
     "e2e:todo-pictures": "node scripts/e2e-todo-pictures.mjs",
     "e2e:note-opens": "node scripts/e2e-note-opens.mjs",
+    "e2e:note-addresses": "node scripts/e2e-note-addresses.mjs",
     "e2e:encrypted": "node scripts/e2e-encrypted.mjs",
     "e2e:encrypted-files": "node scripts/e2e-encrypted-files.mjs",
     "e2e:encrypted-moves": "node scripts/e2e-encrypted-moves.mjs",

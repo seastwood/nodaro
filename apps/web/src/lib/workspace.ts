@@ -152,6 +152,9 @@ export const getWorkspace = (): WorkspaceSnapshot => snapshot
 
 export const workspaceDoc = doc
 
+/** Is this one of your notes (in the bin or a locked folder too)? */
+export const knowsNote = (noteId: string) => getNotes(doc).has(noteId)
+
 /** A note's details as shown here now: an encrypted one's opened while its folder is unlocked ('' for a title that can't be). */
 export function noteDetails(noteId: string): NoteData | null {
   const m = getNotes(doc).get(noteId)

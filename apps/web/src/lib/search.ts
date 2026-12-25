@@ -23,6 +23,9 @@ export async function localNotesWithItem(aiId: string): Promise<string[]> {
   return [...itemsIn].filter(([, items]) => items.includes(aiId)).map(([id]) => id)
 }
 
+/** Did this device see this to-do in any of your notes? (At once, from what's been read so far.) */
+export const knowsItem = (aiId: string) => [...itemsIn.values()].some((items) => items.includes(aiId))
+
 const ready = (async () => {
   try {
     const db = await metaDb()

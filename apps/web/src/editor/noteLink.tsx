@@ -44,7 +44,9 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const ws = useWorkspace()
   const id = node.attrs.noteId as string
   const note = ws.notes.find((n) => n.id === id)
-  const title = note?.title || (node.attrs.title as string) || 'Untitled'
+  // in a locked folder: not listed, but still there (opening it asks for the password)
+  const hidden = note ? undefined : ws.allNotes.find((n) => n.id === id)
+  const title = note?.title || (node.attrs.title as string) || (hidden ? 'Locked note' : 'Untitled')
   // its own words (an imported page's "see G206", "installing it"), else the note's title
   const saved = (node.attrs.label as string) || title
   // a link to one to-do in the note (lib/itemJump.ts), shown as the to-do is now
@@ -55,7 +57,7 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const now = useLiveItem(id, item, button)
   const label = item ? itemLinkLabel(node.attrs.label, node.attrs.auto as boolean | null, now) || title : saved
   // (a to-do outlives the note it was in: its link is looked up when it's tapped)
-  const gone = !item && (!note || Boolean(note.trashedAt))
+  const gone = !item && (note ?? hidden)?.trashedAt !== null
   // opened on the tap itself: on iPhone / iPad the first tap in a note can go to the note (the cursor,
   // the keyboard) and the click never come – then the link took two taps
   const start = useRef<{ x: number; y: number } | null>(null)
