@@ -47,6 +47,8 @@ export interface Renderer extends HTMLElement {
   /** pages of text, scrolling: moves them by this much */
   drag?: (dy: number) => void
   scrollToAnchor?: (anchor: Range) => Promise<void>
+  /** fixed pages: the ones laid out now. A child of the view with slot="page-<n>" lies over page n */
+  readonly laidOut?: number[]
   readonly start?: number
   readonly end?: number
   readonly viewSize?: number

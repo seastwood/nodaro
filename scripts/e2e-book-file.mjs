@@ -51,3 +51,11 @@ export const epub = zip([
   ['o/cover.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 90" width="60" height="90"><rect width="60" height="90" fill="#25506b"/><circle cx="30" cy="35" r="14" fill="#f2c14e"/></svg>'],
   ...Array.from({ length: N }, (_, i) => [`o/c${i + 1}.xhtml`, chapter(i + 1)]),
 ])
+const X = 'xmlns="http://www.w3.org/1999/xhtml"'
+/** a book with fixed pages: two, 300 × 450 */
+export const fixedEpub = zip([
+  ['mimetype', 'application/epub+zip'],
+  ['META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="b.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'],
+  ['b.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">f</dc:identifier><dc:title>Fixed</dc:title><dc:language>en</dc:language><meta property="rendition:layout">pre-paginated</meta></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>'],
+  ...['a', 'b'].map((n) => [`${n}.xhtml`, `<?xml version="1.0"?><html ${X}><head><title>${n}</title><meta name="viewport" content="width=300, height=450"/></head><body style="margin:0"><p style="margin:120px 30px">Page ${n} has some words to mark</p></body></html>`]),
+])

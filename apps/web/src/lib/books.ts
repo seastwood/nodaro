@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getNotes, noteDocName } from '@nodaro/core'
+import { BOOK_INK, getDrawingMeta, getNotes, getStrokes, noteDocName } from '@nodaro/core'
 import { asBookFile } from './bookFile'
 import { attachTo, fillNewNote, placeFor } from './newItem'
 import { Store, safeLocalGet, safeLocalSet } from './store'
@@ -18,6 +18,8 @@ export type { ReadingPlace } from './readingPlaces'
  * - Where you are: lib/readingPlaces.ts (outside the note, so turning a page isn't an edit).
  * - Bookmarks and highlights: in the note's own document (`bookmarks`, `highlights`), so they go
  *   where the note goes, and are encrypted with it.
+ * - Ink: there too, like any other ink: about a highlight, or on a page of a comic or a laid-out
+ *   book. Its id follows from the highlight or the page, so two devices share one drawing.
  *
  * Both name the book by what's in the file (`bookKey`), not by its attachment id: that changes
  * when a note moves into or out of an encrypted folder.
@@ -122,6 +124,8 @@ export interface Highlight {
   color: MarkColor
   /** what you wrote about it */
   note: string
+  /** it has a small drawing (`passageInk`) */
+  drawingId?: string
   at: number
 }
 export const MARK_TEXT = 4000
@@ -132,6 +136,35 @@ export const listHighlights = (doc: Y.Doc, book: string): Highlight[] =>
     .map(([id, h]) => ({ ...h, id }))
     .filter((h) => h.book === book)
     .sort((a, b) => a.at - b.at)
+
+// --- ink ----------------------------------------------------------------------
+
+export const passageInk = (highlightId: string) => `${BOOK_INK}${highlightId}`
+/** (no "/" in it: the canvas keeps that for its layers) */
+export const pageInk = (book: string, page: number) => `${BOOK_INK}page-${book}-${page}`
+export const hasInk = (doc: Y.Doc, drawingId: string) => getStrokes(doc, drawingId).length > 0
+/** A highlight's drawing, if it has one. */
+export const drawingOf = (doc: Y.Doc, h: Pick<Highlight, 'id' | 'drawingId'>): string | null => h.drawingId ?? (hasInk(doc, passageInk(h.id)) ? passageInk(h.id) : null)
+
+/** Remove a highlight and its drawing. Returns what puts both back (into the note's document, opened again if need be). */
+export function removeHighlight(doc: Y.Doc, id: string): ((into: Y.Doc) => void) | null {
+  const was = highlightsOf(doc).get(id)
+  if (!was) return null
+  const ink = drawingOf(doc, { ...was, id }) ?? passageInk(id)
+  const strokes = getStrokes(doc, ink).toArray()
+  const size = getDrawingMeta(doc).get(ink)
+  doc.transact(() => {
+    highlightsOf(doc).delete(id)
+    if (strokes.length) getStrokes(doc, ink).delete(0, strokes.length)
+    if (size) getDrawingMeta(doc).delete(ink)
+  })
+  return (into) =>
+    into.transact(() => {
+      highlightsOf(into).set(id, was)
+      if (strokes.length && !hasInk(into, ink)) getStrokes(into, ink).push(strokes)
+      if (size) getDrawingMeta(into).set(ink, size)
+    })
+}
 
 const MARK = 'nodaro.markColor'
 /** the colour used last, on this device */

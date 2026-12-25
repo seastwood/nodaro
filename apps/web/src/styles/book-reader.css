@@ -556,6 +556,9 @@
 .book-colors .icon {
   margin-left: auto;
 }
+.book-colors .icon ~ .icon {
+  margin-left: 0;
+}
 .book-does button {
   display: inline-flex;
   flex: 1 1 auto;
@@ -779,4 +782,89 @@ body:has(.book-reader[data-aloud] .book-pills .book-pill) .ask-chat-pill.ask-cha
 }
 body:has(.book-act) .ask-chat-pill {
   display: none;
+}
+
+/* drawing (reader/bookInk.tsx): about a passage, in its box */
+.book-act.drawn {
+  width: min(560px, calc(100% - 16px));
+  max-width: none;
+}
+/* (the pens go under it. With a finger or a Pencil the box is at the top) */
+@media not all and (pointer: coarse) {
+  .book-act.drawn:not(.top) {
+    bottom: calc(88px + var(--aloud-h) + env(safe-area-inset-bottom));
+  }
+  .book-reader.bars .book-act.drawn:not(.top) {
+    bottom: calc(136px + var(--aloud-h) + env(safe-area-inset-bottom));
+  }
+}
+/* always as tall, so the ink stays under the pen when the drawing grows: it scrolls instead */
+.book-act > .book-draw {
+  display: block;
+  aspect-ratio: 2 / 1;
+  max-height: 36vh;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius-sm);
+  background: var(--page);
+}
+.book-ink-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  touch-action: none;
+}
+/* on a fixed page: over it, but it only takes touches while it's drawn on */
+.book-ink {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.book-ink .drawing-canvas.overlay {
+  pointer-events: none;
+}
+.book-ink.on,
+.book-ink.on .drawing-canvas.overlay {
+  pointer-events: auto;
+}
+/* (the edge can be drawn on too) */
+.book-reader.inking .book-edge {
+  display: none;
+}
+.book-reader .ink-toolbar {
+  bottom: calc(16px + var(--aloud-h) + env(safe-area-inset-bottom));
+}
+.book-reader.bars .ink-toolbar {
+  bottom: calc(68px + var(--aloud-h) + env(safe-area-inset-bottom));
+}
+.book-ink-turn {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(82px + var(--aloud-h) + env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.book-reader.bars .book-ink-turn {
+  bottom: calc(134px + var(--aloud-h) + env(safe-area-inset-bottom));
+}
+.book-reader .book-ink-turn .icon {
+  border: 1px solid var(--page-line);
+  border-radius: 50%;
+  background: var(--page);
+  box-shadow: var(--shadow-sm);
+  pointer-events: auto;
+}
+.book-drawn {
+  flex-shrink: 0;
+  margin: 0 8px;
+  opacity: 0.7;
+}
+@media (max-height: 480px) {
+  .book-act.drawn textarea {
+    display: none;
+  }
 }

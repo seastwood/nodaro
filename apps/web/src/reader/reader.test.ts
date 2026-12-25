@@ -4,7 +4,10 @@ import * as Y from 'yjs'
 import { cleanChapter, scalableSizes } from './safeBook'
 import { isProtected, mobiProtected, plain } from './openBook'
 import { asBookFile, bookLabel, isBookFile } from '../lib/bookFile'
-import { bookKey, bookmarksOf, highlightsOf, listBookmarks, listHighlights, readPlaces, savePlace, type Highlight } from '../lib/books'
+import { bookKey, bookmarksOf, drawingOf, highlightsOf, listBookmarks, listHighlights, pageInk, passageInk, readPlaces, removeHighlight, savePlace, type Highlight } from '../lib/books'
+import { DRAWING_WIDTH, SealedNote, getDrawingMeta, getStrokes, hasPlainContent, newFolderKey, unsealNote, type Stroke } from '@nodaro/core'
+import { DRAW_ORIGIN } from '../editor/undo'
+import { createUndoManager } from '../editor/undoManager'
 import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml } from './highlights'
 import { convertPlaces, deviceLabel, readingMap } from '../lib/readingPlaces'
 import { sha1 } from './sha1'
@@ -216,5 +219,46 @@ describe('highlights', () => {
     expect(box.querySelector('b')).toBeNull()
     const link = box.querySelector<HTMLElement>('[data-note-link=n1]')!
     expect([link.getAttribute('place'), link.getAttribute('label'), link.textContent]).toEqual([q.passage.cfi, q.label, q.label])
+  })
+})
+
+describe('ink in books', () => {
+  const stroke = (id: string): Stroke => ({ id, tool: 'pen', color: '#000', size: 3, pts: [1, 1, 0.5, DRAWING_WIDTH, 9, 0.5] })
+  const mark = { book: 'k', cfi: 'epubcfi(/6/4!/4/2,/1:3,/1:9)', fraction: 0, label: '', text: 'words', color: 'yellow' as const, note: '', at: 1 }
+  const drawn = () => {
+    const doc = new Y.Doc()
+    highlightsOf(doc).set('h', { ...mark, drawingId: passageInk('h') })
+    getStrokes(doc, passageInk('h')).push([stroke('a'), stroke('b')])
+    getDrawingMeta(doc).set(passageInk('h'), { height: 800 })
+    getStrokes(doc, pageInk('k', 3)).push([stroke('c')])
+    return doc
+  }
+  it('goes with its highlight, and comes back with it', () => {
+    const doc = drawn()
+    const putBack = removeHighlight(doc, 'h')!
+    expect([highlightsOf(doc).size, getStrokes(doc, passageInk('h')).length, getDrawingMeta(doc).size]).toEqual([0, 0, 0])
+    expect(getStrokes(doc, pageInk('k', 3)).length).toBe(1)
+    putBack(doc)
+    expect(drawingOf(doc, listHighlights(doc, 'k')[0])).toBe(passageInk('h'))
+    expect(getStrokes(doc, passageInk('h')).toArray().map((s) => s.id)).toEqual(['a', 'b'])
+    expect(getDrawingMeta(doc).get(passageInk('h'))).toEqual({ height: 800 })
+  })
+  it('isn’t in the undo history of the note', () => {
+    const doc = drawn()
+    getStrokes(doc, 'own').push([stroke('n')])
+    const um = createUndoManager(doc)
+    doc.transact(() => getStrokes(doc, pageInk('k', 3)).push([stroke('d')]), DRAW_ORIGIN)
+    expect(um.undoStack).toHaveLength(0)
+    doc.transact(() => getStrokes(doc, 'own').push([stroke('m')]), DRAW_ORIGIN)
+    expect(um.undoStack).toHaveLength(1)
+  })
+  it('is encrypted with the note, and readable again when it leaves the folder', async () => {
+    const [key, stored, open] = [await newFolderKey(), drawn(), new Y.Doc()]
+    const sealed = new SealedNote(stored, open, key, 'f', 'n')
+    sealed.delayMs = 0
+    await vi.waitFor(() => expect([getStrokes(open, passageInk('h')).length, hasPlainContent(stored)]).toEqual([2, false]))
+    sealed.destroy?.()
+    expect(await unsealNote(stored, key, 'n')).toBe(true)
+    expect([highlightsOf(stored).get('h')?.drawingId, getStrokes(stored, passageInk('h')).length, getStrokes(stored, pageInk('k', 3)).length]).toEqual([passageInk('h'), 2, 1])
   })
 })

@@ -57,7 +57,13 @@ interface Props {
    * width × aspect, so the ink scales with it), never grows, and only takes
    * input while open – otherwise touches reach the picture underneath.
    */
-  overlay?: { aspect: number }
+  overlay?: {
+    aspect: number
+    /** what's under it is scrolled by a finger in both directions (a page of a book, zoomed in) */
+    pan?: boolean
+  }
+  /** false: there's nowhere for "Convert to text" to put the text (ink in a book) */
+  convert?: boolean
   /** Find in note: words to highlight in the ink (drawing units) */
   highlights?: { rects: Rect[]; current: boolean }
 }
@@ -74,6 +80,8 @@ const PRESS_MOVE = 8
 /** how near the writing a held finger must be, in screen pixels */
 const PRESS_REACH = 12
 const MAX_HEIGHT = 20000
+/** a canvas over a zoomed page gets no bigger than this (pixels): iPad Safari shows nothing at all past about 16.7M */
+const MAX_PIXELS = 8_000_000
 
 const isDark = () => document.documentElement.dataset.theme === 'dark'
 
@@ -104,7 +112,7 @@ function displayColor(s: Stroke, bg: RGB | null) {
  *    opens a menu: copy its text, look it up, ask about it, move it. Sliding on
  *    selects more words, and so does dragging either end of the selection.
  */
-export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, overlay, highlights }: Props) {
+export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, overlay, convert = true, highlights }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const baseRef = useRef<HTMLCanvasElement>(null)
   const liveRef = useRef<HTMLCanvasElement>(null)
@@ -128,7 +136,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const before = topBefore.current
     topBefore.current = null
     const el = wrapRef.current
-    const scroller = el?.closest('.editor-scroll')
+    const scroller = el?.closest('.editor-scroll, .book-draw')
     if (before === null || !el || !scroller) return
     const shift = el.getBoundingClientRect().top - before
     if (Math.abs(shift) >= 1) scroller.scrollTop += shift
@@ -229,7 +237,8 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   const prepare = (canvas: HTMLCanvasElement | null) => {
     const { top, h: winH } = winRef.current
     if (!canvas || !width || !winH) return null
-    const dpr = window.devicePixelRatio || 1
+    const full = window.devicePixelRatio || 1
+    const dpr = overlay ? Math.min(full, Math.sqrt(MAX_PIXELS / (width * winH))) : full
     const w = Math.round(width * dpr)
     const h = Math.round(winH * dpr)
     if (canvas.width !== w || canvas.height !== h) {
@@ -401,7 +410,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
           cancelGesture()
         }
         const mid = (e.touches[0].clientY + e.touches[1].clientY) / 2
-        const scroller = el.closest('.editor-scroll')
+        const scroller = el.closest('.editor-scroll, .book-draw')
         if (lastMid !== null && scroller) scroller.scrollTop -= mid - lastMid
         lastMid = mid
       }
@@ -763,7 +772,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     // "Move": a finger tapping anywhere else ends it (it doesn't draw, so nothing else would)
     if (moving.current && lastPointer.current === 'touch') {
       const { x, y } = toLocal(e)
-      if (!onSelection(x, y)) setSelection(null)
+      if (!onSelection(x, y)) {
+        // (that's all this tap does: a book's page under it doesn't turn)
+        e.preventDefault()
+        setSelection(null)
+      }
     }
     onReplayTap(e)
   }
@@ -1170,7 +1183,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   const paper = useSettings((s) => s.drawingPaper ?? 'dots')
   const layer = { width: '100%', top: win.top, height: win.h, bottom: 'auto' }
   // fingers draw only in an open drawing (and only with "draw with finger"); otherwise they scroll
-  const touchAction = settings.get().fingerDrawing && open ? 'none' : 'pan-y pinch-zoom'
+  const touchAction = settings.get().fingerDrawing && open ? 'none' : overlay?.pan ? 'pan-x pan-y' : 'pan-y pinch-zoom'
 
   return (
     <>
@@ -1208,7 +1221,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
           onDrop={(e) => slide.current?.id === e.pointerId && endSlide()}
           onMove={editable ? startMove : null}
           // (writing on a picture has no text of its own below it)
-          onConvert={editable && !overlay ? convertSelection : null}
+          onConvert={editable && !overlay && convert ? convertSelection : null}
           onClose={closeHeld}
         />
       )}

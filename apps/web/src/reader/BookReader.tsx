@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, Trash2, Undo2, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
-import { getNotes, newId, noteDocName, readNote } from '@nodaro/core'
+import { BOOK_INK, getNotes, newId, noteDocName, readNote } from '@nodaro/core'
 import { api } from '../lib/api'
 import { askAboutBook, type BookRef } from '../lib/askChat'
 import { attachmentBlob, attachmentUrl } from '../lib/attachments'
@@ -11,14 +11,19 @@ import {
   MARK_TEXT,
   bookKey,
   bookmarksOf,
+  drawingOf,
+  hasInk,
   highlightsOf,
   keepMarkColor,
   lastMarkColor,
   listBookmarks,
   listHighlights,
   onPlaces,
+  pageInk,
+  passageInk,
   passageToShow,
   readPlaces,
+  removeHighlight,
   savePlace,
   type Bookmark,
   type Highlight,
@@ -30,6 +35,11 @@ import { padFocus, padIsIn, registerPad, type PadUser } from '../lib/controller'
 import { jumpTo, noteInUse, pageKeyTaken, setNoteInUse } from '../editor/noteJump'
 import { writeTextClipboard } from '../editor/blockClipboard'
 import { addToOpenNote, noteBeside } from '../lib/itemJump'
+import { InkToolbar } from '../drawing/InkToolbar'
+import { PencilPalette } from '../drawing/PencilPalette'
+import { inkUi, useInkUi } from '../drawing/toolState'
+import { UndoContext } from '../editor/undo'
+import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFeature } from '../lib/features'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
 import { encryptedFolder } from '../lib/newItem'
@@ -39,6 +49,7 @@ import { showActionToast, showToast } from '../lib/toast'
 import { getWorkspace, unlockedFolders, workspaceDoc } from '../lib/workspace'
 import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
 import { collapse, compare } from './foliate/epubcfi.js'
+import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './bookInk'
 import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, type MarkLook, type Quote } from './highlights'
 import { openBookFile, plain } from './openBook'
 import { RATES, ReadAloud, canSpeak, sentenceAt, sentencesOf, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
@@ -55,7 +66,8 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
  * chapters out as pages, keeps the place when the size changes, and finds text.
  *
  * Tap the sides to turn (a mouse: the edges), the middle for the bars (nothing but the page shows without them); swipe, arrow keys, Page
- * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. Selected text can be highlighted, or go into a note. The ⌘K commands below are also what a controller can use.
+ * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. Selected text can be highlighted, or go into a note. A Pencil draws about a
+ * passage (in its box), or on the pages of a comic or a laid-out book (bookInk.tsx). The ⌘K commands below are also what a controller can use.
  */
 export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnly, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; readOnly?: boolean; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null)
@@ -81,6 +93,24 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const [picked, setPicked] = useState<Picked | null>(null)
   const pickedRef = useRef(picked)
   pickedRef.current = picked
+  // --- ink (bookInk.tsx) ------------------------------------------------------------
+  const inkUndo = useInkHistory(doc)
+  const activeInk = useInkUi((s) => s.activeDrawing)
+  /** fixed pages: the ones laid out, and whether they're being drawn on */
+  const [inkPages, setInkPages] = useState<number[]>([])
+  const [inking, setInking] = useState(false)
+  /** the Pencil is writing, or just was: what touches the screen now is the hand holding it */
+  const pen = useRef({ down: false, at: 0 })
+  const palm = useCallback(() => pen.current.down || Date.now() - pen.current.at < 800, [])
+  const onPen = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'pen') return
+    pen.current = { down: e.type === 'pointerdown' || (e.type === 'pointermove' && pen.current.down), at: e.type === 'pointermove' && !pen.current.down ? pen.current.at : Date.now() }
+  }
+  /** draw on this page (the Pencil touched it, or the pen button) */
+  const drawOnPage = useRef<(page?: number) => void>(() => undefined)
+  /** a click still to come from the touch that started the drawing */
+  const skipClick = useRef(false)
+
   /** drawn over the pages (below) */
   const drawHighlights = useRef<() => void>(() => undefined)
 
@@ -253,7 +283,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       const apart = (e: TouchEvent) => Math.hypot(e.touches[0].screenX - e.touches[1].screenX, e.touches[0].screenY - e.touches[1].screenY)
       const listen = (type: string, f: (e: never) => void) => on.addEventListener(type, f as EventListener, { passive: false })
       listen('touchstart', (e: TouchEvent) => {
-        if (e.touches.length !== 2) return
+        if (e.touches.length !== 2 || palm()) return
         if (e.cancelable) e.preventDefault()
         start = apart(e)
       })
@@ -292,7 +322,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         p.end = setTimeout(pinchEnd, 350)
       })
     },
-    [pinchTo, pinchEnd],
+    [pinchTo, pinchEnd, palm],
   )
 
   // --- keys, taps, the wheel --------------------------------------------------------
@@ -303,6 +333,13 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       e.preventDefault()
       e.stopImmediatePropagation()
       setPanel('search')
+      return
+    }
+    if (mod && !e.altKey && drawing && /^[zy]$/i.test(e.key)) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (e.shiftKey || e.key.toLowerCase() === 'y') inkUndo?.redo()
+      else inkUndo?.undo()
       return
     }
     if (mod || e.altKey) return
@@ -318,7 +355,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       '=': () => resize(1),
       '-': () => resize(-1),
       h: () => pickedRef.current && !pickedRef.current.id && commandRef.current.highlight(),
-      Escape: () => (pickedRef.current ? letGo() : looks ? setLooks(false) : study ? setStudy(false) : panel ? setPanel(null) : setBars((b) => !b)),
+      Escape: () => (drawing ? stopDrawing() : pickedRef.current ? letGo() : looks ? setLooks(false) : study ? setStudy(false) : panel ? setPanel(null) : setBars((b) => !b)),
     }
     const f = act[e.key]
     if (!f) return
@@ -358,6 +395,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const pointer = useRef('mouse')
   const tapAt = useCallback(
     (x: number) => {
+      // (its own tap isn't the hand holding it)
+      if (pointer.current !== 'pen' && palm()) return
       // (the first tap only puts away what was selected)
       if (pickedRef.current) return letGo()
       const box = host.current?.getBoundingClientRect()
@@ -373,7 +412,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       setStudy(false)
       setBars((b) => !b)
     },
-    [side, letGo],
+    [side, letGo, palm],
   )
   /** when the box for the selected words was last touched: a phone may let go of them then */
   const actTouched = useRef(0)
@@ -502,6 +541,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setPlace(null)
     setOffer(null)
     setBack(null)
+    setInkPages([])
+    setInking(false)
 
     const start = async () => {
       // (attachmentUrl keeps a downloaded file on this device, so the book is there offline too)
@@ -529,11 +570,15 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         const clicked = listenPicks(d, index)
         d.addEventListener('pointerdown', (ev) => {
           pointer.current = ev.pointerType
+          // the Pencil on a page that's only a picture starts drawing (this touch only opens it)
+          skipClick.current = ev.pointerType === 'pen' && !readOnlyRef.current && Boolean(view?.isFixedLayout) && !d.body?.textContent?.trim()
+          if (skipClick.current) drawOnPage.current(index)
           setNoteInUse(root.current?.closest('.editor')?.querySelector<HTMLElement>(':scope > .editor-scroll') ?? null)
         })
         d.addEventListener('click', (ev) => {
           // (no selection at all: a page that is only a picture)
-          if (ev.defaultPrevented || d.getSelection()?.isCollapsed === false || clicked(ev)) return
+          if (skipClick.current) return void (skipClick.current = false)
+          if (ev.defaultPrevented || (pointer.current !== 'pen' && palm()) || d.getSelection()?.isCollapsed === false || clicked(ev)) return
           const frame = d.defaultView?.frameElement as HTMLElement | null
           const box = frame?.getBoundingClientRect()
           if (box) tapAt(box.left + ev.clientX * (box.width / (frame!.offsetWidth || box.width)))
@@ -568,6 +613,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         const at = view?.lastLocation
         if (!live || !at) return
         setPlace({ ...at })
+        const pages = view?.renderer.laidOut ?? []
+        setInkPages((was) => (samePages(was, pages) ? was : pages))
         edges()
         // laid out again (another size): the same place
         const { reason } = (e as CustomEvent<{ reason?: string }>).detail
@@ -663,7 +710,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const dark = s.page === 'dark' || (s.page === 'auto' && document.documentElement.dataset.theme === 'dark')
     const all = new Map<string, MarkLook>()
     const plainLook = { dark, text: v('--page-text'), outline: null }
-    for (const h of highlightsRef.current) all.set(h.cfi, { ...plainLook, color: v(`--mark-${h.color}`) || v('--mark-yellow'), note: Boolean(h.note) })
+    for (const h of highlightsRef.current) all.set(h.cfi, { ...plainLook, color: v(`--mark-${h.color}`) || v('--mark-yellow'), note: Boolean(h.note || h.drawingId) })
     const to = flash.current
     const said = spoken.current
     if (said) all.set(said, { ...(all.get(said) ?? { ...plainLook, color: null, note: false }), outline: v('--page-link') })
@@ -701,7 +748,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     }, 2500)
   }
   const open = picked?.id ? highlights.find((h) => h.id === picked.id) : undefined
-  const change = (id: string, patch: Partial<Pick<Highlight, 'color' | 'note'>>) => {
+  const change = (id: string, patch: Partial<Pick<Highlight, 'color' | 'note' | 'drawingId'>>) => {
     const map = highlightsOf(doc)
     const was = map.get(id)
     if (was) map.set(id, { ...was, ...patch })
@@ -721,23 +768,92 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     return id
   }
   const unhighlight = (id: string) => {
-    const map = highlightsOf(doc)
-    const was = map.get(id)
-    if (!was) return
-    map.delete(id)
+    const putBack = removeHighlight(doc, id)
+    if (!putBack) return
     setPicked(null)
     showToast('Highlight removed', () => {
-      if (!doc.isDestroyed) return void map.set(id, was)
+      if (!doc.isDestroyed) return putBack(doc)
       // (the note was closed meanwhile)
       const { handle, close } = sync.open(noteDocName(noteId))
       void handle.loaded
         .then(() => {
           if (handle.mode.kind === 'sealed' && !handle.sealed) showToast('This book’s folder is locked, so the highlight couldn’t be put back')
-          else highlightsOf(handle.doc).set(id, was)
+          else putBack(handle.doc)
         })
         .finally(close)
     })
   }
+
+  // --- drawing --------------------------------------------------------------------------
+  const readOnlyRef = useRef(readOnly)
+  readOnlyRef.current = readOnly
+  const passageOpen = picked?.id ? passageInk(picked.id) : null
+  /** the drawing tools belong to this book now */
+  const drawing = inking || (passageOpen !== null && activeInk === passageOpen)
+  const stopDrawing = () => inkUi.set({ activeDrawing: null, palette: null })
+  /** a small drawing about the selected words, or the highlight that was tapped */
+  const drawAbout = () => {
+    const id = highlight()
+    if (!picked || !id) return
+    change(id, { drawingId: passageInk(id) })
+    if (!picked.id) {
+      letGo()
+      setPicked({ ...picked, id })
+    }
+    setBars(false)
+    hideKeyboardIfTyping()
+    inkUi.set({ activeDrawing: passageInk(id), palette: null })
+  }
+  const pageHere = place?.section?.current
+  /** the page shown when the drawing was last put on one */
+  const inkedPage = useRef<number | undefined>(undefined)
+  const inkHere = () => (pageHere !== undefined && inkPages.includes(pageHere) ? pageHere : inkPages[0])
+  drawOnPage.current = (page = inkHere()) => {
+    if (!key || page === undefined || readOnly) return
+    letGo()
+    setPanel(null)
+    setLooks(false)
+    setStudy(false)
+    setBars(false)
+    inkedPage.current = pageHere
+    inkUi.set({ activeDrawing: pageInk(key, page), palette: null })
+    setInking(true)
+  }
+  useEffect(() => {
+    if (!inking || !key) return
+    // done; or drawing somewhere else, such as in the note beside the book
+    if (!activeInk?.startsWith(pageInk(key, 0).slice(0, -1))) return setInking(false)
+    // the page was turned (also to the other of two, of which an upright screen shows one): on with the new one
+    const page = inkHere()
+    const turned = inkedPage.current !== pageHere
+    inkedPage.current = pageHere
+    if (page !== undefined && pageInk(key, page) !== activeInk && (turned || !inkPages.some((n) => pageInk(key, n) === activeInk))) inkUi.set({ activeDrawing: pageInk(key, page) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inking, key, activeInk, inkPages, pageHere])
+  // undo never changes ink that's no longer on the screen
+  useEffect(() => {
+    inkUndo?.clear()
+    // (the page went away under the Pencil: lifting it isn't heard)
+    pen.current.down = false
+  }, [inkUndo, inkPages, pageHere, passageOpen])
+  // a passage's box closes: its drawing too, and one left empty isn't a drawing
+  useEffect(() => {
+    const id = picked?.id
+    if (!id) return
+    return () => {
+      if (inkUi.get().activeDrawing === passageInk(id)) inkUi.set({ activeDrawing: null, palette: null })
+      if (doc.isDestroyed || readOnlyRef.current) return
+      const { drawingId, ...rest } = highlightsOf(doc).get(id) ?? {}
+      if (drawingId && !hasInk(doc, drawingId)) highlightsOf(doc).set(id, rest as Omit<Highlight, 'id'>)
+    }
+  }, [doc, picked?.id])
+  useEffect(
+    () => () => {
+      if (inkUi.get().activeDrawing?.startsWith(BOOK_INK)) inkUi.set({ activeDrawing: null, palette: null })
+    },
+    [],
+  )
+
   const noteOf = (id: string) => {
     const m = getNotes(workspaceDoc).get(id)
     return m ? readNote(m) : null
@@ -957,9 +1073,16 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     if (highlight()) letGo()
   }
   const askHere = () => (picked ? ask(undefined, picked.text) : ask())
+  const draw = () => {
+    if (readOnly) return showToast('This note is read only, so you can’t draw in its book')
+    if (drawing) stopDrawing()
+    else if (picked) drawAbout()
+    else if (book?.fixed) drawOnPage.current()
+    else showToast('Select some text in the book first: the drawing goes with it')
+  }
   const toggleAloud = () => (aloud === 'playing' ? reader.pause() : aloud === 'paused' ? reader.resume() : readAloud())
-  const commandRef = useRef({ toggleBookmark, onClose, highlight: doHighlight, addPassage, askHere, toggleAloud, askChapter: () => {}, cards: () => {}, stop: () => {} })
-  commandRef.current = { toggleBookmark, onClose, highlight: doHighlight, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')),
+  const commandRef = useRef({ toggleBookmark, onClose, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cards: () => {}, stop: () => {} })
+  commandRef.current = { toggleBookmark, onClose, highlight: doHighlight, draw, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')),
     askHere,
     toggleAloud,
     askChapter: () => (chapterHere ? ask(chapterHere) : ask()),
@@ -978,6 +1101,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       { id: 'book-search', label: 'Search in the book', section: S, shortcut: '⌘F', keywords: 'find', run: () => setPanel('search') },
       { id: 'book-bookmark', label: 'Add or remove a bookmark', section: S, keywords: 'mark page', run: () => commandRef.current.toggleBookmark() },
       { id: 'book-highlight', label: 'Highlight the selected text', section: S, shortcut: 'H', keywords: 'mark colour color', run: () => commandRef.current.highlight() },
+      { id: 'book-draw', label: 'Draw on this page, or about the selected text', section: S, keywords: 'pen pencil ink sketch handwriting', run: () => commandRef.current.draw() },
       { id: 'book-quote', label: 'Add the selected text to the note', section: S, keywords: 'quote passage copy', run: () => commandRef.current.addPassage() },
       { id: 'book-highlights', label: 'Highlights in this book', section: S, keywords: 'notes marks list', run: () => setPanel('highlights') },
       ...(chatOn ? [
@@ -1000,7 +1124,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       const view = viewRef.current
       const inButtons = padIsIn(root.current)
       if (a === 'back') {
-        if (picked) letGo()
+        if (drawing) stopDrawing()
+        else if (picked) letGo()
         else if (panel) setPanel(null)
         else if (looks) setLooks(false)
         else if (study) setStudy(false)
@@ -1056,8 +1181,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setDrag(null)
   }
   return (
-    <div className={`book-reader${shown ? ' bars' : ''}${atEdge ? ' at-edge' : ''}`} data-page={l.page} data-fixed={book?.fixed || undefined} data-aloud={aloud !== 'off' || undefined} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
+    <UndoContext.Provider value={inkUndo}>
+    <div className={`book-reader${shown ? ' bars' : ''}${atEdge ? ' at-edge' : ''}${inking ? ' inking' : ''}`} onPointerDownCapture={onPen} onPointerMoveCapture={onPen} onPointerUpCapture={onPen} onPointerCancelCapture={onPen} data-page={l.page} data-fixed={book?.fixed || undefined} data-aloud={aloud !== 'off' || undefined} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
       <div className="book-page" ref={host} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
+      {book?.fixed &&
+        viewRef.current &&
+        inkPages.map((n) => (
+          <PageInk key={n} view={viewRef.current!} page={n} doc={doc} drawingId={pageInk(book.key, n)} on={inking} editable={!readOnly} palm={palm} onTap={(x, y) => viewRef.current && tapInPage(viewRef.current, x, y)} onWheel={onWheel} />
+        ))}
       {atEdge && <div className="book-edge" ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />}
       <div className="book-sheet" ref={sheet} hidden aria-hidden />
       {pinched && (
@@ -1102,6 +1233,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         {book?.words && (chatOn || cardsOn || canRead) && (
           <button className={`icon${study ? ' on' : ''}`} aria-label="Ask, flash cards and read aloud" aria-expanded={study} title="Ask, flash cards and read aloud" disabled={status !== 'ready'} onClick={() => (setPanel(null), setLooks(false), setStudy((v) => !v))}>
             <Sparkles size={18} />
+          </button>
+        )}
+        {book?.fixed && !readOnly && (
+          <button className={`icon${inking ? ' on' : ''}`} aria-label="Draw on the page" aria-pressed={inking} title="Draw on the page" disabled={status !== 'ready'} onClick={draw}>
+            <PenLine size={18} />
           </button>
         )}
         <button className={`icon${looks ? ' on' : ''}`} aria-label="Text and page" aria-expanded={looks} title="Text, colours and page turning" disabled={status !== 'ready'} onClick={() => (setPanel(null), setStudy(false), setLooks((v) => !v))}>
@@ -1182,6 +1318,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         )}
       </div>
 
+      {/* drawing about a passage: the hand holding the Pencil doesn't turn the page under the box */}
+      {drawing && !inking && <div className="book-ink-shield" onClick={() => !palm() && stopDrawing()} />}
       {picked && (
         <PassageBox
           key={picked.id ?? 'selection'}
@@ -1201,6 +1339,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
             setPicked({ ...picked, id, write: true })
           }}
           onNote={(note) => open && change(open.id, { note })}
+          onDraw={readOnly ? undefined : drawAbout}
+          ink={open && passageOpen && (drawingOf(doc, open) || activeInk === passageOpen) ? <PassageInk key={l.page} doc={doc} drawingId={passageOpen} editable={!readOnly} /> : null}
           onAsk={book?.words && !noAi && chatOn ? () => ask(undefined, picked.text) : undefined}
           onAloud={canRead ? readAloud : undefined}
           onCopy={() => void copyPassage()}
@@ -1208,6 +1348,27 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           onRemove={() => open && unhighlight(open.id)}
           onClose={letGo}
         />
+      )}
+      {drawing && (
+        <>
+          <InkToolbar convert={false} />
+          <PencilPalette />
+        </>
+      )}
+      {/* (a finger or the mouse may be what draws) */}
+      {inking && (
+        <div className="book-ink-turn">
+          <button className="icon" aria-label={book?.rtl ? 'Next page' : 'Previous page'} onClick={() => void side('left')}>
+            <ChevronLeft size={20} />
+          </button>
+          {/* (on a phone the tools' own is scrolled out of sight) */}
+          <button className="book-pill" onClick={stopDrawing}>
+            Done
+          </button>
+          <button className="icon" aria-label={book?.rtl ? 'Previous page' : 'Next page'} onClick={() => void side('right')}>
+            <ChevronRight size={20} />
+          </button>
+        </div>
       )}
       {aloud !== 'off' && <AloudBar state={aloud} reader={reader} local={isEncryptedNote(noteId)} />}
       {study && book && (
@@ -1271,6 +1432,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
                         <span>{h.text}</span>
                         {h.note && <em>{h.note}</em>}
                       </button>
+                      {hasInk(doc, passageInk(h.id)) && <PenLine className="book-drawn" size={15} role="img" aria-label="Has a drawing" />}
                       {!readOnly && (
                         <button className="icon" aria-label="Remove this highlight" title="Remove" onClick={() => unhighlight(h.id)}>
                           <Trash2 size={15} />
@@ -1303,6 +1465,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         </>
       )}
     </div>
+    </UndoContext.Provider>
   )
 }
 
@@ -1336,6 +1499,8 @@ function PassageBox({
   onColor,
   onWrite,
   onNote,
+  onDraw,
+  ink,
   onAsk,
   onAloud,
   onCopy,
@@ -1354,6 +1519,10 @@ function PassageBox({
   onColor: (c: MarkColor) => void
   onWrite: () => void
   onNote: (note: string) => void
+  /** none: read only */
+  onDraw?: () => void
+  /** its drawing */
+  ink: ReactNode
   /** none: your AI can't read this book (an encrypted folder) */
   onAsk?: () => void
   onAloud?: () => void
@@ -1379,7 +1548,7 @@ function PassageBox({
   useEffect(() => keep, [])
   return (
     <div
-      className={`book-act${top ? ' top' : ''}${mark && !readOnly ? ' opened' : ''}`}
+      className={`book-act${top ? ' top' : ''}${mark && !readOnly ? ' opened' : ''}${ink ? ' drawn' : ''}`}
       role="dialog"
       aria-label={mark ? 'Highlight' : 'Selected text'}
       onPointerDown={(e) => {
@@ -1395,6 +1564,11 @@ function PassageBox({
               <i style={{ background: `var(--mark-${c})` }} />
             </button>
           ))}
+        {onDraw && (
+          <button type="button" className="icon" aria-label="Draw about this passage" title="Draw about this passage" onClick={() => (keep(), onDraw())}>
+            <PenLine size={17} />
+          </button>
+        )}
         {onAloud && (
           <button type="button" className="icon" aria-label="Read aloud from here" title="Read aloud from here" onClick={() => (keep(), onAloud())}>
             <Volume2 size={17} />
@@ -1404,6 +1578,7 @@ function PassageBox({
           <X size={17} />
         </button>
       </div>
+      {ink}
       {mark &&
         !readOnly && (
           <textarea

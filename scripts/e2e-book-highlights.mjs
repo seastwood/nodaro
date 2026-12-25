@@ -4,22 +4,26 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { epub, zip } from './e2e-book-file.mjs'
+import { epub, fixedEpub } from './e2e-book-file.mjs'
+import { ink } from './e2e-book-ink.mjs'
 
 /**
  * Highlights in books, end to end: selecting text (which doesn't turn the page), colours, a note
  * about a highlight, that it's drawn over its words at every size, the list, a passage into the
- * note under or beside the book, and its link back.
+ * note under or beside the book, and its link back. And drawing: about a passage, and on fixed pages
+ * (e2e-book-ink.mjs).
  *
  *   npm run build && npm run e2e:highlights [screenshot-dir]
- *   BROWSER=webkit npm run e2e:highlights   (on a Mac: Safari's engine; without the clipboard and the phone)
+ *   PART=highlights or PART=ink: only those (they can run side by side)
+ *   BROWSER=webkit npm run e2e:highlights   (on a Mac: Safari's engine; without the clipboard, the phone and drawing)
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SHOTS = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-shots-'))
 fs.mkdirSync(SHOTS, { recursive: true })
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-e2e-highlights-'))
 const TOKEN = 'e2e-token-0123456789abcdef'
-const PORT = 8871
+const PART = process.env.PART ?? ''
+const PORT = PART === 'ink' ? 8873 : 8871
 if (await fetch(`http://127.0.0.1:${PORT}/`).then(() => true, () => false)) throw new Error(`port ${PORT} is in use`)
 const server = spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
   env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_HTTPS_PORT: String(PORT + 1), NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
@@ -44,7 +48,7 @@ const until = async (fn, what, ms = 6000) => {
   throw new Error(`check failed: ${what}`)
 }
 let failed = null
-try {
+const highlights = async () => {
   // (Safari's engine keeps no files in a passing session: the book couldn't be imported)
   const ctx = SAFARI ? (safari = await webkit.launchPersistentContext(path.join(DATA, 'safari'), { viewport: { width: 1400, height: 820 } })) : await browser.newContext({ viewport: { width: 1400, height: 820 }, permissions: ['clipboard-read', 'clipboard-write'] })
   const p = await ctx.newPage()
@@ -231,16 +235,9 @@ try {
   check(!errors.length, `no page errors ${errors.join(' | ')}`)
 
   // a book with fixed pages: highlights are drawn inside its (scaled) pages
-  const X = 'xmlns="http://www.w3.org/1999/xhtml"'
-  const fixed = zip([
-    ['mimetype', 'application/epub+zip'],
-    ['META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="b.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'],
-    ['b.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">f</dc:identifier><dc:title>Fixed</dc:title><dc:language>en</dc:language><meta property="rendition:layout">pre-paginated</meta></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>'],
-    ...['a', 'b'].map((n) => [`${n}.xhtml`, `<?xml version="1.0"?><html ${X}><head><title>${n}</title><meta name="viewport" content="width=300, height=450"/></head><body style="margin:0"><p style="margin:120px 30px">Page ${n} has some words to mark</p></body></html>`]),
-  ])
   await command('import')
   await input.waitFor({ state: 'attached', timeout: 5000 })
-  await input.setInputFiles({ name: 'fixed.epub', mimeType: '', buffer: fixed })
+  await input.setInputFiles({ name: 'fixed.epub', mimeType: '', buffer: fixedEpub })
   await p.waitForFunction(() => document.querySelector('.note-main .book-title b')?.textContent === 'Fixed')
   await p.waitForTimeout(900)
   const inPage = (what) => p.evaluate((what) => {
@@ -322,6 +319,10 @@ try {
     await shot('12-synced')
     check(!errors.length, `no page errors ${errors.join(' | ')}`)
   }
+}
+try {
+  if (PART !== 'highlights' && !SAFARI) await ink({ browser, PORT, TOKEN, SHOTS, check, until, errors })
+  if (PART !== 'ink') await highlights()
   console.log('screenshots in', SHOTS)
 } catch (e) {
   failed = e

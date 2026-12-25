@@ -246,6 +246,9 @@ export function getStrokes(doc: Y.Doc, drawingId: string): Y.Array<Stroke> {
   return doc.getArray<Stroke>(`ink:${drawingId}`)
 }
 
+/** Ink drawn in a book (apps/web/src/lib/books.ts) has ids that start with this: it's in the note's document, but not in its text. */
+export const BOOK_INK = 'book-'
+
 /** Per-drawing settings such as height (last writer wins, that's fine). */
 export function getDrawingMeta(doc: Y.Doc): Y.Map<{ height: number }> {
   return doc.getMap<{ height: number }>(DRAWINGS_FIELD)

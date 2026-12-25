@@ -145,9 +145,9 @@ export function SizeRow() {
  * With `hideForPencil`, it stays out of the way once an Apple Pencil is in
  * use (its squeeze / double-tap, or Tools above the drawing, open the same
  * tools next to the pen) unless there's a lasso selection to act on, or the
- * "always show" setting is on.
+ * "always show" setting is on. `convert`: selected writing can become text here.
  */
-export function InkToolbar({ hideForPencil = false }: { hideForPencil?: boolean }) {
+export function InkToolbar({ hideForPencil = false, convert = true }: { hideForPencil?: boolean; convert?: boolean }) {
   const activeDrawing = useInkUi((s) => s.activeDrawing)
   const pencilSeen = useInkUi((s) => s.pencilSeen)
   const alwaysShow = useSettings((s) => s.inkToolbar === 'always')
@@ -200,9 +200,11 @@ export function InkToolbar({ hideForPencil = false }: { hideForPencil?: boolean 
           <button onClick={() => action('duplicate-selection')} aria-label="Duplicate selection" title="Duplicate (⌘D)">
             <CopyPlus size={19} />
           </button>
-          <button onClick={() => action('convert-selection')} aria-label="Convert selection to text" title="Convert just this writing to text">
-            <Type size={19} />
-          </button>
+          {convert && (
+            <button onClick={() => action('convert-selection')} aria-label="Convert selection to text" title="Convert just this writing to text">
+              <Type size={19} />
+            </button>
+          )}
           <button onClick={() => action('delete-selection')} aria-label="Delete selection" className="danger">
             <Trash2 size={20} />
           </button>

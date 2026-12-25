@@ -306,6 +306,27 @@ describe('restoreNoteContent', () => {
     Y.applyUpdate(other, Y.encodeStateAsUpdate(live, Y.encodeStateVector(other)))
     expect(extractNote(other).text).toBe('Version one\nkeep me')
   })
+
+  it('leaves what was marked in a book alone, and brings it back to a note that was gone', async () => {
+    const { restoreNoteContent } = await import('../src')
+    const old = new Y.Doc()
+    getContent(old).push([new Y.XmlElement('paragraph')])
+    old.getArray('ink:book-h').push(['early'])
+    old.getMap('drawings').set('book-h', { height: 500 })
+    old.getMap('highlights').set('h', { text: 'words' })
+    const live = new Y.Doc()
+    Y.applyUpdate(live, Y.encodeStateAsUpdate(old))
+    live.getArray('ink:book-h').push(['later'])
+    live.getMap('drawings').set('book-h', { height: 800 })
+    live.getMap('drawings').set('book-new', { height: 900 })
+    restoreNoteContent(live, old)
+    expect(live.getArray('ink:book-h').toArray()).toEqual(['early', 'later'])
+    expect(live.getMap('drawings').toJSON()).toEqual({ 'book-h': { height: 800 }, 'book-new': { height: 900 } })
+    const gone = new Y.Doc()
+    restoreNoteContent(gone, old)
+    expect(gone.getArray('ink:book-h').toArray()).toEqual(['early'])
+    expect([gone.getMap('highlights').size, gone.getMap('drawings').size]).toEqual([1, 1])
+  })
 })
 
 describe('due dates', () => {

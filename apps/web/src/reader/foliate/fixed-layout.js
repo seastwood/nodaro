@@ -91,6 +91,14 @@ export class FixedLayout extends HTMLElement {
         iframe.setAttribute('part', 'filter')
         this.#root.append(element)
         if (!src) return { blank: true, element, iframe }
+        // Nodaro: a place over the page for the app's own layer (ink). It goes through two shadow roots:
+        // a child of <foliate-view> with slot="page-3" lies over page 3, and moves, scrolls and scales with it
+        element.style.position = 'relative'
+        const over = document.createElement('slot')
+        const pass = document.createElement('slot')
+        over.name = pass.name = pass.slot = `page-${index}`
+        element.append(over)
+        this.append(pass)
         return new Promise(resolve => {
             iframe.addEventListener('load', () => {
                 const doc = iframe.contentDocument
@@ -108,7 +116,7 @@ export class FixedLayout extends HTMLElement {
                 }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
                 resolve({
-                    element, iframe,
+                    index, element, iframe,
                     width: parseFloat(width),
                     height: parseFloat(height),
                     onZoom,
@@ -181,6 +189,7 @@ export class FixedLayout extends HTMLElement {
     }
     async #showSpread({ left, right, center, side }) {
         this.#root.replaceChildren()
+        this.replaceChildren()
         this.#left = null
         this.#right = null
         this.#center = null
@@ -324,6 +333,10 @@ export class FixedLayout extends HTMLElement {
     async prev() {
         const s = this.rtl ? this.#goRight() : this.#goLeft()
         if (!s) return this.goToSpread(this.#index - 1, this.rtl ? 'left' : 'right', 'page')
+    }
+    // Nodaro: the pages laid out now (one of two may be hidden, on an upright screen)
+    get laidOut() {
+        return [this.#left, this.#center, this.#right].flatMap(f => f?.index ?? [])
     }
     getContents() {
         return Array.from(this.#root.querySelectorAll('iframe'), frame => ({

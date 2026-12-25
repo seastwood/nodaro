@@ -54,7 +54,10 @@ It's built for one person's daily notes, and anyone can run it.
   page), font, line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
   of contents, search (⌘F) and bookmarks. Select text to **highlight** it in one of six colours, write a note
   about it, copy it, or add it as a quote to the note beside the book (or the book's own note); the quote links
-  back to its place. Tap a highlight to change it; *Contents › Highlights* lists them all. Highlights are kept
+  back to its place. Tap a highlight to change it; *Contents › Highlights* lists them all. The pen in a passage's box adds
+  a small **drawing** about it, with the notes' own pens and colours. In comics and books with fixed pages, the pen in the top bar draws
+  right on the page: the ink keeps its place as you zoom, a Pencil draws while a finger turns, pinches and taps (unless
+  *draw with finger* is on), and the drawing has its own undo. Handwriting in books isn't searchable yet. Highlights and drawings are kept
   in the book's note, so they sync and are encrypted with it. Your place follows you: another device opens the book there,
   and one that's behind offers to go on from where you were. The sparkles button **asks AI** about the book or the
   chapter you're in (each source in the answer opens the book at its place), makes **flash cards** from a chapter into
