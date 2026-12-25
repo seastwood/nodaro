@@ -101,12 +101,17 @@
   width: 28px;
   touch-action: none;
 }
+/* (phones only) */
+.book-edge.at-right {
+  inset: 0 0 0 auto;
+}
 /* (no wider than the page's margin, so it doesn't cover the text) */
 .app.narrow .book-edge {
   width: min(24px, 4.5%);
 }
 @media (any-pointer: coarse) {
-  .book-edge {
+  .book-edge:not(.at-right),
+  .app.narrow .book-edge {
     display: block;
   }
 }
@@ -832,7 +837,7 @@ body:has(.book-act) .ask-chat-pill {
   pointer-events: auto;
 }
 /* (the edge can be drawn on too) */
-.book-reader.inking .book-edge {
+.book-reader.inking .book-edge.book-edge.book-edge {
   display: none;
 }
 .book-reader .ink-toolbar {

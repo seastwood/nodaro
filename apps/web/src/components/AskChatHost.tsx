@@ -18,15 +18,15 @@ export function AskChatHost({
   onOpen,
   onShowFolder,
   current,
-  noteOnScreen,
+  swipeOpens,
   slot,
 }: {
   onOpen: (noteId: string, find?: string) => void
   onShowFolder: (folderId: string) => void
   /** the note open now (a new chat can be about it, or its folder) */
   current: { noteId: string; title: string; folderId: string | null } | null
-  /** a note is what's on screen (the right-edge swipe opens the chat only from a note) */
-  noteOnScreen: boolean
+  /** the right-edge swipe opens the chat: a note is what's on screen (on a phone, its last tab, and the chat is next) */
+  swipeOpens: boolean
   /** big screens: the chat is stacked in a column at the left (see lib/columns) – drawn in there */
   slot?: HTMLElement | null
 }) {
@@ -36,12 +36,12 @@ export function AskChatHost({
   const docked = useMedia(DOCK_MEDIA)
   const currentRef = useRef(current)
   currentRef.current = current
-  const onScreenRef = useRef(noteOnScreen)
-  onScreenRef.current = noteOnScreen
+  const swipeOpensRef = useRef(swipeOpens)
+  swipeOpensRef.current = swipeOpens
   // the swipe brings back the chat last open (the chat button, the one about the note on screen);
   // with none yet, one about the note
   useChatSlide(docked, () => {
-    if (!onScreenRef.current) return null
+    if (!swipeOpensRef.current) return null
     const c = currentRef.current
     return lastChatTarget() ?? (c ? { noteId: c.noteId, title: c.title } : null)
   })

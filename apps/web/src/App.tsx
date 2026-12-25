@@ -19,7 +19,7 @@ import { getWorkspace, useNoteDoc, useWorkspace, workspaceDoc } from './lib/work
 import { isSyncConfigured, settings } from './lib/settings'
 import { usePencilInteractions } from './drawing/pencilInteractions'
 import { safeLocalGet, safeLocalSet, useStore } from './lib/store'
-import { ALL_NOTES, DOCK_MEDIA, askChat, browseChats, hideAskChat, openAskChat, openChatRef, stopBrowsing, toggleAskChat } from './lib/askChat'
+import { ALL_NOTES, DOCK_MEDIA, askChat, browseChats, closeAskChat, hideAskChat, lastChatTarget, openAskChat, openChatRef, stopBrowsing, toggleAskChat } from './lib/askChat'
 import { startReminders } from './lib/reminders'
 import { startPush } from './lib/push'
 import { resumeRecording } from './lib/recorder'
@@ -47,7 +47,7 @@ import { DEFAULT_LAYOUT, columnLayout, columnOf, hasStacks, isStacked, moveColum
 import { CommandPalette } from './components/CommandPalette'
 import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
-import { addTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setSplit, setTabOpener, tabs as tabsStore, useSplit, useTabs, type SplitPlace } from './lib/noteTabs'
+import { addTab, besideTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setSplit, setTabOpener, tabs as tabsStore, useSplit, useTabs, type SplitPlace } from './lib/noteTabs'
 import { NoteTabs } from './components/NoteTabs'
 import { SideNote } from './components/SideNote'
 import { SplitResizer } from './components/SplitResizer'
@@ -70,6 +70,7 @@ import { hideKeyboardIfTyping } from './lib/keyboard'
 import { placeWithoutRoom } from './lib/noteRoom'
 import { useMedia } from './lib/media'
 import { topLayer } from './lib/layers'
+import { lastPlace, placeTurn, rememberPlace, tabTurn, useEdgeTurns } from './placeSwipe'
 import { type Column, useSideSwipe, type Pane, usePaneSwipe } from './appSwipe'
 import { useTheme } from './useTheme'
 import { startAnnouncer } from './lib/announce'
@@ -552,6 +553,11 @@ export function App() {
   }
   /** the note is on screen, so the edge swipes walk the link trail first */
   const noteShown = Boolean(nav.noteId) && (narrow ? pane === 'note' : true)
+  /** phones: the tab before or after the open one */
+  const tabBeside = (dir: 1 | -1) => {
+    const id = narrow ? besideTab(openTabs, nav.noteId, dir) : null
+    return id && isOpenable(id) ? id : null
+  }
   // phones: screens that follow the finger
   const [peek, setPeek] = useState<Pane | null>(null)
   const [instant, setInstant] = useState(false)
@@ -566,7 +572,8 @@ export function App() {
   // (not on the Search screen: there's no screen before or after it)
   usePaneSwipe(narrow && !searchShown, {
     current: () => pane,
-    prev: () => (pane === 'note' ? (fromSearch && search.trim() ? 'folders' : 'list') : pane === 'list' ? 'folders' : null),
+    // (with a tab before this one, the left edge goes there: useEdgeTurns below)
+    prev: () => (pane === 'note' ? (tabBeside(-1) ? null : fromSearch && search.trim() ? 'folders' : 'list') : pane === 'list' ? 'folders' : null),
     next: () => (pane === 'folders' ? 'list' : pane === 'list' && nav.noteId && isOpenable(nav.noteId) ? 'note' : null),
     linkBack: () => step('back'),
     begin: (p) => (setInstant(true), setPeek(p)),
@@ -672,6 +679,57 @@ export function App() {
   const runningAutos = useRunningAutomations()
   /** a phone's chat screen, put aside ("Back to chat" brings a chat back) */
   const closeChatScreen = () => (askChat.get().browsing ? stopBrowsing() : hideAskChat())
+  // phones: after the last tab comes the chat or the workspace, whichever was on screen last
+  const wsHere = synced && wsOn
+  const chatComing = useStore(askChat, (s) => s.dragX !== null)
+  const chatSeen = chatOnScreen && !chatComing
+  useEffect(() => {
+    if (narrow && (workspace === 'open' || chatSeen)) rememberPlace(workspace === 'open' ? 'workspace' : 'chat')
+  }, [narrow, workspace, chatSeen])
+  const nextPlace = () => (wsHere && (!chatOn || lastPlace() === 'workspace') ? 'workspace' : chatOn ? 'chat' : null)
+  /** the workspace being pulled in: drawn, not open yet */
+  const [wsPeek, setWsPeek] = useState(false)
+  /** the list of chats was showing when the workspace came over it: back to that, not to a chat */
+  const chatsListed = useRef(false)
+  useEffect(() => {
+    if (workspace !== 'open') chatsListed.current = false
+  }, [workspace])
+  useEdgeTurns(narrow, (edge, on) => {
+    if (on === 'note') {
+      // (a note reached through a link: the left edge goes back along the links first)
+      if (edge === 'left' && trail.back.some(isOpenable)) return null
+      const dir = edge === 'left' ? -1 : 1
+      const id = tabBeside(dir)
+      if (id) return tabTurn(dir, readNote(getNotes(workspaceDoc).get(id)!).title || 'Untitled', () => openNote(id))
+      if (edge === 'left' || nextPlace() !== 'workspace') return null // the notes list, or the chat: their own swipes
+    }
+    if (edge === 'left') return null
+    if (on !== 'workspace')
+      return wsHere
+        ? placeTurn('workspace', () => setWsPeek(true), (go) => {
+            setWsPeek(false)
+            if (!go) return
+            hideKeyboardIfTyping()
+            if (on === 'chat') {
+              chatsListed.current = askChat.get().browsing
+              closeAskChat()
+            }
+            setWorkspace('open')
+          })
+        : null
+    if (!chatOn) return null
+    const { target, hidden, browsing } = askChat.get()
+    return placeTurn(
+      'chat',
+      () => askChat.set({ target: target ?? lastChatTarget() ?? ALL_NOTES, hidden: false, browsing: browsing || chatsListed.current, dragX: innerWidth }),
+      (go) => {
+        if (!go) return askChat.set({ target, hidden, browsing, dragX: null })
+        chatsListed.current = false
+        askChat.set({ dragX: null })
+        setWorkspace('closed')
+      },
+    )
+  })
   /** the notes view to go back to from Tasks */
   const notesView = useRef<View>(nav.view.kind === 'tasks' ? { kind: 'all' } : nav.view)
   if (nav.view.kind !== 'tasks') notesView.current = nav.view
@@ -1080,7 +1138,7 @@ export function App() {
       onOpen={followLink}
       onShowFolder={(folderId) => showView({ kind: 'folder', folderId })}
       current={note && nav.noteId && !note.trashedAt ? { noteId: nav.noteId, title: note.title, folderId: note.folderId ?? null } : null}
-      noteOnScreen={noteShown && editorVisible && !noteLockedBy}
+      swipeOpens={noteShown && editorVisible && !noteLockedBy && (!narrow || (workspace !== 'open' && !tabBeside(1) && nextPlace() === 'chat'))}
       slot={!narrow && columnOf(colLayout, 'chat') ? chatSlot : null}
     />
   )
@@ -1183,10 +1241,25 @@ export function App() {
       <PaneDropLayer />
       {!askLeft && askHost}
       <Suspense fallback={null}>
-        {wsOn && workspace !== 'never' && (
-          <Suspense fallback={null}>
+        {wsOn && (workspace !== 'never' || wsPeek) && (
+          <Suspense fallback={
+              // (pulled in before it's loaded)
+              wsPeek || (narrow && workspace === 'open') ? (
+                <div className="ws-overlay">
+                  <div className="ws-top">
+                    <span className="ws-title">Workspace</span>
+                    <span className="ws-grow" />
+                    <button className="icon" onClick={() => setWorkspace('closed')} aria-label="Close the workspace">
+                      <X size={19} />
+                    </button>
+                  </div>
+                </div>
+              ) : null
+            }
+          >
             <Workspace
-              hidden={workspace !== 'open'}
+              hidden={workspace !== 'open' && !wsPeek}
+              coming={wsPeek && workspace !== 'open'}
               docked={wsDocked}
               place={wsLay.place}
               side={wsLay.side}

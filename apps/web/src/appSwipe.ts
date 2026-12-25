@@ -133,7 +133,7 @@ export type Pane = 'folders' | 'list' | 'note'
 const PANE_CLASS: Record<Pane, string> = { folders: '.panel-sidebar', list: '.panel-list', note: '.panel-editor' }
 
 /** A finger that held handwriting is sliding on to select more of it. */
-const selectingInk = () => Boolean(document.querySelector('.ink-input[data-dragging]'))
+export const selectingInk = () => Boolean(document.querySelector('.ink-input[data-dragging]'))
 
 /**
  * Phones: the screens – folders › notes › note (› chat, AskChat.tsx) – move with the finger, like
@@ -141,7 +141,7 @@ const selectingInk = () => Boolean(document.querySelector('.ink-input[data-dragg
  * away to show the one before underneath; swipe left (from the right edge, or anywhere on the
  * folders or notes) and the next slides in over it. Let go far enough along (or with a flick) and
  * it goes there; else it slides back. On a note reached through links, the left edge goes back
- * along the links first.
+ * along the links first; with a tab before the open one, it goes to that (placeSwipe.ts).
  */
 export function usePaneSwipe(
   enabled: boolean,

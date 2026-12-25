@@ -75,6 +75,8 @@ const base = (p: string) => p.split('/').pop() || p
 
 type Props = {
   hidden: boolean
+  /** being pulled in with a finger (phones): drawn, but not open yet */
+  coming?: boolean
   /** beside the notes (big screens), not over them */
   docked?: boolean
   /** big screens: put it beside the notes, or back over them */
@@ -87,7 +89,7 @@ type Props = {
   onOpenNote: (id: string, find?: string) => void
 }
 
-export function Workspace({ hidden, docked = false, onDock, place = 'right', side: sidePlace = 'left', onClose, onOpenNote }: Props) {
+export function Workspace({ hidden, coming = false, docked = false, onDock, place = 'right', side: sidePlace = 'left', onClose, onOpenNote }: Props) {
   const token = useStore(unlockState, (s) => s.token)
   const phone = useMedia('(max-width: 899px)')
   const overlayClass = `ws-overlay${phone ? ' ws-phone' : ` ws-side-${sidePlace}`}${docked ? ` ws-docked ws-at-${place}` : ''}`
@@ -500,7 +502,7 @@ export function Workspace({ hidden, docked = false, onDock, place = 'right', sid
       </div>
     )
   }
-  if (!token) return hidden ? null : <Unlock className={overlayClass} docked={docked} place={place} topEnd={topEnd} extras={<Setup compact check={check} onRecheck={() => void loadCheck()} onOpenGuide={openGuide} />} />
+  if (!token) return hidden ? null : <Unlock className={overlayClass} docked={docked} place={place} topEnd={topEnd} coming={coming} extras={<Setup compact check={check} onRecheck={() => void loadCheck()} onOpenGuide={openGuide} />} />
 
   const picker = project && <RepoPicker project={project} repo={repo?.id ?? null} onPick={(r) => setRepoBy((m) => ({ ...m, [project.id]: r }))} />
   /** Files and Git start afresh in another project or repository (a commit message being written belongs to one) */

@@ -540,7 +540,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   }, [listenPinch])
 
   // The screen's left edge belongs to the swipe back to your notes (appSwipe.ts). The chapter's frame
-  // would keep that touch for turning the page, so a strip over it takes it there.
+  // would keep that touch for turning the page, so a strip over it takes it there. On a phone the right
+  // edge has one too: the next tab, or the chat or workspace (placeSwipe.ts).
   const [atEdge, setAtEdge] = useState(false)
   useEffect(() => {
     const el = root.current
@@ -1501,7 +1502,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         inkPages.map((n) => (
           <PageInk key={n} view={viewRef.current!} page={n} doc={doc} drawingId={pageInk(book.key, n)} on={inking} editable={!readOnly} palm={palm} onTap={(x, y) => viewRef.current && tapInPage(viewRef.current, x, y)} onWheel={onWheel} />
         ))}
-      {atEdge && <div className="book-edge" ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />}
+      {atEdge &&
+        ['', ' at-right'].map((c) => (
+          <div key={c} className={`book-edge${c}`} ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
+        ))}
       <div className="book-sheet" ref={sheet} hidden aria-hidden />
       {pinched && (
         <div className="book-size" role="status">

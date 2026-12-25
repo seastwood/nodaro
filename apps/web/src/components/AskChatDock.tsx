@@ -101,8 +101,9 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
       if (ev.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
       const s = askChat.get()
       const showing = Boolean((s.target && !s.hidden) || s.browsing)
-      // (over a book, a swipe from the right edge turns the page)
-      if (!showing && (ev.target as Element).closest?.('.book-reader[data-swipes]')) return
+      // (over a book, a swipe from the right edge turns the page – but on a phone the strip at its edge is for this)
+      const over = ev.target as Element
+      if (!showing && over.closest?.('.book-reader[data-swipes]') && !over.closest('.book-edge')) return
       if (dockedRef.current) {
         // beside the note: a plain swipe shows or hides the panel
         if (!showing && !askLeft() && t.clientX > innerWidth - EDGE) {
@@ -115,7 +116,8 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
         return
       }
       if (!showing && t.clientX > W() - EDGE) {
-        const target = s.hidden && s.target ? s.target : openableRef.current()
+        const can = openableRef.current()
+        const target = can && s.hidden && s.target ? s.target : can
         if (target) d = { mode: 'open', x0: t.clientX, y0: t.clientY, locked: false, wasHidden: s.hidden, target, last: [] }
       } else if (showing && closableFrom(ev.target)) {
         d = { mode: 'close', x0: t.clientX, y0: t.clientY, locked: false, wasHidden: false, target: null, last: [] }

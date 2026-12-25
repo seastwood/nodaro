@@ -98,6 +98,12 @@ export function nextTab(s: TabsState, current: string | null, dir: 1 | -1): stri
   return s.ids[(at + dir + s.ids.length) % s.ids.length]
 }
 
+/** the tab beside the open one, or null at that end (a phone's swipes) */
+export function besideTab(s: TabsState, current: string | null, dir: 1 | -1): string | null {
+  const at = current ? s.ids.indexOf(current) : -1
+  return at < 0 ? null : (s.ids[at + dir] ?? null)
+}
+
 /** forget notes that are gone (deleted, or not on this device any more) */
 export function onlyThese(s: TabsState, exists: (id: string) => boolean): TabsState {
   const ids = s.ids.filter(exists)

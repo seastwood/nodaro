@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_TABS, SPLIT_MAX, SPLIT_MIN, clampSplit, nearestPlace, nextTab, onlyThese, readSplit, shownIn, withTab, withoutTab } from './noteTabs'
+import { MAX_TABS, SPLIT_MAX, SPLIT_MIN, besideTab, clampSplit, nearestPlace, nextTab, onlyThese, readSplit, shownIn, withTab, withoutTab } from './noteTabs'
 
 describe('note tabs', () => {
   it('shows a note opened the usual way in the tab you are on', () => {
@@ -7,6 +7,12 @@ describe('note tabs', () => {
   })
   it('switches to a note that already has a tab', () => {
     expect(shownIn({ ids: ['a', 'b'], side: null }, 'a', 'b')).toEqual({ ids: ['a', 'b'], side: null })
+  })
+  it('knows the tab at each side, with none past the ends', () => {
+    const s = { ids: ['a', 'b', 'c'], side: null }
+    expect([besideTab(s, 'b', -1), besideTab(s, 'b', 1)]).toEqual(['a', 'c'])
+    expect([besideTab(s, 'a', -1), besideTab(s, 'c', 1)]).toEqual([null, null])
+    expect([besideTab(s, 'x', 1), besideTab(s, null, -1)]).toEqual([null, null])
   })
   it('starts the first tab', () => {
     expect(shownIn({ ids: [], side: null }, null, 'a')).toEqual({ ids: ['a'], side: null })
