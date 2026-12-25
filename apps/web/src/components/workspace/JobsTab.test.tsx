@@ -9,6 +9,7 @@ vi.mock('../../lib/workspace', async () => {
 const openItem = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/itemJump', () => ({ openItem }))
 import { aiQueueStore, waitingOnYou, type Queue, type QueueItem } from '../../lib/aiQueue'
+import { toasts } from '../../lib/toast'
 import { JobsTab } from './JobsTab'
 
 let root: Root | null = null
@@ -156,7 +157,11 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
       expect(group('Up next')!.textContent).toContain('which you saved for later')
       const fold = host.querySelector<HTMLElement>('.later-toggle')!
       expect(fold.textContent).toBe('Saved for later · 21 holds up others')
-      act(() => fold.click())
+      // folded, but the bar at the top goes to it
+      const jump = host.querySelector<HTMLElement>('.ws-jobs-bar .later-jump')!
+      expect(jump.textContent).toContain('Saved for later · 2')
+      act(() => jump.click())
+      expect(fold.getAttribute('aria-expanded')).toBe('true')
       const g = fold.parentElement!
       expect(g.textContent).toContain('Ask Sam first · Which one?')
       expect(g.textContent).toContain('Still holds up 1')
@@ -167,6 +172,7 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
       await act(async () => document.querySelector<HTMLElement>('.save-later button.primary')!.click())
       expect(calls[1]).toEqual({ noteId: 'note1', aiId: 'n2', later: true, why: '' })
       expect(document.querySelector('.save-later')).toBeNull()
+      expect(toasts.get().current).toMatchObject({ text: 'Saved for later', action: { label: 'Show' } })
     } finally {
       vi.unstubAllGlobals()
       localStorage.clear()

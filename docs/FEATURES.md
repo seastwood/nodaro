@@ -207,7 +207,7 @@ It's built for one person's daily notes, and anyone can run it.
   and the Workspace's *Jobs* list what only you can settle under *Held up by you* (a question, a to-do no AI has, one it
   dropped, and in *Tasks › AI* a paused or stopped queue), the one holding up most first, with its fix beside it. What you can't do
   yet (a *For you*, or a question) can be put aside with *Save for later* and a reason: it moves to a folded *Saved for
-  later* list and isn't counted as waiting on you, until *Bring back*. A link to a to-do follows it: moved to another note or
+  later* list in *Tasks › AI* and *Jobs* (*Saved for later* at their top, *Show* on the message, or ⌘K goes to it) and isn't counted as waiting on you, until *Bring back*. A link to a to-do follows it: moved to another note or
   put away, tapping the link still goes straight to it, and it shows the to-do's current text, with a tick once it's done.
   Make one with *Copy link* in a to-do's ⋯ menu, or type `[[` and pick the to-do. Or give a to-do to **your own AI** on the server, which
   does it in the background the same way. Connected apps can ask your AI about your notes and hand it routine

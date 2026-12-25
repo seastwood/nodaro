@@ -304,6 +304,19 @@ export async function saveForLater(t: { noteId: string; aiId: string }, save: { 
   }
 }
 
+/** Asked to show the Saved for later list: in Tasks › AI, or in the Jobs that's open (0: not asked, or shown since). */
+export const savedAsk = new Store<{ tasks: number; jobs: number }>({ tasks: 0, jobs: 0 })
+/** Unfold the Saved for later list and scroll to it (SavedForLater.tsx takes it, also when it's only drawn a moment later). */
+export const unfoldSaved = (place: 'tasks' | 'jobs') => savedAsk.set({ [place]: Date.now() })
+/** Fired to go to Tasks › AI for that list (App.tsx). */
+export const SHOW_SAVED = 'nodaro:saved-for-later'
+/** Go to the Saved for later list in Tasks › AI, from anywhere. */
+export function showSavedForLater() {
+  unfoldSaved('tasks')
+  window.dispatchEvent(new Event(SHOW_SAVED))
+  void refreshAiQueue()
+}
+
 // how many on screen want it, and how often: the fastest one wins
 const users = new Map<symbol, number>()
 let timer: ReturnType<typeof setInterval> | null = null

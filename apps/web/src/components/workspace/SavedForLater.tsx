@@ -1,19 +1,36 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, Undo2 } from 'lucide-react'
 import { JobRow } from './JobRow'
-import { heldUp, refOf, saveForLater, type QueueItem } from '../../lib/aiQueue'
-import { safeLocalGet, safeLocalSet } from '../../lib/store'
+import { heldUp, refOf, savedAsk, saveForLater, type QueueItem } from '../../lib/aiQueue'
+import { safeLocalGet, safeLocalSet, useStore } from '../../lib/store'
+import { scrollerOf } from '../../lib/keyboardGlide'
 import { showToast } from '../../lib/toast'
 
 const OPEN = 'later-open'
 
 /**
  * Saved for later: what was waiting on you and can't be done yet, with your reason, folded until you open it. One that
- * other to-dos wait for (`all`: where to look for them) says so, as it still holds them up. In Tasks › AI and Jobs.
+ * other to-dos wait for (`all`: where to look for them) says so, as it still holds them up. In Tasks › AI and Jobs (`place`); unfoldSaved(place) opens it and scrolls to it.
  */
-export function SavedForLater({ items, all, onOpen, where, onHandled }: { items: QueueItem[]; all: QueueItem[]; onOpen: (t: QueueItem) => void; where: (t: QueueItem) => ReactNode; onHandled: (t: QueueItem) => void }) {
+export function SavedForLater({ place, items, all, onOpen, where, onHandled }: { place: 'tasks' | 'jobs'; items: QueueItem[]; all: QueueItem[]; onOpen: (t: QueueItem) => void; where: (t: QueueItem) => ReactNode; onHandled: (t: QueueItem) => void }) {
   const [open, setOpen] = useState(() => safeLocalGet<boolean>(OPEN, false))
   const holds = useMemo(() => new Map(heldUp(all, true).map((h) => [refOf(h.why), h.items.length])), [all])
+  const heading = useRef<HTMLButtonElement>(null)
+  const asked = useStore(savedAsk, (s) => s[place])
+  useEffect(() => {
+    if (!asked) return
+    savedAsk.set({ [place]: 0 })
+    // (one asked for long ago, with nothing to show then, is over)
+    if (Date.now() - asked > 30_000) return
+    setOpen(true)
+    safeLocalSet(OPEN, true)
+    requestAnimationFrame(() => {
+      // (not scrollIntoView: on a phone the list may still be sliding in, and that would shift the whole app sideways)
+      const el = heading.current
+      const box = el && scrollerOf(el)
+      if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8
+    })
+  }, [asked, place])
   const toggle = () => {
     setOpen(!open)
     safeLocalSet(OPEN, !open)
@@ -21,7 +38,7 @@ export function SavedForLater({ items, all, onOpen, where, onHandled }: { items:
   const holding = items.filter((t) => holds.has(refOf(t))).length
   return (
     <>
-      <button type="button" className="later-toggle" aria-expanded={open} onClick={toggle} title="What’s over to you but can’t be done yet. It isn’t counted as waiting on you.">
+      <button ref={heading} type="button" className="later-toggle" aria-expanded={open} onClick={toggle} title="What’s over to you but can’t be done yet. It isn’t counted as waiting on you.">
         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
         Saved for later · {items.length}
         {!open && holding > 0 && <span className="wjob-held">{holding === 1 ? '1 holds up others' : `${holding} hold up others`}</span>}

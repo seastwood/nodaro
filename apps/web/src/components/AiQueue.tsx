@@ -4,7 +4,8 @@ import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
-import { dropFromQueue, haltedQueues, heldUp, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { dropFromQueue, haltedQueues, heldUp, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { showActionToast } from '../lib/toast'
 import { CommitBadge } from './CommitBadge'
 import { PriorityMark } from './PriorityMark'
 import { JobRow } from './workspace/JobRow'
@@ -75,6 +76,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   const later = async (t: QueueItem, why: string) => {
     try {
       await saveForLater(t, { why })
+      showActionToast('Saved for later', 'Show', showSavedForLater)
     } catch (e) {
       setError(`Couldn’t save it for later: ${(e as Error).message}`)
     }
@@ -158,6 +160,11 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
             : onReady.length
               ? `${onReady.join(', ')} ${onReady.length === 1 ? 'starts' : 'start'} on Ready for AI (looks every minute)`
               : 'No automation starts on Ready for AI – a connected AI app picks them up, or make one in the Workspace (Auto)'}
+          {saved.length > 0 && (
+            <button className="later-jump" onClick={() => unfoldSaved('tasks')} title="Go to what you saved for later, further down">
+              <Clock size={13} aria-hidden /> Saved for later · {saved.length}
+            </button>
+          )}
         </div>
         <button className="ai-queue-start" disabled={starting || !queued} onClick={() => void start()} title={queued ? 'Start the automations waiting for these now, instead of at their next look' : 'Nothing queued'}>
           <Play size={13} /> Start now{queued ? ` (${queued})` : ''}
@@ -183,7 +190,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
       ))}
       {saved.length > 0 && (
         <li className="due-group ai-jobs">
-          <SavedForLater items={saved} all={q.items} onOpen={open} where={where} onHandled={(t) => void handled(t)} />
+          <SavedForLater place="tasks" items={saved} all={q.items} onOpen={open} where={where} onHandled={(t) => void handled(t)} />
         </li>
       )}
       {groups.filter((g) => g.last).map(group)}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Clock, Eye, Play } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
 import { JobRow } from './JobRow'
@@ -6,8 +6,8 @@ import { UpNext } from './UpNext'
 import { HeldUp } from './HeldUp'
 import { SavedForLater } from './SavedForLater'
 import { SaveLaterDialog } from '../SaveLaterDialog'
-import { showToast } from '../../lib/toast'
-import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, upNextOf, useAiQueue, waitsOnYou, type QueueItem, type QueueRun } from '../../lib/aiQueue'
+import { showActionToast, showToast } from '../../lib/toast'
+import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, upNextOf, useAiQueue, waitsOnYou, type QueueItem, type QueueRun } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
 import { startNow } from '../../lib/aiStart'
 import { openItem } from '../../lib/itemJump'
@@ -46,6 +46,16 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const [starting, setStarting] = useState(false)
   const [saving, setSaving] = useState<QueueItem | null>(null)
   const [, tick] = useState(0)
+  const root = useRef<HTMLDivElement>(null)
+  const later = async (t: QueueItem, why: string) => {
+    try {
+      await saveForLater(t, { why })
+      // (in the list here; in Tasks › AI once this isn't on screen any more)
+      showActionToast('Saved for later', 'Show', () => (root.current?.offsetParent ? unfoldSaved('jobs') : showSavedForLater()))
+    } catch (e) {
+      showToast(`Couldn’t save it for later: ${(e as Error).message}`)
+    }
+  }
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 30_000)
     return () => clearInterval(t)
@@ -128,16 +138,23 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
             : 'Nothing waiting for AI here'
   const queued = view.upNext.length + view.waiting.length
   return (
-    <div className="ws-jobs">
+    <div className="ws-jobs" ref={root}>
       {saving && (
         <SaveLaterDialog
           text={saving.text}
-          onSave={(why) => void saveForLater(saving, { why }).catch((e) => showToast(`Couldn’t save it for later: ${(e as Error).message}`))}
+          onSave={(why) => void later(saving, why)}
           onClose={() => setSaving(null)}
         />
       )}
       <div className="ws-jobs-bar">
-        <span className={stopped ? 'stopped' : undefined}>{status}</span>
+        <div className="ws-jobs-status">
+          <span className={stopped ? 'stopped' : undefined}>{status}</span>
+          {view.saved.length > 0 && (
+            <button className="later-jump" onClick={() => unfoldSaved('jobs')} title="Go to what you saved for later, further down">
+              <Clock size={13} aria-hidden /> Saved for later · {view.saved.length}
+            </button>
+          )}
+        </div>
         <button className="ws-jobs-start" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title={stopped ? 'Go on with these to-dos: nothing starts by itself until you do' : 'Start the automation that takes these now, instead of at its next look (once a minute)'}>
           <Play size={13} /> {stopped ? 'Start again' : 'Start now'}
         </button>
@@ -241,7 +258,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
 
       {view.saved.length > 0 && (
         <section className="ws-jobs-group">
-          <SavedForLater items={view.saved} all={view.items} onOpen={open} where={where} onHandled={(t) => void handled(t)} />
+          <SavedForLater place="jobs" items={view.saved} all={view.items} onOpen={open} where={where} onHandled={(t) => void handled(t)} />
         </section>
       )}
 

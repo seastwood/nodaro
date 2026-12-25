@@ -86,6 +86,22 @@ try {
   await shot('menu')
   await p.keyboard.press('Escape')
 
+  // the message goes to the list, unfolded; so does its menu
+  const listed = (page = p) => async () => {
+    const at = page.locator('.later-toggle[aria-expanded="true"]')
+    return (await at.count()) === 1 && (await at.isVisible()) && (await page.locator('ul[aria-label="Saved for later"]').textContent()).includes('Make pictures')
+  }
+  await p.click('.toast button:has-text("Show")')
+  await until(listed(), 'Show on the message opens the list in Tasks › AI')
+  await shot('shown')
+  await p.click('.later-toggle')
+  await p.locator('.side-place', { hasText: 'All Notes' }).click()
+  await p.waitForTimeout(400)
+  await p.locator('.ai-status.later').first().click()
+  await p.click('.menu.floating button:has-text("Show all saved for later")')
+  await until(listed(), 'and so does its menu')
+  await p.click('.later-toggle')
+
   // from Tasks › AI: a question that holds another to-do up
   await p.locator('.ai-status.question').first().click()
   await p.click('.menu.floating button:has-text("Save for later")')
@@ -96,7 +112,8 @@ try {
   await until(async () => (await p.locator('.later-toggle').textContent().catch(() => '')) === 'Saved for later · 21 holds up others', 'Tasks › AI has them folded')
   await until(async () => (await p.locator('.tab-badge').textContent()) === '1', 'only the other one counts as waiting on you')
   await shot('tasks-folded')
-  await p.click('.later-toggle')
+  await p.click('.ai-queue-bar .later-jump')
+  await until(listed(), 'the link at the top unfolds it')
   await shot('tasks')
   await p.locator('.wjob', { hasText: 'Make pictures' }).locator('button:has-text("Bring back")').click()
   await until(() => is('pictures01', 'needs', false, null), 'brought back')
@@ -110,7 +127,9 @@ try {
   const phone = await start({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
   await phone.locator('.phone-nav button', { hasText: 'Tasks' }).tap()
   await phone.locator('[role="tab"]', { hasText: 'AI' }).tap()
-  await phone.locator('.later-toggle').tap()
+  await phone.locator('.ai-queue-bar .later-jump').tap()
+  await until(async () => (await phone.locator('.later-toggle').getAttribute('aria-expanded')) === 'true', 'and on a phone')
+  await until(async () => (await phone.evaluate(() => document.querySelector('.app').scrollLeft)) === 0, 'without moving the app sideways')
   await phone.waitForTimeout(400)
   await shot('phone', phone)
   if (errors.length) throw new Error(errors.join('\n'))

@@ -10,6 +10,7 @@ import { PhoneSearch, type PhoneSearchHandle } from './components/PhoneSearch'
 import { watchAutomation } from './lib/terminal'
 import { isFeatureOn, setFeature, useFeature } from './lib/features'
 import { showActionToast, showToast } from './lib/toast'
+import { SHOW_SAVED, aiQueueStore, showSavedForLater } from './lib/aiQueue'
 import { calibreOn } from './lib/calibre'
 import { SETTINGS_ENTRIES, SETTINGS_TABS, type SettingsTab } from './components/settingsTabs'
 import type { MoveTarget } from './components/MoveDialog'
@@ -714,8 +715,16 @@ export function App() {
       else setWorkspace('open')
     }
   }
-  const appRef = useRef({ nav, showView, openNote, showSearch, setTheme: (t: 'light' | 'dark' | 'system') => settings.set({ theme: t }) })
-  appRef.current = { nav, showView, openNote, showSearch, setTheme: (t) => settings.set({ theme: t }) }
+  // the Saved for later list, in Tasks › AI (a workspace or chat over the notes steps aside)
+  const showSaved = () => {
+    safeLocalSet('nodaro.tasksState', 'ai')
+    if (workspace === 'open' && !wsDocked) setWorkspace('hidden')
+    if (narrow && chatOnScreen) closeChatScreen()
+    showView({ kind: 'tasks' })
+    window.dispatchEvent(new Event('nodaro:ai-queue'))
+  }
+  const appRef = useRef({ showSaved, nav, showView, openNote, showSearch, setTheme: (t: 'light' | 'dark' | 'system') => settings.set({ theme: t }) })
+  appRef.current = { showSaved, nav, showView, openNote, showSearch, setTheme: (t) => settings.set({ theme: t }) }
   // the buttons on "job finished" messages
   const tabRef = useRef({ openInTab, openBesideNote, closeNoteTab, narrow, noteId: nav.noteId })
   tabRef.current = { openInTab, openBesideNote, closeNoteTab, narrow, noteId: nav.noteId }
@@ -817,6 +826,11 @@ export function App() {
       window.removeEventListener('keydown', onKey)
     }
   }, [])
+  useEffect(() => {
+    const go = () => appRef.current.showSaved()
+    window.addEventListener(SHOW_SAVED, go)
+    return () => window.removeEventListener(SHOW_SAVED, go)
+  }, [])
   useEffect(() => setJobNavigator({ openNote: (id) => appRef.current.openNote(id), showJobs: () => appRef.current.showView({ kind: 'jobs' }) }), [])
   const templatesKey = ws.notes.filter((n) => n.template && !n.trashedAt).map((n) => `${n.id}:${n.title}`).join('|')
   // (not those in a locked folder)
@@ -875,6 +889,17 @@ export function App() {
         section: G,
         keywords: 'ready for ai queued running waiting question agents automations start now',
         run: () => (safeLocalSet('nodaro.tasksState', 'ai'), a().showView({ kind: 'tasks' }), window.dispatchEvent(new Event('nodaro:ai-queue'))),
+      },
+      {
+        id: 'saved-later',
+        label: 'Saved for later',
+        section: G,
+        keywords: 'ai queue put aside postponed waiting on you list',
+        run: () => {
+          showSavedForLater()
+          const q = aiQueueStore.get().q
+          if (q && !q.items.some((t) => t.later)) showToast('Nothing is saved for later')
+        },
       },
       { id: 'due', label: 'Calendar', section: G, keywords: 'due items reminders deadlines calendar month week days daily notes', run: () => a().showView({ kind: 'due' }) },
       { id: 'templates', label: 'Templates', section: G, run: () => a().showView({ kind: 'templates' }) },

@@ -16,11 +16,11 @@
   color: var(--ws-soft);
   line-height: 1.35;
 }
-.ws-jobs-bar > span {
+.ws-jobs-status {
   flex: 1;
   min-width: 0;
 }
-.ws-jobs-bar > .stopped {
+.ws-jobs-status .stopped {
   color: var(--wjob-attention);
   overflow-wrap: anywhere;
 }
@@ -107,6 +107,27 @@
 .later-toggle .wjob-held {
   margin-left: 6px;
   font-weight: 500;
+}
+
+/* …and the way to it from the bar at the top */
+:is(.ws-overlay, .ai-queue-bar) .later-jump {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.ai-queue-bar .later-jump {
+  color: var(--accent-text);
 }
 
 /* one job (workspace/JobRow.tsx). Not .job-row: that's the Jobs panel's (jobs.css) */

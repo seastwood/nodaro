@@ -1,5 +1,5 @@
 // AI to-dos (aiTask.tsx): the menu of a tapped pill, and the dialog for answering an AI's question.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -19,6 +19,7 @@ import {
   FastForward,
   FileInput,
   ImagePlus,
+  List,
   ListOrdered,
   LocateFixed,
   Play,
@@ -31,6 +32,8 @@ import {
 import {
   FINISHED_FOLDER,
   YOUR_AI,
+  effectiveFolderId,
+  folderRules,
   isGoAhead,
   readAiModel,
   type AiStatus,
@@ -38,8 +41,9 @@ import {
 import { Popover } from "../components/Popover";
 import { refreshAiApps, useYourAi } from "../lib/aiApps";
 import { PRIORITIES, levelOf, priorityName } from "../lib/priority";
-import { aiQueueStore, moveInQueue, queueRowOf } from "../lib/aiQueue";
+import { aiQueueStore, moveInQueue, queueRowOf, refreshAiQueue, showSavedForLater } from "../lib/aiQueue";
 import { useStore } from "../lib/store";
+import { useWorkspace } from "../lib/workspace";
 import type { QuickTap } from "./aiHead";
 import { PriorityMark } from "../components/PriorityMark";
 import { showActionToast, showToast } from "../lib/toast";
@@ -123,6 +127,14 @@ export function AiPillMenu({
   const [moving, setMoving] = useState<string | null>(null);
   // "Save for later…": the to-do, and the reason it has
   const [saving, setSaving] = useState<{ aiId: string; why: string } | null>(null);
+  // a note in a folder left out of search isn't in Tasks › AI (the server's noteFilter)
+  const ws = useWorkspace();
+  const unlisted = useMemo(() => {
+    const note = ws.notes.find((n) => n.id === noteId);
+    const rules = folderRules(ws.folders);
+    const folder = note && effectiveFolderId(note, new Set(rules.keys()));
+    return Boolean(folder && rules.get(folder)?.noSearch);
+  }, [ws, noteId]);
   const [, redraw] = useState(0);
   const yourAi = useYourAi();
   // its number in the queue, on the priority page
@@ -246,7 +258,11 @@ export function AiPillMenu({
           onClose={() => setSaving(null)}
           onSave={(why) => {
             patchItem(editor, saving.aiId, { aiLater: Date.now(), aiLaterWhy: why || null });
-            showToast("Saved for later – it’s in Tasks › AI, under Saved for later");
+            // (the list, if it's on screen: once the server has the note's change)
+            setTimeout(() => void refreshAiQueue(), 1_500);
+            if (unlisted)
+              showToast("Saved for later, here in the note: its folder is left out of search, so Tasks › AI doesn’t list it");
+            else showActionToast("Saved for later – it’s in Tasks › AI", "Show", showSavedForLater);
           }}
         />
       )}
@@ -610,6 +626,11 @@ export function AiPillMenu({
                 >
                   <Clock size={16} /> {a.aiLaterWhy ? "Change the reason…" : "Add a reason…"}
                 </button>
+                {!unlisted && (
+                  <button onClick={() => (close(), showSavedForLater())} title="The list in Tasks › AI">
+                    <List size={16} /> Show all saved for later
+                  </button>
+                )}
               </>
             )}
             {editable && (status === "done" || status === "dropped") && (
