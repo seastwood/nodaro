@@ -14,6 +14,7 @@ import { inkUi, useInkUi } from './toolState'
 import { convertHandwriting, drawingImageUrl, recognizeDrawingLocally } from '../lib/ai'
 import { preferServerOcr, useDeviceOcr } from '../lib/deviceOcr'
 import { settings } from '../lib/settings'
+import { addAttachment, fitsUpload } from '../lib/attachments'
 import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFindInNode, useInkMatches } from '../editor/findHighlights'
 
@@ -208,6 +209,19 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
     um?.stopCapturing()
   }
 
+  /** Put a file made from this drawing under it (the note stays where it is, and the keyboard away). */
+  const insertBelow = async (file: File) => {
+    if (!fitsUpload([file]).length) return false
+    const attachmentId = await addAttachment(file, file.name)
+    const pos = getPos()
+    const self = typeof pos === 'number' && !editor.isDestroyed && editor.isEditable ? editor.state.doc.nodeAt(pos) : null
+    if (typeof pos !== 'number' || self?.type.name !== 'drawing') return false
+    const content = file.type.startsWith('image/')
+      ? { type: 'image', attrs: { attachmentId, alt: file.name.replace(/\.[^.]+$/, '') } }
+      : { type: 'file', attrs: { attachmentId, name: file.name, mime: file.type, size: file.size } }
+    return editor.commands.insertContentAt(pos + self.nodeSize, content, { updateSelection: false })
+  }
+
   /** Move this drawing above the previous block or below the next one. */
   const move = (dir: -1 | 1) => {
     const pos = getPos()
@@ -325,7 +339,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       <button onClick={() => move(1)} title="Move down" aria-label="Move drawing down">
         <ArrowDown size={16} />
       </button>
-      <button onClick={openCanvas} title="Open full screen, with zoom and layers">
+      <button onClick={openCanvas} title="Open full screen, with zoom, layers and animation">
         <Maximize2 size={15} /> Canvas
       </button>
       {!layered && <button onClick={openTools} title={`Pens, colours and sizes${Capacitor.isNativePlatform() ? ' (or squeeze / double-tap the Pencil)' : ''}`} aria-label="Drawing tools">
@@ -386,7 +400,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       )}
       {full && (
         <Suspense fallback={null}>
-          <CanvasEditor doc={ctx.doc} drawingId={drawingId} noteId={ctx.noteId} editable={editor.isEditable} noteUndo={um} onClose={closeCanvas} />
+          <CanvasEditor doc={ctx.doc} drawingId={drawingId} noteId={ctx.noteId} editable={editor.isEditable} noteUndo={um} onClose={closeCanvas} onInsert={insertBelow} />
         </Suspense>
       )}
       {error && (

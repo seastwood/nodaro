@@ -248,3 +248,284 @@
 body:has(.canvas-editor) .toast {
   bottom: calc(88px + env(safe-area-inset-bottom));
 }
+/* an animation: its frames, and saving it (drawing/CanvasFrames.tsx, CanvasExport.tsx) */
+.canvas-shown {
+  position: relative;
+}
+.canvas-play-here {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--accent-text);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+}
+.canvas-play {
+  pointer-events: none;
+}
+.canvas-painted.playing > :not(.canvas-play) {
+  visibility: hidden !important;
+}
+.canvas-frames {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  width: max-content;
+  min-width: min(420px, calc(100vw - 20px));
+  max-width: min(900px, calc(100vw - 20px));
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.canvas-frames.only {
+  bottom: calc(16px + env(safe-area-inset-bottom));
+}
+.canvas-frames-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 0;
+  overflow-x: auto;
+}
+.canvas-frames .icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+.canvas-frames .icon.on {
+  background: var(--active);
+}
+.canvas-frames .icon.danger {
+  color: var(--danger);
+}
+.canvas-frames button:disabled {
+  opacity: 0.35;
+}
+.canvas-frames select,
+.canvas-export select {
+  width: auto;
+  height: 32px;
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--fill-soft);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+.canvas-frame-count {
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-hold {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-hold > span {
+  min-width: 26px;
+  text-align: center;
+}
+.canvas-frames-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 2px 8px 8px;
+}
+.canvas-frames-list {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.canvas-thumb {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  padding: 0;
+  line-height: 0;
+  background: var(--paper);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.canvas-thumb canvas {
+  border-radius: inherit;
+}
+.canvas-thumb.on,
+.canvas-thumb[data-now] {
+  box-shadow: 0 0 0 2.5px var(--accent);
+}
+.playing-row .canvas-thumb.on:not([data-now]) {
+  box-shadow: 0 0 0 1px var(--line);
+}
+.canvas-thumb > span {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  border-radius: 5px;
+}
+.canvas-thumb.drop-before::before,
+.canvas-thumb.drop-after::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.canvas-thumb.drop-after::before {
+  left: auto;
+  right: -5px;
+}
+.canvas-frames-add {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.canvas-frames-add button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  padding: 2px 8px;
+  font-size: 13px;
+  color: var(--accent-text);
+}
+.canvas-editor.with-frames .canvas-layers {
+  max-height: calc(100% - 290px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+body:has(.canvas-editor.with-frames) .toast {
+  bottom: calc(212px + env(safe-area-inset-bottom));
+}
+.canvas-still {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.canvas-export-back {
+  position: absolute;
+  inset: 0;
+  z-index: 30; /* over the pens */
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, black 35%, transparent);
+}
+.canvas-export {
+  width: min(380px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 10px 16px 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  outline: none;
+}
+.canvas-export-head,
+.canvas-export label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+.canvas-export-head .icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.canvas-export fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.canvas-kinds {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 3px;
+  background: var(--fill-soft);
+  border-radius: var(--radius-sm);
+}
+.canvas-kinds button {
+  flex: 1;
+  min-height: 34px;
+  padding: 4px;
+  font-size: 14px;
+}
+.canvas-kinds button.on {
+  font-weight: 600;
+  background: var(--paper);
+}
+.canvas-export p {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.canvas-export p.error {
+  color: var(--danger);
+}
+.canvas-export-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.canvas-export-actions button {
+  min-height: 40px;
+}
+.canvas-export-actions progress {
+  flex: 1;
+  accent-color: var(--accent);
+}
+.canvas-export-actions button {
+  padding: 6px 14px;
+  background: var(--fill-soft);
+}
+.canvas-export-actions button.primary {
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+@media (max-width: 599px) {
+  .canvas-frames-bar .canvas-frame-count {
+    display: none; /* (each frame has its number) */
+  }
+  .canvas-frames-bar .icon {
+    width: 32px;
+  }
+}

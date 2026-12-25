@@ -37,6 +37,12 @@ It's built for one person's daily notes, and anyone can run it.
   duplicate, merge and make see-through. Choose its size and background, and save it as a PNG (with or without the
   background) or an SVG. It has its own undo. The note shows all its layers as a picture – tap it to draw on –
   and so do printing, exports, shared links and AI. A drawing without layers stays the simple drawing it was.
+- **Animation.** *Animation* (the film button) in a canvas shows its frames in a row: add an empty one or a copy, drag or
+  use the arrows to reorder them, and hold one for longer. *Onion skin* shows the frame before (red) and after (blue)
+  faintly while you draw. Every layer has its own ink in each frame, or is the *same in every frame*, as a background.
+  Play it at 1 to 30 frames per second, there or in the note. Save it as a video (MP4), a GIF or a sprite sheet, to your
+  device or into the note; it's made on your device, so it works offline and in encrypted folders. Video needs https
+  or the app, and a browser that can make it. Exports, shared links and AI get the first frame.
 - **Hold a finger on handwriting** (or right-click it) to pick up the word: copy its text, look it up
   in Apple's dictionary (iPhone and iPad app), ask your notes about it, move it, or turn just that into
   typed text. For more than a word, slide on without lifting, or drag the knob at either end of the

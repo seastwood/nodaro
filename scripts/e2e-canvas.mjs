@@ -66,8 +66,8 @@ try {
   await p.keyboard.type('Harbour\nA sketch')
   await p.keyboard.press('Control+k')
   await p.keyboard.type('add canvas')
-  await p.waitForTimeout(400)
-  await p.keyboard.press('Enter')
+  // (clicked, not Enter: the list can come up under the mouse, which then picks another line)
+  await p.locator('.cp-label', { hasText: /^Add canvas$/ }).click()
   await p.waitForSelector('.canvas-editor')
   const line = async (x0, y0, x1, y1) => {
     await p.mouse.move(x0, y0)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as Y from 'yjs'
-import { Download, Layers, Settings2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { Download, Film, Layers, Settings2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   DRAWING_WIDTH,
   PEN_PRESSURE,
@@ -11,8 +11,10 @@ import {
   getCanvasMap,
   getDrawingHeight,
   getDrawingMeta,
+  inkPlace,
   keepLayer,
   layerStrokes,
+  listFrames,
   listLayers,
   newId,
   recognizeShape,
@@ -38,9 +40,11 @@ import { settings } from '../lib/settings'
 import { showToast } from '../lib/toast'
 import { useWorkspace } from '../lib/workspace'
 import { Popover } from '../components/Popover'
+import { CanvasExport } from './CanvasExport'
+import { CanvasFrames } from './CanvasFrames'
 import { CanvasLayers } from './CanvasLayers'
 import { watchCanvas } from './CanvasPicture'
-import { canvasPng, paintLayers, paintStroke, paintStrokes, pixelRatio } from './canvasPaint'
+import { canvasPng, paintLayers, paintOnion, paintStroke, paintStrokes, pixelRatio, playFrames } from './canvasPaint'
 import { inkClipboard } from './inkClipboard'
 import { InkToolbar } from './InkToolbar'
 import { PencilPalette } from './PencilPalette'
@@ -59,6 +63,8 @@ import { SIZES, inkUi, selectTool, toolState, useTools } from './toolState'
  * - The layers under and over the one in use are each painted as one picture, so writing repaints
  *   little however many layers there are. While the view moves, what's painted moves along, and it's
  *   painted sharp again right after.
+ * - An animation has frames (CanvasFrames), one row for all layers: one is drawn on, with the ones before
+ *   and after it shown faintly. Playing paints whole frames on a picture of their own, over the others.
  * - It has an undo history of its own: undo here never changes text you can't see.
  */
 
@@ -85,6 +91,10 @@ const ERASER = 12
 /** a slow repaint waits for the view to rest */
 const SLOW_MS = 10
 
+/** room for the row of frames */
+const STRIP = 124
+const ONION_KEY = 'nodaro.onionSkin'
+
 const SIZE_CHOICES = [
   { label: 'Wide (16:9)', height: 563 },
   { label: 'Landscape (4:3)', height: 750 },
@@ -94,7 +104,7 @@ const SIZE_CHOICES = [
 ]
 const BACKGROUNDS = ['#ffffff', '#f6f0e2', '#dbeafe', '#1f2937', '#000000']
 
-export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUndo, onClose }: { doc: Y.Doc; drawingId: string; noteId: string; editable: boolean; noteUndo: Y.UndoManager | null; onClose: () => void }) {
+export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUndo, onClose, onInsert }: { doc: Y.Doc; drawingId: string; noteId: string; editable: boolean; noteUndo: Y.UndoManager | null; onClose: () => void; /** put a file in the note, under this drawing */ onInsert: (file: File) => Promise<boolean> }) {
   const title = useWorkspace().notes.find((n) => n.id === noteId)?.title ?? ''
   /** what the toolbar calls this drawing, so the one in the note doesn't take its buttons too */
   const uiId = `canvas:${drawingId}`
@@ -105,6 +115,8 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const ink = useRef<HTMLCanvasElement>(null)
   const live = useRef<HTMLCanvasElement>(null)
   const over = useRef<HTMLCanvasElement>(null)
+  const play = useRef<HTMLCanvasElement>(null)
+  const strip = useRef<HTMLDivElement>(null)
   const lassoLine = useRef<SVGPathElement>(null)
   const selBox = useRef<SVGRectElement>(null)
   const selKnob = useRef<SVGCircleElement>(null)
@@ -120,9 +132,34 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
 
   const layers = listLayers(doc, drawingId)
   const active = layers.find((l) => l.id === activeId) ?? layers.at(-1)!
+  const frames = listFrames(doc, drawingId)
+  const animated = frames.length > 1
+  const [frameId, setFrameId] = useState(frames[0].id)
+  /** where the frame on screen is in the row: gone (undone, or deleted elsewhere), the one there now is shown */
+  const framePlace = useRef(0)
+  const found = frames.findIndex((f) => f.id === frameId)
+  framePlace.current = found < 0 ? Math.min(framePlace.current, frames.length - 1) : found
+  const frame = frames[framePlace.current].id
+  const frameNow = useRef(frame)
+  frameNow.current = frame
+  const [showFrames, setShowFrames] = useState(animated)
+  const stripOpen = showFrames && (editable || animated)
+  const [onion, setOnionState] = useState(() => localStorage.getItem(ONION_KEY) !== '0')
+  const setOnion = (on: boolean) => {
+    setOnionState(on)
+    try {
+      localStorage.setItem(ONION_KEY, on ? '1' : '0')
+    } catch {
+      /* full: until it's closed */
+    }
+  }
+  const [playing, setPlaying] = useState(false)
+  const playingNow = useRef(playing)
+  playingNow.current = playing
+  const [exporting, setExporting] = useState(false)
   const height = getDrawingHeight(doc, drawingId)
   const ownBg = getCanvasData(doc, drawingId).bg
-  const strokes = layerStrokes(doc, drawingId, active.id)
+  const strokes = layerStrokes(doc, drawingId, active.id, frame)
 
   const [um, setUm] = useState<Y.UndoManager | null>(null)
   useEffect(() => {
@@ -131,11 +168,25 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     setUm(made)
     return () => made.destroy()
   }, [doc])
+  // undone or redone in a frame that's not on screen: go there, to see it
+  useEffect(() => {
+    if (!um) return
+    const on = ({ changedParentTypes }: { changedParentTypes: Map<unknown, unknown> }) => {
+      const still = new Set(listLayers(doc, drawingId).filter((l) => l.still).map((l) => l.id))
+      const there = new Set(listFrames(doc, drawingId).map((f) => f.id))
+      const hit = [...changedParentTypes.keys()].map((t) => inkPlace(doc, drawingId, t)).filter((p) => p && !still.has(p.layer) && there.has(p.frame))
+      if (hit.length && !hit.some((p) => p!.frame === frameNow.current)) setFrameId(hit[0]!.frame)
+    }
+    um.on('stack-item-popped', on)
+    return () => um.off('stack-item-popped', on)
+  }, [um, doc, drawingId])
   // (every layer, in the note's history too: there, undo goes on with what was drawn here)
   useLayoutEffect(() => {
     noteUndo?.addToScope(getCanvasMap(doc))
-    for (const l of layers) for (const m of [um, noteUndo]) m?.addToScope(layerStrokes(doc, drawingId, l.id))
-  })
+    const ink = layers.flatMap((l) => [...new Set(frames.map((f) => layerStrokes(doc, drawingId, l.id, f.id)))])
+    for (const m of [um, noteUndo]) m?.addToScope(ink)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, drawingId, um, noteUndo, layers.map((l) => `${l.id}${l.still ? '=' : ''}`).join(), frames.map((f) => f.id).join()])
   /** a change that's one step to undo */
   const change = (run: () => void) => {
     um?.stopCapturing()
@@ -151,10 +202,10 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const moved = useRef(false)
   const fitted = useCallback((): View => {
     const { w, h } = { w: stage.current?.clientWidth ?? 0, h: stage.current?.clientHeight ?? 0 }
-    const [top, bottom, side] = [64, editable ? 84 : 20, w < 600 ? 10 : 28]
+    const [top, bottom, side] = [64, (editable ? 84 : 20) + (stripOpen ? STRIP : 0), w < 600 ? 10 : 28]
     const z = Math.max(0.05, Math.min((w - side * 2) / DRAWING_WIDTH, (h - top - bottom) / height))
     return { z, x: (w - DRAWING_WIDTH * z) / 2, y: top + (h - top - bottom - height * z) / 2 }
-  }, [height, editable])
+  }, [height, editable, stripOpen])
   const setView = (v: View) => {
     // some of the paper always stays in sight
     const { clientWidth: w, clientHeight: h } = stage.current!
@@ -231,9 +282,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const at = layers.indexOf(active)
     const bg = paperRgb()
     const a = prepare(under.current)
-    if (a) paintLayers(a, doc, drawingId, layers.slice(0, at), bg, seen())
+    if (a) paintLayers(a, doc, drawingId, layers.slice(0, at), bg, seen(), frame)
+    // (over the layers under this one, or a painted background would hide it)
+    if (a && onion && stripOpen && animated) paintOnion(a, doc, drawingId, layers, frames, frame, seen())
     const b = prepare(over.current)
-    if (b) paintLayers(b, doc, drawingId, layers.slice(at + 1), bg, seen())
+    if (b) paintLayers(b, doc, drawingId, layers.slice(at + 1), bg, seen(), frame)
   }
   const paintInk = () => {
     const ctx = prepare(ink.current)
@@ -283,13 +336,20 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     paintLive()
     cost.current = performance.now() - start
   }
-  const paint = useRef({ paintAll, paintInk, paintLive })
-  paint.current = { paintAll, paintInk, paintLive }
+  const paintPlay = (id: string) => {
+    paintedFor.current = viewRef.current
+    if (painted.current) painted.current.style.transform = ''
+    const ctx = prepare(play.current)
+    if (ctx) paintLayers(ctx, doc, drawingId, listLayers(doc, drawingId), paperRgb(), seen(), id)
+  }
+  const paint = useRef({ paintAll, paintInk, paintLive, paintPlay })
+  paint.current = { paintAll, paintInk, paintLive, paintPlay }
 
   // the view moved: at once if that's quick, else what's painted moves along until it rests
   useLayoutEffect(() => {
     const from = paintedFor.current
-    if (from === view) return
+    // (playing paints it itself)
+    if (from === view || playingNow.current) return
     if (cost.current < SLOW_MS) return paint.current.paintAll()
     const k = view.z / from.z
     if (painted.current) painted.current.style.transform = `translate(${view.x - from.x * k}px, ${view.y - from.y * k}px) scale(${k})`
@@ -299,21 +359,21 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   }, [view])
 
   // anything changed here or on another device
-  const print = layers.map((l) => `${l.id}:${l.hidden ? 0 : l.opacity}`).join()
+  const print = [frame, playing, onion && stripOpen, ...frames.map((f) => f.id), ...layers.map((l) => `${l.id}:${l.hidden ? 0 : l.opacity}:${l.still ? 1 : 0}`)].join()
   useLayoutEffect(() => paint.current.paintAll(), [size.w, size.h, height, ownBg, print, active.id])
   useEffect(() => {
-    let frame = 0
+    let raf = 0
     let all = false
     const later = (around: boolean) => {
       all ||= around
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
         if (all) paint.current.paintAll()
         else paint.current.paintInk(), paint.current.paintLive()
         all = false
       })
     }
-    const mine = layerStrokes(doc, drawingId, active.id)
+    const mine = layerStrokes(doc, drawingId, active.id, frame)
     const onInk = () => {
       const ids = new Set(mine.toArray().map((s) => s.id))
       const sel = selectionRef.current
@@ -328,8 +388,8 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     })
     const mo = new MutationObserver(() => later(true))
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'style', 'class'] })
-    return () => (mine.unobserve(onInk), stop(), mo.disconnect(), cancelAnimationFrame(frame))
-  }, [doc, drawingId, active.id])
+    return () => (mine.unobserve(onInk), stop(), mo.disconnect(), cancelAnimationFrame(raf))
+  }, [doc, drawingId, active.id, active.still, frame])
   useLayoutEffect(() => paint.current.paintLive(), [selection])
 
   // --- drawing ----------------------------------------------------------------
@@ -389,6 +449,53 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     if (was) paintLive()
   }
 
+  // --- frames -------------------------------------------------------------------
+  /** a frame was picked while it played */
+  const picked = useRef(false)
+  /** whatever a hand is doing ends here (what it erased stays erased: only a pinch takes that back) */
+  const endGesture = () => {
+    if (gesture.current?.kind === 'erase') gesture.current.erased = false
+    cancelGesture()
+  }
+  const goTo = (id: string) => {
+    endGesture()
+    picked.current = true
+    setPlaying(false)
+    setFrameId(id)
+  }
+  const step = (by: 1 | -1) => goTo(frames[(framePlace.current + by + frames.length) % frames.length].id)
+  const togglePlay = () => {
+    endGesture()
+    setSelection(null)
+    setPlaying(!playing && animated)
+  }
+  useEffect(() => {
+    if (!playing) return
+    const c = play.current
+    let at = frameNow.current
+    picked.current = false
+    let view: View | null = null
+    const mark = (id: string | null) => {
+      for (const el of strip.current?.querySelectorAll<HTMLElement>('[data-frame]') ?? []) el.toggleAttribute('data-now', el.dataset.frame === id)
+    }
+    const stop = playFrames(doc, drawingId, at, (id, another) => {
+      if (another) mark(id)
+      if (another || view !== viewRef.current) paint.current.paintPlay(id)
+      view = viewRef.current
+      at = id
+    })
+    return () => {
+      stop()
+      mark(null)
+      if (c) c.width = c.height = 0
+      // it stays on the frame you stopped it at
+      if (!picked.current) setFrameId(at)
+    }
+  }, [playing, doc, drawingId])
+  useEffect(() => {
+    if (!animated) setPlaying(false)
+  }, [animated])
+
   const eraseAt = (x: number, y: number) => {
     const r = ERASER / viewRef.current.z
     const whole = toolState.get().eraserMode === 'object'
@@ -444,7 +551,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     e.currentTarget.setPointerCapture(e.pointerId)
     drawing.current = { id: e.pointerId, type: e.pointerType }
     const fingerPans = e.pointerType === 'touch' && inkUi.get().pencilSeen && !settings.get().fingerDrawing
-    if (!editable || fingerPans || space.current || e.button === 1) {
+    if (!editable || playing || fingerPans || space.current || e.button === 1) {
       gesture.current = { kind: 'pan', x: at.px, y: at.py, from: viewRef.current }
       return
     }
@@ -577,6 +684,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     gesture.current = null
     drawing.current = null
     lifted.current = false
+    if (g?.kind === 'pan' && playing && e.type === 'pointerup') {
+      // a tap stops it
+      const { px, py } = local(e)
+      if (Math.hypot(px - g.x, py - g.y) < 6) setPlaying(false)
+    }
     if (!g || g.kind === 'pan') return
     if (e.type === 'pointercancel' && g.kind !== 'erase') {
       paintInk()
@@ -650,12 +762,19 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   useEffect(() => {
     if (tool !== 'lasso') setSelection(null)
   }, [tool])
-  useEffect(() => setSelection(null), [active.id, active.locked, active.hidden])
+  useEffect(() => setSelection(null), [active.id, active.locked, active.hidden, active.still, frame])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
-      if (el?.closest?.('input:not([type=range]):not([type=color]), textarea, .menu') || document.querySelector('.menu.canvas-menu')) return
+      if (exporting) {
+        // (the window over it, wherever the focus is)
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        return setExporting(false)
+      }
+      if (el?.closest?.('input:not([type=range]):not([type=color]), textarea, select, .menu') || document.querySelector('.menu.canvas-menu')) return
       const cmd = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
       if (k === ' ' && !el?.closest?.('button')) space.current = true
@@ -666,7 +785,9 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       } else if (cmd && k === '0') fit()
       else if ((k === '+' || k === '=') && !e.altKey) zoomBy(1.25)
       else if (k === '-') zoomBy(1 / 1.25)
-      else if (!editable) return
+      else if (animated && stripOpen && !cmd && (k === ',' || k === '.')) step(k === ',' ? -1 : 1)
+      else if (animated && stripOpen && k === 'enter' && !el?.closest?.('button')) togglePlay()
+      else if (!editable || playing) return
       else if (cmd && k === 'z') e.shiftKey ? um?.redo() : um?.undo()
       else if (cmd && k === 'y') um?.redo()
       else if (selectionRef.current && cmd && k === 'c') act('copy-selection')
@@ -705,7 +826,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
 
   // --- opening and closing ------------------------------------------------------
   useEffect(() => {
-    const all = [under.current, ink.current, live.current, over.current]
+    const all = [under.current, ink.current, live.current, over.current, play.current]
     // (Safari frees a canvas's memory late otherwise)
     return () => all.forEach((c) => c && (c.width = c.height = 0))
   }, [])
@@ -726,7 +847,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     if (editable) inkUi.set({ activeDrawing: uiId, palette: null })
   }, [editable, uiId])
   const pad = useRef({ onClose, zoomBy })
-  pad.current = { onClose, zoomBy }
+  pad.current = { onClose: exporting ? () => setExporting(false) : onClose, zoomBy }
   useEffect(
     () =>
       registerPad({
@@ -741,16 +862,16 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     [],
   )
 
+  const fileName = title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Canvas'
   const save = async (kind: 'png' | 'clear' | 'svg') => {
     setMenu(null)
-    const name = title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Canvas'
     try {
       const blob =
         kind === 'svg'
-          ? new Blob([canvasSvg(doc, drawingId, { size: true, names: true, ...(ownBg ? {} : { color: (s: Stroke) => (s.tool === 'highlighter' ? s.color : readableOn(s.color, [255, 255, 255], 3)) }) })], { type: 'image/svg+xml' })
-          : await canvasPng(doc, drawingId, kind === 'clear')
+          ? new Blob([canvasSvg(doc, drawingId, { size: true, names: true, frame, ...(ownBg ? {} : { color: (s: Stroke) => (s.tool === 'highlighter' ? s.color : readableOn(s.color, [255, 255, 255], 3)) }) })], { type: 'image/svg+xml' })
+          : await canvasPng(doc, drawingId, kind === 'clear', frame)
       if (!blob) throw new Error()
-      await saveBlob(blob, `${name}.${kind === 'svg' ? 'svg' : 'png'}`)
+      await saveBlob(blob, `${fileName}.${kind === 'svg' ? 'svg' : 'png'}`)
     } catch {
       showToast('Couldn’t save the picture.')
     }
@@ -759,7 +880,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const percent = Math.round((view.z / (size.w ? fitted().z : 1)) * 100)
   return createPortal(
     <UndoContext.Provider value={um}>
-      <div ref={root} className="canvas-editor" role="dialog" aria-modal="true" aria-label="Canvas" tabIndex={-1}>
+      <div ref={root} className={`canvas-editor${stripOpen ? ' with-frames' : ''}`} role="dialog" aria-modal="true" aria-label="Canvas" tabIndex={-1}>
         <div
           ref={stage}
           className={`canvas-stage tool-${editable ? tool : 'none'}`}
@@ -770,13 +891,14 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
           onContextMenu={(e) => e.preventDefault()}
         >
           <div className="canvas-paper" style={{ width: DRAWING_WIDTH * view.z, height: height * view.z, transform: `translate(${view.x}px, ${view.y}px)`, background: ownBg }} />
-          <div ref={painted} className="canvas-painted">
+          <div ref={painted} className={`canvas-painted${playing ? ' playing' : ''}`}>
             <canvas ref={under} />
             <div style={{ opacity: draftOpacity ?? active.opacity, visibility: active.hidden ? 'hidden' : undefined }}>
               <canvas ref={ink} />
               <canvas ref={live} />
             </div>
             <canvas ref={over} />
+            <canvas ref={play} className="canvas-play" />
           </div>
           <svg className="canvas-marks" aria-hidden="true">
             <path ref={lassoLine} />
@@ -804,6 +926,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
               <Settings2 size={20} />
             </button>
           )}
+          {(editable || animated) && (
+            <button className={`icon${stripOpen ? ' on' : ''}`} onClick={() => (setPlaying(false), setShowFrames(!showFrames))} aria-label="Animation" aria-pressed={stripOpen} title="Animation: draw it frame by frame">
+              <Film size={20} />
+            </button>
+          )}
           <button ref={saveRef} className="icon" onClick={() => setMenu(menu === 'save' ? null : 'save')} aria-label="Save as a picture" title="Save as a picture">
             <Download size={20} />
           </button>
@@ -819,6 +946,12 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
             <button onClick={() => void save('png')}>PNG picture</button>
             <button onClick={() => void save('clear')}>PNG without a background</button>
             <button onClick={() => void save('svg')}>SVG (stays sharp at any size)</button>
+            {animated && (
+              <>
+                <div className="menu-label">Animation</div>
+                <button onClick={() => (setMenu(null), setPlaying(false), setExporting(true))}>Video, GIF or sprite sheet…</button>
+              </>
+            )}
           </Popover>
         )}
         {menu === 'canvas' && (
@@ -850,8 +983,12 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
           </Popover>
         )}
         {editable && panel && (
-          <CanvasLayers doc={doc} drawingId={drawingId} layers={layers} active={active} change={change} onPick={setActiveId} onOpacity={setDraftOpacity} />
+          <CanvasLayers doc={doc} drawingId={drawingId} layers={layers} active={active} frame={frame} animated={animated} change={change} onPick={setActiveId} onOpacity={setDraftOpacity} />
         )}
+        {stripOpen && (
+          <CanvasFrames ref={strip} doc={doc} drawingId={drawingId} frames={frames} frame={frame} editable={editable} playing={playing} onion={onion} change={(run) => (endGesture(), change(run))} onPick={goTo} onPlay={togglePlay} onOnion={setOnion} />
+        )}
+        {exporting && <CanvasExport doc={doc} drawingId={drawingId} name={fileName} onInsert={editable ? onInsert : null} onClose={() => setExporting(false)} />}
         {editable && <InkToolbar convert={false} canvas />}
         {editable && <PencilPalette />}
       </div>

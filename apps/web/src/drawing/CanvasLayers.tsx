@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 import { ArrowDown, ArrowUp, CopyPlus, Eye, EyeOff, Lock, LockOpen, Merge, Pencil, Plus, Trash2 } from 'lucide-react'
-import { addLayer, deleteLayer, duplicateLayer, mergeDown, mergeTarget, moveLayer, updateLayer, type Layer } from '@nodaro/core'
+import { addLayer, deleteLayer, duplicateLayer, mergeDown, mergeTarget, moveLayer, setStill, updateLayer, type Layer } from '@nodaro/core'
 
 /** The canvas's layers, the top one first. Tap one to draw on it. */
 export function CanvasLayers({
@@ -9,6 +9,8 @@ export function CanvasLayers({
   drawingId,
   layers,
   active,
+  frame,
+  animated,
   change,
   onPick,
   onOpacity,
@@ -18,6 +20,10 @@ export function CanvasLayers({
   /** bottom first */
   layers: Layer[]
   active: Layer
+  /** the frame on screen */
+  frame: string
+  /** it has more than one */
+  animated: boolean
   /** makes a change that can be undone by itself */
   change: (run: () => void) => void
   onPick: (id: string) => void
@@ -100,6 +106,12 @@ export function CanvasLayers({
         />
         <span>{Math.round((opacity ?? active.opacity) * 100)}%</span>
       </label>
+      {(animated || active.still) && (
+        <label className="canvas-still" title="A background: drawn once, there in all the frames">
+          <input type="checkbox" checked={Boolean(active.still)} disabled={active.locked} onChange={(e) => change(() => setStill(doc, drawingId, active.id, e.target.checked, frame))} />
+          Same in every frame
+        </label>
+      )}
       <div className="canvas-layer-actions">
         <button className="icon" onClick={() => change(() => moveLayer(doc, drawingId, active.id, 1))} disabled={at === layers.length - 1} aria-label="Move layer up" title="Move up">
           <ArrowUp size={17} />
@@ -133,7 +145,7 @@ export function CanvasLayers({
             })
           }
           aria-label="Merge with the layer below"
-          title="Merge with the layer below (both shown, unlocked, and equally opaque)"
+          title="Merge with the layer below (both shown, unlocked, equally opaque, and both the same in every frame or neither)"
         >
           <Merge size={17} />
         </button>
