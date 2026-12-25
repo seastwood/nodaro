@@ -1,7 +1,8 @@
 import { Extension } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
+import { holdAcross, holdLine } from './holdPlace'
 
 /**
  * Keep your place when the note changes from elsewhere
@@ -15,6 +16,8 @@ import { ySyncPluginKey } from '@tiptap/y-tiptap'
  *
  * When that happens, this puts the cursor back where it was. It compares the note before and after,
  * so text before the change keeps its position and text after it moves by the size of the change.
+ *
+ * The note also stays where it is on the screen, when the change is above what you see (holdPlace.ts).
  */
 
 const key = new PluginKey('keepPlace')
@@ -48,18 +51,34 @@ export function selectionAcross(sel: Selection, before: PMNode, after: PMNode): 
   return TextSelection.between(after.resolve(anchor), after.resolve(head))
 }
 
+/** Is this a change from elsewhere (not your own undo)? */
+const fromElsewhere = (tr: Transaction) => {
+  const meta = tr.getMeta(ySyncPluginKey)
+  return !!meta?.isChangeOrigin && !meta.isUndoRedoOperation && tr.docChanged
+}
+
 export const KeepPlace = Extension.create({
   name: 'keepPlace',
+  onCreate() {
+    const { editor } = this
+    let hold: (() => void) | null = null
+    editor.on('beforeTransaction', ({ transaction: tr, nextState }) => {
+      if (fromElsewhere(tr)) hold = holdAcross(editor.view)
+      // (one that scrolls to the cursor, like an arrow key, goes where it should by itself)
+      else if (tr.selectionSet && !tr.docChanged && !tr.scrolledIntoView && nextState.doc === editor.state.doc) hold = holdLine(editor.view, nextState.doc, nextState.selection.head)
+      else hold = null
+    })
+    editor.on('transaction', () => {
+      hold?.()
+      hold = null
+    })
+  },
   addProseMirrorPlugins() {
     return [
       new Plugin({
         key,
         appendTransaction(trs, oldState, newState) {
-          const remote = trs.some((tr) => {
-            const meta = tr.getMeta(ySyncPluginKey)
-            return meta?.isChangeOrigin && !meta.isUndoRedoOperation && tr.docChanged
-          })
-          if (!remote) return null
+          if (!trs.some(fromElsewhere)) return null
           // only when the cursor was thrown to an end of the note, from somewhere else
           if (!atEdge(newState.selection, newState.doc) || atEdge(oldState.selection, oldState.doc)) return null
           const sel = selectionAcross(oldState.selection, oldState.doc, newState.doc)

@@ -29,6 +29,8 @@ describe('gliding with the keyboard', () => {
     let at = 1500
     box.getBoundingClientRect = () => ({ top: 100 }) as DOMRect
     line.getBoundingClientRect = () => ({ top: 100 + at - box.scrollTop }) as DOMRect
+    let shown = true
+    line.getClientRects = () => ({ length: shown ? 1 : 0 }) as DOMRectList
     box.scrollTop = 1000
     const moved = followIn(box, line)
     // scrolling isn't moving
@@ -36,6 +38,10 @@ describe('gliding with the keyboard', () => {
     expect(moved()).toBe(0)
     // something above it closed
     at -= 400
+    expect(moved()).toBe(-400)
+    // hidden (it's at 0 then), or gone
+    shown = false
+    at = 0
     expect(moved()).toBe(-400)
     line.remove()
     expect(moved()).toBe(-400)

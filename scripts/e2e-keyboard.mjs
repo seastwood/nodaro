@@ -200,6 +200,51 @@ try {
   await page.waitForTimeout(900)
   const after = await line()
   check(held.reply > 400 && after.reply < 100 && after.cursor === 'After 7' && Math.abs(after.top - held.top) < 3, 'tapping another line with the keyboard up: it stays where it is', { held, after })
+
+  // the cursor in a to-do's box, a long reply open above: a tap on a line closes it too
+  await page.evaluate(() => {
+    const { editor } = document.querySelector('.ProseMirror')
+    let at = 0
+    editor.state.doc.descendants((n, pos) => void (n.isTextblock && n.textContent.startsWith('✅') && (at = pos + 5)))
+    document.querySelector('.ai-chat textarea').focus({ preventScroll: true })
+    editor.commands.setTextSelection(at)
+  })
+  // (the box is brought into view first)
+  await page.waitForTimeout(1300)
+  await page.evaluate(() => (document.querySelector('.ProseMirror').closest('.editor-scroll').scrollTop += document.querySelector('.ProseMirror > :nth-child(40)').getBoundingClientRect().top - 300))
+  await page.waitForTimeout(300)
+  const boxed = { ...(await line()), focus: await page.evaluate(() => document.activeElement.tagName) }
+  await page.touchscreen.tap(60, boxed.top + 12)
+  await page.waitForTimeout(900)
+  const out = await line()
+  check(boxed.focus === 'TEXTAREA' && boxed.reply > 400 && out.reply < 100 && Math.abs(out.top - boxed.top) < 3, 'from a box to a line of text with the keyboard up: the line stays where it is', { boxed, out })
+
+  // someone else (an AI, your other device) writes further up: what you're typing in stays where it is
+  const other = await (await browser.newContext({ viewport: { width: 402, height: 874 } })).newPage()
+  await other.addInitScript(([port, token]) => {
+    localStorage.setItem('nodaro.tourSeen', '1')
+    localStorage.setItem('nodaro.workspaceShown', JSON.stringify({ v: false }))
+    localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, token }))
+  }, [PORT, TOKEN])
+  await other.goto(`http://127.0.0.1:${PORT}/`)
+  await other.waitForSelector('.sync-online', { state: 'attached', timeout: 8000 })
+  await other.locator('.folder-row', { hasText: 'All Notes' }).click()
+  await other.getByText('Before 0', { exact: true }).first().click()
+  await other.waitForFunction(() => document.querySelector('.ProseMirror')?.textContent.includes('After 39'))
+  for (const what of ['a line of text', 'a box']) {
+    if (what === 'a box') await page.evaluate(() => {
+      const box = document.querySelector('.ai-chat textarea')
+      box.focus({ preventScroll: true })
+      box.closest('.editor-scroll').scrollTop += box.getBoundingClientRect().top - 300
+    })
+    await page.waitForTimeout(900)
+    const at = () => page.evaluate((box) => (box ? document.querySelector('.ai-chat textarea') : document.querySelector('.ProseMirror').editor.view.domAtPos(document.querySelector('.ProseMirror').editor.state.selection.from).node.parentElement).getBoundingClientRect().top, what === 'a box')
+    const [was, count] = [await at(), await page.evaluate(() => document.querySelector('.ProseMirror').children.length)]
+    await other.evaluate(() => { const { editor } = document.querySelector('.ProseMirror'); editor.view.dispatch(editor.state.tr.insert(0, editor.schema.nodes.paragraph.create(null, editor.schema.text('Written elsewhere')))) })
+    await page.waitForFunction((n) => document.querySelector('.ProseMirror').children.length > n, count)
+    await page.waitForTimeout(400)
+    check(Math.abs((await at()) - was) < 2, `a line written further up from elsewhere: ${what} you're typing in stays where it is`, { was, now: await at() })
+  }
   }
 
   if (PART !== 'open') {

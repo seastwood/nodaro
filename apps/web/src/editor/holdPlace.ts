@@ -2,8 +2,9 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { PUT_AWAY_MARK } from '@nodaro/core'
-import { holdCaretScroll } from '../lib/keyboard'
+import { holdCaretScroll, takesTyping } from '../lib/keyboard'
 import type { PutAwayView } from '../lib/putAway'
+import { keyboardPlaced } from '../lib/keyboardGlide'
 import { calm } from '../lib/layers'
 import { flashItem } from './itemFlash'
 
@@ -42,6 +43,11 @@ export function holdWhile(scroller: HTMLElement, measure: () => number | null, c
     if (now !== null && Math.abs(now - y) >= 1) scroller.scrollTop += now - y
   }
   back()
+  watch(scroller, back)
+}
+
+/** Calls `back` for a moment longer, as pictures and drawings can still change size – until you, or something else, scroll. */
+function watch(scroller: HTMLElement, back: () => void) {
   let left = 0
   let height = 0
   const note = () => {
@@ -57,7 +63,7 @@ export function holdWhile(scroller: HTMLElement, measure: () => number | null, c
   }
   const unlisten = onYourMove(stop)
   const check = () => {
-    if (!scroller.isConnected || performance.now() > until) return stop()
+    if (!scroller.isConnected || performance.now() > until || keyboardPlaced()) return stop()
     // scrolled by something else (a link, a controller), not moved by the note changing size
     if (scroller.scrollHeight === height && Math.abs(scroller.scrollTop - left) > 1) return stop()
     back()
@@ -117,6 +123,8 @@ const elementAt = (view: EditorView, pos: number) => {
   return el instanceof HTMLElement ? el : null
 }
 
+const placeOf = (el: Element | null | undefined) => (el?.isConnected && el.getClientRects().length ? el.getBoundingClientRect().top : null)
+
 /** Follows a line of the note as the note changes: `pos` now (-1: gone), and the `top` of it on the screen. */
 function follow(view: EditorView, lines: Block[], i: number) {
   let doc = view.state.doc
@@ -130,7 +138,8 @@ function follow(view: EditorView, lines: Block[], i: number) {
     }
     return i < 0 ? -1 : lines[i].pos
   }
-  const top = () => (view.isDestroyed ? null : (elementAt(view, pos())?.getBoundingClientRect().top ?? null))
+  // (hidden, in a to-do folded meanwhile: it has no place)
+  const top = () => (view.isDestroyed ? null : placeOf(elementAt(view, pos())))
   return { pos, top }
 }
 
@@ -150,6 +159,85 @@ function changeInPlace(editor: Editor, change: () => void, leaving: number[] = [
     return el && inSight(el.getBoundingClientRect(), box)
   })
   holdWhile(scroller, first >= 0 ? follow(view, lines, first).top : () => null, change)
+}
+
+/**
+ * The note is about to change from elsewhere (an AI writes under a to-do, your other device): what you're typing in,
+ * or else the first line you see, stays where it is on the screen. Safari doesn't do that by itself: each line added
+ * further up pushed the text down. Call what this returns once the note has changed.
+ */
+export function holdAcross(view: EditorView): (() => void) | null {
+  const scroller = scrollerOf(view)
+  if (!scroller) return null
+  const box = scroller.getBoundingClientRect()
+  const typing = document.activeElement
+  let top: (() => number | null) | undefined
+  if (takesTyping(typing) && !typing.isContentEditable && view.dom.contains(typing) && inSight(typing.getBoundingClientRect(), box)) {
+    // (a to-do's box is made anew when its state changes: the new one, then)
+    const id = typing.closest<HTMLElement>('.ai-chat')?.dataset.aiId
+    top = () => placeOf(typing.isConnected || !id ? typing : view.dom.querySelector(`.ai-chat[data-ai-id="${CSS.escape(id)}"] textarea`))
+  }
+  if (!top) {
+    const lines = staying(view.state.doc)
+    const seen = (b: Block | undefined) => {
+      const el = b && elementAt(view, b.pos)
+      return !!el && inSight(el.getBoundingClientRect(), box)
+    }
+    const { head } = view.state.selection
+    let i = view.hasFocus() ? lines.findIndex((b) => head >= b.pos && head <= b.pos + b.node.nodeSize) : -1
+    if (!seen(lines[i])) {
+      // (at the very top, what's new there is shown)
+      if (scroller.scrollTop < 1) return null
+      i = firstBelow(view, lines, box.top + EDGE)
+      if (!seen(lines[i])) return null
+    }
+    top = follow(view, lines, i).top
+  }
+  const measure = top
+  const was = measure()
+  if (was === null) return null
+  const back = () => {
+    const now = measure()
+    if (now !== null && Math.abs(now - was) >= 1) scroller.scrollTop += now - was
+  }
+  return () => {
+    back()
+    watch(scroller, back)
+  }
+}
+
+/**
+ * The cursor is about to go to `pos` (a tap), which can close a long reply it was in: the line it goes to stays where
+ * it is. At once, before a frame is drawn without it. Call what this returns once it has moved.
+ */
+export function holdLine(view: EditorView, doc: PMNode, pos: number): (() => void) | null {
+  const scroller = scrollerOf(view)
+  const $pos = doc.resolve(pos)
+  if (!scroller || !$pos.depth) return null
+  const el = elementAt(view, $pos.before())
+  const was = placeOf(el)
+  if (!el || was === null || !inSight(el.getBoundingClientRect(), scroller.getBoundingClientRect())) return null
+  return () => {
+    const now = placeOf(el)
+    if (now !== null && Math.abs(now - was) >= 1) scroller.scrollTop += now - was
+  }
+}
+
+/** The first line that ends below `y` on the screen. Halving, not one by one: a note can have thousands. */
+function firstBelow(view: EditorView, lines: Block[], y: number): number {
+  let from = 0
+  let to = lines.length
+  while (from < to) {
+    const middle = (from + to) >> 1
+    // (hidden lines, in a folded to-do, have no place: the next one that has)
+    let at = middle
+    let r: DOMRect | undefined
+    while (at < to && !(r = elementAt(view, lines[at].pos)?.getBoundingClientRect())?.height) at++
+    if (at < to && r!.bottom <= y) from = at + 1
+    else to = middle
+  }
+  while (from < lines.length && !elementAt(view, lines[from].pos)?.getBoundingClientRect().height) from++
+  return from
 }
 
 /** The to-do or list item a line is in; the line itself, when it's in none. */
