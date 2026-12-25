@@ -60,7 +60,7 @@ try {
   await page.waitForTimeout(400)
 
   /** Put `selector` at `y` on the screen, tap `tap`, open the keyboard, and record how the note scrolled. */
-  const open = async (selector, y, tap = selector, up = 0) => {
+  const open = async (selector, y, tap = selector, up = 0, beside = false) => {
     await page.evaluate(() => (document.activeElement?.blur(), getSelection()?.removeAllRanges(), window.keyboardIs(0)))
     await page.waitForTimeout(1400)
     await page.evaluate(([s, at]) => {
@@ -87,7 +87,7 @@ try {
     }, selector)
     const r = await page.locator(tap).first().boundingBox()
     // (its lower part: the top can be under a bar)
-    await page.touchscreen.tap(r.x + Math.min(30, r.width / 2), r.y + r.height * (y < 200 ? 0.85 : 0.5))
+    await page.touchscreen.tap(beside ? r.x - 6 : r.x + Math.min(30, r.width / 2), r.y + r.height * (y < 200 ? 0.85 : 0.5))
     await page.waitForTimeout(60)
     for (const px of [120, 300, KEYBOARD]) {
       await page.evaluate((h) => window.keyboardIs(h), px)
@@ -155,6 +155,46 @@ try {
 
   r = await open('#reply0', 760, '.ai-needs-reply')
   check(r.open && r.focus === 'TEXTAREA' && r.bottom < above - 8 && r.backwards === 0, 'Reply on a For you line goes to its box in one movement', r)
+  // a long reply open above, as the cursor was last in it: it closes as you tap further down, and all below moves up
+  await page.evaluate(() => {
+    const { editor } = document.querySelector('.ProseMirror')
+    const para = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const long = `✅ Claude: ${'What was done, at length. '.repeat(60)}`
+    const todo = { type: 'taskItem', attrs: { checked: true, aiId: 'long000001', aiBy: 'Claude', aiAt: Date.now(), aiStatus: 'done' }, content: [para('Fix the list'), para(long)] }
+    editor.commands.setContent({ type: 'doc', content: [...Array.from({ length: 30 }, (_, i) => para(`Before ${i}`)), { type: 'taskList', content: [todo] }, ...Array.from({ length: 40 }, (_, i) => para(`After ${i}`))] })
+  })
+  for (const [name, y, beside] of [['low on the screen', 700], ['high on the screen', 300], ['beside it', 300, true]]) {
+    await page.evaluate(() => {
+      const { editor } = document.querySelector('.ProseMirror')
+      let at = 0
+      editor.state.doc.descendants((n, pos) => void (n.isTextblock && n.textContent.startsWith('✅') && (at = pos + 5)))
+      editor.commands.setTextSelection(at)
+    })
+    await page.waitForTimeout(200)
+    const tall = () => page.evaluate(() => document.querySelector('.ai-reply').getBoundingClientRect().height)
+    const was = await tall()
+    r = await open('.ProseMirror > :nth-child(40)', y, undefined, 0, beside)
+    if (beside) check(await page.evaluate(() => window.upOn.length > 1000), 'a tap beside a line is on the note itself')
+    check(was > 400 && (await tall()) < 100, 'a long reply above closes with the tap', { was, now: await tall() })
+    check(r.open && r.cursor === r.text && r.top >= noteTop + 38 && r.bottom < above, `…and the line tapped, ${name}, stays in view`, r)
+  }
+
+  // the same with the keyboard up already: nothing glides, and the line stays under your finger
+  await page.evaluate(() => {
+    const { editor } = document.querySelector('.ProseMirror')
+    let at = 0
+    editor.state.doc.descendants((n, pos) => void (n.isTextblock && n.textContent.startsWith('✅') && (at = pos + 5)))
+    editor.commands.setTextSelection(at)
+  })
+  await page.waitForTimeout(600)
+  const line = () => page.evaluate(() => ({ top: document.querySelector('.ProseMirror > :nth-child(40)').getBoundingClientRect().top, reply: document.querySelector('.ai-reply').getBoundingClientRect().height, cursor: getSelection().anchorNode?.textContent }))
+  await page.evaluate(() => (document.querySelector('.ProseMirror').closest('.editor-scroll').scrollTop += document.querySelector('.ProseMirror > :nth-child(40)').getBoundingClientRect().top - 300))
+  await page.waitForTimeout(300)
+  const held = await line()
+  await page.touchscreen.tap(await page.evaluate(() => document.querySelector('.ProseMirror > :nth-child(40)').getBoundingClientRect().left - 6), held.top + 12)
+  await page.waitForTimeout(900)
+  const after = await line()
+  check(held.reply > 400 && after.reply < 100 && after.cursor === 'After 7' && Math.abs(after.top - held.top) < 3, 'tapping another line with the keyboard up: it stays where it is', { held, after })
   if (errors.length) throw new Error(errors.join('\n'))
 } catch (e) {
   failed = e

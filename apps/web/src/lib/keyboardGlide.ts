@@ -79,6 +79,73 @@ function placeOf(el: HTMLElement, tap: { y: number; target: EventTarget | null }
   return r?.height ? r : null
 }
 
+/**
+ * How far something in a scrolling box has moved in it since now. The tap can change the note above what's tapped (a
+ * long reply the cursor was in closes): the browser or the editor then scrolls along to keep your place, and a scroll
+ * position from before the tap would be somewhere else in the note.
+ */
+export function followIn(box: HTMLElement, el: Element | null): () => number {
+  const at = () => (el?.isConnected ? el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : null)
+  const was = at()
+  let moved = 0
+  return () => {
+    const now = at()
+    // (gone, as the note was drawn again: what was known last)
+    if (was !== null && now !== null && Math.abs(now - was - moved) >= 1) moved = now - was
+    return moved
+  }
+}
+
+/** The line a tap in the text is for: beside or under the lines, the tap is on what holds them, and it's the nearest. */
+export function lineTapped(target: Element, y: number): Element {
+  let at = target
+  while (/^(DIV|UL|OL|LI)$/.test(at.tagName)) {
+    let best: Element | null = null
+    let near = Infinity
+    for (const c of at.children) {
+      const r = c.getBoundingClientRect()
+      if (!r.height) continue
+      const off = Math.max(r.top - y, y - r.bottom, 0)
+      if (off < near) [best, near] = [c, off]
+    }
+    if (!best) break
+    at = best
+  }
+  return at
+}
+
+/**
+ * A tap in the text that already has the cursor (the keyboard is up, so nothing glides): what's tapped stays under
+ * your finger when the note changes above it.
+ */
+function holdTapped(box: HTMLElement, target: Element) {
+  const moved = followIn(box, target)
+  const until = performance.now() + 400
+  let was = 0
+  let scrolled = box.scrollTop
+  let frame = 0
+  const stop = () => {
+    cancelAnimationFrame(frame)
+    window.removeEventListener('touchstart', stop, true)
+    window.removeEventListener('wheel', stop, true)
+  }
+  const step = () => {
+    const by = moved() - was
+    if (by) {
+      // (the browser or the editor may have scrolled along already)
+      const missing = by - (box.scrollTop - scrolled)
+      if (Math.abs(missing) >= 1) box.scrollTop += missing
+      was += by
+    }
+    scrolled = box.scrollTop
+    if (performance.now() < until) frame = requestAnimationFrame(step)
+    else stop()
+  }
+  window.addEventListener('touchstart', stop, { capture: true, passive: true })
+  window.addEventListener('wheel', stop, { capture: true, passive: true })
+  frame = requestAnimationFrame(step)
+}
+
 let placed = 0
 /** The box that just got the cursor is being brought into view already: don't scroll to it as well. */
 export const keyboardPlaced = () => Date.now() < placed
@@ -95,7 +162,22 @@ export function glideWithKeyboard() {
 
   document.addEventListener(
     'touchend',
-    (e) => (tap = { at: Date.now(), y: e.changedTouches[0]?.clientY ?? 0, target: e.target }),
+    (e) => {
+      const t = e.changedTouches[0]
+      tap = { at: Date.now(), y: t?.clientY ?? 0, target: e.target }
+      const el = document.activeElement
+      // (not the end of a scroll)
+      if (!t || !down || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) return
+      if (!(el instanceof HTMLElement) || !el.isContentEditable || !(e.target instanceof Element) || !el.contains(e.target)) return
+      const box = scrollerOf(el)
+      if (box) holdTapped(box, lineTapped(e.target, t.clientY))
+    },
+    { capture: true, passive: true },
+  )
+  let down: { x: number; y: number } | null = null
+  document.addEventListener(
+    'touchstart',
+    (e) => (down = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null),
     { capture: true, passive: true },
   )
   keyboard.subscribe(() => keyboard.get().open && setNone(false))
@@ -116,6 +198,8 @@ export function glideWithKeyboard() {
     const by = Math.round(scrollNeeded(place.top, place.bottom, seenFrom, lowestAbove(edge, seenFrom, place.bottom - place.top)))
     placed = Date.now() + 1200
     const from = box.scrollTop
+    const inText = el.isContentEditable && tap.target instanceof Node && el.contains(tap.target)
+    const moved = followIn(box, !inText ? el : tap.target instanceof Element ? lineTapped(tap.target, tap.y) : null)
     const to = Math.max(0, from + by)
     // near the note's end there's nothing left to scroll until the app has shrunk above the keyboard: room for it meanwhile
     const missing = to - (box.scrollHeight - box.clientHeight)
@@ -140,10 +224,11 @@ export function glideWithKeyboard() {
       if (missing <= 0) return
       box.style.paddingBottom = padding
       // little follows the box: the room between it and the keyboard stays until the keyboard goes, or it would drop back
-      const short = keyboard.get().open ? Math.min(ABOVE_KEYBOARD, to + box.clientHeight - box.scrollHeight) : 0
+      const place = to + moved()
+      const short = keyboard.get().open ? Math.min(ABOVE_KEYBOARD, place + box.clientHeight - box.scrollHeight) : 0
       if (short <= 0) return
       box.style.paddingBottom = `${parseFloat(getComputedStyle(box).paddingBottom) + short}px`
-      box.scrollTop = to
+      box.scrollTop = place
       const closed = keyboard.subscribe(() => {
         if (keyboard.get().open) return
         closed()
@@ -155,27 +240,30 @@ export function glideWithKeyboard() {
       end()
     }, 1200)
     stop = () => (halt(), end())
-    if (to === from) return
 
     holdCaretScroll(GLIDE + 120)
     // where iOS looks… (not for a tap in the note's text: the end of that tap would land on whatever is
     // under the finger by then – another hashtag, a picture)
-    const peek = !(el.isContentEditable && tap.target instanceof Node && el.contains(tap.target))
+    const peek = !inText && to !== from
     if (peek) box.scrollTop = to
-    if (calm()) return void (peek || (soon = setTimeout(() => (box.scrollTop = to), 50)))
+    const still = calm()
     window.addEventListener('touchstart', halt, { capture: true, passive: true })
     window.addEventListener('wheel', halt, { capture: true, passive: true })
     // …and back before it's drawn, to glide there (what follows the scrolling, like the bar with the note's path, isn't told)
-    window.addEventListener('scroll', quiet, true)
+    if (peek && !still) window.addEventListener('scroll', quiet, true)
     const go = () => {
       unquiet()
       cancelAnimationFrame(frame)
       clearTimeout(soon)
-      if (peek) box.scrollTop = from
+      if (peek && !still) box.scrollTop = from + moved()
       const start = performance.now()
       const step = () => {
         const t = Math.min(1, Math.max(0, (performance.now() - start) / GLIDE))
-        box.scrollTop = from + (to - from) * (t * t * (3 - 2 * t))
+        // (no animations wanted: there at once, but for a tap in the text once that has ended)
+        const along = still ? Number(peek || t > 0.2) : t * t * (3 - 2 * t)
+        // (nothing to glide: held where it is, should the note change above it. Safari doesn't by itself)
+        const at = from + moved() + (to - from) * along
+        if (Math.abs(box.scrollTop - at) >= 0.5) box.scrollTop = at
         if (t < 1) frame = requestAnimationFrame(step)
         else halt()
       }

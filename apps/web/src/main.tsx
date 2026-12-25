@@ -187,8 +187,14 @@ function pinToViewport() {
 function keepCaretAboveKeyboard() {
   const vv = window.visualViewport
   let timer: ReturnType<typeof setTimeout> | undefined
+  let settled: ReturnType<typeof setTimeout> | undefined
   /** a smooth scroll of ours is still going until then: another on top of it would overshoot */
   let scrolling = 0
+  /** the keyboard has just come up, and you haven't scrolled since: the cursor is brought back from however far */
+  let fresh = false
+  /** where the last touch began, and whether it (or a wheel) went on to scroll */
+  let touchY = 0
+  let scrolled = false
   const scroller = (el: HTMLElement | null): HTMLElement | null => {
     for (let p = el; p; p = p.parentElement) {
       const y = getComputedStyle(p).overflowY
@@ -222,10 +228,14 @@ function keepCaretAboveKeyboard() {
     const box = scroller(el)
     if (!box) return
     let by = r.bottom > bottom ? r.bottom - bottom + 48 : 0
-    // or behind the bar over the top of the note, while it shows (further up you scrolled away from it yourself)
+    // or behind the bar over the top of the note, while it shows; further up you scrolled away from it yourself,
+    // unless the keyboard has just opened: then the note moved under it (something above it closed)
     const bar = parseFloat(getComputedStyle(box).getPropertyValue('--sticky-top')) || 0
     const top = box.getBoundingClientRect().top
-    if (!by && bar && sel.isCollapsed && r.top < top + bar && r.bottom > top) by = r.top - top - bar - 12
+    if (!by && sel.isCollapsed && r.top < top + bar && (fresh || (bar && r.bottom > top))) {
+      // (scrolling up brings the bar back when it has slid away: from below where it will be)
+      by = r.top - (fresh ? visibleTop(box) : top + bar) - 12
+    }
     if (!by) return
     scrolling = Date.now() + 350
     box.scrollBy({ top: by, behavior: 'smooth' })
@@ -236,10 +246,28 @@ function keepCaretAboveKeyboard() {
   }
   // the keyboard has just come up (the app shrinks a moment later), the cursor moved, or a new line
   keyboard.subscribe(() => {
+    fresh = keyboard.get().open && !scrolled
     if (!keyboard.get().open) return
     soon(120)
     setTimeout(check, 450)
+    clearTimeout(settled)
+    settled = setTimeout(() => (fresh = false), 1200)
   })
+  const quietly = { capture: true, passive: true }
+  const yours = () => {
+    fresh = false
+    scrolled = true
+  }
+  window.addEventListener(
+    'touchstart',
+    (e) => {
+      fresh = scrolled = false
+      touchY = e.touches[0]?.clientY ?? 0
+    },
+    quietly,
+  )
+  window.addEventListener('touchmove', (e) => Math.abs((e.touches[0]?.clientY ?? 0) - touchY) > 10 && yours(), quietly)
+  window.addEventListener('wheel', yours, quietly)
   vv?.addEventListener('resize', () => soon(80))
   document.addEventListener('selectionchange', () => soon())
 }
