@@ -146,8 +146,9 @@ describe('encrypted folders: files', () => {
     expect(out.failed.get(sid)).toBe('locked')
     expect(await text(blobs.get(out.made[0])!.blob)).toBe('a cat')
     const back = new FileMove(null)
-    await back.copy(doc)
     const n = blobs.size
+    await back.copy(doc)
+    expect(back.failed.has(plain)).toBe(false) // sealed here before, with no server to ask: its sealed copy is known
     await back.cancel()
     expect(blobs.size).toBe(n)
     expect(blobs.has(sid)).toBe(true)

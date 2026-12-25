@@ -1,7 +1,8 @@
 import * as Y from 'yjs'
-import { ensureDailyNote, getContent, isoDate, listNotes, noteDocName } from '@nodaro/core'
+import { deleteNoteForever, ensureDailyNote, getContent, isoDate, listNotes, noteDocName } from '@nodaro/core'
 import { sync } from './sync'
 import { copyContent } from './templates'
+import { showToast } from './toast'
 import { workspaceDoc } from './workspace'
 
 /**
@@ -28,7 +29,14 @@ export async function openDay(date: string): Promise<string> {
   const template = dailyTemplate()
   if (template) {
     const [y, m, d] = date.split('-').map(Number)
-    await copyContent(template, id, true, new Date(y, m - 1, d))
+    try {
+      await copyContent(template, id, true, new Date(y, m - 1, d))
+    } catch (e) {
+      // (no room left for its pictures, say) not left behind empty: the next try starts it afresh
+      deleteNoteForever(workspaceDoc, id)
+      showToast(`The daily note couldn’t be made: ${(e as Error).message}`)
+      throw e
+    }
     return id
   }
   const { handle, close } = sync.open(noteDocName(id))

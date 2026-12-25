@@ -1,7 +1,9 @@
 import * as Y from 'yjs'
 import { noteDocName, updateNote } from '@nodaro/core'
-import { encryptedFolder, fillNewNote, placeFor } from './newItem'
-import { unsealFiles } from './sealFiles'
+import { discardCopies, releaseCopies } from './attachments'
+import { folderKey } from './folderKeys'
+import { encryptedFolder, fillNewNote, placeFor, type SealedPlace } from './newItem'
+import { ownFiles } from './sealFiles'
 import { sync } from './sync'
 import { showToast } from './toast'
 import { noteDetails } from './workspace'
@@ -15,6 +17,7 @@ import { noteDetails } from './workspace'
  * (text, drawings, pictures), with {{date}} and {{time}} filled in.
  *
  * A copy of an encrypted note stays in its encrypted folder unless you choose another one.
+ * One that goes into or out of an encrypted folder gets files of its own; the original's are only read.
  */
 
 /** Wait until a note's content is on this device (downloading it if needed). */
@@ -26,17 +29,48 @@ async function loadNoteDoc(noteId: string) {
   return opened
 }
 
+type OpenNote = Awaited<ReturnType<typeof loadNoteDoc>>['handle']
+
+/** Make a copy of a note's content for a place, with its own files, and have `write` put it in its note. */
+async function withCopy<T>(from: OpenNote, place: SealedPlace, fill: Date | boolean, write: (update: Uint8Array) => Promise<T>): Promise<T> {
+  const copy = new Y.Doc()
+  let made: string[] = []
+  let out: T
+  try {
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(from.doc))
+    if (fill) fillPlaceholders(copy, fill === true ? undefined : fill)
+    made = await ownFiles(copy, from.mode.kind === 'sealed' ? from.mode.folder : null, place)
+    out = await write(Y.encodeStateAsUpdate(copy))
+  } catch (e) {
+    await discardCopies(made).catch(() => undefined)
+    throw e
+  } finally {
+    copy.destroy()
+  }
+  // (the note points at them now, so they stay whatever happens: one not released is when it's next read)
+  await releaseCopies(made).catch(() => undefined)
+  return out
+}
+
 /** Copy one note's content into another (empty) note. */
 export async function copyContent(fromId: string, toId: string, fill: boolean, day?: Date) {
   const from = await loadNoteDoc(fromId)
-  const to = sync.open(noteDocName(toId))
   try {
-    await to.handle.loaded
-    Y.applyUpdate(to.handle.doc, Y.encodeStateAsUpdate(from.handle.doc))
-    if (fill) fillPlaceholders(to.handle.doc, day)
+    const mode = sync.modeFor(noteDocName(toId))
+    const key = mode.kind === 'sealed' ? folderKey(mode.folder) : null
+    // in a locked folder: nothing would seal what's written, and it would be lost
+    if (mode.kind === 'sealed' && !key) return
+    await withCopy(from.handle, mode.kind === 'sealed' ? { folder: mode.folder, key: key! } : null, fill && (day ?? true), async (update) => {
+      const to = sync.open(noteDocName(toId))
+      try {
+        await to.handle.loaded
+        Y.applyUpdate(to.handle.doc, update)
+      } finally {
+        to.close()
+      }
+    })
   } finally {
     from.close()
-    to.close()
   }
 }
 
@@ -73,16 +107,9 @@ async function copyToNew(fromId: string, folderId: string | null, title: string,
   try {
     if (from.handle.mode.kind === 'sealed' && !from.handle.sealed) throw new Error('This note is in a locked folder. Unlock it first.')
     const file = opts.file ? noteDetails(fromId)?.file : null
-    const id = await fillNewNote({ folderId, title, place, file }, (content) => {
-      Y.applyUpdate(content.doc!, Y.encodeStateAsUpdate(from.handle.doc))
-      if (opts.fill) fillPlaceholders(content.doc!)
-    })
-    // from an encrypted note into a folder you chose that isn't: its files readable too, like its text
-    if (!place && from.handle.sealed) {
-      const { handle, close } = sync.open(noteDocName(id))
-      await unsealFiles(handle.doc).finally(close)
-    }
-    return id
+    return await withCopy(from.handle, place, Boolean(opts.fill), (update) =>
+      fillNewNote({ folderId, title, place, file }, (content) => Y.applyUpdate(content.doc!, update)),
+    )
   } finally {
     from.close()
   }

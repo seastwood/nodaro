@@ -1,7 +1,7 @@
 import * as Y from 'yjs'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer' // (jsdom's can't be read back)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AI_ATTRS, SEALED_FILE_MIME, createFolder, createNote, openMeta, getContent, getNotes, listFolders, listNotes, newFolderKey, noteDocName, updateFolder } from '@nodaro/core'
+import { AI_ATTRS, SEALED_FILE_MIME, createFolder, createNote, openMeta, getContent, getNotes, listFolders, listNotes, newFolderKey, noteDocName, noteFileIds, updateFolder } from '@nodaro/core'
 globalThis.Blob = NodeBlob as unknown as typeof Blob
 globalThis.File = NodeFile as unknown as typeof File
 
@@ -26,7 +26,7 @@ vi.mock('./sync', async () => {
         if (!fake.docs.has(name)) fake.docs.set(name, new Y.Doc())
         return { handle: { doc: fake.docs.get(name)!, loaded: Promise.resolve(), synced: true, mode: fake.mode?.() ?? { kind: 'plain' }, sealed: null }, close: () => {} }
       },
-      modeFor: () => ({ kind: 'plain' }),
+      modeFor: () => fake.mode?.() ?? { kind: 'plain' },
     },
   }
 })
@@ -48,11 +48,15 @@ vi.mock('./db', () => ({
     get: async (_s: string, id: string) => fake.blobs.get(id),
     getAll: async () => [...fake.blobs.values()],
     put: async (_s: string, v: { id: string; blob: Blob; name: string }) => void fake.blobs.set(v.id, v),
+    delete: async (_s: string, id: string) => void fake.blobs.delete(id),
   }),
 }))
 vi.mock('./settings', async (orig) => ({ ...(await orig<object>()), isSyncConfigured: () => fake.server, apiUrl: (p: string) => p, authHeaders: () => ({}) }))
 
-const { duplicateNote, newNoteFromTemplate, saveAsTemplate } = await import('./templates')
+const { copyContent, duplicateNote, newNoteFromTemplate, saveAsTemplate } = await import('./templates')
+const { addAttachment, addSealedAttachment, attachmentBlob } = await import('./attachments')
+const { openDay } = await import('./daily')
+const { FileSealer } = await import('./sealFiles')
 const { moveToNote } = await import('./moveToNote')
 const { startMeeting } = await import('./meeting')
 const { addFilesToFolder } = await import('./files')
@@ -272,5 +276,102 @@ describe('titles and copies', () => {
     const c = await duplicateNote(id)
     expect(listNotes(fake.ws).find((n) => n.id === c)).toMatchObject({ title: 'tax.pdf', file: { name: 'tax.pdf', size: 1 } })
     await expect(newNoteFromTemplate(id, vault)).rejects.toThrow(/locked/)
+  })
+
+  describe('with a picture that was never uploaded', () => {
+    const withPicture = (pic: string) => {
+      const id = plainNote('Form {{weekday}}')
+      const img = new Y.XmlElement('image')
+      img.setAttribute('attachmentId', pic)
+      getContent(fake.docs.get(noteDocName(id))!).push([img])
+      return id
+    }
+    const filesOf = (id: string) => noteFileIds(fake.docs.get(noteDocName(id))!)
+    const words = async (id: string) => (await attachmentBlob(id))?.text()
+
+    it('a note from a template in an encrypted folder gets its own, and the template keeps its', async () => {
+      await unlock()
+      const pic = await addAttachment(new Blob(['a cat'], { type: 'image/png' }), 'cat.png')
+      const t = withPicture(pic)
+      const n = await newNoteFromTemplate(t, vault)
+      const [own] = filesOf(n)
+      expect(own).not.toBe(pic)
+      expect(contentOf(n)).not.toContain('{{')
+      expect(fake.blobs.get(own)!.blob.type).toBe(SEALED_FILE_MIME)
+      expect(fake.blobs.get(own)).toMatchObject({ pending: false })
+      // the new note's own sealing finds nothing to do
+      const sealer = new FileSealer(fake.docs.get(noteDocName(n))!, vault)
+      await sealer.run()
+      sealer.destroy()
+      expect(filesOf(n)).toEqual([own])
+      expect(filesOf(t)).toEqual([pic])
+      expect(contentOf(t)).toContain('{{weekday}}')
+      expect(await words(pic)).toBe('a cat')
+      expect(await words(own)).toBe('a cat')
+    })
+    it('so does a daily note', async () => {
+      await unlock()
+      const pic = await addAttachment(new Blob(['a cat'], { type: 'image/png' }), 'cat.png')
+      const t = withPicture(pic)
+      const day = createNote(fake.ws, { title: 'Day', folderId: vault })
+      const plain = createNote(fake.ws, { title: 'Day' })
+      await copyContent(t, plain, true)
+      expect(filesOf(plain)).toEqual([pic])
+      fake.mode = () => ({ kind: 'sealed', folder: vault, unlocked: true })
+      const to = noteDocName(day)
+      // (only the daily note is in the folder)
+      const { sync } = await import('./sync')
+      const open = vi.spyOn(sync, 'open').mockImplementation(((name: string) => {
+        if (!fake.docs.has(name)) fake.docs.set(name, new Y.Doc())
+        return { handle: { doc: fake.docs.get(name)!, loaded: Promise.resolve(), synced: true, mode: name === to ? fake.mode!() : { kind: 'plain' }, sealed: null }, close: () => {} }
+      }) as never)
+      await copyContent(t, day, true).finally(() => open.mockRestore())
+      expect(filesOf(day)[0]).not.toBe(pic)
+      expect(await words(filesOf(day)[0])).toBe('a cat')
+      expect(await words(pic)).toBe('a cat')
+    })
+    it('leaves no copy behind when the note can’t be made', async () => {
+      await unlock()
+      const t = withPicture(await addAttachment(new Blob(['a cat'], { type: 'image/png' }), 'cat.png'))
+      const { sync } = await import('./sync')
+      const real = sync.open.bind(sync)
+      const open = vi.spyOn(sync, 'open').mockImplementation(((name: string) => {
+        const o = real(name)
+        return name === noteDocName(t) ? o : { ...o, handle: { ...o.handle, mode: { kind: 'sealed', folder: vault, unlocked: true } } }
+      }) as never)
+      await expect(newNoteFromTemplate(t, vault).finally(() => open.mockRestore())).rejects.toThrow(/locked/)
+      expect(fake.blobs.size).toBe(1)
+    })
+    it('keeps the copies once the note is written, and a daily note that fails is not left empty', async () => {
+      await unlock()
+      const t = withPicture(await addAttachment(new Blob(['a cat'], { type: 'image/png' }), 'cat.png'))
+      const put = vi.spyOn(fake.blobs, 'set')
+      // the copy is stored, but not marked released
+      const real = Map.prototype.set
+      put.mockImplementation(function (this: typeof fake.blobs, k, v) {
+        if ((v as { pending?: boolean }).pending === false) throw new Error('No room left')
+        return real.call(fake.blobs, k, v) as typeof fake.blobs
+      })
+      const n = await newNoteFromTemplate(t, vault)
+      expect(fake.blobs.has(filesOf(n)[0])).toBe(true)
+      // nothing can be stored
+      put.mockImplementation(() => {
+        throw new Error('No room left')
+      })
+      fake.ws.getMap<Y.Map<unknown>>('notes').get(t)!.set('template', true)
+      fake.ws.getMap<Y.Map<unknown>>('notes').get(t)!.set('title', 'Daily note')
+      fake.mode = () => ({ kind: 'sealed', folder: vault, unlocked: true })
+      const before = listNotes(fake.ws).length
+      await expect(openDay('2026-12-25')).rejects.toThrow('No room left')
+      expect(listNotes(fake.ws)).toHaveLength(before)
+      put.mockRestore()
+    })
+    it('shares what is sealed under the same folder’s key already', async () => {
+      await unlock()
+      const sid = await addSealedAttachment(new Blob(['a cat'], { type: 'image/png' }), 'cat.png', vault, folderKey(vault)!)
+      const n = await newNoteFromTemplate(withPicture(sid), vault)
+      expect(filesOf(n)).toEqual([sid])
+      expect(fake.blobs.size).toBe(1)
+    })
   })
 })

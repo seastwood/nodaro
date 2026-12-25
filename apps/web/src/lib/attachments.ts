@@ -248,8 +248,11 @@ folderKeys.subscribe(() => {
 
 // --- sealing and opening files ----------------------------------------------
 
-/** The sealed copy a deleted readable file was replaced by (on another device), if any. undefined: can't be asked now. */
+/** The sealed copy a deleted readable file was replaced by (here or on another device), if any. undefined: can't be asked now. */
 async function replacedBy(id: string): Promise<string | null | undefined> {
+  // (sealed here, and the server doesn't know yet, or there's none)
+  const here = drops().find((d) => d.id === id)
+  if (here) return here.replacedBy
   if (!isSyncConfigured()) return null
   try {
     const res = await fetch(apiUrl(`/api/attachments/${id}/replaced`), { headers: authHeaders() })
@@ -396,6 +399,14 @@ export async function copiesUploaded(): Promise<boolean> {
   if (!isSyncConfigured()) return true
   await flushUploads()
   return !(await (await metaDb()).getAll('blobs')).some((r) => !r.uploaded && !r.pending && r.created === COPY)
+}
+
+/** Which of these files are kept on this device. */
+export async function filesHere(ids: string[]): Promise<string[]> {
+  const db = await metaDb()
+  const out: string[] = []
+  for (const id of ids) if (await db.get('blobs', id)) out.push(id)
+  return out
 }
 
 /** The encrypted files kept on this device: id → the folder whose key they're under. */

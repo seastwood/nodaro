@@ -1,6 +1,6 @@
 import type * as Y from 'yjs'
 import { noteFileIds, replaceFileIds, type FileCopies } from '@nodaro/core'
-import { copyFiles, discardCopies, dropReadable, releaseCopies, sealAttachment, type NoCopy } from './attachments'
+import { copyFiles, discardCopies, dropReadable, filesHere, releaseCopies, sealAttachment, type NoCopy } from './attachments'
 import { folderKey } from './folderKeys'
 
 /** this module's own edits to a note (not the user's: no "edited" date, not sealed twice) */
@@ -184,4 +184,31 @@ export async function unsealFiles(doc: Y.Doc, which: (id: string) => boolean = (
   replaceFileIds(doc, copies, SEALER)
   await releaseCopies(made)
   return failed
+}
+
+/**
+ * Point a copy of a note (`doc`, not written anywhere yet) at files of its own for where it goes
+ * (`to`; null: readable), before anything seals them: sealing a file deletes its readable original,
+ * which the note it was copied from still uses – and which may be only on this device. `from`: the
+ * encrypted folder that note is in, if any. Files already as they should be stay shared (sealed ones
+ * are never deleted). Returns the copies made, for `releaseCopies` once the note is written, else
+ * `discardCopies`.
+ */
+export async function ownFiles(doc: Y.Doc, from: string | null, to: { folder: string; key: CryptoKey } | null): Promise<string[]> {
+  if (!from && !to) return []
+  let ids = noteFileIds(doc)
+  // Not on this device: the server has it, and keeps it while a readable note uses it. The new note's
+  // FileSealer sees to those, so making it doesn't wait for downloads. (Out of another encrypted
+  // folder they're needed now: its key may not be here later.)
+  if (to && (!from || from === to.folder)) ids = await filesHere(ids)
+  for (;;) {
+    const { copies, made, failed } = await copyFiles(ids, to)
+    const later = [...failed].filter(([, why]) => why === 'later').map(([id]) => id)
+    if (!later.length) {
+      replaceFileIds(doc, copies)
+      return made
+    }
+    // can't be reached now (no copies were made): the others
+    ids = ids.filter((id) => !later.includes(id))
+  }
 }
