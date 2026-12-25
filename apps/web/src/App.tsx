@@ -10,6 +10,7 @@ import { PhoneSearch, type PhoneSearchHandle } from './components/PhoneSearch'
 import { watchAutomation } from './lib/terminal'
 import { isFeatureOn, setFeature, useFeature } from './lib/features'
 import { showActionToast, showToast } from './lib/toast'
+import { calibreOn } from './lib/calibre'
 import { SETTINGS_ENTRIES, SETTINGS_TABS, type SettingsTab } from './components/settingsTabs'
 import type { MoveTarget } from './components/MoveDialog'
 import { TintIcon, WORKSPACE_COLOR } from './lib/folderLook'
@@ -661,6 +662,7 @@ export function App() {
   }
   // phones: the bar along the bottom (PhoneNav) – where you are, and its tabs
   const chatOn = useFeature('chat')
+  const calibre = useStore(calibreOn, (s) => s.on)
   const chatOnScreen = useStore(askChat, (s) => s.browsing || Boolean(s.target && !s.hidden))
   const synced = isSyncConfigured()
   const runningAutos = useRunningAutomations()
@@ -853,6 +855,7 @@ export function App() {
         .map((t) => ({ id: `tpl-${t.id}`, label: `New note from template: ${t.title || 'Untitled'}`, section: N, run: () => void newNoteFromTemplate(t.id, folderNow()).then((id) => a().openNote(id), (e: Error) => showToast(e.message)) })),
       { id: 'import', label: 'Import or paste…', section: N, keywords: 'paste clipboard text markdown csv table file document drop', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'auto' } }) },
       { id: 'web-import', label: 'Import a web page…', section: N, keywords: 'website url guide manual article download save link', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'web' } }) },
+      ...(calibre ? [{ id: 'calibre', label: 'Browse your Calibre library…', section: N, keywords: 'books ebooks epub import calibre-web opds', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'calibre' as const } }) }] : []),
       { id: 'recipe-photos', feature: 'recipes', label: 'Recipe from photos…', section: N, keywords: 'hello fresh meal kit card cookbook scan picture camera', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos', kind: 'recipe' } }) },
       { id: 'photo-pages', label: 'Import photos of pages…', section: N, keywords: 'handwriting book page printed directions trail hike route scan picture camera ocr', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos' } }) },
       { id: 'today', feature: 'daily', label: 'Today’s note', section: G, keywords: 'daily note journal diary agenda due today', run: () => void openToday().then((id) => a().openNote(id)) },
@@ -943,7 +946,7 @@ export function App() {
     }
     return registerCommands('app', commands)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templatesKey, projectsKey, inOrderKey, nav.view, openNoteMeta?.id, openNoteMeta?.pinned])
+  }, [templatesKey, projectsKey, inOrderKey, calibre, nav.view, openNoteMeta?.id, openNoteMeta?.pinned])
 
   // the columns at the left of the note: the folders and the notes list, side by side or stacked
   // (lib/columns); the chat can be stacked in with them. Phones: always the usual screens.

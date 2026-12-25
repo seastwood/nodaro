@@ -96,6 +96,12 @@ encrypted, trashed or gone, or no longer has the file. `askBook.ts` answers from
 sources carry a `place` (book and CFI) that opens the reader there. Reading aloud (`reader/readAloud.ts`) uses the
 browser's `speechSynthesis`, a sentence at a time; in encrypted folders only with voices on the device.
 
+A Calibre library (`apps/server/src/calibre.ts`) is read through its OPDS catalogue. Its address and login are the
+server setting `calibre`; the app only gets the address and that a login is saved. The app asks for pages, covers and
+books by path (`/api/calibre/…?path=`), so the server never leaves the saved address, and refuses redirects to
+another. A book passes through without being stored or logged; the app makes the note (`importFromCalibre`), sealed like
+any other in an encrypted folder.
+
 ## Search
 
 - **On device:** a MiniSearch index over each note's extracted text (typed text, transcripts,

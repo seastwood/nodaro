@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { WebSocketServer } from 'ws'
 import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, readCards, type Flashcard, isCanvas } from '@nodaro/core'
 import type { Config } from './config'
@@ -31,6 +32,7 @@ import {
 import { initialTextStatus, queueAttachment, retryAttachments, attendeesFor, groupOfAttachment } from './attachments'
 import { checkBackup, lastBackupCheck } from './backupCheck'
 import { listBackups, runBackup } from './backup'
+import { CalibreError, calibreBook, calibreCover, calibrePage, calibreSearch, calibreSettings, calibreView, forgetCalibre, saveCalibre } from './calibre'
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
 import { addDeck, addToDeck, deckCards, decksIn, type DeckRef } from './flashcardsWrite'
@@ -1910,6 +1912,49 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, await copyOffsite(store, path.join(config.backupDir, latest), store.blobDir))
   })
 
+  // --- your Calibre library (calibre.ts): Import browses it and takes books from it
+  const calibre = () => {
+    const s = calibreSettings(store)
+    if (!s) throw new HttpError(404, 'No Calibre library is connected. Add it in Settings › Sharing & backups.')
+    return s
+  }
+  /** a link in the catalogue, by its path */
+  const calibrePath = (url: URL) => {
+    const p = url.searchParams.get('path') ?? ''
+    if (!/^\/(?![/\\])/.test(p)) throw new HttpError(400, 'Which page of the catalogue?')
+    return p
+  }
+  route('GET', '/api/calibre', (_req, res) => json(res, 200, calibreView(store)))
+  route('PUT', '/api/calibre', async (req, res) => json(res, 200, await saveCalibre(store, await readJson(req))))
+  route('DELETE', '/api/calibre', (_req, res) => {
+    forgetCalibre(store)
+    json(res, 200, calibreView(store))
+  })
+  route('GET', '/api/calibre/page', async (_req, res, _p, url) => {
+    const q = url.searchParams.get('q')?.trim().slice(0, 300)
+    json(res, 200, q ? await calibreSearch(calibre(), q) : await calibrePage(calibre(), url.searchParams.has('path') ? calibrePath(url) : null))
+  })
+  route('GET', '/api/calibre/cover', async (_req, res, _p, url) => {
+    const { data, type } = await calibreCover(calibre(), calibrePath(url))
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' })
+    res.end(data)
+  })
+  route('GET', '/api/calibre/book', async (_req, res, _p, url) => {
+    // (stopped when the app goes away, or it takes far too long)
+    const gone = new AbortController()
+    res.on('close', () => gone.abort())
+    const { body, size } = await calibreBook(calibre(), calibrePath(url), config.maxUploadBytes, AbortSignal.any([gone.signal, AbortSignal.timeout(15 * 60_000)]))
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      ...(size ? { 'Content-Length': size } : {}),
+      'Content-Disposition': 'attachment',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    // cut off on an error, so the app doesn't take half a book for a whole one
+    await pipeline(body, res).catch(() => res.destroy())
+  })
+
   /** The notes in a backup, and whether each has changed since. */
   route('GET', `/api/backups/${BACKUP}/notes`, (_req, res, [name]) => {
     if (!listBackups(config).includes(name)) throw new HttpError(404, 'backup not found')
@@ -2547,7 +2592,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       const status =
         err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError || err instanceof MachineError || err instanceof SshError
           ? err.status
-          : err instanceof AgentValidationError
+          : err instanceof AgentValidationError || err instanceof CalibreError
             ? 400
             : err instanceof EmptyDrawingError
               ? 409

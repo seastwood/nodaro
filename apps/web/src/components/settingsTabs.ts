@@ -58,7 +58,7 @@ export const SETTINGS_TABS: SettingsTabInfo[] = [
     id: 'data',
     label: 'Sharing & backups',
     icon: Archive,
-    blurb: 'What’s shared with others, backups of your library, offsite copies, and moving notes in and out.',
+    blurb: 'What’s shared with others, backups of your library, offsite copies, moving notes in and out, and your Calibre library.',
   },
   {
     id: 'ai',
@@ -127,6 +127,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { tab: 'data', title: 'Shared with others', keywords: 'share link people collaborate public' },
   { tab: 'data', title: 'Backups', keywords: 'backup restore nightly offsite copy s3 snapshot' },
   { tab: 'data', title: 'Export & import', keywords: 'export import zip markdown move download' },
+  { tab: 'data', title: 'Calibre library', keywords: 'calibre books ebooks epub opds catalogue calibre-web reader import' },
   { tab: 'ai', keywords: 'models ollama openai anthropic claude llm agent which agent does what api key' },
   { tab: 'ai', title: 'AI apps that read your notes', keywords: 'mcp claude code claude desktop connector key permission' },
   { tab: 'ai', title: 'Test models on your handwriting', keywords: 'benchmark test bench compare' },

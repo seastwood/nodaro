@@ -44,6 +44,7 @@ const TestBenchSection = lazy(() => import('./AiHealth').then((m) => ({ default:
 const BackupsSection = lazy(() => import('./BackupsSection').then((m) => ({ default: m.BackupsSection })))
 const SharingSection = lazy(() => import('./SharingSection').then((m) => ({ default: m.SharingSection })))
 const OffsiteSection = lazy(() => import('./OffsiteSection').then((m) => ({ default: m.OffsiteSection })))
+const CalibreSection = lazy(() => import('./CalibreSection').then((m) => ({ default: m.CalibreSection })))
 const ExportImportSection = lazy(() => import('./ExportImportSection').then((m) => ({ default: m.ExportImportSection })))
 const ClipperSection = lazy(() => import('./ClipperSection').then((m) => ({ default: m.ClipperSection })))
 const DevicesSection = lazy(() => import('./DevicesSection').then((m) => ({ default: m.DevicesSection })))
@@ -554,6 +555,10 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
               <section>
                 <h3>Export &amp; import</h3>
                 <ExportImportSection />
+              </section>
+              <section>
+                <h3>Calibre library</h3>
+                <CalibreSection key={`calibre${key}`} />
               </section>
             </>
           ) : (

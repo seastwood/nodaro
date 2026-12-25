@@ -17,6 +17,7 @@
     "e2e": "node scripts/e2e-smoke.mjs",
     "e2e:features": "node scripts/e2e-features.mjs",
     "e2e:books": "node scripts/e2e-books.mjs",
+    "e2e:calibre": "node scripts/e2e-calibre.mjs",
     "e2e:highlights": "node scripts/e2e-book-highlights.mjs",
     "e2e:book-study": "node scripts/e2e-book-study.mjs",
     "e2e:canvas": "node scripts/e2e-canvas.mjs",

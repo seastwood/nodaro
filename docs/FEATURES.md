@@ -71,6 +71,10 @@ It's built for one person's daily notes, and anyone can run it.
   *Read aloud from here*. For AI, the book's text is kept on your server, so asking and flash cards aren't there for books in encrypted folders;
   reading aloud is, with voices that stay on the device. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
+- **Your Calibre library.** Enter your Calibre server's address and login once, in *Settings › Sharing & backups*
+  (Calibre's own content server, or Calibre-Web), and *Import* gets a **Calibre** tab: browse by what's new, author or
+  series, search, and import a book into the folder you're in. EPUB is taken when a book comes in several formats; a PDF
+  is kept as a file. The login stays on your Nodaro server, which fetches the catalogue and the books.
 - **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left
   stick moves a ring from button to button, A presses, B goes back, the right stick scrolls, the
   shoulder buttons go to the next page, note or tab, and the triggers zoom. Flash cards and books can

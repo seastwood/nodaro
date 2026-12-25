@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, Camera, ChefHat, ClipboardPaste, FileText, FileUp, Globe, Loader2, Sparkles, PenLine, Plus, RotateCw, ScanLine, Signpost, SlidersHorizontal, Upload, X, type LucideIcon } from 'lucide-react'
+import { BookOpen, Camera, ChefHat, ClipboardPaste, FileText, FileUp, Globe, Library, Loader2, Sparkles, PenLine, Plus, RotateCw, ScanLine, Signpost, SlidersHorizontal, Upload, X, type LucideIcon } from 'lucide-react'
 import { isFinished, submitJob, useJobs, watchingJob } from '../lib/jobs'
-import { safeLocalGet, safeLocalSet } from '../lib/store'
+import { safeLocalGet, safeLocalSet, useStore } from '../lib/store'
+import { calibreOn, loadCalibre } from '../lib/calibre'
+import { CalibreTab } from './CalibreTab'
 import { isSyncConfigured } from '../lib/settings'
 import { addAttachment, flushUploads } from '../lib/attachments'
 import { trashNotes } from '../lib/noteActions'
@@ -14,7 +16,7 @@ import { noteFromMarkdown } from '../lib/markdownNotes'
 import { encryptedFolder } from '../lib/newItem'
 import { PASTE_KINDS, choicesFor, detectPaste, linksIn, pasteToMarkdown, titleFor, type PasteKind } from '../lib/pasteDetect'
 
-export type ImportTab = 'auto' | 'web' | 'photos' | 'files'
+export type ImportTab = 'auto' | 'web' | 'photos' | 'files' | 'calibre'
 export type PhotoKind = 'auto' | 'general' | 'recipe' | 'handwriting' | 'printed' | 'directions'
 
 /** What photos of pages can be, and what each becomes. */
@@ -68,6 +70,8 @@ const TABS: { tab: ImportTab; icon: LucideIcon; label: string; title: string }[]
   { tab: 'web', icon: Globe, label: 'Web', title: 'A web page, a whole guide, or a PDF' },
   { tab: 'photos', icon: Camera, label: 'Photos', title: 'Photos of pages: a recipe, handwriting, a printed page, directions' },
   { tab: 'files', icon: FileUp, label: 'Files', title: 'Documents: Word, Excel, PowerPoint, Pages, PDF, Markdown…' },
+  // (once it's connected in Settings)
+  { tab: 'calibre', icon: Library, label: 'Calibre', title: 'Books from your Calibre library' },
 ]
 
 /** Web pages, PDFs to split and photos of pages are read by the server, which would keep them readable. */
@@ -100,9 +104,14 @@ export function WebImportDialog({
 }) {
   // the tab and the kind of photos: as last time, unless asked for
   // (a new key: Auto is where everyone starts now, whichever tab was used before it existed)
-  const [tab, setTabState] = useState<ImportTab>(() => startOn?.tab ?? (initialUrl ? 'web' : safeLocalGet<ImportTab>('nodaro.importTab2', 'auto')))
+  const [picked, setTabState] = useState<ImportTab>(() => startOn?.tab ?? (initialUrl ? 'web' : safeLocalGet<ImportTab>('nodaro.importTab2', 'auto')))
   const setTab = (t: ImportTab) => (setTabState(t), safeLocalSet('nodaro.importTab2', t))
   const server = isSyncConfigured()
+  const calibre = useStore(calibreOn, (s) => s.on) && server
+  useEffect(() => {
+    if (server) void loadCalibre().catch(() => {})
+  }, [server])
+  const tab = picked === 'calibre' && !calibre ? 'auto' : picked
   const isPrivate = encryptedFolder(folderId) !== null
   /** nothing is sent to the server for an encrypted folder (asked afresh: it may have been encrypted since) */
   const refused = () => {
@@ -320,7 +329,7 @@ export function WebImportDialog({
         ) : !jobId ? (
           <>
             <div className="import-tabs" role="tablist" aria-label="What to import">
-              {TABS.map(({ tab: t, icon: Icon, label, title }) => (
+              {TABS.filter((t) => t.tab !== 'calibre' || calibre).map(({ tab: t, icon: Icon, label, title }) => (
                 <button key={t} type="button" role="tab" aria-selected={tab === t} title={title} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
                   <Icon size={15} aria-hidden /> {label}
                 </button>
@@ -342,6 +351,8 @@ export function WebImportDialog({
               />
             ) : tab === 'files' ? (
               <DocumentsTab folderId={folderId} isPrivate={isPrivate} onClose={onClose} onOpen={onOpen} />
+            ) : tab === 'calibre' ? (
+              <CalibreTab folderId={folderId} onClose={onClose} onOpen={onOpen} />
             ) : !server || isPrivate ? (
               <>
                 {isPrivate ? (
@@ -872,6 +883,7 @@ function AutoTab({
 
 /** Documents from this device – Word, Excel, Pages, PDF, text… – each made a note in this folder. */
 function DocumentsTab({ folderId, isPrivate, onClose, onOpen }: { folderId: string | null; isPrivate: boolean; onClose: () => void; onOpen: (noteId: string) => void }) {
+  const calibre = useStore(calibreOn, (s) => s.on)
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -895,6 +907,22 @@ function DocumentsTab({ folderId, isPrivate, onClose, onOpen }: { folderId: stri
         {IMPORT_KINDS} files become notes you can edit – their headings, lists, tables, links and pictures kept; a spreadsheet as tables, a
         presentation a section per slide. A zip of them keeps its folders. Books ({BOOK_KINDS}) open in the reader. Any other file is kept as a file you can open.
       </p>
+      {isSyncConfigured() && !calibre && (
+        <p className="hint">
+          Books in a Calibre library?{' '}
+          <button
+            type="button"
+            className="text"
+            onClick={() => {
+              onClose()
+              window.dispatchEvent(new CustomEvent('nodaro:settings', { detail: 'data' }))
+            }}
+          >
+            Connect it in Settings
+          </button>{' '}
+          to browse it here.
+        </p>
+      )}
       {isPrivate && <p className="hint">This folder is encrypted, so your server can’t read documents for it: Markdown and zips of it become notes, anything else is kept as an encrypted file.</p>}
       <input
         ref={input}
