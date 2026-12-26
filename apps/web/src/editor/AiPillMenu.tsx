@@ -36,8 +36,8 @@ import {
   folderRules,
   isGoAhead,
   noteDocName,
-  readAiModel,
   type AiStatus,
+  type ListedModel,
 } from "@nodaro/core";
 import { Popover } from "../components/Popover";
 import { refreshAiApps, useYourAi } from "../lib/aiApps";
@@ -50,6 +50,7 @@ import { PriorityMark } from "../components/PriorityMark";
 import { showActionToast, showToast } from "../lib/toast";
 import { watchAiWork } from "../lib/terminal";
 import { isSyncConfigured } from "../lib/settings";
+import { api } from "../lib/api";
 import { putAwayFinished } from "../lib/putAway";
 import { markDone } from "../lib/markDone";
 import { readOnlyNote } from "../lib/readOnly";
@@ -91,13 +92,19 @@ import {
   type LinePart,
 } from "./aiActions";
 
-const MODEL_CHOICES = [
-  { value: null, name: "Auto", hint: "as the automation says" },
+const CLAUDE_MODELS: { value: string; name: string; hint: string }[] = [
   { value: "fable", name: "Fable", hint: "hardest work" },
   { value: "opus", name: "Opus", hint: "most work" },
   { value: "sonnet", name: "Sonnet", hint: "small, clear jobs" },
   { value: "haiku", name: "Haiku", hint: "quick edits" },
-] as const;
+];
+/** What a note's to-dos can run on (server: modelsForNote): Claude's four, and the lists of automations on other providers. */
+interface NoteModels {
+  claude: boolean;
+  models: ListedModel[];
+}
+const ONLY_CLAUDE: NoteModels = { claude: true, models: [] };
+const CLAUDE_NAMES = new Set(CLAUDE_MODELS.map((m) => m.value));
 
 /** Brought back from Saved for later; and done what a 👉 For you needed. */
 const NOT_LATER = { aiLater: null, aiLaterWhy: null };
@@ -125,8 +132,23 @@ export function AiPillMenu({
   } | null>(null);
   // the menu's second page: priority and what it comes after
   const [ordering, setOrdering] = useState(false);
-  // or its page for the Claude model
+  // or its page for the model
   const [choosing, setChoosing] = useState(false);
+  // (null: not known, or not yet)
+  const [known, setKnown] = useState<NoteModels | null>(null);
+  const offered = known ?? ONLY_CLAUDE;
+  const menuOpen = open !== null;
+  useEffect(() => {
+    if (!menuOpen || !isSyncConfigured()) return;
+    let gone = false;
+    api<NoteModels>("GET", `/api/notes/${noteId}/ai-models`).then(
+      (r) => !gone && setKnown(r),
+      () => !gone && setKnown(null),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [menuOpen, noteId]);
   // "Move to another note…": the to-do's id
   const [moving, setMoving] = useState<string | null>(null);
   // "Save for later…": the to-do, and the reason it has
@@ -317,7 +339,16 @@ export function AiPillMenu({
       ? (a.aiPri as "force" | "high" | "low")
       : null;
   const status = a.aiStatus as AiStatus;
-  const model = readAiModel(a.aiModel);
+  const choices: { value: string | null; name: string; hint: string }[] = [
+    { value: null, name: "Auto", hint: "as the automation says" },
+    ...(offered.claude ? CLAUDE_MODELS : []),
+    ...offered.models.map((m) => ({ value: m.id, name: m.id, hint: m.size })),
+  ];
+  const wanted = typeof a.aiModel === "string" && a.aiModel ? a.aiModel : null;
+  // (offline, or an older server: the one it has is kept as it is)
+  if (!known && wanted && !CLAUDE_NAMES.has(wanted)) choices.push({ value: wanted, name: wanted, hint: "" });
+  // one its automation doesn't have (any more): it runs on Auto
+  const model = choices.some((m) => m.value === wanted) ? wanted : null;
   const close = () => {
     shut.current = { button: opener.current, at: Date.now() };
     setOpen(null);
@@ -387,10 +418,14 @@ export function AiPillMenu({
               <ArrowLeft size={16} /> Back
             </button>
             <div className="menu-label">
-              Claude model for this to-do (used when an automation runs it on
-              Claude)
+              {offered.models.length
+                ? "Model for this to-do (from its automation’s list)"
+                : "Claude model for this to-do (used when an automation runs it on Claude)"}
+              {wanted && !model
+                ? `. ${wanted} isn’t on the list any more, so it runs on Auto.`
+                : ""}
             </div>
-            {MODEL_CHOICES.map((m) => (
+            {choices.map((m) => (
               <button
                 key={m.name}
                 role="menuitemradio"
@@ -789,7 +824,8 @@ export function AiPillMenu({
               status !== "dropped" &&
               a.aiFor !== YOUR_AI && (
                 <button data-keep-open onClick={() => setChoosing(true)}>
-                  <Cpu size={16} /> Claude model…
+                  <Cpu size={16} />{" "}
+                  {offered.models.length ? "Model…" : "Claude model…"}
                   <span className="menu-hint">{model ?? "auto"}</span>
                 </button>
               )}

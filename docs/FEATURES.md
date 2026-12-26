@@ -154,8 +154,8 @@ It's built for one person's daily notes, and anyone can run it.
   told apart by voice, and voices you've named are recognised in later meetings.
 - **Every day and week.** *Tasks* lists every to-do in every note; the ones for AI are
   under its *AI* tab only, numbered in the order they're taken, with a coloured symbol for each priority
-  (Force, High, Normal, Low). Drag one by its number to move it; its *⋯* sets the priority or a pause before it. *Claude model…* in a to-do's own menu
-  picks the model an automation uses for it; on Auto, an automation that plans first can let Claude choose one per to-do. Automations can run on Codex (ChatGPT) too. Your dated to-dos can appear in Apple or
+  (Force, High, Normal, Low). Drag one by its number to move it; its *⋯* sets the priority or a pause before it. *Claude model…* (*Model…* on another provider) in a to-do's own menu
+  picks the model an automation uses for it; on Auto, an automation that plans first can let Claude choose one per to-do. Automations can run on Codex (ChatGPT) too, and on Ollama, OpenRouter, LM Studio or vLLM, with a short list of the models you allow. Your dated to-dos can appear in Apple or
   Google Calendar (*Settings › Calendar & weekly digest*), and a weekly digest note sums up the
   week.
 - **Board.** *Use as a project* in a folder's *⋯* menu gives that folder, its subfolders and their notes a board; other

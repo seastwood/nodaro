@@ -257,6 +257,46 @@
 .ws-auto-edit .ws-may-choose > small {
   color: var(--ws-soft);
 }
+/* another provider's models a to-do may use (EngineModels.tsx) */
+.ws-models {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ws-soft);
+}
+.ws-models ul:not(.model-list) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ws-models ul:not(.model-list) li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ws-models ul:not(.model-list) li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ws-text);
+}
+.ws-auto-edit .ws-models li > select {
+  flex: none;
+  width: auto;
+}
+.ws-models-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ws-auto-edit .ws-models-type input {
+  flex: 1 1 160px;
+  width: auto;
+}
 .ws-phone .ws-auto-edit textarea,
 .ws-phone .ws-auto-edit input:not([type='checkbox']):not([type='radio']),
 .ws-phone .ws-auto-edit select {

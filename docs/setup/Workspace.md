@@ -155,6 +155,24 @@ Claude Code can run on your own models instead of Anthropic's, at no cost per us
 
 Everything else works the same: the project's notes, its memory, its to-dos and its hooks. Use a model made for coding (`qwen3-coder`, for example), and give Ollama a context window of at least 32k tokens (`OLLAMA_CONTEXT_LENGTH=32768`), because Claude Code sends long instructions. Smaller models are slower and make more mistakes than Claude.
 
+### OpenRouter, LM Studio and vLLM
+
+Automations can also run on an *OpenAI-compatible* agent, if its server speaks the API Claude Code uses:
+
+- **OpenRouter:** address `https://openrouter.ai/api/v1` and your key.
+- **LM Studio:** 0.4.1 or newer, address `http://<computer>:1234/v1`. Load the model with a context of 32k tokens or more.
+- **vLLM:** start it with `--enable-auto-tool-choice`, the `--tool-call-parser` for your model, and a `--served-model-name` without a "/".
+
+Add the agent in *Settings › AI agents*, then choose it under **Which AI** in the automation. There you pick **Models a to-do may use** (at most 12), and mark each one strong, medium or small. A to-do's menu, the plan and the second try on a stronger model use only that list. Before a model is added, Nodaro sends it one small request to see that it can call tools.
+
+Good to know:
+
+- **What's sent:** your to-dos, their notes and the project's code go to that provider and the company behind the model.
+- **Cost:** each run on OpenRouter costs money. A run shows about what it cost, by OpenRouter's prices. Nodaro's monthly limit doesn't count these runs, so give the key a spending limit at OpenRouter. When the credit runs out, the automation stops until you tap **Run now** or **Start now**, or mark another to-do Ready for AI.
+- **The key:** it's handed to the run in a file only your user can read, which is deleted as the run starts. A run that may do *anything* can still find it.
+- **Quality:** Claude Code is made for Claude. Other models may do worse, and web search is off.
+- **Addresses:** for a project on another computer, `localhost` is that computer. Give the agent the address other computers reach it at.
+
 ## Help Claude know the project
 
 Make a note in the project's folder and tag it **#ai-context**. The Notes tab offers to make one: "A context note for Claude". Put in it what Claude should always know: how to run the tests, conventions, what not to touch. Claude gets it at the start of every session. (Claude's key for the project sees only the project's notes folder, so put the note there.)

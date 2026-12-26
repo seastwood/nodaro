@@ -5,6 +5,8 @@ import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, SquareTerminal
 import { api } from '../../lib/api'
 import { wapi } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
+import type { ListedModel } from '@nodaro/core'
+import { EngineModels } from './EngineModels'
 import { safeLocalGet, safeLocalSet } from '../../lib/store'
 
 /** the automations opened up to show everything (the rest show one line); folded by default */
@@ -25,8 +27,11 @@ export interface Automation {
   onReady: boolean
   everyMinutes: number | null
   permission: Permission
-  /** 'claude', 'codex' (ChatGPT), or one of your own AI agents (Ollama) Claude Code runs on */
+  /** 'claude', 'codex' (ChatGPT), or one of your own AI agents (Ollama, OpenRouter, LM Studio…) Claude Code runs on */
   engine?: string
+  /** on a provider with many models: those a to-do may run on, and the one for the rest ('' = the agent's own) */
+  models?: ListedModel[]
+  engineModel?: string
   enabled: boolean
   lastRun: number | null
   running: boolean
@@ -59,6 +64,8 @@ export interface Automation {
   limitUntil?: number | null
   /** your ChatGPT plan's limit stopped it then (ms): it waits for you to start it */
   codexFull?: number | null
+  /** its provider was out of credit then (ms): the same */
+  creditOut?: number | null
 }
 export type Effort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 const EFFORTS: Record<Effort, string> = {
@@ -86,6 +93,8 @@ export interface RunUsage {
   cacheRead: number
   cacheWrite: number
   costUsd: number | null
+  /** on a provider that charges: about what it cost (US$); null: not known */
+  price?: number | null
 }
 export interface ClaudeLimits {
   at: number
@@ -125,6 +134,14 @@ const outcome = (t: NonNullable<AutomationRun['tasks']>[number], running: boolea
               : t.status === null
                 ? 'gone from the notes'
                 : ''
+/** An AI agent of yours Claude Code can run on. kind 'openai': a provider with many models; none: Ollama. paid: on the internet */
+export interface EngineChoice {
+  id: string
+  name: string
+  model: string
+  kind?: 'openai'
+  paid?: boolean
+}
 export interface AutomationList {
   automations: Automation[]
   runs: AutomationRun[]
@@ -133,7 +150,7 @@ export interface AutomationList {
   projects: { id: string; name: string; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null }[]
   /** Codex's models, to suggest (none: a server that can't run Codex yet) */
   codexModels?: string[]
-  engines?: { id: string; name: string; model: string }[]
+  engines?: EngineChoice[]
   defaultPrompt: string
 }
 
@@ -182,7 +199,7 @@ export const ago = (t: number) => {
 
 const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 /** a run's size, short: fresh tokens in (what counts most), out, and turns */
-export const usageLine = (u: RunUsage) => `${tokens(u.input + u.cacheWrite)} in · ${tokens(u.output)} out${u.cacheRead ? ` · ${tokens(u.cacheRead)} cached` : ''}${u.turns ? ` · ${u.turns} turns` : ''}${u.model ? ` · ${u.model.replace(/^claude-/, '')}` : ''}`
+export const usageLine = (u: RunUsage) => `${tokens(u.input + u.cacheWrite)} in · ${tokens(u.output)} out${u.cacheRead ? ` · ${tokens(u.cacheRead)} cached` : ''}${u.turns ? ` · ${u.turns} turns` : ''}${u.model ? ` · ${u.model.replace(/^claude-/, '')}` : ''}${u.price === undefined ? '' : u.price === null ? ' · cost not known' : u.price > 0 && u.price < 0.01 ? ' · under $0.01' : ` · about $${u.price.toFixed(2)}`}`
 
 const WINDOW_NAMES: Record<string, string> = { five_hour: '5 hours', seven_day: 'Week', seven_day_fable: 'Week (Fable)', seven_day_opus: 'Week (Opus)', seven_day_sonnet: 'Week (Sonnet)' }
 const resets = (t: number) => {
@@ -332,11 +349,12 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
               )}
               {a.enabled && !a.running && a.limitUntil && a.limitUntil > Date.now() ? <p className="ws-auto-brief">⏸ Limit reached, continues {resets(a.limitUntil / 1000)}</p> : null}
               {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}: tap Run now once it resets</p> : null}
+              {a.enabled && !a.running && a.creditOut ? <p className="ws-auto-brief">⏸ Its provider was out of credit {ago(a.creditOut)}: add some, then tap Run now</p> : null}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
               {open && (
               <p>
                 {whenText} · {PERMISSIONS[a.permission].label}
-                {a.engine === 'codex' ? ` · on Codex${a.codexModel ? ` (${a.codexModel})` : ''}${a.codexEffort ? ` · ${EFFORTS[a.codexEffort].split(' – ')[0].toLowerCase()} effort` : ''}` : a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
+                {a.engine === 'codex' ? ` · on Codex${a.codexModel ? ` (${a.codexModel})` : ''}${a.codexEffort ? ` · ${EFFORTS[a.codexEffort].split(' – ')[0].toLowerCase()} effort` : ''}` : a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}${a.engineModel ? ` (${a.engineModel})` : ''}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
                 {a.review && a.permission !== 'notes' ? ' · reviews before it commits' : ''}
                 {a.lowOnSpare && a.onReady && a.engine !== 'codex' ? ' · low priority on spare limit' : ''}
                 {a.running ? '' : a.lastRun ? ` · last ran ${ago(a.lastRun)}` : ''}
@@ -434,7 +452,7 @@ function Editor({
 }: {
   value: Partial<Automation>
   defaultPrompt: string
-  engines: { id: string; name: string; model: string }[]
+  engines: EngineChoice[]
   codexModels?: string[]
   setup: ReactNode
   onCancel: () => void
@@ -446,6 +464,8 @@ function Editor({
   const [busy, setBusy] = useState(false)
   const onClaude = (a.engine ?? 'claude') === 'claude'
   const onCodex = a.engine === 'codex'
+  /** a provider with many models */
+  const provider = engines.find((e) => e.id === a.engine && e.kind === 'openai')
   const set = (p: Partial<Automation>) => setA((x) => ({ ...x, ...p }))
   return (
     <>
@@ -487,14 +507,14 @@ function Editor({
             </span>
           </label>
         )}
-        {(a.onReady ?? true) && a.planFirst && onClaude && (
+        {(a.onReady ?? true) && a.planFirst && (onClaude || (provider && (a.models?.length ?? 0) > 1)) && (
           <label className="ws-check">
             <input type="checkbox" checked={a.autoModel ?? false} onChange={(e) => set({ autoModel: e.target.checked })} />
             <span>
-              Let Claude choose the model for each to-do
+              Let {provider ? 'AI' : 'Claude'} choose the model for each to-do
               <small>
                 {' '}
-                – while planning, it picks Sonnet or Haiku for small, clear to-dos and Opus or Fable for hard ones, which saves your limits for the work that needs them. If a smaller model doesn’t finish, the to-do is tried once more on a stronger one. A to-do that isn’t planned (one on its own) uses the model below. You can always choose a model yourself in a to-do’s menu.
+                – while planning, it picks {provider ? 'from the list below: medium or small models for small, clear to-dos and strong ones for hard ones, which saves money.' : 'Sonnet or Haiku for small, clear to-dos and Opus or Fable for hard ones, which saves your limits for the work that needs them.'} If a smaller model doesn’t finish, the to-do is tried once more on a stronger one. A to-do that isn’t planned (one on its own) uses the model below. You can always choose a model yourself in a to-do’s menu.
               </small>
             </span>
           </label>
@@ -549,12 +569,12 @@ function Editor({
       </fieldset>
       <label>
         Which AI
-        <select value={a.engine ?? 'claude'} onChange={(e) => set({ engine: e.target.value })}>
+        <select value={a.engine ?? 'claude'} onChange={(e) => set({ engine: e.target.value, ...(e.target.value === value.engine ? { models: value.models, engineModel: value.engineModel } : { models: [], engineModel: '' }) })}>
           <option value="claude">Claude (your Claude account)</option>
           {(codexModels || onCodex) && <option value="codex">Codex (your ChatGPT plan, or an OpenAI key)</option>}
           {engines.map((e) => (
             <option key={e.id} value={e.id}>
-              {e.name} – {e.model} (your own AI, free)
+              {e.name} – {e.model} ({e.paid ? 'costs money per run' : 'your own AI, free'})
             </option>
           ))}
         </select>
@@ -574,11 +594,13 @@ function Editor({
             <small>The model you choose for a single to-do (Fable, Opus, Sonnet, Haiku) is for Claude only: Codex uses this one for all of them. When your ChatGPT plan’s limit is reached, the run stops and says so, and you start it again once it resets.</small>
           </>
         )}
-        {!onClaude && !onCodex && (
+        {!onClaude && !onCodex && !provider && (
           <small>Your model needs to call tools: qwen3, qwen3-coder, gpt-oss and devstral can. qwen2.5-coder and gemma can’t (they only answer in words, so nothing gets done).</small>
         )}
-        {!engines.length && <small>Your own AI can run Claude Code too: add an Ollama agent (Ollama 0.14 or newer) in Settings › AI agents.</small>}
+        {!engines.length && <small>Your own AI can run Claude Code too: add an Ollama agent (0.14 or newer), or an OpenAI-compatible one for OpenRouter, LM Studio (0.4.1 or newer) or vLLM, in Settings › AI agents.</small>}
       </label>
+      {/* (not in the label: it has buttons of its own) */}
+      {provider && <EngineModels key={provider.id} engine={provider} models={a.models ?? []} main={a.engineModel ?? ''} onChange={set} />}
       {(onClaude || onCodex) && (
         <>
           <label>
@@ -607,17 +629,17 @@ function Editor({
               <small>Steps in while the model above is overloaded or unavailable. It doesn’t help when your limit is reached.</small>
             </label>
           )}
-          {(a.permission ?? 'edit') !== 'notes' && (
-            <label className="ws-check">
-              <input type="checkbox" checked={a.review ?? false} onChange={(e) => set({ review: e.target.checked })} />
-              <span>
-                Review before it commits
-                <small> – a second {onCodex ? 'Codex' : 'Claude'} with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. Uses more of your limit.</small>
-              </span>
-            </label>
-          )}
         </>
       )}
+      {(onClaude || onCodex || provider) && (a.permission ?? 'edit') !== 'notes' && (
+          <label className="ws-check">
+            <input type="checkbox" checked={a.review ?? false} onChange={(e) => set({ review: e.target.checked })} />
+            <span>
+              Review before it commits
+              <small> – a second {onCodex ? 'Codex' : provider ? 'session' : 'Claude'} with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. {provider ? 'Costs more, and is skipped on models marked small.' : 'Uses more of your limit.'}</small>
+            </span>
+          </label>
+        )}
       <label className="ws-check">
         <input type="checkbox" checked={a.pull ?? true} onChange={(e) => set({ pull: e.target.checked })} />
         <span>

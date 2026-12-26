@@ -55,6 +55,9 @@ export interface ModelInfo {
   id: string
   detail: string
   vision: boolean | null
+  /** calls tools, and how many tokens fit: only where the server says */
+  tools?: boolean
+  context?: number
 }
 
 export interface ProbeResult {

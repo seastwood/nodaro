@@ -56,7 +56,7 @@ export const AI_ATTRS = {
   order: 'aiOrd',
   /** a pause point: automations stop before this one until you continue (see QUEUE ORDER) */
   pause: 'aiPause',
-  /** the Claude model you chose for it ('fable', 'opus', 'sonnet', 'haiku'; none: Auto – see modelOf) */
+  /** the model you chose for it ('fable', 'opus', 'sonnet', 'haiku', or one on its automation's own list; none: Auto) */
   model: 'aiModel',
   /** the model an AI suggested for it (the planning session): used on Auto, when its automation lets Claude choose */
   pick: 'aiPick',
@@ -83,6 +83,33 @@ export const strongerModel = (m: unknown): AiModel | null => (m === 'haiku' ? 's
 export function allowedPick(pick: AiModel, skip: readonly AiModel[]): AiModel {
   const i = AI_MODELS.indexOf(pick)
   return [...AI_MODELS.slice(i), ...AI_MODELS.slice(0, i).reverse()].find((m) => !skip.includes(m)) ?? pick
+}
+
+/**
+ * Models of another provider
+ * --------------------------
+ *
+ * An automation on OpenRouter, LM Studio, vLLM… has a short list of the provider's models it may use, each marked by
+ * size. A to-do then holds that model's own name (`aiModel`, `aiPick`). One that isn't on the list of the automation
+ * that takes it (chosen for another, or removed since) counts as none: Auto.
+ */
+export const MODEL_SIZES = ['strong', 'medium', 'small'] as const
+export type ModelSize = (typeof MODEL_SIZES)[number]
+export interface ListedModel {
+  id: string
+  size: ModelSize
+}
+/** A model's name as a to-do holds it: one of Claude's four, or a provider's ("qwen/qwen3-coder:free"). */
+export const readModelName = (v: unknown): string | null => (typeof v === 'string' && /^[\w~@][\w.:/@+~\[\]-]{0,199}$/.test(v) ? v : null)
+/** The next stronger model on a list, by its marks: the first one of the next larger size there is. */
+export function strongerListed(id: string, list: readonly ListedModel[]): string | null {
+  const at = list.find((m) => m.id === id)
+  if (!at) return null
+  for (let i = MODEL_SIZES.indexOf(at.size) - 1; i >= 0; i--) {
+    const next = list.find((m) => m.size === MODEL_SIZES[i])
+    if (next) return next.id
+  }
+  return null
 }
 
 /**
@@ -418,10 +445,10 @@ export interface AiTask {
   order: number | null
   /** a pause point before it: automations don't start it (or what comes after it) until you continue */
   pause: boolean
-  /** the Claude model you chose for it (null: Auto) */
-  model: AiModel | null
+  /** the model you chose for it (null: Auto): one of Claude's (readAiModel), or a name on its automation's list */
+  model: string | null
   /** the model an AI suggested for it (see AI_ATTRS.pick) */
-  pick: AiModel | null
+  pick: string | null
 }
 
 const isStatus = (s: unknown): s is AiStatus => typeof s === 'string' && (AI_STATUSES as readonly string[]).includes(s)
@@ -512,8 +539,8 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     laterWhy: later ? (el.getAttribute(AI_ATTRS.laterWhy) as string | undefined) || null : null,
     order: finite(el.getAttribute(AI_ATTRS.order)),
     pause: Boolean(el.getAttribute(AI_ATTRS.pause)),
-    model: readAiModel(el.getAttribute(AI_ATTRS.model)),
-    pick: readAiModel(el.getAttribute(AI_ATTRS.pick)),
+    model: readModelName(el.getAttribute(AI_ATTRS.model)),
+    pick: readModelName(el.getAttribute(AI_ATTRS.pick)),
   }
 }
 

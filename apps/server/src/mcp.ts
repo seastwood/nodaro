@@ -38,7 +38,7 @@ import {
   type FolderRule,
   type NoteData,
   readAiModel,
-  type AiModel,
+  type ListedModel,
 } from '@nodaro/core'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
@@ -117,6 +117,8 @@ interface Ctx {
   jobs?: Jobs
   /** who a project's key really is while one of its automations runs on your own model (automations.ts agentName) */
   agentName?: (keyId: string, ref: string) => string | null
+  /** the models a project's to-dos may name, when its automation runs on another provider (automations.ts modelsForKey); null: Claude's */
+  models?: (keyId: string) => ListedModel[] | null
   /** keeps the commit message an AI wrote in complete_task, for the commit of its run's changes (autoCommit.ts) */
   commitMessage?: (ref: string, message: string) => void
   /** a project's other computers (projects.ts alsoOn): which, and running a command on one */
@@ -358,8 +360,7 @@ const TOOLS = [
 const TASK_REF = { type: 'string', description: 'The task id, like "notexyz:abc123" (from list_tasks or read_note).' }
 const MODEL_ARG = {
   type: 'string',
-  enum: ['fable', 'opus', 'sonnet', 'haiku', 'auto'],
-  description: 'The Claude model you suggest for it (used when its automation lets Claude choose; one the user chose is kept). sonnet or haiku for small, clear work, opus for most, fable for the hardest; auto clears it.',
+  description: 'The model you suggest for it (used when its automation lets AI choose; one the user chose is kept): fable, opus, sonnet or haiku. sonnet or haiku for small, clear work, opus for most, fable for the hardest; auto clears it. When the project’s automation runs on another provider, a name from its own list instead.',
 }
 const LIST_TASKS = {
   name: 'list_tasks',
@@ -462,7 +463,7 @@ const TASK_TOOLS = [
     name: 'link_tasks',
     title: 'Order tasks',
     description:
-      'Say which to-dos a task comes after (it isn’t offered to agents until they’re done), set its priority, and suggest the Claude model its run uses. `after` replaces what it waited for before ([] clears it). Any to-do can be one it comes after: give a task id, or a to-do’s exact text in the same note.',
+      'Say which to-dos a task comes after (it isn’t offered to agents until they’re done), set its priority, and suggest the model its run uses. `after` replaces what it waited for before ([] clears it). Any to-do can be one it comes after: give a task id, or a to-do’s exact text in the same note.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -866,7 +867,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           t.ask ? 'a question about it: answer only, don’t do it' : '',
           t.followUp && !t.ask ? `follow-up: “${t.followUp.length > 120 ? `${t.followUp.slice(0, 119)}…` : t.followUp}”` : '',
           t.priority ? `${t.priority} priority` : '',
-          t.model ? `model: ${t.model} (the user’s choice)` : '',
+          chosenModel(t.model, ctx.models?.(v.key.id)) ? `model: ${t.model} (the user’s choice)` : '',
           t.pause ? 'paused before it: the user wants to do something first, so its automation won’t start it yet' : '',
           blockers.length ? `waits for ${blockers.map((b) => itemName(v, b)).join('; ')}` : '',
           t.after.length && !blockers.length ? 'what it came after is done' : '',
@@ -987,7 +988,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const details = String(args.details ?? '').trim().slice(0, 4000)
       const ready = args.ready !== false
       const priority = priorityArg(args.priority)
-      const model = modelArg(args.model)
+      const model = modelArg(args.model, ctx.models?.(v.key.id))
       const from = args.found_while ? taskRef(ctx.sync, v, args.found_while) : null
       const under = args.under ? taskRef(ctx.sync, v, args.under) : null
       // found along the way (no under, no note): into the folder's "AI follow-ups" note, so the user's own note stays what they asked for
@@ -1089,13 +1090,13 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const hasPriority = args.priority !== undefined
       const priority = priorityArg(args.priority)
       const hasModel = args.model !== undefined
-      const model = modelArg(args.model)
+      const model = modelArg(args.model, ctx.models?.(v.key.id))
       if (!after && !hasPriority && !hasModel) throw new ToolError('Give `after`, `priority` or `model`.')
       const chosen = await changeTask(ctx, note.id, aiId, (t) => {
         if (after) setAiAttrs(t.el, { after: after.length ? after.map((r) => storedRef(r, note.id)).join(' ') : null })
         if (hasPriority) setAiAttrs(t.el, { priority })
         if (hasModel) setAiAttrs(t.el, { pick: model })
-        return t.model
+        return chosenModel(t.model, ctx.models?.(v.key.id))
       })
       const g = TaskGraph.build(ctx.sync)
       const blockers = g.blockers(ref)
@@ -1143,8 +1144,17 @@ async function followUpsNote(ctx: Ctx, v: View, source: NoteData): Promise<NoteD
   return made ?? null
 }
 
-const modelArg = (x: unknown): AiModel | null => {
+/** The model the user chose for a to-do, if its automation has it (else it runs on Auto). */
+const chosenModel = (model: string | null, list: ListedModel[] | null = null): string | null => (list ? (list.some((m) => m.id === model) ? model : null) : readAiModel(model))
+
+const modelArg = (x: unknown, list: ListedModel[] | null = null): string | null => {
   if (x === undefined || x === null || x === '' || x === 'auto') return null
+  if (list) {
+    if (!list.length) throw new ToolError('This project’s automation runs on one model, so there is none to choose. Leave model out.')
+    const own = list.find((m) => m.id.toLowerCase() === String(x).trim().toLowerCase())
+    if (!own) throw new ToolError(`Model is one of these, or auto: ${list.map((m) => `${m.id} (${m.size})`).join(', ')}.`)
+    return own.id
+  }
   const m = readAiModel(x)
   if (!m) throw new ToolError('Model is fable, opus, sonnet, haiku or auto.')
   return m

@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, plainOf, updateFolder, updateNote, type AiModel } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, plainOf, updateFolder, updateNote, type AiModel, type ListedModel, type ModelSize } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { binOnce, dayBinder, refreshMeta } from './aiTaskWrite'
@@ -66,9 +66,9 @@ export interface QueuedTask extends PlanTask {
   at?: number | null
   /** to be started right away: it waits for no plan */
   force?: boolean
-  /** the Claude model you chose for it, and the one an AI suggested (automations.ts, modelFor) */
-  model?: AiModel | null
-  pick?: AiModel | null
+  /** the model you chose for it, and the one an AI suggested (automations.ts, modelFor) */
+  model?: string | null
+  pick?: string | null
   /** low priority: it may wait for spare limit (automations.ts, startable) */
   low?: boolean
 }
@@ -122,8 +122,15 @@ const MODEL_GUIDE: [AiModel, string][] = [
   ['fable', 'only the few that are exceptionally hard'],
 ]
 
-/** The prompt for the planning session (skipModels: those it may not choose). */
-export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: string }, earlier: EarlierPlans = { plans: [], queued: [] }, pickModels = false, skipModels: readonly AiModel[] = []): string {
+/** The same for another provider's models, by how strong you marked them. */
+const SIZE_GUIDE: Record<ModelSize, string> = {
+  strong: 'anything that needs judgement, touches many files, or where a mistake is costly (data, sync, security, migrations)',
+  medium: 'small and clear, in a few files, with an approach your plan settles',
+  small: 'only trivial edits (a text, a label, a colour)',
+}
+
+/** The prompt for the planning session (skipModels: those it may not choose; models: another provider's, instead of Claude's). */
+export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: string }, earlier: EarlierPlans = { plans: [], queued: [] }, pickModels = false, skipModels: readonly AiModel[] = [], models?: readonly ListedModel[]): string {
   const list = tasks.map((t, i) => `${i + 1}. to-do "${t.ref}": ${short(t.text, 400)}`).join('\n')
   const before = earlier.plans.length
     ? [
@@ -138,6 +145,9 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
           : []),
       ]
     : []
+  const which = models
+    ? `Choose the model for each to-do above, with link_tasks (model: its exact name). Only these: ${models.map((m) => `"${m.id}" (${m.size})`).join(', ')}. The aim is the best result first, and less cost where that costs no quality. ${(['strong', 'medium', 'small'] as const).filter((x) => models.some((m) => m.size === x)).map((x) => `${x}: ${SIZE_GUIDE[x]}.`).join(' ')}`
+    : `Choose the Claude model for each to-do above, with link_tasks (model). The aim is the best result first, and fewer tokens where that costs no quality. ${MODEL_GUIDE.filter(([m]) => !skipModels.includes(m)).map(([m, what]) => `${m}: ${what}.`).join(' ')}${skipModels.length ? ` The user switched off ${skipModels.join(' and ')} for this: never choose ${skipModels.length > 1 ? 'those' : 'it'}, take the closest of the others.` : ''}`
   return [
     `Plan, don't build. ${tasks.length} to-dos are Ready for AI in this project's Nodaro notes (below, in the order they'd be taken). Each will be done later in a session of its own. Before any is started, look at them together so earlier work fits what later to-dos need, and no to-do undoes or clashes with another.`,
     '',
@@ -151,7 +161,7 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
     `4. Where one to-do must wait for another, order them with link_tasks (after). Set a priority only when the order clearly needs it.`,
     ...(pickModels
       ? [
-          `5. Choose the Claude model for each to-do above, with link_tasks (model). The aim is the best result first, and fewer tokens where that costs no quality. ${MODEL_GUIDE.filter(([m]) => !skipModels.includes(m)).map(([m, what]) => `${m}: ${what}.`).join(' ')}${skipModels.length ? ` The user switched off ${skipModels.join(' and ')} for this: never choose ${skipModels.length > 1 ? 'those' : 'it'}, take the closest of the others.` : ''} When in doubt, take the stronger one: a failed try costs more than it saves. A model the user chose themselves is used instead of yours. Don't list the models in the plan.`,
+          `5. ${which} When in doubt, take the stronger one: a failed try costs more than it saves. A model the user chose themselves is used instead of yours. Don't list the models in the plan.`,
         ]
       : []),
     '',

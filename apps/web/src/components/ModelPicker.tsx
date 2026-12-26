@@ -7,7 +7,9 @@ export const SEARCH_FROM = 15
 /** rows drawn at once */
 const SHOWN = 60
 
-const reads = (m: ModelInfo) => (m.vision === true ? 'reads images' : m.vision === false ? 'text only' : '')
+const size = (n: number) => (n >= 1_000_000 ? `${Math.round(n / 100_000) / 10}M` : `${Math.round(n / 1000)}k`)
+const reads = (m: ModelInfo) =>
+  [m.vision === true ? 'reads images' : m.vision === false ? 'text only' : '', m.tools === true ? 'calls tools' : m.tools === false ? 'no tools' : '', m.context ? `${size(m.context)} context` : ''].filter(Boolean).join(' · ')
 
 /** The models with every word of the search in their name or details, in the server's order – but one named exactly that comes first (not its "-pro"). */
 export function findModels(models: ModelInfo[], query: string): ModelInfo[] {
@@ -26,7 +28,7 @@ export function findModels(models: ModelInfo[], query: string): ModelInfo[] {
 }
 
 /** Choose from a long list of models: a button with the chosen one, which opens a search box and the matches. */
-export function ModelPicker({ models, value, onPick, onType }: { models: ModelInfo[]; value: string; onPick: (m: ModelInfo) => void; onType: () => void }) {
+export function ModelPicker({ models, value, onPick, onType, placeholder = 'Choose a model…' }: { models: ModelInfo[]; value: string; placeholder?: string; onPick: (m: ModelInfo) => void; onType: () => void }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const button = useRef<HTMLButtonElement>(null)
@@ -57,8 +59,8 @@ export function ModelPicker({ models, value, onPick, onType }: { models: ModelIn
         close()
       }}
     >
-      <button ref={button} type="button" className="model-picked" hidden={open} aria-expanded={open} aria-label={value ? `Model: ${value}. Change it` : 'Choose a model'} onClick={() => setOpen(true)}>
-        <span>{value ? `${value}${missing ? ' (not found on the server)' : ''}` : 'Choose a model…'}</span>
+      <button ref={button} type="button" className="model-picked" hidden={open} aria-expanded={open} aria-label={value ? `Model: ${value}. Change it` : placeholder.replace('…', '')} onClick={() => setOpen(true)}>
+        <span>{value ? `${value}${missing ? ' (not found on the server)' : ''}` : placeholder}</span>
         <ChevronDown size={16} />
       </button>
       {open && (

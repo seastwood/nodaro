@@ -165,7 +165,7 @@ export function UpNext({
                 </span>
                 {t.ask && <span className="wjob-tag">Question only</span>}
                 {t.yourAi && <span className="wjob-tag">Your AI</span>}
-                {t.model && !t.yourAi && <span className="wjob-tag">{t.model[0].toUpperCase() + t.model.slice(1)}</span>}
+                {t.model && !t.yourAi && <span className="wjob-tag">{/^[a-z]+$/.test(t.model) ? t.model[0].toUpperCase() + t.model.slice(1) : t.model}</span>}
                 {where(t)}
               </>
             }

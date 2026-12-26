@@ -1248,6 +1248,9 @@ export interface ModelInfo {
   detail: string
   /** can it read images? null = unknown */
   vision: boolean | null
+  /** can it call tools (automations need that), and how many tokens fit? Left out where the server doesn't say */
+  tools?: boolean
+  context?: number
 }
 
 /** The image models a Gemini API key can use. */
@@ -1265,20 +1268,52 @@ async function geminiModels(agent: AgentConfig, signal: AbortSignal): Promise<Mo
 }
 
 /** A model in an OpenAI-style list. Most servers give only the id; OpenRouter also says what it reads and costs. */
-interface ListedModel {
+export interface ServerModel {
   id: string
   architecture?: { input_modalities?: unknown } | null
-  pricing?: { prompt?: unknown; completion?: unknown; request?: unknown } | null
+  pricing?: { prompt?: unknown; completion?: unknown; request?: unknown; input_cache_read?: unknown; input_cache_write?: unknown } | null
+  /** OpenRouter: what a request may use ("tools"), and the context size (vLLM calls it max_model_len) */
+  supported_parameters?: unknown
+  context_length?: unknown
+  max_model_len?: unknown
+  owned_by?: unknown
 }
 /** priced: its prices are OpenRouter's, in US$ per token (others use the same fields for other units). */
-export function describeListed(m: ListedModel, priced: boolean): ModelInfo {
+export function describeListed(m: ServerModel, priced: boolean): ModelInfo {
   const reads = m.architecture?.input_modalities
   const perMillion = (v: unknown) => (v === undefined || v === null || v === '' ? NaN : Number(v) * 1e6)
   const [inP, outP] = [perMillion(m.pricing?.prompt), perMillion(m.pricing?.completion)]
   const usd = (n: number) => `$${Number(n.toFixed(2))}`
   // (a negative price: it depends on the model it's passed on to)
   const detail = !priced || !(inP >= 0 && outP >= 0) ? '' : inP + outP === 0 ? (Number(m.pricing?.request ?? 0) > 0 ? '' : 'free') : `${usd(inP)} in, ${usd(outP)} out per million tokens`
-  return { id: m.id, detail, vision: Array.isArray(reads) ? reads.includes('image') : null }
+  const context = Number(m.context_length ?? m.max_model_len ?? 0)
+  return {
+    id: m.id,
+    detail,
+    vision: Array.isArray(reads) ? reads.includes('image') : null,
+    ...(Array.isArray(m.supported_parameters) ? { tools: m.supported_parameters.includes('tools') } : {}),
+    ...(context > 0 ? { context } : {}),
+  }
+}
+
+/**
+ * LM Studio's list for others gives only names; its own says how much fits in a model (as loaded now, else at most) and
+ * whether it calls tools. Empty for any other server. root: its address without /v1.
+ */
+export async function lmStudioModels(root: string, apiKey = '', f: typeof fetch = fetch): Promise<Map<string, { context?: number; loaded: boolean; tools?: boolean }>> {
+  try {
+    const r = await f(`${root}/api/v0/models`, { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(4_000) })
+    if (!r.ok) return new Map()
+    const body = (await r.json()) as { data?: { id: string; loaded_context_length?: number; max_context_length?: number; capabilities?: unknown }[] }
+    return new Map(
+      (body.data ?? []).map((m) => {
+        const context = Number(m.loaded_context_length ?? m.max_context_length ?? 0)
+        return [m.id, { loaded: Boolean(m.loaded_context_length), ...(context > 0 ? { context } : {}), ...(Array.isArray(m.capabilities) ? { tools: m.capabilities.includes('tool_use') } : {}) }]
+      }),
+    )
+  } catch {
+    return new Map()
+  }
 }
 
 /** List the models an agent's server offers, for the model picker. */
@@ -1334,13 +1369,22 @@ export async function listModels(agent: AgentConfig): Promise<{ models: ModelInf
       })
       if (res.status === 401 || res.status === 403) return { models: [], error: 'The server rejected the API key.' }
       if (!res.ok) return { models: [], error: `The server answered ${res.status}. The base URL usually ends in /v1.` }
-      const body = (await res.json()) as { data?: ListedModel[] }
+      const body = (await res.json()) as { data?: ServerModel[] }
       const listed = new Map((body.data ?? []).map((m) => [m.id, m]))
       const ids = [...listed.keys()]
       const priced = /(^|\.)openrouter\.ai$/i.test(new URL(agent.baseUrl).hostname)
       // for pictures: OpenAI's image models out of its hundred others (another server's names say less: all of them)
       const forPictures = agent.pictures ? ids.filter((id) => PICTURE_MODEL.test(id)) : []
-      return { models: (forPictures.length ? forPictures : ids).map((id) => describeListed(listed.get(id)!, priced)), error: null }
+      const models = (forPictures.length ? forPictures : ids).map((id) => describeListed(listed.get(id)!, priced))
+      if (priced || agent.pictures || models.some((m) => m.context) || /(^|\.)openai\.com$/i.test(new URL(agent.baseUrl).hostname)) return { models, error: null }
+      const more = await lmStudioModels(trimSlash(agent.baseUrl).replace(/\/v1$/, ''), agent.apiKey)
+      return {
+        models: models.map((m) => {
+          const x = more.get(m.id)
+          return x ? { ...m, ...(x.context ? { context: x.context } : {}), ...(x.tools === undefined ? {} : { tools: x.tools }) } : m
+        }),
+        error: null,
+      }
     }
     if (!agent.apiKey) return { models: [], error: 'Enter an API key to list models.' }
     if (agent.kind === 'gemini') return { models: await geminiModels(agent, AbortSignal.timeout(10_000)), error: null }

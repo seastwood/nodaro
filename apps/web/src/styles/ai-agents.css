@@ -142,7 +142,7 @@ div.model-field {
   flex: 1;
   min-width: 0;
 }
-.dialog .model-picker .model-picked {
+:is(.dialog, .ws-auto-edit) .model-picker .model-picked {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -155,7 +155,7 @@ div.model-field {
   color: var(--text);
   text-align: left;
 }
-.dialog .model-picker .model-picked[hidden] {
+:is(.dialog, .ws-auto-edit) .model-picker .model-picked[hidden] {
   display: none;
 }
 .model-picked span {
@@ -190,7 +190,7 @@ div.model-field {
 .model-list:empty {
   display: none;
 }
-.dialog .model-picker .model-list button {
+:is(.dialog, .ws-auto-edit) .model-picker .model-list button {
   display: block;
   width: 100%;
   min-height: 44px;
@@ -201,13 +201,13 @@ div.model-field {
   color: var(--text);
   overflow-wrap: anywhere;
 }
-.dialog .model-picker .model-list li + li button {
+:is(.dialog, .ws-auto-edit) .model-picker .model-list li + li button {
   border-top: 1px solid var(--line);
 }
-.dialog .model-picker .model-list button[aria-pressed='true'] {
+:is(.dialog, .ws-auto-edit) .model-picker .model-list button[aria-pressed='true'] {
   background: var(--active);
 }
-.dialog .model-picker button.link {
+:is(.dialog, .ws-auto-edit) .model-picker button.link {
   padding: 4px;
   background: none;
   color: var(--accent-text);

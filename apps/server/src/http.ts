@@ -8,7 +8,7 @@ import https from 'node:https'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readCards, type Flashcard, isCanvas } from '@nodaro/core'
+import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, readModelName, type Flashcard, isCanvas } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { loadVersion, snapshotNow } from './versions'
@@ -58,7 +58,8 @@ import { CODEX_MODELS } from './codingAgents'
 import { TmuxSetup } from './tmuxSetup'
 import { checkWorkspace } from './workspaceCheck'
 import { AutoCommit } from './autoCommit'
-import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Engine } from './automations'
+import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Automation, type Engine } from './automations'
+import { EngineChecks, enginesOf } from './engines'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
 import { PictureBusyError, Pictures } from './pictures'
 import { changeTask, refreshMeta } from './aiTaskWrite'
@@ -193,15 +194,25 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const codexSignIn = new CodexSignIn((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
   // tmux where a project is, so runs can be watched live: installing it from the app (tmuxSetup.ts)
   const tmuxSetup = new TmuxSetup((where) => (where === 'server' ? userSsh : machines.sshFor(where)))
-  // your own AI for Claude Code: Ollama (0.14+) speaks the API Claude Code uses, so Claude Code runs on your models
-  const engines = (): Engine[] =>
-    ai.agents
-      .agents()
-      .filter((a) => a.enabled && a.kind === 'ollama' && a.model)
-      // the address as the terminal's user reaches it: a Docker-only name means this machine
-      .map((a) => ({ id: a.id, name: a.name, model: a.model, apiUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, ''), baseUrl: a.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/\/(host\.docker\.internal|gateway\.docker\.internal)(?=[:/]|$)/, '//127.0.0.1') }))
+  // other AI for Claude Code: Ollama (0.14+), and providers that speak the API Claude Code uses (engines.ts)
+  const engines = (): Engine[] => enginesOf(ai.agents.agents())
+  const engineChecks = new EngineChecks()
+  /** the models an automation is being given that it didn't have: each has to work before it's saved */
+  const checkEngine = async (b: Record<string, unknown>, base?: Automation) => {
+    if (b.engine === undefined && b.models === undefined) return
+    const e = engines().find((x) => x.id === (b.engine ?? base?.engine))
+    if (e?.kind !== 'openai') return
+    const same = base?.engine === e.id
+    const listed = Array.isArray(b.models) ? b.models.slice(0, 20).map((m: { id?: unknown } | null) => String(m?.id ?? '')) : []
+    const fresh = [...new Set([...(same ? [] : [e.model]), ...listed.filter((m) => m && !(same && base?.models?.some((x) => x.id === m)))])]
+    // one after another: a server at home loads one model at a time
+    for (const model of fresh) {
+      const c = await engineChecks.check(e, model)
+      if (!c.ok) throw new HttpError(400, c.message)
+    }
+  }
   const commits = new AutoCommit({ store, sync })
-  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() })
+  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, checks: engineChecks, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() })
   automations.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
@@ -347,7 +358,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       projects: projects.list(),
       user: terminal.user,
       tmux: await projects.hasTmux(),
-      engines: engines().map((e) => ({ id: e.id, name: e.name, model: e.model, command: `${engineEnv(e)}claude --model ${sh(e.model)}` })),
+      // (Ollama only: another provider's key would have to go in the command)
+      engines: engines().filter((e) => !e.kind).map((e) => ({ id: e.id, name: e.name, model: e.model, command: `${engineEnv(e)}claude --model ${sh(e.model)}` })),
       machines: machines.view().machines.map((m) => ({ id: m.id, name: m.name, host: m.host, user: m.user, ready: Boolean(m.hostKey), online: m.status.online, error: m.status.error, claude: m.hostKey ? claudeSignIn.status(m.id) : null })),
       claude: claudeSignIn.status('server'),
       ...(await projects.suggestions()),
@@ -807,7 +819,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // (limits: of the computer it runs on, which may be signed in to another Claude account)
       // (codex: is it signed in there; only looked at for a project with an automation on it)
       projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p) })),
-      engines: engines().map(({ id, name, model }) => ({ id, name, model })),
+      engines: engines().map(({ id, name, model, kind, paid }) => ({ id, name, model, ...(kind ? { kind, paid } : {}) })),
       // automations can run on Codex too: models to suggest
       codexModels: CODEX_MODELS,
       defaultPrompt: DEFAULT_PROMPT,
@@ -815,17 +827,32 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   )
   route('POST', '/api/automations', async (req, res) => {
     unlocked(req)
-    json(res, 201, { automation: automations.create(await readJson(req)) })
+    const b = await readJson<Record<string, unknown>>(req)
+    await checkEngine(b)
+    json(res, 201, { automation: automations.create(b) })
   })
   route('PATCH', `/api/automations/${ID}`, async (req, res, [id]) => {
     const b = await readJson<Record<string, unknown>>(req)
     if (!(Object.keys(b).length === 1 && b.enabled === false)) unlocked(req)
+    await checkEngine(b, automations.get(id))
     json(res, 200, { automation: automations.update(id, b) })
   })
   route('DELETE', `/api/automations/${ID}`, (_req, res, [id]) => {
     automations.remove(id)
     json(res, 200, { ok: true })
   })
+  // a model about to go on an automation's list: can Claude Code work on it?
+  route('POST', '/api/automations/check-model', async (req, res) => {
+    unlocked(req)
+    const b = await readJson<{ engine?: string; model?: string }>(req)
+    const e = engines().find((x) => x.id === b.engine && x.kind === 'openai')
+    const model = readModelName(b.model)
+    if (!e) throw new HttpError(404, 'That AI agent is gone or switched off.')
+    if (!model) throw new HttpError(400, 'That doesn’t look like a model’s name.')
+    json(res, 200, await engineChecks.check(e, model))
+  })
+  // the models a note's to-dos can be given, for their menu
+  route('GET', `/api/notes/${ID}/ai-models`, (_req, res, [id]) => json(res, 200, automations.modelsForNote(id)))
   // a to-do just marked Ready for AI: look now instead of at the next minute. No unlock: it starts only what would start by itself a moment later.
   // again (Start now): to-dos a run was already started for, but still ready, start one again
   route('POST', '/api/automations/check', async (req, res) => {
@@ -2029,6 +2056,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       return Boolean(n && open(noteId) && (yourAi || !views.length || views.some((v) => v.canRead(n))))
     }
     const items = aiQueue(sync, allowed, { visible: unlockedFilter(sync, scopeFromQuery(url.searchParams).unlocked), reach })
+    // (a model its automation doesn't have, or no longer: it runs on Auto)
+    const offered = new Map<string, ReturnType<Automations['modelsForNote']>>()
+    for (const i of items) {
+      if (!i.model) continue
+      const o = offered.get(i.noteId) ?? automations.modelsForNote(i.noteId)
+      offered.set(i.noteId, o)
+      if (!(o.claude && readAiModel(i.model)) && !o.models.some((m) => m.id === i.model)) i.model = null
+    }
     const autos = automations.list().filter((a) => a.enabled && a.onReady)
     // per workspace project, for its Jobs tab: which of these to-dos are its, and its runs
     const projectJobs = projects.list().map((p) => {
@@ -2584,7 +2619,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         return res.end(req.method === 'HEAD' ? undefined : tasks.ics(noteFilter(sync), linkBase(req)))
       }
       // AI apps (MCP), with keys of their own
-      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
+      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), models: (keyId) => automations.modelsForKey(keyId), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url)
       for (const [method, re, handler] of routes) {
         const m = re.exec(url.pathname)
