@@ -56,7 +56,7 @@ import { registerCommands, type Command } from './lib/commands'
 import { createFolder, createNote } from '@nodaro/core'
 import { pinNotes, trashNotes } from './lib/noteActions'
 import { newNoteFromTemplate } from './lib/templates'
-import { openToday } from './lib/daily'
+import { fillIfLeftEmpty, showToday } from './lib/daily'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
 import { board, closeBoard, openBoard } from './lib/board'
@@ -316,7 +316,7 @@ export function App() {
     if (a.kind === 'search') return showSearch(a.query)
     if (a.kind === 'chat') return openChatRef(a)
     if (a.kind === 'clip') return setWebImport({ folderId: nav.view.kind === 'folder' ? nav.view.folderId : null, startOn: { tab: 'web' }, url: a.url })
-    if (a.kind === 'today') return void openToday().then((id) => openFromReminder.current(id))
+    if (a.kind === 'today') return void showToday((id) => openFromReminder.current(id))
     const id = createNote(workspaceDoc, { folderId: nav.view.kind === 'folder' ? nav.view.folderId : null })
     if (a.text) {
       const { handle, close } = sync.open(noteDocName(id))
@@ -337,6 +337,11 @@ export function App() {
   const noteLockedBy = note && access.noteHidden(note) ? access.lockOwner(note.folderId!) : null
   const noteDoc = useNoteDoc(note && !note.trashedAt && !noteLockedBy ? nav.noteId : null)
   const Editor = useEditorModule(Boolean(nav.noteId))
+  // (a daily note an older version left empty, in an encrypted folder)
+  const openDaily = noteDoc?.ready && note?.daily ? note.daily : null
+  useEffect(() => {
+    if (openDaily && nav.noteId) void fillIfLeftEmpty(nav.noteId, openDaily).catch(() => undefined)
+  }, [openDaily, nav.noteId])
 
   /** a note opened from search results opens with the find bar on the search text */
   const [findOnOpen, setFindOnOpen] = useState<{ noteId: string; query: string; n: number } | null>(null)
@@ -951,7 +956,7 @@ export function App() {
       ...(calibre ? [{ id: 'calibre', label: 'Browse your Calibre library…', section: N, keywords: 'books ebooks epub import calibre-web opds', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'calibre' as const } }) }] : []),
       { id: 'recipe-photos', feature: 'recipes', label: 'Recipe from photos…', section: N, keywords: 'hello fresh meal kit card cookbook scan picture camera', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos', kind: 'recipe' } }) },
       { id: 'photo-pages', label: 'Import photos of pages…', section: N, keywords: 'handwriting book page printed directions trail hike route scan picture camera ocr', run: () => setWebImport({ folderId: folderNow(), startOn: { tab: 'photos' } }) },
-      { id: 'today', feature: 'daily', label: 'Today’s note', section: G, keywords: 'daily note journal diary agenda due today', run: () => void openToday().then((id) => a().openNote(id)) },
+      { id: 'today', feature: 'daily', label: 'Today’s note', section: G, keywords: 'daily note journal diary agenda due today', run: () => void showToday((id) => a().openNote(id)) },
       { id: 'all', label: 'All Notes', section: G, run: () => a().showView({ kind: 'all' }) },
       { id: 'unfiled', label: 'Not in a folder', section: G, run: () => a().showView({ kind: 'unfiled' }) },
       { id: 'jobs', label: 'Jobs (AI and processing)', section: G, keywords: 'queue ai running tasks progress', run: () => a().showView({ kind: 'jobs' }) },

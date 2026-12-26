@@ -1,7 +1,7 @@
 import * as Y from 'yjs'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer' // (jsdom's can't be read back)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AI_ATTRS, SEALED_FILE_MIME, createFolder, createNote, openMeta, getContent, getNotes, listFolders, listNotes, newFolderKey, noteDocName, noteFileIds, updateFolder } from '@nodaro/core'
+import { AI_ATTRS, SEALED_FILE_MIME, createFolder, createNote, dailyTitle, openMeta, getContent, getNotes, getSealed, listFolders, listNotes, newFolderKey, noteDocName, noteFileIds, sealMeta, updateFolder, updateNote } from '@nodaro/core'
 globalThis.Blob = NodeBlob as unknown as typeof Blob
 globalThis.File = NodeFile as unknown as typeof File
 
@@ -10,17 +10,21 @@ const fake = vi.hoisted(() => ({
   ws: null as unknown as Y.Doc,
   docs: new Map<string, Y.Doc>(),
   blobs: new Map<string, { id: string; blob: Blob; name: string }>(),
+  stored: null as unknown as Y.Doc,
   mode: null as null | (() => { kind: string; folder?: string; unlocked?: boolean }),
   server: false,
+  state: 'offline',
+  provider: null as null | { isSynced: boolean },
   /** encrypted notes' details, as opened while unlocked */
   opened: new Map<string, object>(),
 }))
 vi.mock('./sync', async () => {
   const Y = await import('yjs')
   return {
+    syncStatus: { get: () => ({ state: fake.state }) },
     sync: {
       get workspace() {
-        return { doc: fake.ws, loaded: Promise.resolve() }
+        return { doc: fake.ws, loaded: Promise.resolve(), provider: fake.provider }
       },
       open(name: string) {
         if (!fake.docs.has(name)) fake.docs.set(name, new Y.Doc())
@@ -53,9 +57,9 @@ vi.mock('./db', () => ({
 }))
 vi.mock('./settings', async (orig) => ({ ...(await orig<object>()), isSyncConfigured: () => fake.server, apiUrl: (p: string) => p, authHeaders: () => ({}) }))
 
-const { copyContent, duplicateNote, newNoteFromTemplate, saveAsTemplate } = await import('./templates')
+const { duplicateNote, newNoteFromTemplate, saveAsTemplate } = await import('./templates')
 const { addAttachment, addSealedAttachment, attachmentBlob } = await import('./attachments')
-const { openDay } = await import('./daily')
+const { fillIfLeftEmpty, openDay } = await import('./daily')
 const { FileSealer } = await import('./sealFiles')
 const { moveToNote } = await import('./moveToNote')
 const { startMeeting } = await import('./meeting')
@@ -83,6 +87,9 @@ beforeEach(async () => {
   fake.blobs.clear()
   fake.mode = null
   fake.server = false
+  fake.state = 'offline'
+  fake.provider = null
+  fake.stored = new Y.Doc()
   clearFolderKeys()
   fetched.mockClear()
   vi.stubGlobal('fetch', fetched)
@@ -278,6 +285,133 @@ describe('titles and copies', () => {
     await expect(newNoteFromTemplate(id, vault)).rejects.toThrow(/locked/)
   })
 
+  const daysIn = (folder: string) => void fake.ws.getMap('settings').set('dailyFolderId', folder)
+  const asDaily = (id: string) => updateNote(fake.ws, id, { template: true, title: 'Daily note' })
+
+  describe('daily notes', () => {
+    const DAY = '2026-12-25'
+    const note = (id: string) => listNotes(fake.ws).find((n) => n.id === id)!
+
+    it('are made once a day, with the day as heading', async () => {
+      const [a, b] = await Promise.all([openDay(DAY), openDay(DAY)])
+      expect(a).toBe(b)
+      expect(await openDay(DAY)).toBe(a)
+      expect(listNotes(fake.ws)).toHaveLength(1)
+      expect(note(a)).toMatchObject({ daily: DAY, title: dailyTitle(DAY), sealedMeta: null })
+      expect(contentOf(a)).toContain(dailyTitle(DAY))
+    })
+    it('are sealed from the start in an encrypted folder', async () => {
+      await unlock()
+      daysIn(vault)
+      const seen: unknown[] = []
+      getNotes(fake.ws).observeDeep(() => seen.push(JSON.stringify(getNotes(fake.ws).toJSON())))
+      const id = await openDay(DAY)
+      expect(seen.join()).not.toContain('December')
+      expect(note(id)).toMatchObject({ daily: DAY, folderId: vault })
+      expect((await details(id))?.title).toBe(dailyTitle(DAY))
+    })
+    it('are not made in a locked folder, but one that is there opens', async () => {
+      daysIn(vault)
+      await expect(openDay(DAY)).rejects.toThrow(/locked/)
+      expect(listNotes(fake.ws)).toEqual([])
+      await unlock()
+      const id = await openDay(DAY)
+      clearFolderKeys()
+      expect(await openDay(DAY)).toBe(id)
+    })
+    it('start from an encrypted template in an encrypted folder, never in a readable one', async () => {
+      await unlock()
+      const from = plainNote('Secret plan {{weekday}}')
+      const t = await newNoteFromTemplate(from, vault)
+      const sealedMeta = await sealMeta(folderKey(vault)!, vault, t, { title: 'Daily note', snippet: '', tags: [], links: [], due: [] })
+      updateNote(fake.ws, t, { template: true, sealedMeta })
+      const open = await openDay(DAY)
+      expect(contentOf(open)).not.toContain('Secret')
+      daysIn(vault)
+      expect(contentOf(await openDay('2026-12-26'))).toContain('Secret plan Saturday')
+    })
+    it('are one when another device makes the same day meanwhile', async () => {
+      await unlock()
+      daysIn(vault)
+      const made = openDay(DAY)
+      const other = createNote(fake.ws, { folderId: vault, title: 'Encrypted note' })
+      updateNote(fake.ws, other, { daily: DAY })
+      expect(await made).toBe(other)
+      expect(listNotes(fake.ws)).toHaveLength(1)
+    })
+    it('wait for the note list, and are not made before it ever arrived', async () => {
+      await unlock()
+      fake.server = true
+      fake.state = 'connecting'
+      fake.provider = { isSynced: false }
+      const made = openDay(DAY)
+      // (it arrives: the folder is an encrypted one)
+      setTimeout(() => {
+        daysIn(vault)
+        fake.provider = { isSynced: true }
+      }, 150)
+      expect(note(await made).folderId).toBe(vault)
+      fake.ws = new Y.Doc()
+      fake.state = 'offline'
+      fake.provider = { isSynced: false }
+      await expect(openDay(DAY)).rejects.toThrow(/arrived/)
+      expect(listFolders(fake.ws)).toEqual([])
+    })
+    it('get the day as heading when the template has nothing in it here', async () => {
+      asDaily(createNote(fake.ws, {}))
+      expect(contentOf(await openDay(DAY))).toContain(dailyTitle(DAY))
+    })
+    describe('left empty by a locked folder', () => {
+      const left = async () => {
+        const id = createNote(fake.ws, { folderId: vault, title: dailyTitle(DAY) })
+        updateNote(fake.ws, id, { daily: DAY })
+        const { sync } = await import('./sync')
+        const real = sync.open.bind(sync)
+        const open = vi.spyOn(sync, 'open').mockImplementation(((name: string) => {
+          const o = real(name)
+          return { ...o, handle: { ...o.handle, settle: async () => {}, stored: fake.stored, sealed: name === noteDocName(id) ? {} : null } }
+        }) as never)
+        return { id, open }
+      }
+      it('get what they should have started with', async () => {
+        await unlock()
+        const { id, open } = await left()
+        await fillIfLeftEmpty(id, DAY)
+        await fillIfLeftEmpty(id, DAY)
+        open.mockRestore()
+        expect(contentOf(id).split(dailyTitle(DAY))).toHaveLength(2)
+      })
+      it('get the template', async () => {
+        await unlock()
+        asDaily(plainNote('Form {{weekday}}'))
+        const { id, open } = await left()
+        await fillIfLeftEmpty(id, DAY).finally(() => open.mockRestore())
+        expect(contentOf(id)).toContain('Form Friday')
+        expect(listNotes(fake.ws)).toHaveLength(2)
+      })
+      it('stay as they are when their text is here but not opened yet', async () => {
+        await unlock()
+        const { id, open } = await left()
+        getSealed(fake.stored).push([new Uint8Array([1])])
+        await fillIfLeftEmpty(id, DAY).finally(() => open.mockRestore())
+        expect(contentOf(id)).toBe('')
+      })
+      it('stay as they are once something was written, or while locked', async () => {
+        const { id, open } = await left()
+        await fillIfLeftEmpty(id, DAY)
+        expect(fake.docs.has(noteDocName(id))).toBe(false)
+        await unlock()
+        const written = new Y.Doc()
+        fake.docs.set(noteDocName(id), written)
+        const content = getContent(written)
+        content.insert(0, [new Y.XmlElement('paragraph')])
+        content.delete(0, 1)
+        await fillIfLeftEmpty(id, DAY).finally(() => open.mockRestore())
+        expect(contentOf(id)).toBe('')
+      })
+    })
+  })
+
   describe('with a picture that was never uploaded', () => {
     const withPicture = (pic: string) => {
       const id = plainNote('Form {{weekday}}')
@@ -311,21 +445,11 @@ describe('titles and copies', () => {
     })
     it('so does a daily note', async () => {
       await unlock()
+      daysIn(vault)
       const pic = await addAttachment(new Blob(['a cat'], { type: 'image/png' }), 'cat.png')
-      const t = withPicture(pic)
-      const day = createNote(fake.ws, { title: 'Day', folderId: vault })
-      const plain = createNote(fake.ws, { title: 'Day' })
-      await copyContent(t, plain, true)
-      expect(filesOf(plain)).toEqual([pic])
-      fake.mode = () => ({ kind: 'sealed', folder: vault, unlocked: true })
-      const to = noteDocName(day)
-      // (only the daily note is in the folder)
-      const { sync } = await import('./sync')
-      const open = vi.spyOn(sync, 'open').mockImplementation(((name: string) => {
-        if (!fake.docs.has(name)) fake.docs.set(name, new Y.Doc())
-        return { handle: { doc: fake.docs.get(name)!, loaded: Promise.resolve(), synced: true, mode: name === to ? fake.mode!() : { kind: 'plain' }, sealed: null }, close: () => {} }
-      }) as never)
-      await copyContent(t, day, true).finally(() => open.mockRestore())
+      asDaily(withPicture(pic))
+      const day = await openDay('2026-12-25')
+      expect(contentOf(day)).toContain('Form Friday')
       expect(filesOf(day)[0]).not.toBe(pic)
       expect(await words(filesOf(day)[0])).toBe('a cat')
       expect(await words(pic)).toBe('a cat')
@@ -358,9 +482,8 @@ describe('titles and copies', () => {
       put.mockImplementation(() => {
         throw new Error('No room left')
       })
-      fake.ws.getMap<Y.Map<unknown>>('notes').get(t)!.set('template', true)
-      fake.ws.getMap<Y.Map<unknown>>('notes').get(t)!.set('title', 'Daily note')
-      fake.mode = () => ({ kind: 'sealed', folder: vault, unlocked: true })
+      asDaily(t)
+      daysIn(vault)
       const before = listNotes(fake.ws).length
       await expect(openDay('2026-12-25')).rejects.toThrow('No room left')
       expect(listNotes(fake.ws)).toHaveLength(before)

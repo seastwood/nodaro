@@ -1,5 +1,5 @@
 import type * as Y from 'yjs'
-import { ENCRYPTED_TITLE, createNote, deleteNoteForever, encryptedFolderOf, getContent, listFolders, newId, noteDocName, sealMeta, updateNote, type FileDetails } from '@nodaro/core'
+import { ENCRYPTED_TITLE, createNote, deleteNoteForever, encryptedFolderOf, findDailyNote, getContent, listFolders, newId, noteDocName, sealMeta, updateNote, type FileDetails } from '@nodaro/core'
 import { addAttachment, addSealedAttachment } from './attachments'
 import { folderKey } from './folderKeys'
 import { sync } from './sync'
@@ -33,16 +33,21 @@ export function placeFor(folderId: string | null): SealedPlace {
 export const attachTo = (place: SealedPlace, file: Blob, name: string): Promise<string> =>
   place ? addSealedAttachment(file, name, place.folder, place.key) : addAttachment(file, name)
 
-/** A new note with this in it. `file`: the file it's made from. Returns its id. */
-export async function fillNewNote(opts: { folderId: string | null; title: string; place: SealedPlace; id?: string; file?: FileDetails | null }, write: (content: Y.XmlFragment) => void): Promise<string> {
+/** Another device made that day's note while this one was being made: nothing was made here. */
+export class DayTaken extends Error {}
+
+/** A new note with this in it. `file`: the file it's made from; `daily`: the day it's the daily note of. Returns its id. */
+export async function fillNewNote(opts: { folderId: string | null; title: string; place: SealedPlace; id?: string; file?: FileDetails | null; daily?: string }, write: (content: Y.XmlFragment) => void): Promise<string> {
   const ws = sync.workspace.doc
-  const { place, title, file } = opts
+  const { place, title, file, daily } = opts
   const id = opts.id ?? newId()
   const sealedMeta = place && (await sealMeta(place.key, place.folder, id, { title, snippet: '', tags: [], links: [], due: [], ...(file ? { file } : {}) }))
+  if (daily && findDailyNote(ws, daily)) throw new DayTaken('There’s a note for that day already.')
   ws.transact(() => {
     createNote(ws, { id, folderId: opts.folderId, title: sealedMeta ? ENCRYPTED_TITLE : title })
     if (sealedMeta) updateNote(ws, id, { sealedMeta })
     else if (file) updateNote(ws, id, { file })
+    if (daily) updateNote(ws, id, { daily })
   })
   const { handle, close } = sync.open(noteDocName(id))
   try {

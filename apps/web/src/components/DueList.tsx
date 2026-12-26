@@ -13,7 +13,7 @@ import { showToast } from '../lib/toast'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
 import { useFeature } from '../lib/features'
-import { openDay } from '../lib/daily'
+import { showDay } from '../lib/daily'
 
 // the calendar-subscription box shares its code with Settings › Calendar, loaded when shown
 const SubscribeCalendar = lazy(() => import('./CalendarDigestSection').then((m) => ({ default: m.SubscribeCalendar })))
@@ -63,7 +63,7 @@ function useDayNotes(): Map<string, string> {
 function DayNoteButton({ date, has, onOpen }: { date: string; has: boolean; onOpen: (noteId: string) => void }) {
   const today = date === isoDate(new Date())
   return (
-    <button className={`day-note-btn${has ? ' has' : ''}`} onClick={() => void openDay(date).then((id) => onOpen(id))} title={has ? 'Open this day’s note' : 'Start a note for this day'}>
+    <button className={`day-note-btn${has ? ' has' : ''}`} onClick={() => void showDay(date, (id) => onOpen(id))} title={has ? 'Open this day’s note' : 'Start a note for this day'}>
       {today ? <CalendarCheck size={16} /> : <NotebookPen size={16} />}
       {today ? 'Today’s note' : `${has ? 'Note for' : 'Start a note for'} ${formatDue(date)}`}
     </button>
@@ -361,7 +361,7 @@ function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; active
                 {dayNotes && (
                   <button
                     className={`icon week-day-note${dayNotes.has(d) ? ' has' : ''}`}
-                    onClick={() => void openDay(d).then((id) => onOpen(id))}
+                    onClick={() => void showDay(d, (id) => onOpen(id))}
                     aria-label={dayNotes.has(d) ? `Open the note for ${formatDue(d)}` : `Start a note for ${formatDue(d)}`}
                     title={dayNotes.has(d) ? 'Open this day’s note' : 'Start a note for this day'}
                   >

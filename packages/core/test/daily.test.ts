@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
-import { DAILY_FOLDER_NAME, dailyAgenda, dailyFolder, ensureDailyNote, findDailyNote, getSettings, listFolders, listNotes, updateFolder, updateNote, type NoteData } from '../src'
+import { DAILY_FOLDER_NAME, createNote, dailyAgenda, dailyFolder, dailyTitle, findDailyNote, getSettings, listFolders, listNotes, updateFolder, updateNote, type NoteData } from '../src'
 
 const note = (id: string, due: NoteData['due'], extra: Partial<NoteData> = {}): NoteData => ({
   id,
@@ -29,30 +29,30 @@ const note = (id: string, due: NoteData['due'], extra: Partial<NoteData> = {}): 
 })
 
 describe('daily notes', () => {
-  it('makes one note per day, in a Daily notes folder, and finds it again', () => {
+  const make = (doc: Y.Doc, day: string) => {
+    const id = createNote(doc, { folderId: dailyFolder(doc), title: dailyTitle(day, 'en-US') })
+    updateNote(doc, id, { daily: day })
+    return id
+  }
+
+  it('finds a day’s note again, even renamed and moved, and keeps to one folder', () => {
     const doc = new Y.Doc()
-    const a = ensureDailyNote(doc, '2026-12-19', 'en-US')
-    expect(a.created).toBe(true)
-    const n = listNotes(doc).find((x) => x.id === a.id)!
-    expect(n.daily).toBe('2026-12-19')
+    const a = make(doc, '2026-12-19')
+    const n = listNotes(doc).find((x) => x.id === a)!
     expect(n.title).toBe('Saturday, December 19, 2026')
     expect(listFolders(doc).find((f) => f.id === n.folderId)?.name).toBe(DAILY_FOLDER_NAME)
-    // a second tap: the same note, even renamed and moved
-    updateNote(doc, a.id, { title: 'Busy day', folderId: null })
-    expect(ensureDailyNote(doc, '2026-12-19')).toEqual({ id: a.id, created: false })
-    // another day: a new note in the same folder
-    const b = ensureDailyNote(doc, '2026-12-20')
-    expect(b.created).toBe(true)
-    expect(listNotes(doc).find((x) => x.id === b.id)!.folderId).toBe(n.folderId)
+    updateNote(doc, a, { title: 'Busy day', folderId: null })
+    expect(findDailyNote(doc, '2026-12-19')).toBe(a)
+    expect(findDailyNote(doc, '2026-12-20')).toBeNull()
+    make(doc, '2026-12-20')
     expect(listFolders(doc)).toHaveLength(1)
   })
 
-  it('a trashed daily note is replaced by a new one', () => {
+  it('does not find a trashed one', () => {
     const doc = new Y.Doc()
-    const a = ensureDailyNote(doc, '2026-12-19')
-    updateNote(doc, a.id, { trashedAt: 1 })
+    const a = make(doc, '2026-12-19')
+    updateNote(doc, a, { trashedAt: 1 })
     expect(findDailyNote(doc, '2026-12-19')).toBeNull()
-    expect(ensureDailyNote(doc, '2026-12-19').id).not.toBe(a.id)
   })
 
   it('keeps using the folder when it is renamed, and makes a new one when it is deleted', () => {

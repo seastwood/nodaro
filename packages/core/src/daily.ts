@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { getFolders, getNotes, getSettings, readFolder, readNote, type NoteData } from './schema'
-import { createFolder, createNote, updateNote } from './workspace'
+import { createFolder } from './workspace'
 import { occurrences } from './due'
 
 /**
@@ -56,18 +56,6 @@ export function dailyFolder(doc: Y.Doc): string {
   const id = found ?? createFolder(doc, { name: DAILY_FOLDER_NAME })
   settings.set(SETTING, id)
   return id
-}
-
-/** Today's (or `date`'s) daily note: the one there is, or a new one. `created` says which. */
-export function ensureDailyNote(doc: Y.Doc, date: string, locale?: string): { id: string; created: boolean } {
-  const have = findDailyNote(doc, date)
-  if (have) return { id: have, created: false }
-  let id = ''
-  doc.transact(() => {
-    id = createNote(doc, { folderId: dailyFolder(doc), title: dailyTitle(date, locale) })
-    updateNote(doc, id, { daily: date })
-  })
-  return { id, created: true }
 }
 
 /** One due item shown at the top of a daily note. */

@@ -1,10 +1,10 @@
 import * as Y from 'yjs'
-import { noteDocName, updateNote } from '@nodaro/core'
+import { getContent, getSealed, noteDocName, updateNote } from '@nodaro/core'
 import { discardCopies, releaseCopies } from './attachments'
-import { folderKey } from './folderKeys'
 import { encryptedFolder, fillNewNote, placeFor, type SealedPlace } from './newItem'
 import { ownFiles } from './sealFiles'
-import { sync } from './sync'
+import { isSyncConfigured } from './settings'
+import { sync, syncStatus } from './sync'
 import { showToast } from './toast'
 import { noteDetails } from './workspace'
 
@@ -25,7 +25,12 @@ async function loadNoteDoc(noteId: string) {
   const opened = sync.open(noteDocName(noteId))
   await opened.handle.loaded
   const start = Date.now()
-  while (!opened.handle.doc.share.size && !opened.handle.synced && Date.now() - start < 8000) await new Promise((r) => setTimeout(r, 150))
+  const { handle } = opened
+  // (an encrypted one's text shows once its pieces, which come first, are opened)
+  const coming = () =>
+    !getContent(handle.doc).length &&
+    ((handle.sealed && getSealed(handle.stored).length > 0) || (isSyncConfigured() && !handle.synced && syncStatus.get().state !== 'offline'))
+  while (coming() && Date.now() - start < 8000) await new Promise((r) => setTimeout(r, 150))
   return opened
 }
 
@@ -50,28 +55,6 @@ async function withCopy<T>(from: OpenNote, place: SealedPlace, fill: Date | bool
   // (the note points at them now, so they stay whatever happens: one not released is when it's next read)
   await releaseCopies(made).catch(() => undefined)
   return out
-}
-
-/** Copy one note's content into another (empty) note. */
-export async function copyContent(fromId: string, toId: string, fill: boolean, day?: Date) {
-  const from = await loadNoteDoc(fromId)
-  try {
-    const mode = sync.modeFor(noteDocName(toId))
-    const key = mode.kind === 'sealed' ? folderKey(mode.folder) : null
-    // in a locked folder: nothing would seal what's written, and it would be lost
-    if (mode.kind === 'sealed' && !key) return
-    await withCopy(from.handle, mode.kind === 'sealed' ? { folder: mode.folder, key: key! } : null, fill && (day ?? true), async (update) => {
-      const to = sync.open(noteDocName(toId))
-      try {
-        await to.handle.loaded
-        Y.applyUpdate(to.handle.doc, update)
-      } finally {
-        to.close()
-      }
-    })
-  } finally {
-    from.close()
-  }
 }
 
 /** {{date}}, {{time}} and {{weekday}} → today's values (or `day`'s date and weekday, for another day's daily note). */
@@ -100,16 +83,26 @@ export function fillPlaceholders(doc: Y.Doc, day?: Date) {
   doc.transact(() => walk(doc.getXmlFragment('content')))
 }
 
-/** A new note in a folder with a copy of another's content; returns its id. */
-async function copyToNew(fromId: string, folderId: string | null, title: string, opts: { file?: boolean; fill?: boolean } = {}): Promise<string> {
+/**
+ * A new note in a folder with a copy of another's content; returns its id. `fill`: with the placeholders
+ * filled in (for that day). `write`: puts the copy somewhere else than in a new note.
+ */
+async function copyToNew(
+  fromId: string,
+  folderId: string | null,
+  title: string,
+  opts: { file?: boolean; fill?: Date | boolean; daily?: string; write?: (fill: (content: Y.XmlFragment) => void) => Promise<string> } = {},
+): Promise<string> {
   const place = placeFor(folderId)
   const from = await loadNoteDoc(fromId)
   try {
     if (from.handle.mode.kind === 'sealed' && !from.handle.sealed) throw new Error('This note is in a locked folder. Unlock it first.')
+    if (opts.daily && !getContent(from.handle.doc).length) throw new EmptyTemplate('The template’s text isn’t on this device yet.')
     const file = opts.file ? noteDetails(fromId)?.file : null
-    return await withCopy(from.handle, place, Boolean(opts.fill), (update) =>
-      fillNewNote({ folderId, title, place, file }, (content) => Y.applyUpdate(content.doc!, update)),
-    )
+    return await withCopy(from.handle, place, opts.fill ?? false, (update) => {
+      const put = (content: Y.XmlFragment) => Y.applyUpdate(content.doc!, update)
+      return opts.write ? opts.write(put) : fillNewNote({ folderId, title, place, file, daily: opts.daily }, put)
+    })
   } finally {
     from.close()
   }
@@ -120,6 +113,15 @@ export async function newNoteFromTemplate(templateId: string, folderId: string |
   const t = noteDetails(templateId)
   const encrypted = t && (t.sealedMeta || encryptedFolder(t.folderId))
   return copyToNew(templateId, folderId ?? (encrypted ? t.folderId : null), t?.title ?? '', { fill: true })
+}
+
+/** The template has nothing in it, or that hasn't arrived here. */
+export class EmptyTemplate extends Error {}
+
+/** A day's daily note ("YYYY-MM-DD") from a template; returns its id. Throws EmptyTemplate when there's nothing to copy. `write`: as for copyToNew. */
+export function dailyFromTemplate(templateId: string, folderId: string | null, title: string, date: string, write?: (fill: (content: Y.XmlFragment) => void) => Promise<string>): Promise<string> {
+  const [y, m, d] = date.split('-').map(Number)
+  return copyToNew(templateId, folderId, title, { fill: new Date(y, m - 1, d), daily: date, write })
 }
 
 /** Save a copy of a note as a template; returns the template's id. One of an encrypted note stays in its folder, encrypted. */
