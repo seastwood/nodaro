@@ -1,8 +1,8 @@
-/* phones: what a swipe from the edge brings in (placeSwipe.ts) */
+/* phones: what a swipe from the edge moves (placeSwipe.ts) */
 
-/* the chat or the workspace, over what's there while the finger moves it */
-:root[data-place-coming='workspace'] .ws-overlay:not(.ws-docked),
-:root[data-place-coming='chat'] .ask-chat:not(.docked) {
+/* the chat or the workspace, over what's there while the finger moves it (in, or off again) */
+:root[data-place-moving='workspace'] .ws-overlay:not(.ws-docked),
+:root[data-place-moving='chat'] .ask-chat:not(.docked) {
   z-index: 195;
   transform: translateX(var(--place-x, 0)) !important;
   transition: var(--place-ease, none) !important;

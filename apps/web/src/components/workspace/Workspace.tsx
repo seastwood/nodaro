@@ -86,10 +86,12 @@ type Props = {
   /** the side panel (Files, Git…): which side of the terminal tabs */
   side?: WsSide
   onClose: () => void
+  /** a swipe from the left edge closes it (phones: not when it goes back to the chat, placeSwipe.ts) */
+  swipeCloses?: boolean
   onOpenNote: (id: string, find?: string) => void
 }
 
-export function Workspace({ hidden, coming = false, docked = false, onDock, place = 'right', side: sidePlace = 'left', onClose, onOpenNote }: Props) {
+export function Workspace({ hidden, coming = false, docked = false, onDock, place = 'right', side: sidePlace = 'left', onClose, swipeCloses = true, onOpenNote }: Props) {
   const token = useStore(unlockState, (s) => s.token)
   const phone = useMedia('(max-width: 899px)')
   const overlayClass = `ws-overlay${phone ? ' ws-phone' : ` ws-side-${sidePlace}`}${docked ? ` ws-docked ws-at-${place}` : ''}`
@@ -108,7 +110,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   )
   const touch = useMedia('(pointer: coarse)')
   // swipe right from the left edge: the workspace slides away to the notes
-  useEdgeSwipeClose(!hidden && !docked, onClose)
+  useEdgeSwipeClose(!hidden && !docked && swipeCloses, onClose)
   const ws = useWorkspace()
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [info, setInfo] = useState<{ home: string; dirs: string[]; tmux: boolean; user: string | null; engines: Engine[]; machines: MachineBrief[]; claude: ClaudeHere | null } | null>(null)

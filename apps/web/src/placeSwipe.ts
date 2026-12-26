@@ -2,10 +2,12 @@
 import { useEffect, useRef } from 'react'
 import { safeLocalGet, safeLocalSet } from './lib/store'
 import { selectingInk } from './appSwipe'
+import { closableFrom } from './components/AskChatDock'
 
 /**
  * From left to right on a phone: folders › notes › the open tabs, in order › Ask your notes or the
- * workspace, whichever was used last. From either of those, the right edge goes to the other one.
+ * workspace, whichever was used last › the other one. From either of those two, the right edge goes
+ * to the other; the left edge goes back the way they lie: the second, the first, the note.
  * (The folders, the notes and the chat over a note have their own swipes: usePaneSwipe, useChatSlide.)
  */
 export type Place = 'chat' | 'workspace'
@@ -59,7 +61,8 @@ export function useEdgeTurns(enabled: boolean, pick: (edge: 'left' | 'right', on
       d = null
       const t = e.touches[0]
       if (settling || !ref.current.enabled || e.touches.length !== 1 || (t as Touch & { touchType?: string }).touchType === 'stylus') return
-      const edge = t.clientX <= EDGE ? 'left' : t.clientX >= innerWidth - EDGE ? 'right' : null
+      // (the chat goes back with a swipe right from anywhere on it, as when it's put away)
+      const edge = t.clientX <= EDGE ? 'left' : t.clientX >= innerWidth - EDGE ? 'right' : closableFrom(e.target) ? 'left' : null
       const on = edge && e.target instanceof Element ? onOf(e.target) : null
       const turn = edge && on && ref.current.pick(edge, on)
       if (turn) d = { turn, sign: edge === 'left' ? 1 : -1, on: on!, id: t.identifier, x0: t.clientX, y0: t.clientY, locked: false, last: [] }
@@ -152,18 +155,21 @@ export function tabTurn(dir: 1 | -1, title: string, open: () => void): EdgeTurn 
 }
 
 let tidy = 0
-/** The chat or the workspace coming in from the right, over what's there (its place while it moves: styles/place-swipe.css). */
-export function placeTurn(place: Place, begin: () => void, end: (go: boolean) => void): EdgeTurn {
+/**
+ * The chat or the workspace coming in from the right, over what's there – or, `leaving`, going off to
+ * the right, with what `begin` drew under it (its place while it moves: styles/place-swipe.css).
+ */
+export function placeTurn(place: Place, begin: () => void, end: (go: boolean) => void, leaving = false): EdgeTurn {
   const root = document.documentElement
   const at = (p: number, animate: boolean) => {
-    root.style.setProperty('--place-x', `${(1 - p) * innerWidth}px`)
+    root.style.setProperty('--place-x', `${(leaving ? p : 1 - p) * innerWidth}px`)
     root.style.setProperty('--place-ease', animate ? `transform ${EASE}` : 'none')
   }
   return {
     begin: () => {
       cancelAnimationFrame(tidy)
       at(0, false)
-      root.dataset.placeComing = place
+      root.dataset.placeMoving = place
       begin()
     },
     at,
@@ -172,7 +178,7 @@ export function placeTurn(place: Place, begin: () => void, end: (go: boolean) =>
       // (once that's drawn: nothing flashes)
       tidy = requestAnimationFrame(() => {
         tidy = requestAnimationFrame(() => {
-          delete root.dataset.placeComing
+          delete root.dataset.placeMoving
           root.style.removeProperty('--place-x')
           root.style.removeProperty('--place-ease')
         })
