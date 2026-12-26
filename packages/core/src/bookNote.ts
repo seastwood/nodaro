@@ -61,8 +61,9 @@ export function besidesBook(doc: Y.Doc): { written: boolean; marks: boolean } {
 /**
  * What's known of the books in a note is kept in its own document, in the map `books`, so it goes
  * where the note goes and is encrypted with it: per book file its details ("f:<attachment id>"),
- * and per book (its key: what's in the file) your stars ("stars:<key>") and whether you marked it
- * finished ("done:<key>"). The note list has a short copy of it (`books`, see `listBooks`).
+ * and per book (its key: what's in the file) your stars ("stars:<key>"), whether you marked it
+ * finished ("done:<key>") and which way you read a comic ("rtl:<key>"). The note list has a short
+ * copy of it (`books`, see `listBooks`).
  *
  * Covers are the note's files (noteFileIds in sealed.ts): they're sealed with it.
  */
@@ -70,6 +71,7 @@ export const BOOKS_FIELD = 'books'
 const FILE = 'f:'
 const STARS = 'stars:'
 const DONE = 'done:'
+const RTL = 'rtl:'
 
 /** The origin of changes to these: they don't count as editing the note. */
 export const BOOK_DETAILS = Symbol('book-details')
@@ -103,13 +105,20 @@ export function getBookDetails(doc: Y.Doc, file: string): BookDetails | null {
 }
 export const setBookDetails = (doc: Y.Doc, file: string, d: BookDetails) => doc.transact(() => booksMap(doc).set(FILE + file, d), BOOK_DETAILS)
 
-/** Your stars (0: none, also not the ones it came with) and whether you finished it (null: goes by how far you are). */
-export function markBook(doc: Y.Doc, key: string, m: { rating?: number; finished?: boolean | null }) {
+/** Your stars (0: none, also not the ones it came with), whether you finished it (null: goes by how far you are), and whether it's read from right to left. */
+export function markBook(doc: Y.Doc, key: string, m: { rating?: number; finished?: boolean | null; rtl?: boolean }) {
   doc.transact(() => {
     if (m.rating !== undefined) booksMap(doc).set(STARS + key, Math.min(5, Math.max(0, Math.round(m.rating))))
     if (m.finished === null) booksMap(doc).delete(DONE + key)
     else if (m.finished !== undefined) booksMap(doc).set(DONE + key, m.finished)
+    if (m.rtl !== undefined) booksMap(doc).set(RTL + key, m.rtl)
   }, BOOK_DETAILS)
+}
+
+/** Which way you chose to read a comic (null: you didn't). */
+export function readsRightToLeft(doc: Y.Doc, key: string): boolean | null {
+  const v = doc.share.has(BOOKS_FIELD) ? booksMap(doc).get(RTL + key) : null
+  return typeof v === 'boolean' ? v : null
 }
 
 /** Every book in a note, wherever it is in it: the files the reader opens, and others kept as a book (a PDF from Calibre). */

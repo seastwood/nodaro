@@ -11,9 +11,15 @@ export interface Look {
   justify: boolean
   flow: 'pages' | 'scroll'
   turn: 'slide' | 'flip' | 'none'
+  /** text: two columns when there's room, or always one */
+  columns: 'auto' | 'one'
+  /** comics and laid-out books: pages side by side when there's room, or always one or two */
+  pages: 'auto' | 'one' | 'two'
+  /** …and what of a page fits the screen: all of it, or its width (then it scrolls) */
+  fit: 'page' | 'width'
 }
 const KEY = 'nodaro.readerLook'
-const FIRST: Look = { page: 'auto', font: 'book', size: 100, spacing: 1.5, margin: 'normal', justify: true, flow: 'pages', turn: 'slide' }
+const FIRST: Look = { page: 'auto', font: 'book', size: 100, spacing: 1.5, margin: 'normal', justify: true, flow: 'pages', turn: 'slide', columns: 'auto', pages: 'auto', fit: 'page' }
 
 export const look = new Store<Look>(safeLocalGet<Look>(KEY, FIRST))
 export function setLook(patch: Partial<Look>) {

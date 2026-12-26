@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PanelLeft, PanelLeftOpen, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
-import { BOOK_INK, getNotes, newId, noteDocName, readNote } from '@nodaro/core'
+import { BOOKS_FIELD, BOOK_INK, getNotes, markBook, newId, noteDocName, readNote, readsRightToLeft } from '@nodaro/core'
 import { announce } from '../lib/announce'
 import { api } from '../lib/api'
 import { askAboutBook, type BookRef } from '../lib/askChat'
@@ -58,6 +58,7 @@ import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './book
 import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, sharedText, type MarkLook, type Quote } from './highlights'
 import { infoOf, openBookFile, plain } from './openBook'
 import { recordBook } from '../lib/bookDetails'
+import { asBookFile } from '../lib/bookFile'
 import { RATES, ReadAloud, canSpeak, sentenceAt, sentencesOf, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
 import { WordCursor } from './pickWords'
 import { hasText } from './words'
@@ -68,6 +69,9 @@ let toldOfSilence = false
 
 type PanelTab = 'contents' | 'highlights' | 'bookmarks' | 'search'
 const pct = (f: number) => `${Math.round(f * 100)}%`
+/** how much larger than the screen a page of a comic gets, and by a double tap */
+const ZOOM_MAX = 6
+const ZOOM_TAP = 2.2
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 /**
@@ -76,7 +80,7 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
  * chapters out as pages, keeps the place when the size changes, and finds text.
  *
  * Tap the sides to turn (a mouse: the edges), the middle for the bars (nothing but the page shows without them); swipe, arrow keys, Page
- * Up/Down, space and the wheel turn too. Pinch for larger or smaller text. Selected text can be highlighted, or go into a note. A Pencil draws about a
+ * Up/Down, space and the wheel turn too. Pinch for larger or smaller text; a comic's page zooms where you pinch or tap twice. Selected text can be highlighted, or go into a note. A Pencil draws about a
  * passage (in its box), or on the pages of a comic or a laid-out book (bookInk.tsx). Without a finger or a mouse, S selects
  * words with the arrow keys or a D-pad (pickWords.ts). The ⌘K commands below are also what a controller can use.
  */
@@ -92,7 +96,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const [got, setGot] = useState<number | null>(null)
   /** opening it at the saved place failed: the next try goes by how far that was */
   const badPlace = useRef(false)
-  const [book, setBook] = useState<{ title: string; author: string; toc: TocItem[]; fixed: boolean; rtl: boolean; key: string; words: boolean; lang: string } | null>(null)
+  const [book, setBook] = useState<{ title: string; author: string; toc: TocItem[]; fixed: boolean; rtl: boolean; comic: boolean; key: string; words: boolean; lang: string } | null>(null)
   const [place, setPlace] = useState<Place | null>(null)
   const [bars, setBars] = useState(true)
   const [panel, setPanel] = useState<PanelTab | null>(null)
@@ -146,10 +150,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       set('gap', m.gap)
       set('gap-small', m.small)
       set('max-inline-size-portrait', m.upright)
+      set('max-column-count', s.columns === 'one' ? '1' : '2')
       set('max-inline-size', m.width)
       set('flow', s.flow === 'scroll' ? 'scrolled' : 'paginated')
-      r.toggleAttribute('animated', s.turn !== 'none' && !calm())
+    } else {
+      set('fit', s.fit)
+      r.setLayout?.({ pages: s.pages, rtl: view.book.dir === 'rtl' })
     }
+    r.toggleAttribute('animated', s.turn !== 'none' && !calm())
     const css = getComputedStyle(root.current)
     const v = (k: string) => css.getPropertyValue(k).trim()
     const dark = s.page === 'dark' || (s.page === 'auto' && document.documentElement.dataset.theme === 'dark')
@@ -212,6 +220,18 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       if (look.get().turn !== 'none') r.setAttribute('animated', '')
     }
   }, [])
+  /** down (1) or up (-1) a page that's larger than the screen, by this much of it; at its end, the next one */
+  const onward = useCallback(
+    async (d: 1 | -1, part = 0.85) => {
+      const r = viewRef.current?.renderer
+      if (r?.room?.(d === 1 ? 'down' : 'up')) return r.scrollBy({ top: d * r.clientHeight * part, behavior: calm() ? 'auto' : 'smooth' })
+      const page = viewRef.current?.lastLocation?.cfi
+      await turn(d)
+      // (going up, on from the end of the page before)
+      if (d === -1 && r?.room && viewRef.current?.lastLocation?.cfi !== page) r.scrollBy({ top: r.room('down'), behavior: 'instant' })
+    },
+    [turn],
+  )
   /** towards the left or right edge of the screen (books in Arabic, Hebrew or manga turn the other way) */
   const side = useCallback((to: 'left' | 'right') => turn((to === 'right') === (viewRef.current?.book.dir !== 'rtl') ? 1 : -1), [turn])
 
@@ -240,33 +260,27 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const view = viewRef.current
     const r = view?.renderer
     if (!view?.isFixedLayout || !r) return resizeText(by)
-    const frame = r.getContents().map((c) => c.doc?.defaultView?.frameElement as HTMLElement | null).find((f) => f && f.offsetWidth && f.style.visibility !== 'hidden')
-    if (!frame) return
-    const now = frame.getBoundingClientRect().width / frame.offsetWidth
-    // the first step starts from the whole page: going back to it, it fits again whatever the size
-    if (!r.hasAttribute('zoom')) fit.current = now
-    const to = by === 1 ? Math.min(now * 1.25, fit.current * 6) : now / 1.25
-    if (to <= fit.current * 1.05) r.removeAttribute('zoom')
-    else r.setAttribute('zoom', String(to))
+    const box = r.getBoundingClientRect()
+    const [now, fits] = [r.scale ?? 1, r.fitScale ?? 1]
+    r.zoomTo?.(Math.max(fits, by === 1 ? Math.min(now * 1.25, fits * ZOOM_MAX) : now / 1.25), box.left + box.width / 2, box.top + box.height / 2)
   }, [])
-  const fit = useRef(1)
 
   // --- pinching: larger or smaller text, as it goes -------------------------------------
   const [pinched, setPinched] = useState(false)
-  const pinch = useRef<{ from: number; by: number; raw: number; at: number; timer?: ReturnType<typeof setTimeout>; end?: ReturnType<typeof setTimeout> } | null>(null)
+  const pinch = useRef<{ from: number; scale: number; by: number; raw: number; at: number; timer?: ReturnType<typeof setTimeout>; end?: ReturnType<typeof setTimeout> } | null>(null)
   /** `by`: how far apart the fingers are now, against where they started (1: the same) */
   const pinchTo = useCallback(
-    (by: number) => {
+    (by: number, x?: number, y?: number) => {
       const view = viewRef.current
       if (!view || !Number.isFinite(by) || by <= 0) return
-      const p = (pinch.current ??= { from: look.get().size, by: 1, raw: 1, at: 0 })
+      const p = (pinch.current ??= { from: look.get().size, scale: view.renderer.scale ?? 1, by: 1, raw: 1, at: 0 })
       p.raw = by
       if (view.isFixedLayout) {
-        // a comic, or a laid-out book: its zoom has steps
-        if (by / p.by > 1.2 || by / p.by < 1 / 1.2) {
-          resize(by > p.by ? 1 : -1)
-          p.by = by
-        }
+        // a comic, or a laid-out book: the page itself, about where the fingers are
+        const r = view.renderer
+        const box = r.getBoundingClientRect()
+        const fits = r.fitScale ?? 1
+        r.zoomAt?.(Math.min(fits * ZOOM_MAX, Math.max(fits, p.scale * by)), x ?? box.left + box.width / 2, y ?? box.top + box.height / 2, { passing: true })
         return
       }
       p.by = by
@@ -280,7 +294,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       }
       p.timer ??= setTimeout(apply, Math.max(0, 120 - (Date.now() - p.at)))
     },
-    [resize],
+    [],
   )
   const pinchEnd = useCallback(() => {
     const p = pinch.current
@@ -289,27 +303,45 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     clearTimeout(p.timer)
     clearTimeout(p.end)
     setPinched(false)
-    if (!viewRef.current?.isFixedLayout) {
+    const view = viewRef.current
+    if (!view?.isFixedLayout) {
       const size = sizeNear(p.from * p.by)
       if (size !== look.get().size) setLook({ size })
-    }
+    } else if ((view.renderer.scale ?? 1) <= (view.renderer.fitScale ?? 1) * 1.05) view.renderer.removeAttribute('zoom')
   }, [])
   /** two fingers on a screen, or a trackpad (Safari: gesture events; elsewhere: the wheel with Ctrl) */
   const listenPinch = useCallback(
     (on: Document | HTMLElement) => {
       let start = 0
       let ended = 0
+      /** between the fingers: in the window, and on the screen (a page moves under them as it grows) */
+      let mid = { x: 0, y: 0, sx: 0, sy: 0 }
+      /** a place in the window, of one in a page's own frame */
+      const inWindow = (x: number, y: number) => {
+        const frame = 'defaultView' in on ? (on.defaultView?.frameElement as HTMLElement | null) : null
+        if (!frame) return { x, y }
+        const box = frame.getBoundingClientRect()
+        const by = box.width / (frame.offsetWidth || box.width)
+        return { x: box.left + x * by, y: box.top + y * by }
+      }
+      const between = (e: TouchEvent, k: 'clientX' | 'clientY' | 'screenX' | 'screenY') => (e.touches[0][k] + e.touches[1][k]) / 2
       const apart = (e: TouchEvent) => Math.hypot(e.touches[0].screenX - e.touches[1].screenX, e.touches[0].screenY - e.touches[1].screenY)
       const listen = (type: string, f: (e: never) => void) => on.addEventListener(type, f as EventListener, { passive: false })
       listen('touchstart', (e: TouchEvent) => {
         if (e.touches.length !== 2 || palm()) return
         if (e.cancelable) e.preventDefault()
         start = apart(e)
+        mid = { ...inWindow(between(e, 'clientX'), between(e, 'clientY')), sx: between(e, 'screenX'), sy: between(e, 'screenY') }
       })
       listen('touchmove', (e: TouchEvent) => {
         if (!start || e.touches.length !== 2) return
         if (e.cancelable) e.preventDefault()
-        pinchTo(apart(e) / start)
+        const [sx, sy] = [between(e, 'screenX'), between(e, 'screenY')]
+        const r = viewRef.current?.renderer
+        // (over ink, PageInk moves the page)
+        if ('defaultView' in on && viewRef.current?.isFixedLayout) r?.scrollBy({ left: mid.sx - sx, top: mid.sy - sy, behavior: 'instant' })
+        mid = { x: mid.x + sx - mid.sx, y: mid.y + sy - mid.sy, sx, sy }
+        pinchTo(apart(e) / start, mid.x, mid.y)
       })
       const up = (e: TouchEvent) => {
         if (!start || e.touches.length > 1) return
@@ -322,9 +354,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       // (iPhone and iPad send these for two fingers on the screen as well: those are dealt with above)
       const touch = () => start > 0 || Date.now() - ended < 500
       listen('gesturestart', (e: Event) => e.preventDefault())
-      listen('gesturechange', (e: Event & { scale: number }) => {
+      listen('gesturechange', (e: Event & { scale: number; clientX: number; clientY: number }) => {
         e.preventDefault()
-        if (!touch()) pinchTo(e.scale)
+        const at = inWindow(e.clientX, e.clientY)
+        if (!touch()) pinchTo(e.scale, at.x, at.y)
       })
       listen('gestureend', (e: Event) => {
         e.preventDefault()
@@ -334,7 +367,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         if (!e.ctrlKey) return
         e.preventDefault()
         // (a mouse wheel's notch counts as one step)
-        pinchTo((pinch.current?.raw ?? 1) * Math.exp(-Math.max(-10, Math.min(10, e.deltaY)) / 100))
+        const at = inWindow(e.clientX, e.clientY)
+        pinchTo((pinch.current?.raw ?? 1) * Math.exp(-Math.max(-10, Math.min(10, e.deltaY)) / 100), at.x, at.y)
         const p = pinch.current
         if (!p) return
         clearTimeout(p.end)
@@ -366,11 +400,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const act: Record<string, () => unknown> = {
       ArrowRight: () => side('right'),
       ArrowLeft: () => side('left'),
-      ArrowDown: () => (look.get().flow === 'scroll' ? viewRef.current?.renderer.next(90) : turn(1)),
-      ArrowUp: () => (look.get().flow === 'scroll' ? viewRef.current?.renderer.prev(90) : turn(-1)),
-      PageDown: () => turn(1),
-      PageUp: () => turn(-1),
-      ' ': () => turn(e.shiftKey ? -1 : 1),
+      ArrowDown: () => (look.get().flow === 'scroll' && !viewRef.current?.isFixedLayout ? viewRef.current?.renderer.next(90) : onward(1, 0.3)),
+      ArrowUp: () => (look.get().flow === 'scroll' && !viewRef.current?.isFixedLayout ? viewRef.current?.renderer.prev(90) : onward(-1, 0.3)),
+      PageDown: () => onward(1),
+      PageUp: () => onward(-1),
+      ' ': () => onward(e.shiftKey ? -1 : 1),
       '+': () => resize(1),
       '=': () => resize(1),
       '-': () => resize(-1),
@@ -421,8 +455,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setPicked(null)
   }, [])
   const pointer = useRef('mouse')
+  /** a tap on a fixed page that may be the first of two */
+  const oneTap = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null)
   const tapAt = useCallback(
-    (x: number) => {
+    (x: number, y: number) => {
       // (its own tap isn't the hand holding it)
       if (pointer.current !== 'pen' && palm()) return
       if (cursor.current) return chooser.current.stop()
@@ -433,16 +469,43 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       const at = (x - box.left) / box.width
       // a mouse also selects text by clicking in it: only the edges turn
       const zone = pointer.current === 'mouse' ? 0.1 : 0.28
-      if (look.get().flow === 'pages' || viewRef.current?.isFixedLayout) {
-        if (at < zone) return void side('left')
-        if (at > 1 - zone) return void side('right')
+      const view = viewRef.current
+      const tapped = () => {
+        // (zoomed in on a part of a page, a tap beside it isn't for another page)
+        if ((look.get().flow === 'pages' || view?.isFixedLayout) && !closeUp.current()) {
+          if (at < zone) return void side('left')
+          if (at > 1 - zone) return void side('right')
+        }
+        setLooks(false)
+        setStudy(false)
+        setBars((b) => !b)
       }
-      setLooks(false)
-      setStudy(false)
-      setBars((b) => !b)
+      if (!view?.isFixedLayout) return tapped()
+      // fixed pages: two taps zoom in on that spot, or out again. At the very edges a tap turns at once
+      const first = oneTap.current
+      if (first) {
+        clearTimeout(first.timer)
+        oneTap.current = null
+        if (Math.hypot(x - first.x, y - first.y) < 40) {
+          const r = view.renderer
+          const fits = r.fitScale ?? 1
+          return r.zoomTo?.((r.scale ?? 1) > fits * 1.05 ? fits : fits * ZOOM_TAP, x, y, { passing: true, ms: calm() ? 0 : 220 })
+        }
+      }
+      if ((at < 0.12 || at > 0.88) && !closeUp.current()) return tapped()
+      const timer = setTimeout(() => {
+        oneTap.current = null
+        if (viewRef.current === view) tapped()
+      }, 260)
+      oneTap.current = { x, y, timer }
     },
     [side, letGo, palm],
   )
+  /** a fixed page is zoomed in on */
+  const closeUp = useRef(() => {
+    const r = viewRef.current?.renderer
+    return Boolean(r?.hasAttribute('zoom')) && (r?.scale ?? 1) > (r?.fitScale ?? 1) * 1.05
+  })
   /** when the box for the selected words was last touched: a phone may let go of them then */
   const actTouched = useRef(0)
   /** in the lower part of the reader: the box goes to the top, out of the way */
@@ -528,16 +591,23 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     [letGo, low, pick],
   )
   const wheel = useRef(0)
+  const scrolledAt = useRef(0)
   const onWheel = useCallback(
     (e: WheelEvent) => {
       if (look.get().flow === 'scroll' && !viewRef.current?.isFixedLayout) return
       if (e.ctrlKey) return
+      const r = viewRef.current?.renderer
+      const now = Date.now()
+      const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY)
+      // a page larger than the screen scrolls first; at its end, the next push of the wheel turns
+      if (r?.room?.(sideways ? (e.deltaX > 0 ? 'right' : 'left') : e.deltaY > 0 ? 'down' : 'up')) return void (scrolledAt.current = now)
+      if (now - scrolledAt.current < 200) return void (scrolledAt.current = now)
       const by = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       if (Math.abs(by) < 12 || Date.now() - wheel.current < 380) return
       wheel.current = Date.now()
-      void turn(by > 0 ? 1 : -1)
+      void (sideways && r?.room ? side(by > 0 ? 'right' : 'left') : sideways ? turn(by > 0 ? 1 : -1) : onward(by > 0 ? 1 : -1))
     },
-    [turn],
+    [turn, side, onward],
   )
 
   useEffect(() => {
@@ -659,7 +729,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       await view.open(opened)
       if (!live) return
       viewRef.current = view
-      setBook({ title: plain(opened.metadata?.title) || name, author: plain(opened.metadata?.author), toc: opened.toc ?? [], fixed: view.isFixedLayout, rtl: opened.dir === 'rtl', key, words: hasText(opened), lang: plain(Array.isArray(opened.metadata?.language) ? opened.metadata.language[0] : opened.metadata?.language) })
+      view.renderer.ignoreTouch = palm
+      // (a comic doesn't say which way it's read, or seldom)
+      const comic = view.isFixedLayout && /\.cbz$/i.test(asBookFile(new File([], name, { type: blob.type })).name)
+      if (comic) opened.dir = readsRightToLeft(doc, key) ?? opened.dir === 'rtl' ? 'rtl' : 'ltr'
+      setBook({ title: plain(opened.metadata?.title) || name, author: plain(opened.metadata?.author), toc: opened.toc ?? [], fixed: view.isFixedLayout, rtl: opened.dir === 'rtl', comic, key, words: hasText(opened), lang: plain(Array.isArray(opened.metadata?.language) ? opened.metadata.language[0] : opened.metadata?.language) })
       applyLook()
       // (for the Books page: a book from before it, or just put in this note)
       const read = opened
@@ -683,7 +757,9 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           if (ev.defaultPrevented || (pointer.current !== 'pen' && palm()) || d.getSelection()?.isCollapsed === false || clicked(ev)) return
           const frame = d.defaultView?.frameElement as HTMLElement | null
           const box = frame?.getBoundingClientRect()
-          if (box) tapAt(box.left + ev.clientX * (box.width / (frame!.offsetWidth || box.width)))
+          if (!box) return
+          const by = box.width / (frame!.offsetWidth || box.width)
+          tapAt(box.left + ev.clientX * by, box.top + ev.clientY * by)
         })
         d.addEventListener('wheel', onWheel, { passive: true })
         listenPinch(d)
@@ -723,6 +799,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         if (!started || reason === 'anchor' || reason === 'selection') return
         // turned to another place by hand while it's read aloud: on from there
         if (!followed.current && (reason === 'page' || reason === 'snap' || reason === 'navigation')) aloudFromHere.current()
+        // (the bars lie over a page that has no margin)
+        if (reason === 'snap' && view?.isFixedLayout) setBars(false)
         if (reason === 'page' || reason === 'snap') view?.clearSearch()
         if (reason === 'page' || reason === 'snap') setBack((b) => (!b || b.turns >= 6 ? null : { ...b, turns: b.turns + 1 }))
         knownAt = Date.now()
@@ -789,8 +867,35 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId, attachmentId, attempt])
 
-  // --- bookmarks ----------------------------------------------------------------------
   const key = book?.key
+  // --- which way a comic is read (kept with the book, so on every device) -----------------
+  const comic = book?.comic
+  const showRtl = useCallback(
+    (rtl: boolean) => {
+      const view = viewRef.current
+      if (!view || (view.book.dir === 'rtl') === rtl) return
+      view.book.dir = rtl ? 'rtl' : 'ltr'
+      setBook((b) => b && { ...b, rtl })
+      applyLook()
+    },
+    [applyLook],
+  )
+  const setRtl = (rtl: boolean) => {
+    if (key && !readOnly) markBook(doc, key, { rtl })
+    showRtl(rtl)
+  }
+  useEffect(() => {
+    if (!key || !comic) return
+    const map = doc.getMap(BOOKS_FIELD)
+    const see = () => {
+      const rtl = readsRightToLeft(doc, key)
+      if (rtl !== null) showRtl(rtl)
+    }
+    map.observe(see)
+    return () => map.unobserve(see)
+  }, [doc, key, comic, showRtl])
+
+  // --- bookmarks ----------------------------------------------------------------------
   useEffect(() => {
     if (!key) return
     const map = bookmarksOf(doc)
@@ -1478,10 +1583,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       if (padIsIn(root.current)) return false
       const r = viewRef.current?.renderer
       // a page larger than the screen (a comic, zoomed in) moves about
-      if (viewRef.current?.isFixedLayout && r?.hasAttribute('zoom')) r.scrollBy(dx, dy)
+      if (viewRef.current?.isFixedLayout && (r?.hasAttribute('zoom') || (dy && r?.room?.(dy > 0 ? 'down' : 'up')))) r!.scrollBy(dx, dy)
       else if (look.get().flow === 'scroll' && !viewRef.current?.isFixedLayout) r?.drag?.(dy)
       else if (flick === 'left' || flick === 'right') void side(flick)
-      else if (flick) void turn(flick === 'down' ? 1 : -1)
+      else if (flick) void onward(flick === 'down' ? 1 : -1)
       return true
     },
   }
@@ -1519,8 +1624,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   }
   return (
     <UndoContext.Provider value={inkUndo}>
-    <div className={`book-reader${shown ? ' bars' : ''}${atEdge ? ' at-edge' : ''}${inking ? ' inking' : ''}`} onPointerDownCapture={onPen} onPointerMoveCapture={onPen} onPointerUpCapture={onPen} onPointerCancelCapture={onPen} data-page={l.page} data-fixed={book?.fixed || undefined} data-aloud={aloud !== 'off' || undefined} data-swipes={(l.flow === 'pages' && !book?.fixed) || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
-      <div className="book-page" ref={host} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
+    <div className={`book-reader${shown ? ' bars' : ''}${atEdge ? ' at-edge' : ''}${inking ? ' inking' : ''}`} onPointerDownCapture={onPen} onPointerMoveCapture={onPen} onPointerUpCapture={onPen} onPointerCancelCapture={onPen} data-page={l.page} data-fixed={book?.fixed || undefined} data-aloud={aloud !== 'off' || undefined} data-swipes={l.flow === 'pages' || book?.fixed || undefined} ref={root} aria-label={`Book: ${book?.title ?? name}`} role="region">
+      <div className="book-page" ref={host} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX, e.clientY)} onWheel={(e) => onWheel(e.nativeEvent)} />
       {book?.fixed &&
         viewRef.current &&
         inkPages.map((n) => (
@@ -1528,7 +1633,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         ))}
       {atEdge &&
         ['', ' at-right'].map((c) => (
-          <div key={c} className={`book-edge${c}`} ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX)} onWheel={(e) => onWheel(e.nativeEvent)} />
+          <div key={c} className={`book-edge${c}`} ref={edgeStrip} onPointerDown={(e) => (pointer.current = e.pointerType)} onClick={(e) => tapAt(e.clientX, e.clientY)} onWheel={(e) => onWheel(e.nativeEvent)} />
         ))}
       <div className="book-sheet" ref={sheet} hidden aria-hidden />
       {pinched && (
@@ -1766,7 +1871,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           )}
         </div>
       )}
-      {looks && <LookPanel l={l} fixed={Boolean(book?.fixed)} onSize={resize} />}
+      {looks && <LookPanel l={l} fixed={Boolean(book?.fixed)} onSize={resize} rtl={book?.comic ? book.rtl : null} onRtl={setRtl} />}
       {panel && book && (
         <>
           <button className="book-shade" aria-label="Close" tabIndex={-1} onClick={() => setPanel(null)} />
@@ -2155,7 +2260,8 @@ function Choice<K extends string>({ label, value, options, onPick }: { label: st
   )
 }
 
-function LookPanel({ l, fixed, onSize }: { l: Look; fixed: boolean; onSize: (by: 1 | -1) => void }) {
+/** `rtl`: which way it's read, when that can be chosen (a comic) */
+function LookPanel({ l, fixed, onSize, rtl, onRtl }: { l: Look; fixed: boolean; onSize: (by: 1 | -1) => void; rtl: boolean | null; onRtl: (rtl: boolean) => void }) {
   return (
     <div className="book-look" role="group" aria-label="Text and page">
       <Choice label="Page" value={l.page} options={[['auto', 'Auto'], ['light', 'Light'], ['sepia', 'Sepia'], ['dark', 'Dark']]} onPick={(page) => setLook({ page })} />
@@ -2178,6 +2284,14 @@ function LookPanel({ l, fixed, onSize }: { l: Look; fixed: boolean; onSize: (by:
           <Choice label="Margins" value={l.margin} options={[['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]} onPick={(margin) => setLook({ margin })} />
           <Choice label="Edges" value={l.justify ? 'even' : 'left'} options={[['even', 'Even'], ['left', 'Ragged']]} onPick={(v) => setLook({ justify: v === 'even' })} />
           <Choice label="Reading" value={l.flow} options={[['pages', 'Pages'], ['scroll', 'Scroll']]} onPick={(flow) => setLook({ flow })} />
+        </>
+      )}
+      {!fixed && l.flow === 'pages' && <Choice label="Columns" value={l.columns} options={[['auto', 'Auto'], ['one', 'One']]} onPick={(columns) => setLook({ columns })} />}
+      {fixed && (
+        <>
+          <Choice label="Side by side" value={l.pages} options={[['auto', 'Auto'], ['one', 'One page'], ['two', 'Two']]} onPick={(pages) => setLook({ pages })} />
+          <Choice label="Fit" value={l.fit} options={[['page', 'Whole page'], ['width', 'Width']]} onPick={(fit) => setLook({ fit })} />
+          {rtl !== null && <Choice label="Read from" value={rtl ? 'rtl' : 'ltr'} options={[['ltr', 'Left'], ['rtl', 'Right (manga)']]} onPick={(d) => onRtl(d === 'rtl')} />}
         </>
       )}
       {(fixed || l.flow === 'pages') && <Choice label="Page turn" value={l.turn} options={[['slide', 'Slide'], ['flip', 'Flip'], ['none', 'None']]} onPick={(turn) => setLook({ turn })} />}

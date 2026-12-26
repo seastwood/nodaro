@@ -47,6 +47,18 @@ export interface Renderer extends HTMLElement {
   /** pages of text, scrolling: moves them by this much */
   drag?: (dy: number) => void
   scrollToAnchor?: (anchor: Range) => Promise<void>
+  /** fixed pages: one or two at a time, and which way they're read. The page shown stays */
+  setLayout?: (o: { pages?: 'auto' | 'one' | 'two'; rtl?: boolean }) => void
+  /** fixed pages: how large they are, and would be to fit */
+  readonly scale?: number
+  readonly fitScale?: number
+  /** fixed pages: zooms about a place in the window (`passing`: until the page is turned) */
+  zoomAt?: (scale: number, x: number, y: number, o?: { passing?: boolean }) => void
+  zoomTo?: (scale: number, x: number, y: number, o?: { passing?: boolean; ms?: number }) => void
+  /** fixed pages: how far a page larger than the screen still goes on that way */
+  room?: (way: 'left' | 'right' | 'up' | 'down') => number
+  /** fixed pages: is a touch one to leave alone? */
+  ignoreTouch?: () => boolean
   /** fixed pages: the ones laid out now. A child of the view with slot="page-<n>" lies over page n */
   readonly laidOut?: number[]
   readonly start?: number

@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
-import { besidesBook, getContent, getStrokes, isBookNote, listBooks, markBook, noteFileIds, replaceFileIds, setBookDetails } from '../src'
+import { besidesBook, getContent, getStrokes, isBookNote, listBooks, markBook, noteFileIds, readsRightToLeft, replaceFileIds, setBookDetails } from '../src'
 
 const file = (name = 'dune.epub', mime = '') => ['file', { attachmentId: 'a1', name, mime }] as const
 type Block = readonly [string, (string | Record<string, unknown>)?]
@@ -98,5 +98,17 @@ describe('the books in a note', () => {
     replaceFileIds(doc, new Map([['a1', 'a9'], ['c1', 'c9']]))
     expect(noteFileIds(doc).sort()).toEqual(['a9', 'c9'])
     expect(listBooks(doc)).toMatchObject([{ file: 'a9', cover: 'c9', key: 'k1' }])
+  })
+})
+
+describe('which way a comic is read', () => {
+  it('is kept per book, and isn’t shown in the list', () => {
+    const doc = new Y.Doc()
+    expect(readsRightToLeft(doc, 'k1')).toBe(null)
+    markBook(doc, 'k1', { rtl: true })
+    expect([readsRightToLeft(doc, 'k1'), readsRightToLeft(doc, 'k2')]).toEqual([true, null])
+    markBook(doc, 'k1', { rtl: false })
+    expect(readsRightToLeft(doc, 'k1')).toBe(false)
+    expect(listBooks(doc)).toEqual([])
   })
 })
