@@ -70,6 +70,7 @@ import { getContent, noteDocName } from '@nodaro/core'
 import { sync } from './lib/sync'
 import { hideKeyboardIfTyping, holdCaretScroll } from './lib/keyboard'
 import { placeWithoutRoom } from './lib/noteRoom'
+import { rememberScroll, scrollPlace, type Place } from './lib/scrollMemory'
 import { useMedia } from './lib/media'
 import { topLayer } from './lib/layers'
 import { lastPlace, placeTurn, rememberPlace, tabTurn, useEdgeTurns } from './placeSwipe'
@@ -410,7 +411,7 @@ export function App() {
     setPane('note')
   }
   /** links followed from inside a note: the places to come back to (the note, and how far down it was) */
-  const [backTo, setBackTo] = useState<{ noteId: string; scroll: number }[]>([])
+  const [backTo, setBackTo] = useState<{ noteId: string; scroll: number; place: Place | null }[]>([])
   const viaLink = useRef(false)
   // "Back to chat" is showing: the link's way back goes above it
   const chatAside = useStore(askChat, (s) => Boolean(s.target && s.hidden))
@@ -419,7 +420,7 @@ export function App() {
     if (nav.noteId) {
       const box = document.querySelector<HTMLElement>('.note-main .editor-scroll')
       const scroll = box ? placeWithoutRoom(box) : 0
-      setBackTo((b) => [...b, { noteId: nav.noteId!, scroll }].slice(-30))
+      setBackTo((b) => [...b, { noteId: nav.noteId!, scroll, place: scrollPlace(nav.noteId!) }].slice(-30))
       // to another note: that change of note isn't one that forgets the way back
       viaLink.current = id !== nav.noteId
     }
@@ -430,9 +431,13 @@ export function App() {
     if (!last) return
     setBackTo((b) => b.slice(0, -1))
     setFindOnOpen(null)
-    restoreScroll.current = last.scroll
-    if (last.noteId === nav.noteId) return void scrollBack()
+    if (last.noteId === nav.noteId) {
+      restoreScroll.current = last.scroll
+      return void scrollBack()
+    }
     if (!isOpenable(last.noteId)) return
+    // (the note goes back to its place by itself as it opens)
+    rememberScroll(last.noteId, last.place)
     viaLink.current = true
     setNav({ ...nav, noteId: last.noteId })
     setPane('note')
@@ -455,7 +460,6 @@ export function App() {
   useEffect(() => {
     if (viaLink.current) viaLink.current = false
     else setBackTo([])
-    scrollBack()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav.noteId])
   const noteTitle = (id: string) => {

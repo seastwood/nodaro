@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { Schema } from '@tiptap/pm/model'
-import { holdWhile, sameLine, staying } from './holdPlace'
+import { holdWhile, lineOf, sameLine, staying } from './holdPlace'
 
 const schema = new Schema({
   nodes: {
@@ -42,6 +42,20 @@ describe('holding your place', () => {
     // …in two places
     expect(at(['a', 'b', 'c'], 1, ['a', 'x', 'b', 'y', 'c'])).toBe(2)
     expect(at(all, 3, ['', 'a', ''])).toBe(-1)
+  })
+
+  it('finds the line a note was left at: by its text, nearest to where it was; else the one there now', () => {
+    const note = (...lines: string[]) => staying(schema.node('doc', null, lines.map(p)))
+    // (Java's string hash of "paragraph b", as markOf makes it)
+    const mark = [...'paragraph b'].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)!) | 0, 0)
+    const at = (place: object, ...lines: string[]) => lineOf(note(...lines), { y: 10, off: 0, ...place })
+    expect(at({ line: 1, mark }, 'a', 'b', 'c')).toBe(1)
+    expect(at({ line: 1, mark }, 'new', 'new', 'a', 'b', 'c')).toBe(3)
+    expect(at({ line: 3, mark }, 'b', 'a', 'b', 'x', 'c')).toBe(2)
+    expect(at({ line: 1, mark }, 'a', 'changed', 'c')).toBe(1)
+    expect(at({ line: 2 }, 'a', 'b', 'c')).toBe(2)
+    expect(at({ line: 5 }, 'a')).toBe(-1)
+    expect(at({}, 'a')).toBe(-1)
   })
 
   it('scrolls back by as much as it moved, and lets go once you scroll yourself', () => {

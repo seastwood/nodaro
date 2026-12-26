@@ -44,7 +44,8 @@ import { registerCommands } from '../lib/commands'
 import { compileNote, convertAllHandwriting, noteAction } from '../lib/ai'
 import { saveAsTemplate } from '../lib/templates'
 import { rememberScroll, scrollPlace } from '../lib/scrollMemory'
-import { placeWithoutRoom } from '../lib/noteRoom'
+import { sliding } from '../lib/keyboardGlide'
+import { placeReader, returnTo } from './holdPlace'
 import { isSyncConfigured, settings } from '../lib/settings'
 import { noteHasContent } from '../lib/workspace'
 import { holdCaretScroll } from '../lib/keyboard'
@@ -528,53 +529,51 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
 
   /**
    * Back where you were in this note last time (switching notes doesn't lose your place) – unless
-   * it was opened at something to find (a search result, a passage). A long note draws over a few
-   * frames, so it waits until the note is tall enough; a scroll of your own meanwhile wins.
+   * it was opened at something to find (a search result, a passage). It's kept there while a long note
+   * draws and its pictures load; a scroll or tap of your own meanwhile wins.
    */
   useEffect(() => {
     const el = scrollRef.current
-    if (!el) return
-    const to = initialFind?.query.trim() || arrivingAtItem(noteId) ? 0 : scrollPlace(noteId)
-    let restoring = to > 0
-    let frame = 0
-    let tries = 0
-    const stop = () => {
-      restoring = false
-      cancelAnimationFrame(frame)
-    }
-    const go = () => {
-      if (!restoring) return
-      if (el.scrollHeight - el.clientHeight >= to || tries++ > 120) {
-        el.scrollTop = to
-        restoring = false
-      } else frame = requestAnimationFrame(go)
-    }
-    if (restoring) frame = requestAnimationFrame(go)
+    if (!el || !editor) return
+    const to = initialFind?.query.trim() || arrivingAtItem(noteId) ? null : scrollPlace(noteId)
+    const read = placeReader(editor.view, el)
+    let restoring = to !== null
     let pending = 0
-    const onScroll = () => {
-      if (restoring || pending) return
-      pending = requestAnimationFrame(() => {
-        pending = 0
-        rememberScroll(noteId, placeWithoutRoom(el))
-      })
+    const remember = () => {
+      // (sliding up with the keyboard: where it is once it's there)
+      if (sliding()) return void (pending = requestAnimationFrame(remember))
+      pending = 0
+      const place = read()
+      if (place !== undefined) rememberScroll(noteId, place)
     }
+    const onScroll = () => {
+      if (!restoring && !pending) pending = requestAnimationFrame(remember)
+    }
+    // (it stops when something else scrolls, too: that's the place now)
+    const done = () => {
+      restoring = false
+      onScroll()
+    }
+    const stop = to ? returnTo(editor.view, el, to, done, () => arrivingAtItem(noteId)) : null
     el.addEventListener('scroll', onScroll, { passive: true })
-    // touching, wheeling or typing: you're moving it yourself
-    el.addEventListener('wheel', stop, { passive: true })
-    el.addEventListener('touchstart', stop, { passive: true })
-    el.addEventListener('keydown', stop)
+    // (typing in the line it's remembered by, or adding lines above: nothing scrolls, but it's another line now)
+    let typed: ReturnType<typeof setTimeout> | undefined
+    const onUpdate = () => {
+      clearTimeout(typed)
+      typed = setTimeout(onScroll, 200)
+    }
+    editor.on('update', onUpdate)
     return () => {
-      stop()
+      stop?.()
+      clearTimeout(typed)
+      editor.off('update', onUpdate)
       // (each scroll is remembered as it happens: by now the note may be off the page, at 0)
       cancelAnimationFrame(pending)
       el.removeEventListener('scroll', onScroll)
-      el.removeEventListener('wheel', stop)
-      el.removeEventListener('touchstart', stop)
-      el.removeEventListener('keydown', stop)
     }
     // (the note's page is there once the editor is)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteId, Boolean(editor)])
+  }, [noteId, editor])
 
   // New, empty note: put the cursor in it. (Not one whose text just hasn't arrived from another
   // device yet: the cursor would sit at the very start, and the keyboard would open on a phone.)

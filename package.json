@@ -37,6 +37,7 @@
     "e2e:later": "node scripts/e2e-later.mjs",
     "e2e:keyboard": "node scripts/e2e-keyboard.mjs",
     "e2e:edge-swipes": "node scripts/e2e-edge-swipes.mjs",
+    "e2e:scroll-place": "node scripts/e2e-scroll-place.mjs",
     "e2e:todo-pictures": "node scripts/e2e-todo-pictures.mjs",
     "e2e:note-opens": "node scripts/e2e-note-opens.mjs",
     "e2e:note-addresses": "node scripts/e2e-note-addresses.mjs",

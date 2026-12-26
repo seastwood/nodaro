@@ -6,6 +6,8 @@ import { holdCaretScroll, takesTyping } from '../lib/keyboard'
 import type { PutAwayView } from '../lib/putAway'
 import { keyboardPlaced } from '../lib/keyboardGlide'
 import { calm } from '../lib/layers'
+import { placeWithoutRoom, roomOf, setRoom, trimRoom } from '../lib/noteRoom'
+import type { Place } from '../lib/scrollMemory'
 import { flashItem } from './itemFlash'
 
 /**
@@ -238,6 +240,97 @@ function firstBelow(view: EditorView, lines: Block[], y: number): number {
   }
   while (from < lines.length && !elementAt(view, lines[from].pos)?.getBoundingClientRect().height) from++
   return from
+}
+
+/** A line's kind and text as a number: enough to tell it from the lines around it. */
+function markOf(node: PMNode): number {
+  let h = 0
+  for (const c of `${node.type.name} ${node.textContent}`) h = (Math.imul(h, 31) + c.codePointAt(0)!) | 0
+  return h
+}
+
+/** Which line a remembered place is at: the one with its text nearest to where it was, else the one there now; -1: none. */
+export function lineOf(lines: Block[], place: Place): number {
+  const { line, mark } = place
+  if (line === undefined) return -1
+  if (mark !== undefined)
+    for (let d = 0; d < lines.length + line; d++)
+      for (const i of [line - d, line + d]) if (lines[i] && markOf(lines[i].node) === mark) return i
+  return line < lines.length ? line : -1
+}
+
+/** Reads where a note is scrolled to, for later (null: at the top; undefined: it isn't on the screen, so it can't tell). */
+export function placeReader(view: EditorView, scroller: HTMLElement) {
+  let doc: PMNode | null = null
+  let lines: Block[] = []
+  return (): Place | null | undefined => {
+    if (view.isDestroyed || !scroller.isConnected || !scroller.clientHeight) return undefined
+    if (scroller.scrollTop < 1) return null
+    // (not at every scroll: a note can have thousands)
+    if (view.state.doc !== doc) lines = staying((doc = view.state.doc))
+    const y = placeWithoutRoom(scroller)
+    const top = scroller.getBoundingClientRect().top
+    // (in the empty space under the last line: by that one)
+    const line = Math.min(firstBelow(view, lines, top + EDGE), lines.length - 1)
+    const at = placeOf(elementAt(view, lines[line]?.pos ?? -1))
+    return at === null ? { y } : { y: Math.max(1, y), line, off: Math.round(at - top), mark: markOf(lines[line].node) }
+  }
+}
+
+/** how long a note just opened is kept at its place, as what's in it is drawn and loaded (ms) */
+const OPENING = 5000
+
+/**
+ * Put a note just opened back at its place, and keep it there while it's drawn and its pictures load – until you, or
+ * something else, scroll. Near its end it gets the room it had with the keyboard up (lib/noteRoom.ts), or it couldn't
+ * go that far. Returns how to stop; `done`: it has stopped.
+ */
+export function returnTo(view: EditorView, scroller: HTMLElement, place: Place, done: () => void, elsewhere: () => boolean = () => false): () => void {
+  const lines = staying(view.state.doc)
+  const { top: lineTop } = follow(view, lines, lineOf(lines, place))
+  const until = performance.now() + OPENING
+  let left = scroller.scrollTop
+  let height = scroller.scrollHeight
+  let frame = 0
+  let on = true
+  let found = false
+  const stop = () => {
+    if (!on) return
+    on = false
+    cancelAnimationFrame(frame)
+    EVENTS.forEach((e) => scroller.removeEventListener(e, stop, true))
+    done()
+  }
+  const put = () => {
+    const now = lineTop()
+    // (the line was there, and is gone or changed by now: it stays where it is)
+    const by = now === null ? (found ? 0 : place.y - scroller.scrollTop) : now - scroller.getBoundingClientRect().top - (place.off ?? 0)
+    if (Math.abs(by) >= 1) {
+      const to = scroller.scrollTop + by
+      const missing = now === null ? 0 : to - (scroller.scrollHeight - scroller.clientHeight)
+      if (missing > 0) setRoom(scroller, roomOf(scroller) + missing)
+      scroller.scrollTop = to
+    }
+    found ||= now !== null
+    // (drawn further by now: less room is needed)
+    trimRoom(scroller)
+    left = scroller.scrollTop
+    height = scroller.scrollHeight
+  }
+  const step = () => {
+    if (!on) return
+    if (view.isDestroyed || !scroller.isConnected || performance.now() > until || keyboardPlaced() || elsewhere()) return stop()
+    // (hidden, behind a book: nothing to go by yet)
+    if (scroller.clientHeight) {
+      if (scroller.scrollHeight === height && Math.abs(scroller.scrollTop - left) > 1) return stop()
+      put()
+    }
+    frame = requestAnimationFrame(step)
+  }
+  EVENTS.forEach((e) => scroller.addEventListener(e, stop, { capture: true, passive: true }))
+  if (scroller.clientHeight) put()
+  frame = requestAnimationFrame(step)
+  return stop
 }
 
 /** The to-do or list item a line is in; the line itself, when it's in none. */
