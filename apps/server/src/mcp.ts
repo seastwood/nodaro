@@ -91,7 +91,7 @@ const MAX_IMAGES = 12
 const MAX_TEXT = 200_000
 /** pictures sent with a claimed to-do (those inside the item) */
 const ITEM_IMAGES = 6
-/** stills shown of each video, and of all of them together: on top of the pictures, which they mustn't push out */
+/** stills shown of each video (the newest first), and of all of them together: on top of the pictures, which they mustn't push out */
 const VIDEO_STILLS = 4
 const ALL_STILLS = 8
 /** making them takes no longer than this in all: the app is waiting for its answer */
@@ -728,14 +728,12 @@ const FOLLOW_UP_NOTE = (f: string) =>
   `**This is a follow-up.** The to-do was done before (the ✅ lines under it say how). Now do what the user's latest ${FOLLOW_UP_PREFIX} line asks, building on that – not the whole to-do again:\n\n> ${f.replace(/\n/g, '\n> ')}`
 
 /**
- * The pictures and drawings inside a note (or one part of it, like a to-do item), in the order they appear, as images
- * for the AI (up to max); shown maps each one's id to its number (#image-1 is the first). A video is shown as a few
- * stills (`videos` says which images those are).
+ * The pictures and drawings inside a note (or one part of it, like a to-do item), as images for the AI (up to max), in
+ * the order they appear; shown maps each one's id to its number (#image-1 is the first). A video is shown as a few
+ * stills (`videos` says which images those are). The newest video gets its stills first and the others share the
+ * rest. `newest`: when there are more than max pictures, send the newest instead of the first.
  */
-async function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragment, max: number): Promise<{ images: Content[]; shown: Map<string, number>; skipped: number; videos: string }> {
-  const images: Content[] = []
-  const shown = new Map<string, number>()
-  const videos: string[] = []
+async function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragment, max: number, newest = false): Promise<{ images: Content[]; shown: Map<string, number>; skipped: number; videos: string }> {
   const order: { kind: 'image' | 'drawing' | 'video'; id: string; name?: string }[] = []
   const walk = (el: Y.XmlElement | Y.XmlFragment) => {
     for (const c of el.toArray()) {
@@ -748,47 +746,96 @@ async function picturesIn(ctx: Ctx, doc: Y.Doc, root: Y.XmlElement | Y.XmlFragme
     }
   }
   walk(root)
-  let skipped = 0
-  let pictures = 0
+  const items = [...new Map(order.map((x) => [x.id, x])).values()]
+  // newest first: by when the file reached the server, then the one lower in the note. A drawing has no date: it
+  // counts as old as the picture or video above it (below it, when it's the first).
+  const dates = items.map((o) => (o.kind === 'drawing' ? undefined : ctx.store.getAttachment(o.id)?.created_at))
+  const when = items.map((_, i) => dates.slice(0, i + 1).reverse().find((d) => d !== undefined) ?? dates.slice(i).find((d) => d !== undefined) ?? 0)
+  const byAge = items.map((o, at) => ({ o, at })).sort((a, b) => when[b.at] - when[a.at] || b.at - a.at).map((x) => x.o)
+
+  // choose first: the videos' stills (the newest one's before time or the limit runs out) …
+  const videos = items.filter((o) => o.kind === 'video')
+  const ready = byAge.filter((o) => o.kind === 'video' && ctx.store.hasBlob(o.id))
+  const stillsOf = new Map<string, Buffer[]>()
+  const leftOut = new Set<string>()
+  const late = new Set<string>()
   let stillsLeft = ALL_STILLS
+  let served = false
   const until = Date.now() + STILLS_MS
-  for (const o of new Map(order.map((x) => [x.id, x])).values()) {
-    if (o.kind !== 'video' && pictures >= max) {
-      skipped++
+  for (const [i, o] of ready.entries()) {
+    if (!stillsLeft) {
+      leftOut.add(o.id)
       continue
     }
-    if (o.kind === 'video') {
-      const what = o.name ? `“${clipText(o.name, 80)}”` : 'One file'
-      if (!ctx.store.hasBlob(o.id)) {
-        videos.push(`${what} is a video that hasn’t reached the server yet (it may still be uploading), so you haven’t seen it: read the note again in a minute or two.`)
-        continue
-      }
-      const stills = stillsLeft > 0 ? await videoStills(o.id, ctx.store.blobPath(o.id), Math.min(VIDEO_STILLS, stillsLeft), until) : []
-      if (!stills.length) {
-        videos.push(`${what} is a video you can’t see here (no stills of it could be shown).`)
-        continue
-      }
-      stillsLeft -= stills.length
-      const first = images.length + 1
-      shown.set(o.id, first)
-      for (const s of stills) images.push({ type: 'image', data: s.toString('base64'), mimeType: 'image/jpeg' })
-      videos.push(`${what} is a video: ${stills.length === 1 ? `#image-${first} is a still from it` : `#image-${first} to #image-${images.length} are stills from it, in order`}.`)
+    const count = Math.min(VIDEO_STILLS, served ? Math.ceil(stillsLeft / (ready.length - i)) : stillsLeft)
+    const stills = await videoStills(o.id, ctx.store.blobPath(o.id), count, until)
+    if (!stills.length) {
+      if (Date.now() >= until) late.add(o.id)
+      continue
+    }
+    served = true
+    stillsLeft -= stills.length
+    stillsOf.set(o.id, stills)
+  }
+  // shares kept for videos that turned out unreadable go to the others, newest first
+  for (const o of ready) {
+    const had = stillsOf.get(o.id)
+    if (!stillsLeft || !had || had.length >= VIDEO_STILLS) continue
+    const more = await videoStills(o.id, ctx.store.blobPath(o.id), Math.min(VIDEO_STILLS, had.length + stillsLeft), until)
+    if (more.length <= had.length) continue
+    stillsLeft -= more.length - had.length
+    stillsOf.set(o.id, more)
+  }
+  const cut = !stillsLeft && [...stillsOf.values()].some((x) => x.length < VIDEO_STILLS)
+  // … and the pictures
+  const picsOf = new Map<string, { data: Buffer; mime: string }>()
+  let skipped = 0
+  for (const o of newest ? byAge : items) {
+    if (o.kind === 'video') continue
+    const att = o.kind === 'image' ? ctx.store.getAttachment(o.id) : null
+    // one that can't be shown anyway isn't one the limit left out
+    if (o.kind === 'image' && !(att && ctx.store.hasBlob(o.id) && /^image\/(png|jpeg|gif|webp)$/.test(att.mime))) continue
+    if (picsOf.size >= max) {
+      skipped++
       continue
     }
     let pic: { data: Buffer; mime: string } | null = null
     if (o.kind === 'drawing') {
       const png = drawingPng(doc, o.id)
       pic = png ? { data: png, mime: 'image/png' } : null
-    } else {
-      const att = ctx.store.getAttachment(o.id)
-      if (att && ctx.store.hasBlob(o.id) && /^image\/(png|jpeg|gif|webp)$/.test(att.mime)) pic = fitForAi(fs.readFileSync(ctx.store.blobPath(o.id)), att.mime, 1568)
+    } else if (att) {
+      pic = fitForAi(fs.readFileSync(ctx.store.blobPath(o.id)), att.mime, 1568)
     }
-    if (!pic) continue
-    pictures++
-    shown.set(o.id, images.length + 1)
-    images.push({ type: 'image', data: pic.data.toString('base64'), mimeType: pic.mime })
+    if (pic) picsOf.set(o.id, pic)
   }
-  return { images, shown, skipped, videos: videos.join(' ') }
+
+  // then send them in the note's order
+  const images: Content[] = []
+  const shown = new Map<string, number>()
+  const said: string[] = []
+  const arrived = ready.length < videos.length ? ' of those that have arrived' : ''
+  for (const o of items) {
+    const pic = picsOf.get(o.id)
+    if (pic) {
+      shown.set(o.id, images.length + 1)
+      images.push({ type: 'image', data: pic.data.toString('base64'), mimeType: pic.mime })
+    }
+    if (o.kind !== 'video') continue
+    const what = `${o.name ? `“${clipText(o.name, 80)}”` : 'One file'}${videos.length > 1 && o === ready[0] ? ` (the newest video${arrived})` : ''}`
+    const stills = stillsOf.get(o.id)
+    if (!ctx.store.hasBlob(o.id)) said.push(`${what} is a video that hasn’t reached the server yet (it may still be uploading), so you haven’t seen it: read the note again in a minute or two.`)
+    else if (leftOut.has(o.id)) said.push(`${what} is a video left out because of the limit (${ALL_STILLS} stills in all, newer videos first), so you haven’t seen it.`)
+    else if (late.has(o.id)) said.push(`${what} is a video whose stills took too long to make, so you haven’t seen it: read the note again.`)
+    else if (!stills) said.push(`${what} is a video you can’t see here (no stills of it could be shown).`)
+    else {
+      const first = images.length + 1
+      shown.set(o.id, first)
+      for (const s of stills) images.push({ type: 'image', data: s.toString('base64'), mimeType: 'image/jpeg' })
+      said.push(`${what} is a video: ${stills.length === 1 ? `#image-${first} is a still from it` : `#image-${first} to #image-${images.length} are stills from it, in order`}.`)
+    }
+  }
+  if (cut) said.push(`Some videos have fewer stills because of the limit (${ALL_STILLS} in all, newer videos first).`)
+  return { images, shown, skipped, videos: said.join(' ') }
 }
 
 /** A task given by its id ("noteId:aiId"), in a note this app may see. */
@@ -902,7 +949,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const doc = ctx.sync.getDoc(noteDocName(note.id))
       const t = doc ? findAiTasks(doc, now).find((x) => x.id === aiId) : undefined
       // the pictures in the item itself (screenshots the user put under it), so the whole note needn't be read for them
-      const pics = doc && t ? await picturesIn(ctx, doc, t.el, ITEM_IMAGES) : { images: [], skipped: 0, videos: '' }
+      const pics = doc && t ? await picturesIn(ctx, doc, t.el, ITEM_IMAGES, true) : { images: [], skipped: 0, videos: '' }
       const brief = doc && t ? await taskBrief(ctx, v, graph, { note, doc, el: t.el, aiId, item: r, folder: folderOf(v, note) }, { budget: BRIEF_CHARS, context: true, related: 3 }) : r
       return [
         {
@@ -912,7 +959,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             ``,
             brief,
             ``,
-            pics.images.length ? `The ${pics.images.length === 1 ? 'picture' : `${pics.images.length} pictures`} in the item follow${pics.images.length === 1 ? 's' : ''}${pics.images.length === 1 ? ' as an image' : ' as images'}${pics.skipped ? ` (${pics.skipped} more left out)` : ''}.` : '',
+            pics.images.length ? `The ${pics.images.length === 1 ? 'picture' : `${pics.images.length} images`} in the item follow${pics.images.length === 1 ? 's' : ''}${pics.images.length === 1 ? ' as an image' : ' as images'}${pics.skipped ? ` (${pics.skipped} older ${pics.skipped === 1 ? 'picture' : 'pictures'} left out because of the limit of ${ITEM_IMAGES})` : ''}.` : '',
             pics.videos,
             ``,
             `## When you're done`,

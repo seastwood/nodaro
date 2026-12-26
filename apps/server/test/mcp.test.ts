@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -1089,4 +1089,82 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(attrsOf('graphtidy0001')!.aiPick).toBeUndefined()
     expect((await tool(worker, 'link_tasks', { task, model: 'gpt' })).isError).toBe(true)
   })
+})
+
+describe('a to-do with more videos and screenshots than are sent', () => {
+  const NOTE = 'notemcpmedia0001'
+  const clips = ['mcpclip000000001', 'mcpclip000000002', 'mcpclip000000003']
+  const shots = Array.from({ length: 7 }, (_, i) => `mcpshot00000000${i + 1}`)
+
+  const upload = async (id: string, mime: string, name: string, data: Buffer) => {
+    await fetch(`${base}/api/attachments/${id}`, { method: 'PUT', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': mime, 'X-File-Name': name }, body: new Uint8Array(data) })
+    await new Promise((r) => setTimeout(r, 5)) // each one newer than the last
+  }
+
+  it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)('shows the newest first, and says what the limit left out', async () => {
+    const png = fs.readFileSync(path.join(__dirname, '../../web/public/icon-180.png'))
+    // the third screenshot is the oldest, and the first video the newest: not simply the order in the note
+    for (const id of [shots[2], ...shots.filter((_, i) => i !== 2)]) await upload(id, 'image/png', `${id}.png`, png)
+    const clip = path.join(dir, 'clip.mp4')
+    expect(spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10:duration=4', '-pix_fmt', 'yuv420p', clip]).status).toBe(0)
+    for (const i of [2, 1, 0]) await upload(clips[i], 'video/mp4', `take${i + 1}.mp4`, fs.readFileSync(clip))
+
+    const item = new Y.XmlElement('taskItem')
+    item.setAttribute('checked', false as unknown as string)
+    item.setAttribute('aiId', 'aitaskmedia001')
+    item.setAttribute('aiStatus', 'ready')
+    const blocks = [
+      ...shots.map((id) => {
+        const img = new Y.XmlElement('image')
+        img.setAttribute('attachmentId', id)
+        return img
+      }),
+      ...clips.map((id, i) => {
+        const file = new Y.XmlElement('file')
+        file.setAttribute('attachmentId', id)
+        file.setAttribute('name', `take${i + 1}.mp4`)
+        file.setAttribute('mime', 'video/mp4')
+        return file
+      }),
+    ]
+    item.insert(0, [para('Fix what the recordings show'), ...blocks])
+    const list = new Y.XmlElement('taskList')
+    list.insert(0, [item])
+    await addNote(NOTE, null, 'Recordings', [list])
+    const key = (await api('POST', '/api/agent-keys', { name: 'Watcher', all: true, tasks: true })).body.token
+
+    const c = await tool(key, 'claim_task', { task: `${NOTE}:aitaskmedia001` })
+    const said = text(c)
+    // the six newest screenshots, then 2 + 2 + 4 stills, the newest video's the most
+    expect(c.content.filter((x) => x.type === 'image')).toHaveLength(6 + 8)
+    expect(said).toContain('The 14 images in the item follow as images (1 older picture left out because of the limit of 6)')
+    expect(said).toContain('“take1.mp4” (the newest video) is a video: #image-7 to #image-10 are stills')
+    expect(said).toContain('“take2.mp4” is a video: #image-11 to #image-12 are stills')
+    expect(said).toContain('“take3.mp4” is a video: #image-13 to #image-14 are stills')
+    expect(said).toContain('fewer stills because of the limit')
+
+    // the whole note: more room for pictures, the videos shared the same way
+    const r = await tool(key, 'read_note', { note: NOTE })
+    expect(r.content.filter((x) => x.type === 'image')).toHaveLength(7 + 8)
+    expect(text(r)).toContain('“take1.mp4” (the newest video) is a video: #image-8 to #image-11 are stills')
+
+    // more videos than there are stills to share: the oldest is left out, and said to be
+    const many = Array.from({ length: 6 }, (_, i) => `mcpmany00000000${i + 1}`)
+    for (const [i, id] of many.entries()) await upload(id, 'video/mp4', `run${i + 1}.mp4`, fs.readFileSync(clip))
+    await addNote(
+      'notemcpmedia0002',
+      null,
+      'Many recordings',
+      many.map((id, i) => {
+        const file = new Y.XmlElement('file')
+        file.setAttribute('attachmentId', id)
+        file.setAttribute('name', `run${i + 1}.mp4`)
+        file.setAttribute('mime', 'video/mp4')
+        return file
+      }),
+    )
+    const m = await tool(key, 'read_note', { note: 'notemcpmedia0002' })
+    expect(m.content.filter((x) => x.type === 'image')).toHaveLength(8)
+    expect(text(m)).toContain('“run1.mp4” is a video left out because of the limit')
+  }, 30_000)
 })
