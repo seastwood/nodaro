@@ -96,6 +96,23 @@ function lightEnds(out: Pt[], size: number) {
 }
 
 /**
+ * The Pencil often lands harder than it goes on, and rests a moment before it moves: a blob at the start of the
+ * line. Its landing gets no wider than the line is just after it. No point moves; a dot or a short tick stays.
+ */
+export function lightLanding(pts: Pt[], size: number): Pt[] {
+  const reach = size * 1.25
+  let k = 0
+  while (pts[k] && Math.hypot(pts[k][0] - pts[0][0], pts[k][1] - pts[0][1]) < reach) k++
+  if (!k || k === pts.length) return pts
+  let most = 0
+  for (let j = k, way = 0; j < pts.length && way <= reach; j++) {
+    most = Math.max(most, pts[j][2])
+    if (pts[j + 1]) way += Math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1])
+  }
+  return pts.map((p, j) => (j < k && p[2] > most ? [p[0], p[1], most, ...p.slice(3)] : p))
+}
+
+/**
  * Ink saved before had a pressure of 0 (the pen touching down or lifting)
  * stored as 0.5: a blob at the end of a light stroke. Take the first real one's.
  */
@@ -110,7 +127,7 @@ export function realEnds(pts: Pt[]): Pt[] {
     let k = 0
     while (k < 12 && k < n - 1 && pts[end + k * step][2] === 0.5) k++
     const real = pts[end + k * step][2]
-    if (real < 0.4) for (let j = 0; j < k; j++) out[end + j * step] = [pts[end + j * step][0], pts[end + j * step][1], real]
+    if (real < 0.4) for (let j = 0; j < k; j++) out[end + j * step] = [pts[end + j * step][0], pts[end + j * step][1], real, ...pts[end + j * step].slice(3)]
   }
   return out
 }
@@ -207,7 +224,7 @@ function settle(pts: Pt[], at: number[], end: number, w: number) {
   }
   const angle = Math.atan2(2 * xy, xx - yy) / 2
   const [dx, dy] = [Math.cos(angle), Math.sin(angle)]
-  const [x, y, p] = pts[end]
+  const [x, y, ...rest] = pts[end]
   const along = (x - mx) * dx + (y - my) * dy
-  pts[end] = [mx + along * dx, my + along * dy, p]
+  pts[end] = [mx + along * dx, my + along * dy, ...rest]
 }

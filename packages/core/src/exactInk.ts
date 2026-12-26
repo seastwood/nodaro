@@ -72,7 +72,7 @@ function turned(a: number, b: number) {
 }
 
 /** Points on the very same spot as one, pressed as hard as the hardest. */
-function apart(pts: Pt[]): Pt[] {
+export function apart(pts: Pt[]): Pt[] {
   const out: Pt[] = []
   for (const p of pts) {
     const last = out[out.length - 1]
@@ -82,8 +82,8 @@ function apart(pts: Pt[]): Pt[] {
   return out
 }
 
-/** More points in between where the line bends and its points are far apart. Those there are stay. */
-function bend(pts: Pt[]): Pt[] {
+/** More points in between where the line bends and its points are far apart. Those there are stay. (Whatever else a point has changes evenly.) */
+export function bend(pts: Pt[]): Pt[] {
   const n = pts.length
   if (n < 3) return pts
   const way = (i: number) => {
@@ -113,7 +113,7 @@ function bend(pts: Pt[]): Pt[] {
       const t = k / parts
       const [t2, t3] = [t * t, t * t * t]
       const [h1, h2, h3, h4] = [2 * t3 - 3 * t2 + 1, (t3 - 2 * t2 + t) * w[2], 3 * t2 - 2 * t3, (t3 - t2) * w[2]]
-      out.push([h1 * p[0] + h2 * s[0] + h3 * q[0] + h4 * e[0], h1 * p[1] + h2 * s[1] + h3 * q[1] + h4 * e[1], p[2] + (q[2] - p[2]) * t])
+      out.push([h1 * p[0] + h2 * s[0] + h3 * q[0] + h4 * e[0], h1 * p[1] + h2 * s[1] + h3 * q[1] + h4 * e[1], ...p.slice(2).map((v, j) => v + (q[j + 2] - v) * t)])
     }
     out.push(q)
     from = to

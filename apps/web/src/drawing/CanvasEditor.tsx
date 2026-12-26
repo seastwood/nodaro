@@ -19,7 +19,7 @@ import {
   readPixels,
   setGrid,
   shiftPixels,
-  eraseFromStroke,
+  eraseParts,
   getCanvasData,
   getCanvasMap,
   canvasHeight,
@@ -36,7 +36,6 @@ import {
   setCanvasData,
   shapeInBox,
   strokeHit,
-  strokeOpacity,
   strokeInLasso,
   translateStroke,
   unionBounds,
@@ -62,8 +61,9 @@ import { CanvasFrames } from './CanvasFrames'
 import { CanvasLayers } from './CanvasLayers'
 import { watchCanvas } from './CanvasPicture'
 import { AnyColor } from './ColorPicker'
-import { LiveStroke, boxOf as inkBox, canvasPng, paintLayers, paintOnion, paintPixels, spritePng, paintStroke, paintStrokes, pixelRatio, playFrames } from './canvasPaint'
+import { LiveStroke, liveOpacity, boxOf as inkBox, canvasPng, paintLayers, paintOnion, paintPixels, spritePng, paintStroke, paintStrokes, pixelRatio, playFrames } from './canvasPaint'
 import { inkClipboard } from './inkClipboard'
+import { addAngles, dropAngles, settleAngles } from './penAngles'
 import { InkToolbar } from './InkToolbar'
 import { PencilPalette } from './PencilPalette'
 import { GridSizes, PixelToolbar, checkered, toolForKey } from './PixelTools'
@@ -405,7 +405,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     if (!ctx) return
     const g = gesture.current
     const bg = paper.current
-    if (liveBox.current) liveBox.current.style.opacity = g?.kind === 'ink' ? String(strokeOpacity(g.stroke)) : ''
+    if (liveBox.current) liveBox.current.style.opacity = g?.kind === 'ink' ? String(liveOpacity(g.stroke)) : ''
     if (g?.kind !== 'ink') empty(liveDone.current)
     else if (!g.echo) {
       // (made ready once: what's on it stays)
@@ -568,6 +568,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       if (!shape) return
       g.snapped = true
       g.stroke.pts = shape.points.flatMap(([a, b]) => [round2(a), round2(b), 0.5])
+      dropAngles(g.stroke)
       // (what was painted of the wobbly one goes)
       g.ahead = undefined
       g.live.reset()
@@ -652,11 +653,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
           strokes.delete(i, 1)
           continue
         }
-        const left = eraseFromStroke(all[i], x, y, r)
+        const left = eraseParts(all[i], x, y, r, newId)
         if (!left) continue
         hit = true
         strokes.delete(i, 1)
-        if (left.length) strokes.insert(i, left.map((pts) => ({ ...all[i], id: newId(), pts })))
+        if (left.length) strokes.insert(i, left)
       }
     }, DRAW_ORIGIN)
     if (hit && gesture.current?.kind === 'erase') gesture.current.erased = true
@@ -776,6 +777,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       t: Date.now(),
       ...(shape ? {} : { pr: PEN_PRESSURE[settings.get().penPressure ?? 'normal'] ?? 1, ...(settings.get().smoothInk ? { smooth: true } : {}) }),
     }
+    if (!shape) addAngles(stroke, e.nativeEvent)
     const last = penUp.current
     const echo = e.pointerType === 'pen' && !shape && Date.now() - last.at < ECHO_MS && Math.hypot(at.px - last.x, at.py - last.y) < ECHO_NEAR
     gesture.current = { kind: 'ink', stroke, live: new LiveStroke(), echo, ...(shape ? { shape: { kind: t.shape ?? 'rectangle', a: [x, y] as [number, number] } } : {}) }
@@ -949,6 +951,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
           continue
         }
         pts.push(round2(x), round2(y), round2(ev.pointerType === 'pen' ? ev.pressure || pts[pts.length - 1] : 0.5))
+        addAngles(g.stroke, ev)
         watchHold(x, y)
       } else if (g.kind === 'pixels') {
         const p = placeAt(x, y)
@@ -1065,6 +1068,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       // (a shape tapped rather than dragged leaves nothing)
       // (nor does a pen that bounced as it lifted)
       if (g.echo || (g.shape && g.stroke.pts.length <= 3)) return paintLive()
+      settleAngles(g.stroke)
       added.current = g.stroke
       change(() => (keepLayer(doc, drawingId, active.id), strokes.push([g.stroke])))
       added.current = null

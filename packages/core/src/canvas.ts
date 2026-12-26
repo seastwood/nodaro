@@ -1,7 +1,7 @@
 import * as Y from 'yjs'
 import { newId } from './ids'
 import { cleanGrid, gridHeight, pixelSide, pixelsOf, pixelStroke, shiftPixels, type Grid } from './pixels'
-import { strokeColor, strokeOpacity, strokePath } from './render'
+import { strokeColor, strokePath, strokeSvg } from './render'
 import { DRAWING_WIDTH, getDrawingHeight, getDrawingMeta, getStrokes, type Stroke } from './schema'
 
 /**
@@ -235,7 +235,7 @@ export function deleteLayer(doc: Y.Doc, drawingId: string, layer: string) {
 const empty = (ink: Y.Array<Stroke>) => {
   if (ink.length) ink.delete(0, ink.length)
 }
-const copyStroke = (s: Stroke, id = s.id): Stroke => ({ ...s, id, pts: [...s.pts] })
+const copyStroke = (s: Stroke, id = s.id): Stroke => ({ ...s, id, pts: [...s.pts], ...(s.tilt ? { tilt: [...s.tilt] } : {}), ...(s.roll ? { roll: [...s.roll] } : {}) })
 
 /** Copies of that ink too (`fresh`: as strokes of their own, for where both stay). */
 const addInk = (to: Y.Array<Stroke>, from: Y.Array<Stroke>, fresh = false) => {
@@ -513,15 +513,14 @@ export function canvasSvg(doc: Y.Doc, drawingId: string, opts: CanvasSvgOptions 
   const k = grid ? Math.max(1, Math.floor(512 / Math.max(w, h))) : 1
   const bg = opts.bg === undefined ? getCanvasData(doc, drawingId).bg : opts.bg
   const frame = opts.frame ?? listFrames(doc, drawingId)[0].id
+  const seen = new Set<string>()
   const groups = listLayers(doc, drawingId)
     .filter((l) => !l.hidden && l.opacity > 0)
     .map((l) => {
       const paths = inkOrder(layerStrokes(doc, drawingId, l.id, frame).toArray())
         .map((s) => {
           if (grid) return spritePath(s, grid)
-          const d = strokePath(s)
-          const op = strokeOpacity(s)
-          return d ? `<path d="${d}" fill="${strokeColor((s.tool !== 'pixel' && opts.color?.(s)) || s.color)}"${op < 1 ? ` fill-opacity="${op}"` : ''}/>` : ''
+          return strokeSvg(s, strokeColor((s.tool !== 'pixel' && opts.color?.(s)) || s.color), seen)
         })
         .join('')
       return paths ? `<g${opts.names ? ` data-name="${attr(l.name)}"` : ''}${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''}>${paths}</g>` : ''

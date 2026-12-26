@@ -1,4 +1,5 @@
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 import Vision
 import Speech
@@ -108,6 +109,11 @@ class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         let pencil = UIPencilInteraction()
         pencil.delegate = self
         webView.addInteraction(pencil)
+        if #available(iOS 17.5, *) {
+            webView.addGestureRecognizer(PencilRollWatcher { [weak webView] angle, down in
+                webView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('nodaro:pencil-roll', { detail: { angle: \(angle), down: \(down) } }))")
+            })
+        }
         // Let the web app draw edge-to-edge and handle Pencil input itself.
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         // The app's panels scroll inside the page; the page itself must never
@@ -235,6 +241,44 @@ class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
               let json = String(data: data, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail: \(json) }))")
     }
+}
+
+// MARK: - Barrel roll
+
+/// Tells how far an Apple Pencil Pro is rolled while it touches the screen, in
+/// whole degrees: WebKit may leave PointerEvent.twist at 0. It only watches:
+/// it never recognizes anything, so the web view gets its touches as always.
+/// Other Pencils always report 0, and nothing is sent for them.
+@available(iOS 17.5, *)
+final class PencilRollWatcher: UIGestureRecognizer {
+    private let onRoll: (_ angle: Int, _ down: Bool) -> Void
+    private var last: Int?
+    private var rolls = false
+
+    init(onRoll: @escaping (_ angle: Int, _ down: Bool) -> Void) {
+        self.onRoll = onRoll
+        super.init(target: nil, action: nil)
+        allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    private func look(_ touches: Set<UITouch>, down: Bool) {
+        guard let touch = touches.first else { return }
+        let angle = Int((touch.rollAngle * 180 / .pi).rounded())
+        if angle != 0 { rolls = true }
+        guard rolls, down || angle != last else { return }
+        last = angle
+        onRoll(angle, down)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { look(touches, down: true) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { look(touches, down: false) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
 
 // MARK: - On-device text recognition

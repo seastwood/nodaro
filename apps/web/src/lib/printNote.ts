@@ -2,7 +2,7 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import type * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, readCards, readNote, strokeOpacity, strokePath, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas } from '@nodaro/core'
+import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, readCards, readNote, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from './attachments'
 import { getWorkspace, workspaceDoc } from './workspace'
 
@@ -36,12 +36,9 @@ export function inkSvg(doc: Y.Doc, drawingId: string, opts: { overlay?: { aspect
   if (!strokes.length) return ''
   const b = unionBounds(strokes)!
   const height = opts.overlay ? DRAWING_WIDTH * opts.overlay.aspect : Math.min(getDrawingHeight(doc, drawingId), b.y + b.h + 24)
+  const seen = new Set<string>()
   const paths = [...strokes.filter((s) => s.tool === 'highlighter'), ...strokes.filter((s) => s.tool !== 'highlighter')]
-    .map((s) => {
-      const d = strokePath(s)
-      const op = strokeOpacity(s)
-      return d ? `<path d="${d}" fill="${esc(s.color)}"${op < 1 ? ` fill-opacity="${op}"` : ''}/>` : ''
-    })
+    .map((s) => strokeSvg(s, esc(s.color), seen))
     .join('')
   const cls = opts.overlay ? 'ink-overlay' : 'drawing'
   return `<svg class="${cls}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${DRAWING_WIDTH} ${Math.max(40, Math.round(height))}" preserveAspectRatio="xMinYMin meet">${paths}</svg>`

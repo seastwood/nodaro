@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import {
   DRAWING_WIDTH,
-  eraseFromStroke,
+  eraseParts,
   getDrawingHeight,
   getDrawingMeta,
   getStrokes,
   inkWords,
+  isShaded,
   newId,
   recognizeShape,
   shapeInBox,
@@ -16,8 +17,7 @@ import {
   strokeHit,
   strokeInLasso,
   strokeNear,
-  strokeOpacity,
-  strokePath,
+  strokeParts,
   strokesOfWords,
   PEN_PRESSURE,
   translateStroke,
@@ -35,6 +35,8 @@ import { DRAW_ORIGIN } from '../editor/undo'
 import { inkUi, selectTool, toolState, useInkUi, useTools, type DrawTool } from './toolState'
 import { InkHoldMenu, currentTranscript, type HeldInk } from './InkHoldMenu'
 import { inkClipboard } from './inkClipboard'
+import { LiveStroke, fillParts, toPaint, type PaintPart } from './canvasPaint'
+import { addAngles, dropAngles, settleAngles } from './penAngles'
 import { settings, useSettings } from '../lib/settings'
 import { backgroundBehind, readableOn, type RGB } from '../lib/contrast'
 import { hideKeyboardIfTyping } from '../lib/keyboard'
@@ -224,11 +226,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
   }, [doc, drawingId])
 
   // --- Rendering ------------------------------------------------------------
-  const pathCache = useRef(new Map<string, Path2D>())
+  const pathCache = useRef(new Map<string, PaintPart[]>())
   const pathFor = (s: Stroke) => {
     let p = pathCache.current.get(s.id)
     if (!p) {
-      p = new Path2D(strokePath(s))
+      p = toPaint(strokeParts(s))
       pathCache.current.set(s.id, p)
     }
     return p
@@ -262,13 +264,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     return bg
   }
 
-  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null, path?: Path2D) => {
+  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null, parts?: PaintPart[]) => {
     // replaying a recording: ink not yet written at this point is faded
     const r = replay.get()
     const later = r.playhead !== null && inRecording(s, r) && (s.t ?? 0) > r.playhead
-    ctx.globalAlpha = strokeOpacity(s) * (later ? 0.15 : 1)
-    ctx.fillStyle = displayColor(s, bg)
-    ctx.fill(path ?? pathFor(s))
+    fillParts(ctx, parts ?? pathFor(s), displayColor(s, bg), later ? 0.15 : 1)
   }
 
   const hiddenIds = useRef<Set<string>>(new Set())
@@ -469,17 +469,43 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         if (mode === 'object') {
           if (strokeHit(s, x, y, ERASER_RADIUS)) strokes.delete(i, 1)
         } else {
-          const runs = eraseFromStroke(s, x, y, ERASER_RADIUS)
-          if (runs) {
+          const left = eraseParts(s, x, y, ERASER_RADIUS, newId)
+          if (left) {
             strokes.delete(i, 1)
-            strokes.insert(
-              i,
-              runs.map((pts) => ({ ...s, id: newId(), pts })),
-            )
+            strokes.insert(i, left)
           }
         }
       }
     }, DRAW_ORIGIN)
+  }
+
+  /** Of a long stroke that shades, what lies further back is kept as a picture: it's a lot of work to paint. */
+  const shading = useRef<{ stroke: string; view: string; live: LiveStroke; done: HTMLCanvasElement } | null>(null)
+  const drawShading = (ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null) => {
+    const { width: w, height: h } = ctx.canvas
+    const view = `${w} ${h} ${Object.values(ctx.getTransform().toJSON()).join(' ')} ${bg}`
+    let on = shading.current
+    if (on?.stroke !== s.id || on.view !== view) {
+      const done = on?.done ?? document.createElement('canvas')
+      done.width = done.height = 0
+      on = shading.current = { stroke: s.id, view, live: new LiveStroke(), done }
+    }
+    const { live, done } = on
+    const ready = () => {
+      const g = done.getContext('2d')
+      if (!done.width) {
+        done.width = w
+        done.height = h
+        g?.setTransform(ctx.getTransform())
+      }
+      return g
+    }
+    live.paint(ctx, ready, s, bg)
+    if (!done.width) return
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(done, 0, 0)
+    ctx.restore()
   }
 
   const drawLive = () => {
@@ -488,8 +514,14 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const g = gesture.current
     const dark = isDark()
     const bg = pageBg()
-    if (g?.kind === 'ink' && g.stroke.pts.length) {
-      paintStroke(ctx, g.stroke, bg, new Path2D(strokePath(g.stroke, { live: true })))
+    if (g?.kind !== 'ink' && shading.current) {
+      // (Safari keeps a canvas's memory until much later unless it's made small)
+      shading.current.done.width = shading.current.done.height = 0
+      shading.current = null
+    }
+    if (g?.kind === 'ink' && g.stroke.pts.length && isShaded(g.stroke)) drawShading(ctx, g.stroke, bg)
+    else if (g?.kind === 'ink' && g.stroke.pts.length) {
+      paintStroke(ctx, g.stroke, bg, toPaint(strokeParts(g.stroke, { live: true })))
     }
     if (g?.kind === 'lasso' && g.poly.length > 2) {
       ctx.globalAlpha = 1
@@ -901,6 +933,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         },
         focusTap: opening,
       }
+      addAngles(gesture.current.stroke, e.nativeEvent)
     }
     drawLive()
   }
@@ -929,6 +962,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
       if (!shape) return
       g.snapped = true
       g.stroke.pts = shape.points.flatMap(([px, py]) => [round1(px), round1(py), 0.5])
+      dropAngles(g.stroke)
       drawLive()
     }, 550)
   }
@@ -958,6 +992,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         }
         // a pressure of 0 (the Pencil lifting) goes on as it was: 0.5 would leave a blob
         p.push(round2(x), round2(y), round2(ev.pointerType === 'pen' ? ev.pressure || p[p.length - 1] : 0.5))
+        addAngles(g.stroke, ev)
         watchHold(x, y)
       } else if (g.kind === 'erase') {
         eraseAt(x, y)
@@ -987,10 +1022,11 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     if (g.kind === 'ink' && ((g.focusTap && isTap(g.stroke, scale)) || (g.shape && g.stroke.pts.length <= 3))) {
       // just opened the drawing with a tap, or a shape tapped rather than dragged: no dot
     } else if (g.kind === 'ink' && g.stroke.pts.length >= 3) {
+      settleAngles(g.stroke)
       undoManager?.stopCapturing()
       doc.transact(() => strokes.push([g.stroke]), DRAW_ORIGIN)
       // keep the cached path so the committed stroke renders without a flicker
-      pathCache.current.set(g.stroke.id, new Path2D(strokePath(g.stroke)))
+      pathCache.current.set(g.stroke.id, toPaint(strokeParts(g.stroke)))
       growIfNeeded(Math.max(...g.stroke.pts.filter((_, i) => i % 3 === 1)))
     } else if (g.kind === 'lasso') {
       const chosen = strokes.toArray().filter((s) => strokeInLasso(s, g.poly))

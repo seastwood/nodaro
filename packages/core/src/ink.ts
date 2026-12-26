@@ -1,5 +1,6 @@
 import { eraseFromPixels, pixelRuns } from './pixels'
 import type { Stroke } from './schema'
+import { angleAt, isShaded, sideOf, sideWidth } from './tilt'
 
 /** Geometry helpers for ink strokes (eraser, lasso, bounds). */
 
@@ -9,6 +10,19 @@ export interface Rect {
   w: number
   h: number
 }
+
+/** how far a stroke's ink is from its points, about: a pencil on its side draws much wider than its size */
+function reachOf(s: Stroke): number {
+  if (!isShaded(s)) return s.size
+  let hard = 0.3
+  for (let i = 2; i < s.pts.length; i += 3) hard = Math.max(hard, s.pts[i])
+  // (as wide as a pencil gets at this pressure: render.ts's pressureWidth)
+  const wide = 0.5 * Math.min(2.2, 1 + 1.84 * (s.pr ?? 1) * (Math.sqrt(Math.min(1, hard)) - 0.5477))
+  return s.size * Math.max(1, wide * sideWidth(sideOf(s.tilt!.reduce((a, b) => Math.max(a, b)))))
+}
+
+/** Half the width of its line at a point, about: what an eraser has to touch. */
+const halfAt = (s: Stroke, shaded: boolean, i: number) => (s.size / 2) * (shaded ? sideWidth(sideOf(angleAt(s.tilt, i))) : 1)
 
 export function strokeBounds(s: Stroke): Rect {
   let minX = Infinity
@@ -23,7 +37,7 @@ export function strokeBounds(s: Stroke): Rect {
     if (x > maxX) maxX = x
     if (y > maxY) maxY = y
   }
-  const pad = s.size
+  const pad = reachOf(s)
   return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 }
 }
 
@@ -52,12 +66,14 @@ function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: num
 
 /** Does a circle at (x, y) with radius r touch the stroke? (object eraser) */
 export function strokeHit(s: Stroke, x: number, y: number, r: number): boolean {
-  const rr = (r + s.size / 2) ** 2
+  const shaded = isShaded(s)
+  const near = (i: number) => (r + halfAt(s, shaded, i)) ** 2
+  const rr = near(0)
   const p = s.pts
   if (s.tool === 'pixel') return pixelRuns(s).some((q) => distToSegmentSq(x, y, q.x, q.y, q.x + (q.n - 1) * s.size, q.y) <= rr)
   if (p.length === 3) return (p[0] - x) ** 2 + (p[1] - y) ** 2 <= rr
   for (let i = 0; i + 5 < p.length; i += 3) {
-    if (distToSegmentSq(x, y, p[i], p[i + 1], p[i + 3], p[i + 4]) <= rr) return true
+    if (distToSegmentSq(x, y, p[i], p[i + 1], p[i + 3], p[i + 4]) <= (shaded ? near(i / 3) : rr)) return true
   }
   return false
 }
@@ -69,24 +85,41 @@ export function strokeHit(s: Stroke, x: number, y: number, r: number): boolean {
  */
 export function eraseFromStroke(s: Stroke, x: number, y: number, r: number): number[][] | null {
   if (s.tool === 'pixel') return eraseFromPixels(s, x, y, r)
-  const rr = (r + s.size / 2) ** 2
+  return runsLeft(s, x, y, r)?.map(([from, to]) => s.pts.slice(from * 3, to * 3)) ?? null
+}
+
+/** The strokes left of one after the pixel eraser, each point with the angles it was drawn at; null: untouched. */
+export function eraseParts(s: Stroke, x: number, y: number, r: number, newId: () => string): Stroke[] | null {
+  if (s.tool === 'pixel') return eraseFromPixels(s, x, y, r)?.map((pts) => ({ ...s, id: newId(), pts })) ?? null
+  const cut = (angles: number[] | undefined, from: number, to: number) => Array.from({ length: to - from }, (_, i) => angleAt(angles, from + i))
+  return (
+    runsLeft(s, x, y, r)?.map(([from, to]) => ({
+      ...s,
+      id: newId(),
+      pts: s.pts.slice(from * 3, to * 3),
+      ...(s.tilt ? { tilt: cut(s.tilt, from, to) } : {}),
+      ...(s.roll ? { roll: cut(s.roll, from, to) } : {}),
+    })) ?? null
+  )
+}
+
+/** The stretches of points (from, up to) outside the circle; null: none are in it. */
+function runsLeft(s: Stroke, x: number, y: number, r: number): [number, number][] | null {
+  // (as wide as it is there: else the round ends of what's left would fill the gap again)
+  const shaded = isShaded(s)
   const p = s.pts
-  const runs: number[][] = []
-  let cur: number[] = []
+  const n = p.length / 3
+  const runs: [number, number][] = []
+  let from = 0
   let touched = false
-  for (let i = 0; i < p.length; i += 3) {
-    const inside = (p[i] - x) ** 2 + (p[i + 1] - y) ** 2 <= rr
-    if (inside) {
-      touched = true
-      if (cur.length) runs.push(cur)
-      cur = []
-    } else {
-      cur.push(p[i], p[i + 1], p[i + 2])
-    }
+  for (let i = 0; i < n; i++) {
+    if ((p[i * 3] - x) ** 2 + (p[i * 3 + 1] - y) ** 2 > (r + halfAt(s, shaded, i)) ** 2) continue
+    touched = true
+    runs.push([from, i])
+    from = i + 1
   }
-  if (cur.length) runs.push(cur)
-  if (!touched) return null
-  return runs.filter((run) => run.length >= 6)
+  runs.push([from, n])
+  return touched ? runs.filter(([a, b]) => b - a >= 2) : null
 }
 
 /** Even-odd point in polygon test; poly is a flat [x0, y0, x1, y1, ...] list. */

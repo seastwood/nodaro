@@ -1,8 +1,9 @@
 import { getStroke, type StrokeOptions } from 'perfect-freehand'
 import { pixelPath } from './pixels'
 import type { Stroke, Tool } from './schema'
-import { exactOutline } from './exactInk'
-import { realEnds, steadyInk } from './smoothInk'
+import { apart, bend, exactOutline } from './exactInk'
+import { lightLanding, realEnds, steadyInk } from './smoothInk'
+import { angleAt, flatPath, GRAIN_OPACITY, grainsOf, grainTile, grainy, isFlat, isShaded, shadedPieces, sidesOf, sideWidth, unwound } from './tilt'
 
 /**
  * Shared ink rendering. The web canvas and the server (which rasterises
@@ -54,8 +55,8 @@ export function pressureWidth(p: number, k: number): number {
 // How far apart the outline's points may be: wider leaves flat sides in curves.
 const OUTLINE_SMOOTHING = 0.3
 
-/** `live`: it's still being drawn, so a short one is the start of a line rather than a dot. */
-export type OutlineOptions = Partial<ToolStyle> & { size?: number; live?: boolean }
+/** `live`: it's still being drawn, so a short one is the start of a line rather than a dot. `rest`: a later part of a line, which began before it. */
+export type OutlineOptions = Partial<ToolStyle> & { size?: number; live?: boolean; rest?: boolean }
 
 /** A dot is a little bigger than the line is wide, and never as faint as the lightest touch. */
 const DOT = 1.25
@@ -120,22 +121,30 @@ export function strokeOutline(s: Stroke, override?: OutlineOptions): number[][] 
 }
 
 /** Every point where it was written, as wide as it was pressed there. */
-function exactInk(s: Stroke, { size, live }: OutlineOptions = {}): number[][] {
+function exactInk(s: Stroke, opts?: OutlineOptions): number[][] {
+  return exactOutline(exactPoints(s, opts))
+}
+
+/** Its points as [x, y, radius, which point it is, pressure]. */
+function exactPoints(s: Stroke, { size, live, rest }: OutlineOptions = {}): number[][] {
   const { sizeMul, thinning } = styleOf(s)
   const wide = size ?? s.size * sizeMul
-  const pts: number[][] = []
+  let pts: number[][] = []
   let even = true
   for (let i = 0; i < s.pts.length; i += 3) {
-    pts.push([s.pts[i], s.pts[i + 1], s.pts[i + 2]])
+    pts.push([s.pts[i], s.pts[i + 1], s.pts[i + 2], i / 3])
     if (s.pts[i + 2] !== 0.5) even = false
   }
   // (a finger or a mouse presses the same everywhere, and says 0.5: as wide as a Pencil's usual line)
-  if (even || !thinning) return exactOutline(pts.map(([x, y]) => [x, y, wide * (thinning ? BASE_WIDTH : 0.5)]))
+  if (even || !thinning) return pts.map(([x, y, p, i]) => [x, y, wide * (thinning ? BASE_WIDTH : 0.5), i, p])
   // (of a mere tap, often only the lightest first touch was saved)
   if (pts.length === 1 && !live) pts[0][2] = Math.max(DOT_PRESSURE, pts[0][2])
   const k = (s.pr ?? 0) * (PRESSURE_GAIN[s.tool as Tool] ?? 1)
   const radius = s.pr === undefined ? (p: number) => Math.sin(((0.5 - thinning * (0.5 - p)) * Math.PI) / 2) : (p: number) => pressureWidth(p, k)
-  return exactOutline(realEnds(pts).map(([x, y, p]) => [x, y, wide * radius(p)]))
+  // (only ink that was smoothed gets here when smoothing is on: a leaning pencil's or a flat tip's)
+  if (s.smooth) pts = steadyInk(pts, s.size)
+  else pts = rest ? realEnds(pts) : lightLanding(realEnds(pts), s.size)
+  return pts.map(([x, y, p, i]) => [x, y, wide * radius(p), i, p])
 }
 
 /** The middle of a stroke that hardly went anywhere (while it's drawn: that has only one point), else null. */
@@ -172,12 +181,76 @@ function between(a: number[], b: number[]): number[][] {
   return [0, 0.25, 0.5, 0.75, 1].map((t) => a.map((v, i) => v + (b[i] - v) * t))
 }
 
-/** SVG path data for a stroke outline. */
+/** A part of a stroke to be painted: all of it, unless a pencil leaned. */
+export interface InkPart {
+  d: string
+  opacity: number
+  /** show only this layer of the paper's grain (grainTile); unset: solid */
+  grain?: number
+}
+
+/** What to paint for a stroke, one after the other. */
+export function strokeParts(s: Stroke, override?: OutlineOptions): InkPart[] {
+  if (!isShaded(s)) {
+    const d = strokePath(s, override)
+    return d ? [{ d, opacity: strokeOpacity(s) }] : []
+  }
+  // (with "Pen pressure" off, pressing harder isn't darker either)
+  const heed = Math.min(1, s.pr ?? 1)
+  const sides = sidesOf(s.tilt!)
+  const grain = grainy(sides)
+  const pts = exactPoints(s, override).map(([x, y, r, i, p]) => {
+    const at = Math.min(i, sides.length - 1)
+    return [x, y, r * sideWidth(sides[at]), sides[at], grain[at] ? grainsOf(sides[at], 0.3 + (p - 0.3) * heed) : 0]
+  })
+  // (all that's solid as one path: where its pieces meet it isn't darker)
+  let solid = ''
+  const parts: InkPart[] = []
+  for (const { pts: piece, grain } of shadedPieces(pts)) {
+    const d = polygon(exactOutline(piece.map(([x, y, r]) => [x, y, r])))
+    if (grain === undefined) solid += d
+    else parts.push({ d, opacity: GRAIN_OPACITY, grain })
+  }
+  return solid ? [{ d: solid, opacity: strokeOpacity(s) }, ...parts] : parts
+}
+
+/**
+ * A stroke in SVG. `color`: one that's safe there. `seen`: the grain that's in the picture already (give the
+ * same set for all its strokes), as each is only needed once.
+ */
+export function strokeSvg(s: Stroke, color = strokeColor(s.color), seen = new Set<string>()): string {
+  let defs = ''
+  const paths = strokeParts(s)
+    .map(({ d, opacity, grain }) => {
+      let fill = color
+      if (grain !== undefined) {
+        const id = `grain-${grain}-${color.replace(/[^0-9a-zA-Z]/g, '')}`
+        if (!seen.has(id)) {
+          seen.add(id)
+          const { size, d } = grainTile(grain)
+          defs += `<pattern id="${id}" width="${size}" height="${size}" patternUnits="userSpaceOnUse"><path transform="scale(.1)" d="${d}" fill="${color}"/></pattern>`
+        }
+        fill = `url(#${id})`
+      }
+      return `<path d="${d}" fill="${fill}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ''}/>`
+    })
+    .join('')
+  return (defs && `<defs>${defs}</defs>`) + paths
+}
+
+const polygon = (pts: number[][]) => `M${pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join('L')}Z`
+
+/** SVG path data for a stroke outline: the line of a pencil's point, however it leaned (strokeParts has its shading). */
 export function strokePath(s: Stroke, override?: OutlineOptions): string {
   if (s.tool === 'pixel') return pixelPath(s)
+  if (isFlat(s) && s.pts.length && override?.thinning === undefined) {
+    const pts = exactPoints(s, override)
+    const roll = unwound(pts.map((p) => angleAt(s.roll, p[3])))
+    return flatPath(bend(apart(pts.map(([x, y, r], i) => [x, y, r, roll[i]]))))
+  }
   const pts = strokeOutline(s, override)
   if (!pts.length) return ''
-  if (!s.smooth && override?.thinning === undefined) return `M${pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join('L')}Z`
+  if (!s.smooth && override?.thinning === undefined) return polygon(pts)
   const avg = (a: number, b: number) => ((a + b) / 2).toFixed(2)
   let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)} Q`
   for (let i = 0; i < pts.length; i++) {
@@ -207,6 +280,7 @@ export function drawingToSvg(
   scale = 1,
   opts: { recognition?: boolean } = {},
 ): string {
+  const seen = new Set<string>()
   const paths = strokes
     .filter((s) => !opts.recognition || s.tool !== 'highlighter')
     .map((s) => {
@@ -214,10 +288,7 @@ export function drawingToSvg(
         const d = strokePath(s, recognitionStyle(s, scale))
         return d ? `<path d="${d}" fill="#111111"/>` : ''
       }
-      const d = strokePath(s)
-      if (!d) return ''
-      const op = strokeOpacity(s)
-      return `<path d="${d}" fill="${strokeColor(s.color)}"${op < 1 ? ` fill-opacity="${op}"` : ''}/>`
+      return strokeSvg(s, undefined, seen)
     })
     .join('')
   return (

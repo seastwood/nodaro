@@ -26,7 +26,9 @@ It's built for one person's daily notes, and anyone can run it.
   ⋯ menus: a single colour, or a gradient of two. The Workspace has the colours of a to-do an AI
   is working on (its folder too, until you pick others). A title coloured in the note itself shows in
   that colour in the notes list too. *Settings › General* has an accent colour and a background colour for the whole app.
-- **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Eraser that removes
+- **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Lean the pencil over to shade
+  with the side of its lead: wider, lighter and grainier the further it leans, darker as you press or go over
+  it again. Rolling an Apple Pencil Pro turns the flat tip of the marker and highlighter. Eraser that removes
   whole strokes or pixels. Lasso to select, move, recolour or delete ink. Palm rejection (once a
   Pencil is used, fingers scroll). Pencil **double-tap** follows your iPad setting (switch to
   eraser, previous tool, or palette). **Squeeze** on Apple Pencil Pro opens a palette with

@@ -62,6 +62,10 @@ export interface Settings {
   drawingPaper?: DrawingPaper
   /** how much Apple Pencil pressure changes the line's width (new ink only); unset: normal */
   penPressure?: PenPressure
+  /** a leaning pencil shades with the side of its lead (new ink only); unset: on */
+  tiltShading?: boolean
+  /** the marker and highlighter have a flat tip that turns as an Apple Pencil Pro is rolled (new ink only); unset: on */
+  rollTip?: boolean
   /** even out shakes, pressure and the ends of lines (new ink only); unset: ink is drawn exactly as written */
   smoothInk?: boolean
   /** a canvas draws the line on to where the Pencil is about to be, to hide the screen's delay; unset: only where it has been */

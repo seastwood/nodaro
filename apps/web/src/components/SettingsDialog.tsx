@@ -482,6 +482,14 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
                 <option value="strong">Strong – like a brush pen</option>
               </select>
             </label>
+            <label className="check">
+              <input type="checkbox" checked={s.tiltShading !== false} onChange={(e) => settings.set({ tiltShading: e.target.checked })} />
+              Shade with the side of the pencil: the Pencil tool draws wider, lighter and grainier the more you lean it
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={s.rollTip !== false} onChange={(e) => settings.set({ rollTip: e.target.checked })} />
+              Flat tip that turns: roll an Apple Pencil Pro for thick or thin lines with the marker and highlighter
+            </label>
             <p className="hint">Applies to what you write from now on, and looks the same on every device.</p>
             <p className="hint">Your lines are drawn exactly as you write them. These change them, if you like that better:</p>
             <label className="check">

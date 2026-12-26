@@ -341,11 +341,103 @@ try {
   await pen('pointerup', 285, 430, { pointerId: 93 })
   await frame()
   check((await ink(f))[1] > beforeRound + round * 0.5, 'which stays')
+  // held at an angle, a pencil shades; it looks the same once it's done, also when it's long
+  await f.waitForTimeout(300)
+  await f.tap('.canvas-editor [aria-label="Pencil"]')
+  const shown = (sel) => f.evaluate((sel) => {
+    const c = document.createElement('canvas')
+    const all = [...document.querySelectorAll(sel)].filter((x) => x.width)
+    c.width = all[0].width
+    c.height = all[0].height
+    const g = c.getContext('2d')
+    // (a live stroke's canvases have its opacity; the layer's own, on the finished ink, doesn't count here)
+    if (all[0].closest('.canvas-live')) g.globalAlpha = Number(getComputedStyle(all[0].parentElement).opacity)
+    for (const x of all) g.drawImage(x, 0, 0)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    let [n, sum] = [0, 0]
+    for (let i = 3; i < d.length; i += 4) if (d[i]) (n++, (sum += d[i]))
+    return { n, sum }
+  }, sel)
+  const LIVE = '.canvas-live canvas'
+  const DONE = '.canvas-painted > div > canvas'
+  const shade = async (id, y, n, how) => {
+    const before = (await ink(f))[1]
+    await f.evaluate(([id, y, n, how]) => {
+      const stage = document.querySelector('.canvas-stage')
+      const send = (type, i) => stage.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'pen', clientX: 60 + (i * 250) / n, clientY: y, pressure: 0.3, ...how }))
+      send('pointerdown', 0)
+      for (let i = 1; i < n; i++) send('pointermove', i)
+    }, [id, y, n, how])
+    await frame()
+    const live = await shown(LIVE)
+    await pen('pointerup', 310, y, { pointerId: id })
+    await frame()
+    await f.waitForTimeout(300)
+    return { live, added: (await ink(f))[1] - before }
+  }
+  const upright = await shade(94, 245, 100, { tiltX: 20 })
+  const leaning = await shade(95, 265, 100, { tiltX: 65 })
+  check(leaning.live.n > upright.live.n * 3, `a leaning pencil draws wider (${leaning.live.n} and ${upright.live.n} pixels)`)
+  check(leaning.live.sum / leaning.live.n < (upright.live.sum / upright.live.n) * 0.7, 'and lighter')
+  const undo = () => f.evaluate(() => document.querySelector('.canvas-editor [aria-label^="Undo"]').click())
+  const blank = await shown(DONE)
+  const long = await shade(96, 300, 1000, { tiltX: 65 })
+  const finished = await shown(DONE)
+  check(Math.abs(finished.sum - blank.sum - long.live.sum) < long.live.sum * 0.12, `a long shaded stroke looks the same while it's drawn (${long.live.sum} and ${finished.sum - blank.sum})`)
+  await f.screenshot({ path: `${SHOTS}/canvas-5-shading.png` })
+  await undo()
+  // a highlighter's flat tip turns with the pen
+  await f.tap('.canvas-editor [aria-label="Highlighter"]')
+  const flat = await shade(97, 300, 100, { twist: 1 })
+  await undo()
+  const thin = await shade(98, 300, 100, { twist: 90 })
+  await undo()
+  check(flat.live.n > thin.live.n * 2, `rolling the pen turns a flat tip (${flat.live.n} and ${thin.live.n} pixels)`)
   await f.tap('[aria-label="Layers"]')
   await f.waitForTimeout(200)
   await f.screenshot({ path: `${SHOTS}/canvas-6-phone-layers.png` })
   await f.tap('[aria-label="Close canvas"]')
   check((await f.locator('.canvas-editor').count()) === 0, 'and it closes')
+
+  // a drawing in a note shades too, and a long scribble doesn't slow it down
+  const q = await open({ viewport: { width: 1000, height: 820 } })
+  await q.locator('button[aria-label="New note"]').first().click()
+  await q.locator('.ProseMirror').first().click()
+  await q.keyboard.type('Shade')
+  await q.keyboard.press('Enter')
+  await q.keyboard.press('Control+k')
+  await q.keyboard.type('add drawing')
+  await q.locator('.cp-label', { hasText: /^Add drawing$/ }).first().click()
+  await q.waitForSelector('.ink-input')
+  await q.locator('.ink-toolbar [aria-label="Pencil"]').first().click()
+  await q.waitForTimeout(300)
+  const scribble = await q.evaluate(async () => {
+    const el = document.querySelector('.ink-input')
+    // (a pointer that's made up can't be captured)
+    el.setPointerCapture = el.releasePointerCapture = () => {}
+    const box = el.getBoundingClientRect()
+    const sum = () => [...el.parentElement.querySelectorAll('canvas')].reduce((n, c) => {
+      const d = c.width ? c.getContext('2d').getImageData(0, 0, c.width, c.height).data : []
+      for (let i = 3; i < d.length; i += 4) n += d[i]
+      return n
+    }, 0)
+    const send = (type, i) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 5, pointerType: 'pen', clientX: box.x + 80 + i * 0.15 + 25 * Math.sin(i / 14), clientY: box.y + 100 - 45 * Math.sin(i / 14), pressure: 0.35, tiltX: i < 30 ? 10 : 65 }))
+    send('pointerdown', 0)
+    const took = []
+    for (let i = 1; i < 2000; i++) {
+      const t = performance.now()
+      send('pointermove', i)
+      took.push(performance.now() - t)
+    }
+    const live = sum()
+    send('pointerup', 2000)
+    await new Promise((r) => setTimeout(r, 200))
+    const typical = (part) => part.sort((a, b) => a - b)[Math.floor(part.length / 2)]
+    return { live, done: sum(), early: typical(took.slice(400, 600)), late: typical(took.slice(1800)) }
+  })
+  await q.screenshot({ path: `${SHOTS}/canvas-7-note-shading.png` })
+  check(scribble.live > 0 && Math.abs(scribble.live - scribble.done) < scribble.done * 0.1, `shading in a note looks the same once it's done (${scribble.live} and ${scribble.done})`)
+  check(scribble.late < scribble.early * 3 + 2, `and stays quick (${scribble.early.toFixed(1)} ms a move, later ${scribble.late.toFixed(1)})`)
 
   check(!errors.length, `no errors on the page ${errors.join('\n')}`)
   console.log(`\nAll good. Screenshots: ${SHOTS}`)

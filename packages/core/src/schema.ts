@@ -241,6 +241,13 @@ export interface Stroke {
   size: number
   /** flat list of x, y, pressure triples */
   pts: number[]
+  /**
+   * How far the pen leaned at each point, in degrees from upright (one for each three `pts`). Only a pencil's,
+   * and only if it leaned enough to shade (tilt.ts).
+   */
+  tilt?: number[]
+  /** How far a marker or highlighter was rolled about its own length at each point, in degrees: it has a flat tip that turns (tilt.ts). */
+  roll?: number[]
   /** when it was written (ms since 1970) – links it to a recording made at the time */
   t?: number
   /**

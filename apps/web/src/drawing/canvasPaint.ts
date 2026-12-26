@@ -1,5 +1,5 @@
 import type * as Y from 'yjs'
-import { DRAWING_WIDTH, getGrid, gridHeight, pixelRuns, pixelSide, type Grid, frameAtTick, getCanvasData, canvasHeight, getFps, inkOrder, layerStrokes, listFrames, listLayers, strokeBounds, strokeOpacity, strokePath, type Frame, type Layer, type Rect, type Stroke } from '@nodaro/core'
+import { DRAWING_WIDTH, getGrid, gridHeight, pixelRuns, pixelSide, type Grid, frameAtTick, getCanvasData, canvasHeight, getFps, inkOrder, layerStrokes, listFrames, listLayers, strokeBounds, strokeOpacity, strokeParts, grainTile, isShaded, type InkPart, type Frame, type Layer, type Rect, type Stroke } from '@nodaro/core'
 import { parseColor, readableOn, type RGB } from '../lib/contrast'
 
 /** Painting a canvas (a drawing with layers): on the screen, in the note and as a PNG. */
@@ -11,12 +11,58 @@ const MAX_PIXELS = 8_000_000
 export const pixelRatio = (w: number, h: number) => Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / Math.max(1, w * h)))
 
 // (strokes never change once written: a changed one is a new object)
-const paths = new WeakMap<Stroke, Path2D>()
+const paths = new WeakMap<Stroke, PaintPart[]>()
 const boxes = new WeakMap<Stroke, Rect>()
 function pathOf(s: Stroke) {
   let p = paths.get(s)
-  if (!p) paths.set(s, (p = new Path2D(strokePath(s))))
+  if (!p) paths.set(s, (p = toPaint(strokeParts(s))))
   return p
+}
+
+/** A part of a stroke (core's InkPart), ready to paint. */
+export interface PaintPart {
+  path: Path2D
+  opacity: number
+  grain?: number
+}
+export const toPaint = (parts: InkPart[]): PaintPart[] => parts.map(({ d, ...rest }) => ({ path: new Path2D(d), ...rest }))
+
+/** the paper's grain in a colour, by layer and colour; the last few used */
+const grains = new Map<string, CanvasPattern>()
+const GRAINS_KEPT = 60
+/** pixels per drawing unit in a grain's picture: enough to zoom in on */
+const GRAIN_SCALE = 4
+function grainIn(ctx: CanvasRenderingContext2D, layer: number, color: string): CanvasPattern | string {
+  const key = `${layer} ${color}`
+  let p = grains.get(key)
+  if (!p) {
+    const { size, d } = grainTile(layer)
+    const c = document.createElement('canvas')
+    c.width = c.height = size * GRAIN_SCALE
+    const g = c.getContext('2d')
+    if (!g) return color
+    // (its path is in tenths)
+    g.scale(GRAIN_SCALE / 10, GRAIN_SCALE / 10)
+    g.fillStyle = color
+    g.fill(new Path2D(d))
+    const made = ctx.createPattern(c, 'repeat')
+    if (!made) return color
+    made.setTransform(new DOMMatrix().scale(1 / GRAIN_SCALE))
+    p = made
+    if (grains.size >= GRAINS_KEPT) grains.delete(grains.keys().next().value!)
+  } else grains.delete(key)
+  grains.set(key, p)
+  return p
+}
+
+/** `alpha`: how strong it's painted as a whole. */
+export function fillParts(ctx: CanvasRenderingContext2D, parts: PaintPart[], color: string, alpha = 1) {
+  for (const { path, opacity, grain } of parts) {
+    ctx.globalAlpha = opacity * alpha
+    ctx.fillStyle = grain === undefined ? color : grainIn(ctx, grain, color)
+    ctx.fill(path)
+  }
+  ctx.globalAlpha = 1
 }
 /** where a stroke's ink is */
 export function boxOf(s: Stroke) {
@@ -34,10 +80,7 @@ const colorOn = (s: Stroke, bg: RGB | null) => (bg && s.tool !== 'highlighter' &
 
 /** `bg`: ink too faint on it is made readable; null: colours just as chosen. */
 export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null) {
-  ctx.globalAlpha = strokeOpacity(s)
-  ctx.fillStyle = colorOn(s, bg)
-  ctx.fill(pathOf(s))
-  ctx.globalAlpha = 1
+  fillParts(ctx, pathOf(s), colorOn(s, bg))
 }
 
 /** Points of a long stroke painted for good while it's drawn, and how many are always painted anew. */
@@ -48,10 +91,12 @@ const OVERLAP = 60
 /**
  * A stroke while it's drawn. Working out a long one again for every frame gets slower and slower, so what
  * lies further back stays on a canvas of its own (`done`, made ready when it's needed). Painted without
- * its opacity, which the two canvases have together: where pieces overlap it isn't darker.
+ * its opacity, which the two canvases have together (`liveOpacity`): where pieces overlap it isn't darker.
+ * A leaning pencil is painted with it, as its grain needs that, and its pieces hardly overlap.
  */
 export class LiveStroke {
   private from = 0
+  private shaded = false
   /** the view changed: everything again */
   reset() {
     this.from = 0
@@ -59,17 +104,29 @@ export class LiveStroke {
   paint(ctx: CanvasRenderingContext2D, done: () => CanvasRenderingContext2D | null, s: Stroke, bg: RGB | null, ahead: number[] = []) {
     // (a finger's or the mouse's pressure is made up from the whole line)
     const pieces = s.pr !== undefined && s.pts[2] !== 0.5
+    if (isShaded(s) !== this.shaded) {
+      // it began to lean: what's there was painted without its opacity
+      this.shaded = !this.shaded
+      const was = this.from ? done() : null
+      if (was) {
+        was.save()
+        was.setTransform(1, 0, 0, 1, 0, 0)
+        was.clearRect(0, 0, was.canvas.width, was.canvas.height)
+        was.restore()
+      }
+      this.from = 0
+    }
     while (pieces && s.pts.length / 3 - this.from > PIECE * 2) {
       const to = done()
       if (!to) break
-      this.fill(to, { ...s, pts: s.pts.slice(this.back(s) * 3, (this.from + PIECE) * 3) }, bg)
+      this.fill(to, s, this.back(s), this.from + PIECE, bg)
       this.from += PIECE
     }
-    const start = this.from ? this.back(s) * 3 : 0
-    this.fill(ctx, { ...s, pts: [...s.pts.slice(start), ...ahead] }, bg)
+    this.fill(ctx, s, this.back(s), undefined, bg, ahead)
   }
   private back({ pts, size }: Stroke) {
     let i = this.from
+    if (this.shaded) return Math.max(0, i - 2)
     let way = 0
     while (i > 0 && (this.from - i < OVERLAP || way < size * 4)) {
       way += Math.hypot(pts[i * 3] - pts[i * 3 - 3], pts[i * 3 + 1] - pts[i * 3 - 2])
@@ -77,11 +134,21 @@ export class LiveStroke {
     }
     return i
   }
-  private fill(ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null) {
-    ctx.fillStyle = colorOn(s, bg)
-    ctx.fill(new Path2D(strokePath(s, { live: true })))
+  private fill(ctx: CanvasRenderingContext2D, s: Stroke, from: number, to: number | undefined, bg: RGB | null, ahead: number[] = []) {
+    const part = {
+      ...s,
+      pts: [...s.pts.slice(from * 3, to && to * 3), ...ahead],
+      ...(s.tilt ? { tilt: s.tilt.slice(from, to) } : {}),
+      ...(s.roll ? { roll: s.roll.slice(from, to) } : {}),
+    }
+    const parts = toPaint(strokeParts(part, { live: true, rest: from > 0 }))
+    // (a piece in which it stood upright is as see-through as the others)
+    fillParts(ctx, parts, colorOn(s, bg), this.shaded ? 1 : 1 / strokeOpacity(s))
   }
 }
+
+/** how see-through the canvases are that a LiveStroke is painted on */
+export const liveOpacity = (s: Stroke) => (isShaded(s) ? 1 : strokeOpacity(s))
 
 export function paintStrokes(ctx: CanvasRenderingContext2D, strokes: Stroke[], bg: RGB | null, view?: Rect) {
   for (const s of inkOrder(strokes)) {
