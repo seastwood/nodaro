@@ -22,7 +22,7 @@ A note that isn't a scene, such as your ideas for the story, can be left out.
 
 Write a note about a character or a place, with a picture or two, and link it in every scene it's in. The linked notes go along, so they look the same each time. Keep them in another folder, or leave them out of the video.
 
-Up to six pictures are sent with a scene, its own first. Drawings count as pictures. GIFs aren't sent.
+Up to eight linked notes go along; the scene says when some don't. Up to six pictures are sent with a scene, its own first. Drawings count as pictures. GIFs aren't sent.
 
 ## Change a scene
 

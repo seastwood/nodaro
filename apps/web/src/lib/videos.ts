@@ -37,6 +37,8 @@ export interface Scene {
   chosen: string | null
   changed: boolean
   uses: { id: string; title: string }[]
+  /** linked notes that don't go along (missing from an older server) */
+  more?: number
   pictures: number
   left: number
   job: JobState | null

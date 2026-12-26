@@ -289,6 +289,7 @@ function SceneRow(p: {
         <p className="vs-hint">
           {[
             s.uses.length ? `With ${s.uses.map((u) => titleOf(u.id, u.title)).join(', ')}` : '',
+            s.more ? `${s.more} linked note${s.more === 1 ? '' : 's'} not sent (eight at most)` : '',
             s.pictures ? `${s.pictures} picture${s.pictures === 1 ? '' : 's'} to go by` : '',
             s.left ? `${s.left} picture${s.left === 1 ? '' : 's'} not sent (six at most, no GIFs)` : '',
           ]

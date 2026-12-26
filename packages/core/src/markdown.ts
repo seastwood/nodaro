@@ -14,6 +14,8 @@ export function noteToMarkdown(
     drawingPlaceholder?: (id: string) => string
     /** false: without the words read from drawings */
     drawingText?: boolean
+    /** links to these notes are written without their titles */
+    hideLink?: (noteId: string) => boolean
     /** replaces the whole image line (used to splice real images into AI input) */
     imagePlaceholder?: (id: string) => string
     /** replaces the whole recording / file line (keeps them through AI compile) */
@@ -52,7 +54,8 @@ export function noteToMarkdown(
         else if (child.nodeName === 'noteLink') {
           const title = (child.getAttribute('title') as string) || 'note'
           const label = child.getAttribute('label') as string | undefined
-          s += label && label !== title ? `[[${title}|${label}]]` : `[[${title}]]`
+          if (opts.hideLink?.(String(child.getAttribute('noteId') ?? ''))) s += '[[private note]]'
+          else s += label && label !== title ? `[[${title}|${label}]]` : `[[${title}]]`
         }
         else s += inline(child)
       }

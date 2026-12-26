@@ -108,6 +108,8 @@ export interface SceneView {
   changed: boolean
   /** the notes it links to, which go along */
   uses: { id: string; title: string }[]
+  /** linked notes that don't go along: there are too many */
+  more: number
   /** pictures that go along, and ones that don't (too many, or not in a format that can be used) */
   pictures: number
   left: number
@@ -122,7 +124,7 @@ export class SceneError extends Error {}
 
 export class Videos {
   /** how often to ask whether a clip is ready */
-  pollMs = 5000
+  static pollMs = 5000
   private dir: string
   private hashes = new Map<string, string>()
 
@@ -151,7 +153,8 @@ export class Videos {
     return open(noteId) ? null : 'locked'
   }
 
-  private read(doc: Y.Doc): Source {
+  /** `hidden`: notes whose titles, in links to them, aren't given away. */
+  private read(doc: Y.Doc, hidden: (id: string) => boolean = () => false): Source {
     const clips = new Set(readScene(doc).versions.map((v) => v.file))
     const pictures: Picture[] = []
     const walk = (node: Y.XmlFragment | Y.XmlElement) => {
@@ -164,17 +167,19 @@ export class Videos {
       }
     }
     walk(getContent(doc))
-    const write = (drawingText: boolean) =>
-      noteToMarkdown(doc, { imagePlaceholder: () => '', attachmentPlaceholder: () => '', drawingPlaceholder: () => '', drawingText })
+    const write = (drawingText: boolean, hideLink?: (id: string) => boolean) =>
+      noteToMarkdown(doc, { hideLink, imagePlaceholder: () => '', attachmentPlaceholder: () => '', drawingPlaceholder: () => '', drawingText })
         .replace(/<!--.*?-->/g, '')
         .replace(/[ \t]+\n/g, '\n')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
-    return { title: extractNote(doc).title || 'Untitled', text: write(true), plain: write(false), pictures: [...new Map(pictures.map((p) => [p.id, p])).values()] }
+    const { title, links } = extractNote(doc)
+    // (the title can be a link itself)
+    return { title: (!links.some(hidden) && title) || 'Untitled', text: write(true, hidden), plain: write(false), pictures: [...new Map(pictures.map((p) => [p.id, p])).values()] }
   }
 
   /** The scene and the notes it links to; throws why it can't be made. */
-  private gather(noteId: string, open = unlockedFilter(this.ctx.sync)): { doc: Y.Doc; scene: Source; linked: (Source & { id: string })[]; print: string } {
+  private gather(noteId: string, open = unlockedFilter(this.ctx.sync)): { doc: Y.Doc; scene: Source; linked: (Source & { id: string })[]; more: number; print: string } {
     const doc = this.ctx.sync.getDoc(noteDocName(noteId))
     const why = this.closed(noteId, doc, open)
     if (why) throw new SceneError(`This note is in ${why === 'encrypted' ? 'an encrypted' : 'a locked'} folder, so its scene can’t be made: that would send it to Google.`)
@@ -182,17 +187,21 @@ export class Videos {
     const scene = this.read(doc)
     const meta = this.ctx.sync.noteMeta()
     const linked: (Source & { id: string })[] = []
+    let more = 0
+    const shutAway = (id: string) => meta.has(id) && this.closed(id, this.ctx.sync.getDoc(noteDocName(id)), open) !== null
     for (const id of extractNote(doc).links) {
       const m = meta.get(id)
-      if (id === noteId || !m || m.trashedAt || linked.length >= MAX_LINKED) continue
+      if (id === noteId || !m) continue
       const other = this.ctx.sync.getDoc(noteDocName(id))
       const shut = this.closed(id, other, open)
       if (shut) throw new SceneError(`It links to a note in ${shut === 'encrypted' ? 'an encrypted' : 'a locked'} folder, which can’t be sent to Google. Take that link out to make this scene.`)
-      if (other) linked.push({ id, ...this.read(other) })
+      if (!other || m.trashedAt) continue
+      if (linked.length < MAX_LINKED) linked.push({ id, ...this.read(other, shutAway) })
+      else more++
     }
     const hash = crypto.createHash('sha256')
     for (const s of [scene, ...linked.sort((a, b) => (a.id < b.id ? -1 : 1))]) hash.update(JSON.stringify([s.plain, s.pictures.map((p) => this.pictureHash(p))]))
-    return { doc, scene, linked, print: hash.digest('hex').slice(0, 32) }
+    return { doc, scene, linked, more, print: hash.digest('hex').slice(0, 32) }
   }
 
   /** What a picture looks like, in short: the same for a copy of it, another one when it's drawn on. */
@@ -341,43 +350,48 @@ export class Videos {
   /** Wait until Google has made it. Asking costs nothing, so a connection that drops is simply tried again. */
   private async collect(agent: AgentConfig, sent: Sent, first: VideoAnswer | null, signal: AbortSignal): Promise<VideoAnswer> {
     let answer = first
+    // (counted from here, not from when it was sent: the server may have been off for hours, and the clip is paid for)
+    const since = Date.now()
+    let downSince: number | null = null
     for (;;) {
       signal.throwIfAborted()
       if (answer && answer.state !== 'working') return answer
       if (answer) {
-        if (Date.now() - sent.at > GIVE_UP_MS) throw new Error('Google still hasn’t finished this scene after half an hour. It may have been charged: look at your usage at Google before making it again.')
+        if (Date.now() - since > GIVE_UP_MS) throw new Error('Google still hasn’t finished this scene after half an hour. It may have been charged: look at your usage at Google before making it again.')
         reportProgress(`${sentTo(agent)} is making it. This takes a few minutes…`)
-        await wait(this.pollMs, signal)
+        await wait(Videos.pollMs, signal)
       }
       try {
         answer = await checkVideo(agent, sent.id!)
+        downSince = null
       } catch (e) {
-        this.orGiveUp(e, sent)
+        this.orGiveUp(e, (downSince ??= Date.now()))
         reportProgress('Google can’t be reached right now. Its clip is collected as soon as it can…')
-        await wait(this.pollMs * 2, signal)
+        await wait(Videos.pollMs * 2, signal)
       }
     }
   }
 
   private async fetch(agent: AgentConfig, answer: VideoAnswer, signal: AbortSignal): Promise<Buffer> {
     reportProgress('Bringing the clip over…')
+    const since = Date.now()
     for (let n = 1; ; n++) {
       signal.throwIfAborted()
       try {
         return await fetchClip(agent, answer.clip!)
       } catch (e) {
-        // (a file can take a moment to be ready)
-        if (n >= 5) throw new Error(`The scene was made, but its clip couldn’t be fetched: ${(e as Error).message}`)
-        await wait(this.pollMs, signal)
+        // (a file can take a moment to be ready. It's paid for, so a connection that's down is waited for much longer)
+        if (n >= 5 && (final(e) || Date.now() - since > GIVE_UP_MS)) throw new Error(`The scene was made, but its clip couldn’t be fetched: ${(e as Error).message}`)
+        if (n >= 5) reportProgress('The clip is ready, but can’t be fetched right now. It’s tried again until it can…')
+        await wait(n < 5 ? Videos.pollMs : Videos.pollMs * 2, signal)
       }
     }
   }
 
   /** A no that won't change (the key, a clip that's gone) ends it; anything else is asked again, for a while. */
-  private orGiveUp(e: unknown, sent: Sent) {
-    const status = e instanceof MakeError ? (e.status ?? 0) : 0
-    if (status >= 400 && status < 500 && status !== 408 && status !== 429) throw e
-    if (Date.now() - sent.at > GIVE_UP_MS) throw e
+  private orGiveUp(e: unknown, since: number) {
+    if (e instanceof MakeError && e.status && final(e)) throw e
+    if (Date.now() - since > GIVE_UP_MS) throw e
   }
 
   /** For the agent's line in Settings. */
@@ -398,7 +412,7 @@ export class Videos {
 
   private view(noteId: string, jobs: Job[], open: (id: string) => boolean): SceneView {
     const doc = this.ctx.sync.getDoc(noteDocName(noteId))
-    const out: SceneView = { noteId, problem: null, closed: false, skip: false, seconds: sceneSeconds(undefined), versions: [], chosen: null, changed: false, uses: [], pictures: 0, left: 0, job: null }
+    const out: SceneView = { noteId, problem: null, closed: false, skip: false, seconds: sceneSeconds(undefined), versions: [], chosen: null, changed: false, uses: [], more: 0, pictures: 0, left: 0, job: null }
     if (this.closed(noteId, doc, open)) out.closed = true
     else if (doc) {
       const s = readScene(doc)
@@ -407,10 +421,10 @@ export class Videos {
       if (last && last.status !== 'done' && last.status !== 'cancelled') out.job = { id: last.id, status: last.status, progress: last.progress, error: last.error }
     }
     try {
-      const { scene, linked, print } = this.gather(noteId, open)
+      const { scene, linked, more, print } = this.gather(noteId, open)
       const { sent, left } = this.pick(scene, linked)
       const chosen = out.versions.find((v) => v.id === out.chosen)
-      Object.assign(out, { uses: linked.map((l) => ({ id: l.id, title: l.title })), pictures: sent.length, left, changed: Boolean(chosen && chosen.print !== print) })
+      Object.assign(out, { uses: linked.map((l) => ({ id: l.id, title: l.title })), more, pictures: sent.length, left, changed: Boolean(chosen && chosen.print !== print) })
       if (!scene.text && !sent.length) out.problem = 'Write what happens in this scene first.'
     } catch (e) {
       if (!(e instanceof SceneError)) throw e
@@ -560,6 +574,9 @@ interface Joined {
   size: number
 }
 const chosenOf = (scenes: SceneView[]): Joined['of'] => scenes.flatMap((s) => (!s.closed && !s.skip && s.chosen ? [[s.noteId, s.chosen] as [string, string]] : []))
+
+/** A no from Google that won't change by waiting: not a dropped connection, or a service that's busy or down. */
+const final = (e: unknown) => e instanceof MakeError && (e.status === undefined || (e.status < 500 && e.status !== 408 && e.status !== 429))
 
 const wait = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {

@@ -11,7 +11,7 @@ import { Resvg } from '@resvg/resvg-js'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { spentThisMonth, validateAgent } from '../src/agents'
-import type { SceneView } from '../src/videos'
+import { Videos, type SceneView } from '../src/videos'
 
 const PNG = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>').render().asPng())
 const TOKEN = 'test-token-0123456789abcdef'
@@ -44,13 +44,13 @@ const api = async (method: string, p: string, body?: unknown) => {
   const res = await fetch(base + p, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   return { status: res.status, body: await res.json() }
 }
-const para = (text: string, link?: string) => {
+const para = (text: string, link?: string, title = 'Anna') => {
   const p = new Y.XmlElement('paragraph')
   p.insert(0, [new Y.XmlText(text)])
   if (link) {
     const l = new Y.XmlElement('noteLink')
     l.setAttribute('noteId', link)
-    l.setAttribute('title', 'Anna')
+    l.setAttribute('title', title)
     p.insert(1, [l])
   }
   return p
@@ -81,6 +81,7 @@ const clips = (id: string) =>
     .toArray()
     .filter((e): e is Y.XmlElement => e instanceof Y.XmlElement && e.nodeName === 'file')
     .map((e) => e.getAttribute('attachmentId'))
+const usualPoll = Videos.pollMs
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 20))
   expect(ok()).toBe(true)
@@ -123,6 +124,7 @@ afterAll(async () => {
 })
 beforeEach(() => {
   asked = []
+  Videos.pollMs = usualPoll
   answer = () => finished()
 })
 
@@ -172,6 +174,21 @@ describe('making a scene', () => {
     expect((await make(id)).status).toBe('done')
     expect(posts()).toHaveLength(2)
     expect(app.store.getAttachment(versions(id)[0].file)!.size).toBe(CLIP.length)
+  })
+
+  it('waits for a finished clip while Google can’t be reached, but not when it says no', async () => {
+    const id = await note('A long night', folder)
+    Videos.pollMs = 10
+    let tries = 0
+    const byAddress = { body: { id: 'v1_job', status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'video', uri: `${url}/files/abc:download?alt=media` }] }] } }
+    answer = (method) => (method === 'POST' ? byAddress : ++tries <= 8 ? { status: 503, body: {} } : CLIP)
+    expect((await make(id)).status).toBe('done')
+    expect(tries).toBe(9)
+    tries = 0
+    answer = (method) => (method === 'POST' ? byAddress : (tries++, { status: 403, body: { error: { message: 'no' } } }))
+    expect(await make(id)).toMatchObject({ status: 'failed', error: expect.stringMatching(/couldn’t be fetched/) })
+    expect(tries).toBe(5)
+    expect(posts()).toHaveLength(2)
   })
 
   it('counts nothing, and doesn’t ask again, when Google makes nothing', async () => {
@@ -240,6 +257,17 @@ describe('making a scene', () => {
     expect(posts()).toHaveLength(1)
   })
 
+  it('still collects a clip long after it was sent, when Google can’t be reached at first', async () => {
+    const id = await note('Hours later', folder)
+    Videos.pollMs = 10
+    let tries = 0
+    answer = () => (++tries <= 3 ? { status: 503, body: {} } : tries === 4 ? working : finished())
+    const j = app.jobs.submit({ kind: 'scene', title: 'x', noteId: id, input: { noteId: id, sent: { id: 'v1_job', agent: agentId, model: 'gemini-omni-1.2-flash', at: Date.now() - 5 * 3600_000, usd: 0.7, seconds: 10, shape: 'wide', size: '720p', print: 'x' } } })
+    expect((await app.jobs.wait(j.id)).status).toBe('done')
+    expect(posts()).toHaveLength(0)
+    expect(versions(id)).toHaveLength(1)
+  })
+
   it('doesn’t hold up other jobs', async () => {
     const id = await note('Slow', folder)
     answer = () => working
@@ -263,8 +291,23 @@ describe('making a scene', () => {
     expect((await ask(secret)).status).toBe(409)
     await app.sync.change(WORKSPACE_DOC, (ws) => void getNotes(ws).get(secret)!.set('sealedMeta', { v: 1 }))
     expect((await ask(id)).body.error).toMatch(/an encrypted folder/)
+    // also as the last of many links, and in the trash
+    const cast: string[] = []
+    for (let n = 0; n < 9; n++) cast.push(await note(`Extra ${n}`, other))
+    const crowd = await note('A crowd', folder, ...cast.map((c) => para('and ', c)))
+    expect(await scene(crowd)).toMatchObject({ problem: null, more: 1 })
+    await app.sync.change(noteDocName(crowd), (d) => getContent(d).push([para('and ', secret)]))
+    await app.sync.change(WORKSPACE_DOC, (ws) => void getNotes(ws).get(secret)!.set('trashedAt', 1))
+    expect((await ask(crowd)).body.error).toMatch(/an encrypted folder/)
     expect(asked).toHaveLength(0)
-    await app.sync.change(WORKSPACE_DOC, (ws) => void getNotes(ws).get(id)!.set('trashedAt', 1))
+    // a linked note's own link to it: its title isn't sent
+    const friend = await note('Bob, tall', other, para('brother of ', secret, 'Secret'))
+    const meet = await note('They meet', folder, para('with ', friend))
+    expect((await make(meet)).status).toBe('done')
+    const text = JSON.parse(posts()[0].body).input.at(-1).text
+    expect(text).toContain('brother of [[private note]]')
+    expect(text).not.toContain('Secret')
+    await app.sync.change(WORKSPACE_DOC, (ws) => [id, crowd, meet].forEach((x) => getNotes(ws).get(x)!.set('trashedAt', 1)))
   })
 })
 
