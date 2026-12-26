@@ -8,7 +8,7 @@ import { syncScribbleSetting } from './lib/deviceOcr'
 import { handleConnectHash } from './lib/connectLink'
 import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
-import { caretScrollHeld, keyboard, keyboardUp, setKeyboardArriving, takesTyping } from './lib/keyboard'
+import { caretScrollHeld, fingerDown, keyboard, keyboardUp, selecting, setKeyboardArriving, takesTyping, watchFingers } from './lib/keyboard'
 import { glideWithKeyboard, keyboardPlaced, lowestAbove, rememberKeyboard, scrollerOf, scrollNeeded, sliding, visibleTop } from './lib/keyboardGlide'
 import { holdAsKeyboardGoes, pageSlid } from './lib/keyboardHold'
 import { giveUpRoom, keepPlace } from './lib/noteRoom'
@@ -31,6 +31,7 @@ startOfflineFolders()
 startJobs()
 startIcloudBackup()
 startSecureConnect()
+watchFingers()
 pinToViewport()
 stopSidewaysScroll()
 glideWithKeyboard()
@@ -98,6 +99,12 @@ function pinToViewport() {
     const arriving = vv.height < height && keyboardPlaced() && document.activeElement?.closest('.editor-scroll') ? ARRIVES : 0
     setKeyboardArriving(arriving > 0)
     const look = () => {
+      // text being selected: the app keeps its height until the finger is lifted. Ending above the keyboard, the note
+      // would end above the finger too, and iOS scrolls it on and on towards that, selecting all the way to its end
+      if (vv.height < height && width === window.innerWidth && selecting()) {
+        setKeyboardArriving(true)
+        return void (frame = requestAnimationFrame(look))
+      }
       same = vv.height === last ? same + 1 : 0
       last = vv.height
       const gone = performance.now() - since
@@ -236,7 +243,7 @@ function pinToViewport() {
   let moving = 0
   const show = (el: HTMLElement) => {
     if (!el.isConnected || document.activeElement !== el) return
-    if (sliding()) return void setTimeout(() => show(el), 100)
+    if (sliding() || selecting()) return void setTimeout(() => show(el), 100)
     const r = el.getBoundingClientRect()
     const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight
     const box = scrollerOf(el)
@@ -283,12 +290,39 @@ function keepCaretAboveKeyboard() {
   /** where the last touch began, and whether it (or a wheel) went on to scroll */
   let touchY = 0
   let scrolled = false
+  const touch = matchMedia('(pointer: coarse)')
+  /** the keyboard has come up, and may cover the text selected; and when the selection last changed */
+  let covered = false
+  let selected = 0
+  /** a selection that hasn't changed for this long is taken to be done (ms) */
+  const RESTS = 700
   const scroller = (el: HTMLElement | null): HTMLElement | null => {
     for (let p = el; p; p = p.parentElement) {
       const y = getComputedStyle(p).overflowY
       if ((y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight) return p
     }
     return null
+  }
+  /**
+   * Text being selected: the note stays still. Scrolled along with the selection's end, other text comes under the
+   * finger that holds it, which selects that too, and so on to the end of the note. (iOS doesn't tell the page about a
+   * finger on a selection's handle.) Only a selection the keyboard has just covered whole is brought back, once, when
+   * nothing has changed it for a moment.
+   */
+  const showSelected = (el: HTMLElement, range: Range) => {
+    if (!covered) return
+    const wait = Math.max(fingerDown() ? RESTS : 0, selected + RESTS - Date.now())
+    if (wait > 0) return soon(wait)
+    covered = false
+    const box = scroller(el)
+    const lines = [...range.getClientRects()].filter((r) => r.height)
+    if (!box || !lines.length) return
+    const top = Math.min(...lines.map((r) => r.top))
+    const bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 28
+    if (top < bottom) return
+    scrolling = Date.now() + 350
+    // (its first line: it can be longer than what's left of the screen)
+    box.scrollBy({ top: scrollNeeded(top, lines[0].bottom, visibleTop(box) + 12, bottom - 48), behavior: 'smooth' })
   }
   const check = () => {
     const wait = Math.max(caretScrollHeld(), scrolling - Date.now())
@@ -297,6 +331,7 @@ function keepCaretAboveKeyboard() {
     if (!keyboard.get().open || !(el instanceof HTMLElement) || !el.isContentEditable) return
     const sel = window.getSelection()
     if (!sel?.rangeCount) return
+    if (!sel.isCollapsed && touch.matches) return showSelected(el, sel.getRangeAt(0))
     const at = sel.getRangeAt(0).cloneRange()
     at.collapse(false)
     let r: DOMRect | undefined = at.getClientRects()[0] ?? at.getBoundingClientRect()
@@ -334,7 +369,8 @@ function keepCaretAboveKeyboard() {
   }
   // the keyboard has just come up (the app shrinks a moment later), the cursor moved, or a new line
   keyboard.subscribe(() => {
-    fresh = keyboard.get().open && !scrolled
+    covered = keyboard.get().open
+    fresh = covered && !scrolled
     if (!keyboard.get().open) return
     soon(120)
     setTimeout(check, 450)
@@ -349,15 +385,18 @@ function keepCaretAboveKeyboard() {
   window.addEventListener(
     'touchstart',
     (e) => {
-      fresh = scrolled = false
+      fresh = scrolled = covered = false
       touchY = e.touches[0]?.clientY ?? 0
     },
     quietly,
   )
   window.addEventListener('touchmove', (e) => Math.abs((e.touches[0]?.clientY ?? 0) - touchY) > 10 && yours(), quietly)
-  window.addEventListener('wheel', yours, quietly)
+  window.addEventListener('wheel', () => (yours(), (covered = false)), quietly)
   vv?.addEventListener('resize', () => soon(80))
-  document.addEventListener('selectionchange', () => soon())
+  document.addEventListener('selectionchange', () => {
+    selected = Date.now()
+    soon()
+  })
 }
 
 /**

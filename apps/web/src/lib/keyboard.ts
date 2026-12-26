@@ -17,6 +17,37 @@ export const keyboardSeenSince = (at: number) => keyboard.get().open || seen >= 
 /** Is it up, or on its way up? */
 export const keyboardUp = () => arriving || keyboard.get().open
 
+let fingers = 0
+/** when the text selected last changed */
+let selectedAt = 0
+/** Is a finger on the screen? (iOS doesn't tell about one on a selection's handle.) */
+export const fingerDown = () => fingers > 0
+/** Is text selected: in the note, or in the text box being typed in? */
+function textSelected(): boolean {
+  const el = document.activeElement
+  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && takesTyping(el))) return el.selectionStart !== el.selectionEnd
+  return !(window.getSelection()?.isCollapsed ?? true)
+}
+/** Is text being selected: with the finger that's down (a long press, then dragged), or by a handle, as the selection has just changed? */
+export const selecting = () => (fingers > 0 || Date.now() - selectedAt < 400) && textSelected()
+/** Keeps count of the fingers on the screen, and of when the selection changes; called once, as the app starts. */
+export function watchFingers() {
+  const count = (e: Event) => void (fingers = (e as TouchEvent).touches.length)
+  const ends = ['touchend', 'touchcancel'] as const
+  const quietly = { capture: true, passive: true }
+  window.addEventListener(
+    'touchstart',
+    (e) => {
+      count(e)
+      // (when what was touched is taken out of the page meanwhile, only that itself hears of the end)
+      ends.forEach((n) => e.target?.addEventListener(n, count, { once: true, passive: true }))
+    },
+    quietly,
+  )
+  ends.forEach((n) => window.addEventListener(n, count, quietly))
+  document.addEventListener('selectionchange', () => (selectedAt = Date.now()))
+}
+
 /** The box being typed in, when it has a next one to go to (a tracker's numbers): the number pad has no Enter. */
 export const keyboardNext = new Store<{ from: HTMLElement | null; next: (() => void) | null }>({ from: null, next: null })
 

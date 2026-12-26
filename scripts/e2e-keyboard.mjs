@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
  *
  *   npm run build && npm run e2e:keyboard     (BROWSER=webkit: Safari's engine)
  *
- * PART=open or PART=close does one half: run both at once, each with its own PORT.
+ * PART=open, PART=close or PART=select does one part: run them at once, each with its own PORT.
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-e2e-keyboard-'))
@@ -127,7 +127,7 @@ try {
   await page.evaluate(() => document.querySelectorAll('.ai-chat textarea').forEach((t, i) => (t.id = `reply${i}`)))
 
   let r
-  if (PART !== 'close') {
+  if (!PART || PART === 'open') {
   for (const [name, id] of [['the first time', 'reply0'], ['once its height is known', 'reply0'], ['at the end of the note', 'reply1']]) {
     const r = await open(`#${id}`, 760)
     check(r.open && r.focus === 'TEXTAREA' && r.bottom < above - 8, `a reply box low on the screen ends up above the keyboard, ${name}`, r)
@@ -283,7 +283,116 @@ try {
   }
   }
 
-  if (PART !== 'open') {
+  if (!PART || PART === 'select') {
+  // selecting text as the keyboard opens: the note stays still under your finger. (The finger is pretended: iOS gives the
+  // page no touches from a selection's handles, it only moves the selection's end to whatever is under them.)
+  const select = (selector, y, finger, ms = 1500) => page.evaluate(async ([s, y, finger, ms]) => {
+    const wait = (ms) => new Promise((next) => setTimeout(next, ms))
+    document.activeElement?.blur()
+    getSelection()?.removeAllRanges()
+    window.keyboardIs(0)
+    await wait(1400)
+    const el = document.querySelector(s)
+    const box = el.closest('.editor-scroll')
+    box.scrollTop += el.getBoundingClientRect().top - y
+    await wait(300)
+    const was = box.scrollTop
+    const from = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()
+    document.querySelector('.ProseMirror').focus({ preventScroll: true })
+    getSelection().setBaseAndExtent(from, 0, from, 4)
+    window.keyboardIs(380)
+    let far = 0
+    const drag = () => {
+      // (the last line above the finger: what a handle held there selects to)
+      const lines = [...document.querySelectorAll('.ProseMirror p')].filter((p) => p.getClientRects().length && p.getBoundingClientRect().top < finger)
+      const text = document.createTreeWalker(lines.at(-1), NodeFilter.SHOW_TEXT).nextNode()
+      if (text && getSelection().focusNode !== text) getSelection().extend(text, text.length)
+      far = Math.max(far, Math.abs(box.scrollTop - was))
+    }
+    const timer = finger ? setInterval(drag, 50) : 0
+    await wait(ms)
+    clearInterval(timer)
+    const r = getSelection().getRangeAt(0).getClientRects()[0]
+    return { far: Math.round(far), moved: Math.round(box.scrollTop - was), length: getSelection().toString().length, top: Math.round(r.top), open: document.documentElement.classList.contains('keyboard-open') }
+  }, [selector, y, finger, ms])
+  await page.evaluate(() => {
+    const { editor } = document.querySelector('.ProseMirror')
+    const para = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const item = (n) => ({ type: 'taskItem', attrs: { checked: true, aiId: `select000${n}`, aiBy: 'Claude', aiAt: Date.now(), aiStatus: 'done' }, content: [para(`Fix number ${n}`), para(`✅ Claude: ${'What was done. '.repeat(20)}`)] })
+    editor.commands.setContent({ type: 'doc', content: [...Array.from({ length: 20 }, (_, i) => para(`Before ${i}`)), { type: 'taskList', content: [1, 2, 3, 4, 5, 6].map(item) }, ...Array.from({ length: 60 }, (_, i) => para(`After ${i}`))] })
+  })
+  const third = '.ProseMirror li:nth-child(3) p'
+  r = await select(third, 400, 480, 4000)
+  check(r.open && r.length > 4 && r.far <= 1, 'selecting text with a finger held just above the keyboard: the note stays still', r)
+  r = await select(third, 700, 0, 2600)
+  check(r.open && r.length === 4 && r.moved > 100 && r.top > 100 && r.top < above - 28, 'a selection the keyboard covers whole is brought back into view once, when it rests', r)
+  const rested = await page.evaluate(async () => {
+    const box = document.querySelector('.editor-scroll')
+    const was = box.scrollTop
+    const lines = [...document.querySelectorAll('.ProseMirror p')].filter((p) => p.getClientRects().length && p.getBoundingClientRect().top > innerHeight)
+    getSelection().extend(lines[0].firstChild, 1)
+    await new Promise((next) => setTimeout(next, 1500))
+    return { moved: box.scrollTop - was, length: getSelection().toString().length }
+  })
+  check(rested.length > 100 && Math.abs(rested.moved) <= 1, '…and then stays, however far the selection goes', rested)
+  // the finger that selects is still down (a long press, then dragged): iOS scrolls on and on towards a finger that's below
+  // the note's end, so the app only ends above the keyboard once it's lifted
+  await page.evaluate(() => {
+    window.finger = (type, on = document.querySelector('.ProseMirror')) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      const touch = [{ clientX: 100, clientY: 700, target: on }]
+      Object.defineProperties(e, { touches: { value: type === 'touchstart' ? touch : [] }, changedTouches: { value: touch } })
+      on.dispatchEvent(e)
+    }
+    window.keyboardIs(0)
+    document.activeElement.blur()
+  })
+  await page.waitForTimeout(1400)
+  for (const what of ['lifted', 'lifted from something no longer in the note']) {
+    const held = await page.evaluate(async (gone) => {
+      const wait = (ms) => new Promise((next) => setTimeout(next, ms))
+      const app = () => Math.round(document.getElementById('root').getBoundingClientRect().height)
+      const el = document.querySelector('.ProseMirror li:nth-child(3) p')
+      el.closest('.editor-scroll').scrollTop += el.getBoundingClientRect().top - 300
+      await wait(300)
+      const on = document.createElement('div')
+      if (gone) document.body.append(on)
+      window.finger('touchstart', gone ? on : undefined)
+      document.querySelector('.ProseMirror').focus({ preventScroll: true })
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()
+      getSelection().setBaseAndExtent(text, 0, text, 4)
+      window.keyboardIs(380)
+      await wait(1200)
+      const during = app()
+      if (gone) on.remove()
+      window.finger('touchend', gone ? on : undefined)
+      await wait(700)
+      const after = app()
+      const open = document.documentElement.classList.contains('keyboard-open')
+      document.activeElement.blur()
+      window.keyboardIs(0)
+      await wait(1400)
+      return { during, after, open }
+    }, what !== 'lifted')
+    check(held.during === 874 && held.after === above && held.open, `the finger still down as the keyboard comes: the app shrinks once it's ${what}`, held)
+  }
+  // a handle taken as the keyboard comes: no finger is told of, but the selection keeps changing
+  const handle = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((next) => setTimeout(next, ms))
+    const app = () => Math.round(document.getElementById('root').getBoundingClientRect().height)
+    const text = document.createTreeWalker(document.querySelector('.ProseMirror li:nth-child(3) p'), NodeFilter.SHOW_TEXT).nextNode()
+    document.querySelector('.ProseMirror').focus({ preventScroll: true })
+    getSelection().setBaseAndExtent(text, 0, text, 1)
+    window.keyboardIs(380)
+    for (let i = 0; i < 8; i++) (await wait(150), getSelection().extend(text, 2 + i))
+    const during = app()
+    await wait(1000)
+    return { during, after: app() }
+  })
+  check(handle.during === 874 && handle.after === above, '…and once a selection dragged by its handle rests', handle)
+  }
+
+  if (!PART || PART === 'close') {
   // the keyboard goes: the text stays exactly where it is in every frame, at the end of a note too, and also when iOS
   // had slid the page up (pretended: the visible area says it's lower down, and is back at the top as the keyboard goes)
   await page.evaluate(() => {
