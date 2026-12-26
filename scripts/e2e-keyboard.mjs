@@ -79,10 +79,14 @@ try {
     const barWas = await page.evaluate(() => !!document.querySelector('.crumb-bar.away'))
     const before = await page.evaluate((s) => {
       const box = document.querySelector(s).closest('.editor-scroll')
-      window.went = [box.scrollTop]
+      // (where it's seen, not how far the note is scrolled: the note slides there after one scroll)
+      const seen = () => -(document.querySelector(s)?.getBoundingClientRect().top ?? window.went.at(-1))
+      window.went = [seen()]
+      window.scrolls = 0
+      box.addEventListener('scroll', () => window.scrolls++)
       // (once the frame is drawn: what you'd see)
       const look = () => {
-        setTimeout(() => window.went.at(-1) !== box.scrollTop && window.went.push(box.scrollTop))
+        setTimeout(() => Math.abs(window.went.at(-1) - seen()) >= 1 && window.went.push(seen()))
         window.looking = requestAnimationFrame(look)
       }
       look()
@@ -108,6 +112,8 @@ try {
         bottom: now.bottom,
         steps: steps.length,
         backwards: steps.filter((d) => Math.sign(d) !== Math.sign(window.went.at(-1) - window.went[0])).length,
+        scrolls: window.scrolls,
+        slides: [...document.querySelector('.editor-scroll').children].filter((c) => c.style.transform || c.style.opacity || c.getAnimations().length).length,
         moved: window.went.at(-1) - window.went[0],
         text: document.querySelector(s).textContent,
         focus: document.activeElement?.tagName,
@@ -126,6 +132,7 @@ try {
     const r = await open(`#${id}`, 760)
     check(r.open && r.focus === 'TEXTAREA' && r.bottom < above - 8, `a reply box low on the screen ends up above the keyboard, ${name}`, r)
     check(r.steps > 3 && r.backwards === 0, '…gliding there in one movement', r)
+    check(r.scrolls < 5 && r.slides === 0, '…not scrolled step by step: a slide the browser runs by itself (iOS holds the page up meanwhile), with nothing left of it', r)
     check(r.padding === '', '…leaving no extra room behind', r)
   }
   await open('#reply0', 760)
@@ -149,6 +156,35 @@ try {
     check(got.barWas === (up !== 60), `the path bar is ${name} before the tap`, got)
     check(got.open && got.focus === 'TEXTAREA' && got.top >= noteTop + 38 && (bar.away || got.top >= bar.bottom) && got.bottom < above, `a box at the top of the note, the path bar ${name}: ends up in full view`, { ...got, bar })
     check(got.backwards === 0, '…in one movement', got)
+  }
+
+  // another tap while the keyboard is still coming up (the app makes room for it once it's there)
+  for (const what of ['another box', 'the same box', 'put away']) {
+    await page.evaluate(() => (document.activeElement?.blur(), getSelection()?.removeAllRanges(), window.keyboardIs(0)))
+    await page.waitForTimeout(1400)
+    await page.evaluate(() => { const b = document.querySelector('.editor-scroll'); b.scrollTop += document.querySelector('#reply0').getBoundingClientRect().top - 700 })
+    await page.waitForTimeout(300)
+    const at = await page.locator('#reply0').boundingBox()
+    await page.touchscreen.tap(at.x + 30, at.y + at.height / 2)
+    await page.waitForTimeout(80)
+    await page.evaluate((h) => window.keyboardIs(h), KEYBOARD)
+    await page.waitForTimeout(60)
+    const early = await page.evaluate(() => document.documentElement.classList.contains('keyboard-open'))
+    if (what === 'put away') {
+      await page.evaluate(() => (window.shrunk = 0, new ResizeObserver(() => (window.shrunk = Math.max(window.shrunk, 874 - document.querySelector('#root').clientHeight))).observe(document.querySelector('#root')), document.activeElement.blur()))
+      await page.waitForTimeout(450)
+      await page.evaluate(() => window.keyboardIs(0))
+      await page.waitForTimeout(1300)
+      const s = await page.evaluate(() => ({ shrunk: window.shrunk, none: localStorage.getItem('nodaro.noScreenKeyboard'), open: document.documentElement.classList.contains('keyboard-open') }))
+      check(!early && s.shrunk === 0 && s.none !== 'true' && !s.open, 'the keyboard put away as it comes up: the app never shrinks for it', { early, ...s })
+      continue
+    }
+    if (what === 'another box') await page.evaluate(() => document.querySelector('.ProseMirror').focus({ preventScroll: true }))
+    const b = await page.locator('#reply0').boundingBox()
+    await page.touchscreen.tap(b.x + 30, b.y + b.height / 2)
+    await page.waitForTimeout(1500)
+    const now = await page.evaluate(() => { const r = document.querySelector('#reply0').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, open: document.documentElement.classList.contains('keyboard-open') } })
+    check(!early && now.open && now.bottom < above && now.top > above - 160, `tapped again as the keyboard comes up (${what}): it ends just above the keyboard`, { early, ...now })
   }
 
   // (one of the lines between the two to-dos)

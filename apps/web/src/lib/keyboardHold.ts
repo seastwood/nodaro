@@ -1,4 +1,4 @@
-import { caretScrollHeld, keyboard, takesTyping } from './keyboard'
+import { caretScrollHeld, keyboardUp, takesTyping } from './keyboard'
 import { visibleTop } from './keyboardGlide'
 
 /**
@@ -60,7 +60,7 @@ export function holdAsKeyboardGoes() {
     (e) => {
       const el = e.target
       stop?.()
-      if (!touch.matches || !keyboard.get().open || !takesTyping(el)) return
+      if (!touch.matches || !keyboardUp() || !takesTyping(el)) return
       const box = el.closest<HTMLElement>('.editor-scroll')
       const part = box && heldPart(el, box)
       if (!box || !part) return

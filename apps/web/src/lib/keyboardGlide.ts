@@ -1,4 +1,4 @@
-import { holdCaretScroll, keyboard, takesTyping } from './keyboard'
+import { holdCaretScroll, keyboard, keyboardSeenSince, keyboardUp, takesTyping } from './keyboard'
 import { calm } from './layers'
 import { holdRoom, roomOf, setRoom, trimRoom, trimSoon } from './noteRoom'
 import { safeLocalGet, safeLocalSet } from './store'
@@ -17,12 +17,20 @@ import { safeLocalGet, safeLocalSet } from './store'
  * - A text box: iOS decides when it gets the cursor. So it's lifted into view for just that moment, and is back
  *   before anything is drawn. (Scrolling the note there and back isn't enough. Nor can the app give it the cursor
  *   itself, asking not to scroll: the first time after opening the app, no keyboard comes then.)
- * - The note's text: iOS looks at where the cursor is as the keyboard starts to come, about 80 ms after the tap. So
- *   the note is nearly there by then: a short glide, fastest at its start.
+ * - The note's text: iOS goes by where the cursor was in the first frame drawn after the tap. So the note is nearly
+ *   there in that one, and only the rest is a slide; a longer way than that fades in, or it would look like a jump.
+ *
+ * And the page stands still for up to a quarter of a second just as the keyboard comes, so a glide drawn step by step
+ * from here showed two or three of its steps. So a note is scrolled to its new place at once, and what it holds slides
+ * there from where it was, as an animation the browser runs by itself, whatever the page is busy with.
  */
 
 const GLIDE = 220
-const GLIDE_TEXT = 140
+/** a note's slide, and its curve: the keyboard's own */
+const SLIDE = 260
+const SLIDE_CURVE = 'cubic-bezier(0.38, 0.7, 0.125, 1)'
+/** the most of it that can be left to slide for a place in the text (less than ABOVE_KEYBOARD: the cursor is in view from the start) */
+const SLIDE_TEXT = 48
 /** room kept between what's typed in and the keyboard (the "hide keyboard" button is there) */
 export const ABOVE_KEYBOARD = 72
 const HEIGHTS = 'nodaro.keyboardHeights'
@@ -90,11 +98,11 @@ function placeOf(el: HTMLElement, tap: { y: number; target: EventTarget | null }
 /**
  * How far something in a scrolling box has moved in it since now. The tap can change the note above what's tapped (a
  * long reply the cursor was in closes): the browser or the editor then scrolls along to keep your place, and a scroll
- * position from before the tap would be somewhere else in the note.
+ * position from before the tap would be somewhere else in the note. (`slid`: how far a slide shows it from its place.)
  */
-export function followIn(box: HTMLElement, el: Element | null): () => number {
+export function followIn(box: HTMLElement, el: Element | null, slid = () => 0): () => number {
   // (a button that hides itself when tapped has no place either)
-  const at = () => (el?.isConnected && el.getClientRects().length ? el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : null)
+  const at = () => (el?.isConnected && el.getClientRects().length ? el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - slid() : null)
   const was = at()
   let moved = 0
   return () => {
@@ -128,7 +136,7 @@ export function lineTapped(target: Element, y: number): Element {
  * changes above it.
  */
 function holdTapped(box: HTMLElement, target: Element) {
-  const moved = followIn(box, target)
+  const moved = followIn(box, target, slidBy)
   const until = performance.now() + 400
   let was = 0
   let scrolled = box.scrollTop
@@ -153,6 +161,58 @@ function holdTapped(box: HTMLElement, target: Element) {
   window.addEventListener('touchstart', stop, { capture: true, passive: true })
   window.addEventListener('wheel', stop, { capture: true, passive: true })
   frame = requestAnimationFrame(step)
+}
+
+let current: { off: () => number } | null = null
+/** A note is on its way still: where things are on the screen isn't where they'll be. */
+export const sliding = () => current !== null
+/** …but this far from it */
+const slidBy = () => current?.off() ?? 0
+
+/**
+ * Show what a note holds `by` px from its place, and let it slide back there; `faded`: and fade in.
+ * The first frame is put there by hand, and the slide begins with the one after: iOS holds the page up between the
+ * two, and a slide already begun would be half over before any of it is seen.
+ */
+function slideIn(box: HTMLElement, by: number, faded: boolean) {
+  const parts = [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement)
+  const were = parts.map((c) => [c.style.transform, c.style.opacity])
+  const from = `translateY(${by}px)`
+  const dim = 0.5
+  let runs: Animation[] = []
+  let on = true
+  for (const c of parts) {
+    c.style.transform = from
+    if (faded) c.style.opacity = `${dim}`
+  }
+  const end = () => {
+    if (!on) return
+    on = false
+    if (current === slide) current = null
+    clearTimeout(late)
+    parts.forEach((c, i) => ([c.style.transform, c.style.opacity] = were[i]))
+    runs.forEach((run) => run.cancel())
+  }
+  // (no frames are drawn while the app is in the background)
+  const late = setTimeout(end, 1000)
+  const begin = () => {
+    if (!on) return
+    runs = parts.map((c) =>
+      c.animate(
+        [{ transform: from, ...(faded && { opacity: dim }) }, { transform: 'translateY(0)', ...(faded && { opacity: 1 }) }],
+        { duration: SLIDE, easing: SLIDE_CURVE, fill: 'forwards' },
+      ),
+    )
+    void Promise.allSettled(runs.map((run) => run.finished)).then(end)
+  }
+  requestAnimationFrame(() => requestAnimationFrame(begin))
+  const slide = {
+    /** how far from its place it's shown now */
+    off: () => (on && parts[0] ? new DOMMatrix(getComputedStyle(parts[0]).transform).m42 : 0),
+    on: () => on,
+    end,
+  }
+  return (current = slide)
 }
 
 /** Text boxes in these move or resize as a whole when the keyboard opens. */
@@ -197,7 +257,7 @@ export function glideWithKeyboard() {
       const note = e.target.closest<HTMLElement>('.ProseMirror[contenteditable="true"]')
       // (with the cursor in a text box – an AI to-do's – and the keyboard up, the tap brings it to the text: nothing glides then either)
       if (!note || e.target.closest('textarea, input')) return
-      if (el !== note && !(keyboard.get().open && takesTyping(el))) return
+      if (el !== note && !(keyboardUp() && takesTyping(el))) return
       const box = scrollerOf(note)
       if (box) holdTapped(box, lineTapped(e.target, t.clientY))
     },
@@ -213,7 +273,7 @@ export function glideWithKeyboard() {
 
   const onFocus = (e: FocusEvent) => {
     const el = e.target
-    if (!touch.matches || none || keyboard.get().open || Date.now() - tap.at > 600 || !takesTyping(el)) return
+    if (!touch.matches || none || keyboardUp() || Date.now() - tap.at > 600 || !takesTyping(el)) return
     // these move or resize as a whole when the keyboard opens
     if (el.closest(MOVES_WHOLE)) return
     const box = scrollerOf(el)
@@ -221,14 +281,18 @@ export function glideWithKeyboard() {
     const full = window.visualViewport?.height ?? window.innerHeight
     const seenFrom = visibleTop(box) + 12
     const edge = full - expectedKeyboard(window.innerWidth, full)
-    const place = placeOf(el, tap, edge - 8 - seenFrom)
-    if (!place) return
+    const seen = placeOf(el, tap, edge - 8 - seenFrom)
+    if (!seen) return
+    // (another tap, with the note still on its way: where this will be once it's there)
+    const place = { top: seen.top - slidBy(), bottom: seen.bottom - slidBy() }
     stop?.()
     const by = Math.round(scrollNeeded(place.top, place.bottom, seenFrom, lowestAbove(edge, seenFrom, place.bottom - place.top)))
-    placed = Date.now() + 1200
+    const began = Date.now()
+    placed = began + 1200
     const from = box.scrollTop
     const inText = el.isContentEditable && tap.target instanceof Node && el.contains(tap.target)
-    const moved = followIn(box, !inText ? el : tap.target instanceof Element ? lineTapped(tap.target, tap.y) : null)
+    let slide: ReturnType<typeof slideIn> | null = null
+    const moved = followIn(box, !inText ? el : tap.target instanceof Element ? lineTapped(tap.target, tap.y) : null, () => slide?.off() ?? 0)
     const to = Math.max(0, from + by)
     // near the note's end there's nothing left to scroll until the app has shrunk above the keyboard: room for it meanwhile
     const missing = to - (box.scrollHeight - box.clientHeight)
@@ -258,29 +322,39 @@ export function glideWithKeyboard() {
       if (short > 0) box.scrollTop = place
     }
     const late = setTimeout(() => {
-      setNone(!keyboard.get().open)
+      setNone(!keyboardSeenSince(began))
       end()
     }, 1200)
-    stop = () => (halt(), end())
+    stop = () => (halt(), slide?.end(), end())
 
-    holdCaretScroll(GLIDE + 120)
+    holdCaretScroll(SLIDE + 240)
     // (a place in the note's text can't be lifted: the glide gets it there in time)
     if (by && !el.isContentEditable) lift(el, place.top - seenFrom)
     const still = calm()
     window.addEventListener('touchstart', halt, { capture: true, passive: true })
     window.addEventListener('wheel', halt, { capture: true, passive: true })
+    // (a list can hold hundreds of rows, and headings that stick: that one is scrolled there step by step)
+    const slides = !still && box.matches('.editor-scroll')
     const go = () => {
       cancelAnimationFrame(frame)
       clearTimeout(soon)
+      if (slides && by) {
+        const seen = from + moved()
+        box.scrollTop = to + moved()
+        // (as far as it could go)
+        const went = box.scrollTop - seen
+        const left = inText ? Math.max(-SLIDE_TEXT, Math.min(SLIDE_TEXT, went)) : went
+        if (Math.abs(went) >= 1) slide = slideIn(box, left, left !== went)
+      }
       const start = performance.now()
       const step = () => {
-        const t = Math.min(1, Math.max(0, (performance.now() - start) / (inText ? GLIDE_TEXT : GLIDE)))
+        const t = Math.min(1, Math.max(0, (performance.now() - start) / (slides ? SLIDE : GLIDE)))
         // (no animations wanted: there at once)
-        const along = still ? 1 : 1 - (1 - t) ** 3
+        const along = still || slides ? 1 : 1 - (1 - t) ** 3
         // (nothing to glide: held where it is, should the note change above it. Safari doesn't by itself)
         const at = from + moved() + (to - from) * along
         if (Math.abs(box.scrollTop - at) >= 0.5) box.scrollTop = at
-        if (t < 1) frame = requestAnimationFrame(step)
+        if (t < 1 || slide?.on()) frame = requestAnimationFrame(step)
         else halt()
       }
       step()

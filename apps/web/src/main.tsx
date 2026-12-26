@@ -8,8 +8,8 @@ import { syncScribbleSetting } from './lib/deviceOcr'
 import { handleConnectHash } from './lib/connectLink'
 import { startOfflineFolders } from './lib/offline'
 import { startJobs } from './lib/jobs'
-import { caretScrollHeld, keyboard, takesTyping } from './lib/keyboard'
-import { glideWithKeyboard, lowestAbove, rememberKeyboard, scrollerOf, scrollNeeded, visibleTop } from './lib/keyboardGlide'
+import { caretScrollHeld, keyboard, keyboardUp, setKeyboardArriving, takesTyping } from './lib/keyboard'
+import { glideWithKeyboard, keyboardPlaced, lowestAbove, rememberKeyboard, scrollerOf, scrollNeeded, sliding, visibleTop } from './lib/keyboardGlide'
 import { holdAsKeyboardGoes, pageSlid } from './lib/keyboardHold'
 import { giveUpRoom, keepPlace } from './lib/noteRoom'
 import { startIcloudBackup } from './lib/icloudBackup'
@@ -87,21 +87,28 @@ function pinToViewport() {
   /**
    * The keyboard sliding in or out can report several heights on the way: the app takes the last one, once
    * it stays the same for a few frames (or after 300 ms), so it's laid out once instead of jumping along.
+   * With a note being brought into view (lib/keyboardGlide.ts), not before the keyboard has arrived: iOS says how
+   * tall it is as it starts to come, and an app that ends there already leaves an empty band until it's up.
    */
   const settle = () => {
     if (frame || !vv) return
     const since = performance.now()
     let last = vv.height
     let same = 0
+    const arriving = vv.height < height && keyboardPlaced() && document.activeElement?.closest('.editor-scroll') ? ARRIVES : 0
+    setKeyboardArriving(arriving > 0)
     const look = () => {
       same = vv.height === last ? same + 1 : 0
       last = vv.height
-      if (same < 3 && performance.now() - since < 300) return void (frame = requestAnimationFrame(look))
+      const gone = performance.now() - since
+      if ((gone < arriving && vv.height < height) || (same < 3 && gone < 300)) return void (frame = requestAnimationFrame(look))
       frame = 0
       apply()
     }
     frame = requestAnimationFrame(look)
   }
+  /** how long the keyboard takes to come up, from when iOS says how tall it is */
+  const ARRIVES = 320
   /** how tall the visible area was with no keyboard, by width */
   const closed = new Map<number, number>()
   /** the last box typed in */
@@ -130,10 +137,11 @@ function pinToViewport() {
   let closingTimer: ReturnType<typeof setTimeout> | undefined
   const startClosing = () => {
     const tall = closed.get(window.innerWidth)
-    if (closing || !vv || !tall || !touch.matches || !keyboard.get().open || Math.abs(vv.scale - 1) >= 0.01 || vv.height >= tall - 1) return changed()
+    if (closing || !vv || !tall || !touch.matches || !keyboardUp() || Math.abs(vv.scale - 1) >= 0.01 || vv.height >= tall - 1) return changed()
     cancelAnimationFrame(frame)
     frame = 0
     closing = Date.now()
+    setKeyboardArriving(false)
     const { classList } = document.documentElement
     classList.add('keyboard-closing')
     setHeight(tall)
@@ -166,6 +174,7 @@ function pinToViewport() {
   }
   const apply = () => {
     if (closing) return
+    setKeyboardArriving(false)
     // not while pinch-zoomed: then the visible area is smaller on purpose
     if (vv && Math.abs(vv.scale - 1) < 0.01) {
       setHeight(Math.round(vv.height))
@@ -227,6 +236,7 @@ function pinToViewport() {
   let moving = 0
   const show = (el: HTMLElement) => {
     if (!el.isConnected || document.activeElement !== el) return
+    if (sliding()) return void setTimeout(() => show(el), 100)
     const r = el.getBoundingClientRect()
     const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight
     const box = scrollerOf(el)

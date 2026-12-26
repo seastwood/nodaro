@@ -5,7 +5,7 @@ import { CalendarDays, Check, ChevronDown, ChevronRight, MoreHorizontal, Pencil,
 import { addSet, deleteSet, trackerSets, formatValue, graphPoints, parseValue, sessionDayLabel, sessionSummary, setDone, setText, updateSet, updateTracker, type FieldKind, type Session, type TrackerField, type TrackerSet, type TrackerValue } from '@nodaro/core'
 import { workspaceDoc, useWorkspace } from '../lib/workspace'
 import { showToast } from '../lib/toast'
-import { holdCaretScroll, keyboard, keyboardNext } from '../lib/keyboard'
+import { holdCaretScroll, keyboardNext, keyboardUp } from '../lib/keyboard'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
 import { DragGrip, useDragFromHandle } from './nodeCommon'
@@ -546,7 +546,7 @@ function Cell({ kind, value, hint, label, save, next }: { kind: FieldKind; value
         down.current = null
         if (!s || !t || !e.cancelable || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10) return // a scroll
         const focused = document.activeElement === el
-        if (focused && keyboard.get().open) return // already typing: the tap places the cursor
+        if (focused && keyboardUp()) return // already typing: the tap places the cursor
         e.preventDefault()
         if (focused) el.blur() // the keyboard was put away but the box kept the focus: focusing it again brings it back
         el.focus({ preventScroll: true })

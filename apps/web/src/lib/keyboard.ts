@@ -5,6 +5,18 @@ import { Store, useStore } from './store'
 export const keyboard = new Store<{ open: boolean }>({ open: false })
 export const useKeyboardOpen = () => useStore(keyboard, (s) => s.open)
 
+let arriving = false
+/** iOS has said the keyboard is coming, but the app only makes room for it (and `open` is only true) once it's there (main.tsx) */
+export const setKeyboardArriving = (v: boolean) => {
+  arriving = v
+  if (v) seen = Date.now()
+}
+let seen = 0
+/** Has it come up, or begun to, since then? (It can be put away again before it's there.) */
+export const keyboardSeenSince = (at: number) => keyboard.get().open || seen >= at
+/** Is it up, or on its way up? */
+export const keyboardUp = () => arriving || keyboard.get().open
+
 /** The box being typed in, when it has a next one to go to (a tracker's numbers): the number pad has no Enter. */
 export const keyboardNext = new Store<{ from: HTMLElement | null; next: (() => void) | null }>({ from: null, next: null })
 
@@ -17,8 +29,9 @@ export function hideKeyboard() {
 
 /** Close the keyboard, and wait until it's gone (the app is its full height again; at most half a second). */
 export function closeKeyboard(): Promise<void> {
+  const up = keyboardUp()
   hideKeyboardIfTyping()
-  if (!keyboard.get().open) return Promise.resolve()
+  if (!up) return Promise.resolve()
   return new Promise((done) => {
     const end = () => {
       stop()
@@ -71,8 +84,9 @@ export function useKeyboardComing(): boolean {
       if (!touch.matches || none || keyboard.get().open) return
       clearTimeout(timer)
       setComing(true)
+      const from = Date.now()
       timer = setTimeout(() => {
-        none = !keyboard.get().open
+        none = !keyboardSeenSince(from)
         setComing(false)
       }, 1200)
     }

@@ -1,7 +1,7 @@
 import { getNotes, readNote } from '@nodaro/core'
 import { api } from './api'
 import type { Passage } from './books'
-import { hideKeyboardIfTyping, keyboard } from './keyboard'
+import { hideKeyboardIfTyping, keyboardUp } from './keyboard'
 import { localNotesWithItem } from './search'
 import { isSyncConfigured } from './settings'
 import { showToast } from './toast'
@@ -84,7 +84,7 @@ export interface OpenItemOptions {
 export async function openItem(noteId: string, aiId: string, o: OpenItemOptions = {}): Promise<void> {
   const mine = ++turn
   // going to look at something: a keyboard that's up goes now, before anything moves
-  if (keyboard.get().open) hideKeyboardIfTyping()
+  if (keyboardUp()) hideKeyboardIfTyping()
   let at = noteId
   let sure = Boolean(o.moved)
   if (!sure && !openers.get(noteId)?.has(aiId)) {
@@ -113,7 +113,7 @@ export async function openItem(noteId: string, aiId: string, o: OpenItemOptions 
 export function openNoteAddress(to: { noteId: string; find?: string; item?: string }, from?: string): void {
   if (to.item) return void openItem(to.noteId, to.item, { from })
   turn++
-  if (keyboard.get().open) hideKeyboardIfTyping()
+  if (keyboardUp()) hideKeyboardIfTyping()
   if (!isLive(to.noteId)) return showToast('Couldn’t find that note: it may have been deleted')
   const open = (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
   open?.(to.noteId, to.find)
