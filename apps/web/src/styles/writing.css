@@ -1,0 +1,111 @@
+/* word counts (components/WordCount.tsx, WordGoal.tsx) and the EPUB window (components/BookExport.tsx) */
+.word-count {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 16px env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.word-count button,
+.rt-count {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: inherit;
+  white-space: nowrap;
+}
+.word-count button:hover,
+.rt-count:hover {
+  color: var(--text);
+}
+.word-count-all span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a phone's buttons lie over the bottom of the note: the count goes under the note's own buttons */
+.app.narrow .editor > :is(.editor-toolbar, .word-count) {
+  order: -1;
+}
+.app.narrow .word-count {
+  /* (over the path's bar, which is tucked a little under it) */
+  position: relative;
+  z-index: 6;
+  background: var(--paper);
+  padding-bottom: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.app.narrow .word-count button {
+  min-height: 36px;
+}
+.goal-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  overflow: hidden;
+  background: var(--line);
+}
+.goal-line b {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.goal-line.reached b {
+  background: var(--tc-green);
+}
+.rt-count {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.rt-contents button .rt-words {
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.book-covers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 3px;
+}
+.book-covers button {
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 92px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+  overflow: hidden;
+}
+.book-covers button.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.book-covers button span {
+  display: contents;
+}
+.book-covers :is(img, svg:not(.lucide)) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: white;
+}

@@ -22,8 +22,11 @@ import { getWorkspace, workspaceDoc } from './workspace'
  * everything from the note is escaped, checked or made a number first.
  */
 
-/** paper: everything inside the page itself. screen: pictures by address, sound and video to play. */
-type Media = 'paper' | 'screen'
+/**
+ * paper: everything inside the page itself. screen: pictures by address, sound and video to play.
+ * book: pictures, drawings and links to notes only named (data-…), for lib/epubExport.ts to put in.
+ */
+type Media = 'paper' | 'screen' | 'book'
 
 const esc = (s: string) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -150,31 +153,38 @@ async function node(n: JSONContent, doc: Y.Doc, media: Media): Promise<string> {
     case 'tableCell':
       return `<td>${await inner()}</td>`
     case 'drawing': {
+      if (media === 'book') return inkSvg(doc, n.attrs?.drawingId) ? `<figure class="drawing"><img data-drawing="${esc(n.attrs!.drawingId)}" alt="Drawing"></figure>` : ''
       const svg = inkSvg(doc, n.attrs?.drawingId)
-      return svg ? `<figure class="drawing">${svg}</figure>` : ''
+      return svg ? `<figure class="drawing"${media === 'screen' ? ` data-drawing="${esc(n.attrs?.drawingId)}"` : ''}>${svg}</figure>` : ''
     }
     case 'image': {
+      if (media === 'book') {
+        const share = Number(n.attrs?.width)
+        const ink = n.attrs?.drawingId && inkSvg(doc, n.attrs.drawingId, { overlay: { aspect: 1 } }) ? ` data-ink="${esc(n.attrs.drawingId)}"` : ''
+        return `<figure${share > 0 ? ` class="sized" style="width:${Math.min(100, share)}%"` : ''}><img data-picture="${esc(n.attrs?.attachmentId ?? '')}"${ink} alt="${esc(n.attrs?.alt ?? '')}"></figure>`
+      }
       const img = await picture(n.attrs?.attachmentId, media)
       if (!img) return '<p class="muted">[picture not downloaded to this device]</p>'
       // resized in the note: same share of the page width; otherwise its natural size (at most the page)
       const width = Number(n.attrs?.width)
       const sized = width > 0 ? `class="image" style="width:${Math.min(100, width)}%"` : 'class="image natural"'
       const ink = n.attrs?.drawingId ? inkSvg(doc, n.attrs.drawingId, { overlay: { aspect: img.aspect } }) : ''
-      return `<figure ${sized}><img src="${img.url}" alt="${esc(n.attrs?.alt ?? '')}"${img.size}>${ink}</figure>`
+      return `<figure ${sized}${media === 'screen' ? ` data-picture="${esc(n.attrs?.attachmentId)}"` : ''}><img src="${img.url}" alt="${esc(n.attrs?.alt ?? '')}"${img.size}>${ink}</figure>`
     }
     case 'audio': {
       const t = transcripts.get(`att:${n.attrs?.attachmentId}`)
       const url = media === 'screen' && n.attrs?.attachmentId ? await attachmentUrl(n.attrs.attachmentId) : null
       if (url) return `<div class="attachment">${esc(n.attrs?.name || 'Recording')}<audio src="${esc(url)}" controls preload="metadata"></audio></div>`
-      return `<div class="attachment">🎙️ ${esc(n.attrs?.name || 'Recording')}${t ? `<blockquote>${esc(t)}</blockquote>` : ''}</div>`
+      return `<div class="attachment"${media === 'book' ? ' data-file=""' : ''}>🎙️ ${esc(n.attrs?.name || 'Recording')}${t ? `<blockquote>${esc(t)}</blockquote>` : ''}</div>`
     }
     case 'file': {
       const video = media === 'screen' && /^video\//.test(String(n.attrs?.mime ?? '')) ? await attachmentUrl(n.attrs?.attachmentId) : null
       if (video) return `<video src="${esc(video)}" controls playsinline preload="metadata" title="${esc(n.attrs?.name || 'Video')}"></video>`
-      return `<div class="attachment">📎 ${esc(n.attrs?.name || 'File')}</div>`
+      return `<div class="attachment"${media === 'book' ? ' data-file=""' : ''}>📎 ${esc(n.attrs?.name || 'File')}</div>`
     }
     case 'model3d': {
       const title = n.attrs?.title || '3D model'
+      if (media === 'book' && n.attrs?.png) return `<figure><img data-picture="${esc(n.attrs.png)}" alt="${esc(title)}"></figure>`
       const img = n.attrs?.png ? await picture(n.attrs.png, media) : null
       return img ? `<figure class="image natural"><img src="${esc(img.url)}" alt="${esc(title)}"${img.size}></figure>` : `<div class="attachment">🧊 ${esc(title)}</div>`
     }
@@ -185,13 +195,15 @@ async function node(n: JSONContent, doc: Y.Doc, media: Media): Promise<string> {
     case 'tracker':
       return `<div class="attachment">📈 ${esc(n.attrs?.name || 'Tracker')}</div>`
     case 'picture':
-      return n.attrs?.asked ? `<p class="muted">🎨 Picture to make: ${esc(n.attrs.asked)}</p>` : ''
+      // (still to be made: nothing for a book)
+      return n.attrs?.asked && media !== 'book' ? `<p class="muted">🎨 Picture to make: ${esc(n.attrs.asked)}</p>` : ''
     case 'dueDate':
       return n.attrs?.date ? `<span class="due">${esc(longDate(String(n.attrs.date)))}</span>` : ''
     case 'noteLink': {
       // (as the note shows it: a locked note only by the title kept in the link)
       const to = getWorkspace().notes.find((x) => x.id === n.attrs?.noteId)
       const name = esc(n.attrs?.label || to?.title || n.attrs?.title || 'note')
+      if (media === 'book') return `<a data-note="${esc(n.attrs?.noteId ?? '')}">${name}</a>`
       return media === 'screen' && n.attrs?.noteId ? `<button type="button" class="link" data-note="${esc(n.attrs.noteId)}">${name}</button>` : `<span class="link">↗ ${name}</span>`
     }
     default:

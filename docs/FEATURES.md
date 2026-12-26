@@ -181,8 +181,13 @@ It's built for one person's daily notes, and anyone can run it.
   numbers its notes, and its subfolders become its parts (they come before the notes beside them). Drag notes into order, or use
   *Move up*, *Move down* and *New note after this* in a note's *⋯* menu; new notes go to the end. *Read as one page* shows
   them one after the other, with contents, and the pencil beside a title opens just that note to change it. The same page
-  prints everything as one document or PDF, or exports one Markdown file with its pictures. Under each note are the ones
+  prints everything as one document or PDF, or exports one Markdown file with its pictures, or an **EPUB** for e-readers: you choose the
+  title, author and cover (a picture or drawing from the notes, or one of your own), each note is a chapter and each subfolder a part.
+  It's made on your device, and photos in it don't carry their location. Under each note are the ones
   before and after it. AI apps list such a folder in its order too. Locked parts are left out until you unlock them.
+- **Word count.** Hidden until you switch it on: *Word count…* in a note's *⋯* menu, or in the *⋯* menu of a folder read in
+  order, which counts each of its notes and all of them together. Set a goal and a line fills up as you get there. It counts what you typed,
+  titles too; not handwriting, recordings, code or flash cards. Encrypted notes are counted on the device while they're unlocked.
 - **Jobs.** Every AI request and processing step is a job in one queue on the server (one at a
   time, so a local GPU isn't overloaded). *Jobs* in the sidebar shows what's running and for how
   long, which model is working on it, what's waiting and what finished – with links to the

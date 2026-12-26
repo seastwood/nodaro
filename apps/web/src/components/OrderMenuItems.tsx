@@ -1,15 +1,20 @@
-import { ArrowDown, ArrowUp, BookOpenText } from 'lucide-react'
-import { stepInOrder, type FolderData } from '@nodaro/core'
+import { ArrowDown, ArrowUp, BookOpenText, Clapperboard } from 'lucide-react'
+import { countingOf, encryptedFolderOf, stepInOrder, videoOf, type FolderData } from '@nodaro/core'
 import { announce } from '../lib/announce'
 import { useFolderAccess } from '../lib/folderLock'
 import { openReading, switchOrdered, useOrderedBy } from '../lib/readOrder'
-import { workspaceDoc } from '../lib/workspace'
+import { useFeature } from '../lib/features'
+import { openVideo, switchVideo } from '../lib/videos'
+import { openCount } from '../lib/wordCount'
+import { getWorkspace, workspaceDoc } from '../lib/workspace'
 
 /** In a folder's (or binder's) ⋯ menu: read it as one page, when it's read in order, and the switch for that. */
 export function OrderMenuItems({ folder: f, onDone }: { folder: FolderData; onDone: () => void }) {
   const root = useOrderedBy(f.id)
   const access = useFolderAccess()
+  const videos = useFeature('video')
   if (access.lockedFolder(f.id)) return null
+  const video = videos && Boolean(videoOf(f))
   // (part of a bigger one: the switch is on that folder)
   const part = root && root.id !== f.id
   return (
@@ -19,6 +24,11 @@ export function OrderMenuItems({ folder: f, onDone }: { folder: FolderData; onDo
           <BookOpenText size={14} /> Read as one page
         </button>
       )}
+      {video && (
+        <button onClick={() => (onDone(), openVideo(f.id))} title="Make each note’s scene, then join them">
+          <Clapperboard size={14} /> Scenes and video
+        </button>
+      )}
       {!part && (
         <button
           className={root ? 'checked' : ''}
@@ -26,6 +36,16 @@ export function OrderMenuItems({ folder: f, onDone }: { folder: FolderData; onDo
           onClick={() => (onDone(), switchOrdered(f.id, !root))}
         >
           Read in order
+        </button>
+      )}
+      {root && !part && (
+        <button className={countingOf(f) ? 'checked' : ''} title="How many words its notes have together, with a goal if you like" onClick={() => (onDone(), openCount({ kind: 'folder', id: f.id }))}>
+          Word count…
+        </button>
+      )}
+      {root && !part && videos && !encryptedFolderOf({ folderId: f.id }, getWorkspace().folders) && (
+        <button className={video ? 'checked' : ''} title="Each note becomes a scene of a video, made by an AI you pay for" onClick={() => (onDone(), switchVideo(f.id, !video))}>
+          Make a video
         </button>
       )}
     </>

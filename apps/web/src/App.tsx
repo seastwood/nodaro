@@ -61,6 +61,7 @@ import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
 import { board, closeBoard, openBoard } from './lib/board'
 import { closeReading, openReading, reading } from './lib/readOrder'
+import { countSettings } from './lib/wordCount'
 import { closeStudy, openStudy, startDeckCounts, studying } from './lib/studyCount'
 import { closeImageViewer, imageViewer } from './lib/imageViewer'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
@@ -116,6 +117,7 @@ const Workspace = lazy(() => import('./components/workspace/Workspace').then((m)
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
+const WordGoal = lazy(() => import('./components/WordGoal').then((m) => ({ default: m.WordGoal })))
 const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
 const ProjectView = lazy(() => import('./components/ProjectView').then((m) => ({ default: m.ProjectView })))
@@ -631,6 +633,7 @@ export function App() {
   }, [])
   const boardOf = useStore(board, (s) => s.target)
   const readingOf = useStore(reading, (s) => s)
+  const counting = useStore(countSettings, (s) => s.of)
   const study = useStore(studying, (s) => s)
   const picture = useStore(imageViewer, (s) => s.target)
   // the chat beside the note: if that leaves the note too narrow, the folders (then the notes list)
@@ -1303,6 +1306,7 @@ export function App() {
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
         {/* (after the pages it can be opened over: it lies on top, and its note over them) */}
         {study.open && <StudyAll key={study.folderId ?? ''} folderId={study.folderId} onOpenNote={(id) => (closeReading(), closeBoard(), openNote(id))} />}
+        {counting && <WordGoal key={counting.id} of={counting} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>
       {/* the way back from a link: centred on the whole screen, where "Back to chat" sits (above it when both show) */}

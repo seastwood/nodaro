@@ -3,7 +3,7 @@ import { moveLegacyMeta } from './legacyStorage'
 
 /** Local IndexedDB for things that are not Yjs documents. */
 interface MetaDB extends DBSchema {
-  texts: { key: string; value: { id: string; title: string; text: string; /** the ids of the to-dos in it */ items?: string[]; /** when each of its flash cards is due (0: new); not there: not counted yet */ cards?: number[] } }
+  texts: { key: string; value: { id: string; title: string; text: string; /** the ids of the to-dos in it */ items?: string[]; /** when each of its flash cards is due (0: new); not there: not counted yet */ cards?: number[]; /** how many words are typed in it; not there: not counted yet */ words?: number } }
   blobs: { key: string; value: { id: string; blob: Blob; name: string; uploaded: boolean; created?: number; /** a copy no note points at yet: not uploaded */ pending?: boolean } }
 }
 

@@ -67,6 +67,7 @@ import { NoteAddresses } from './noteAddresses'
 import { LinkPicker, LinkedFrom, NoteLink } from './noteLink'
 import { RelatedNotes } from '../components/RelatedNotes'
 import { OrderNav } from '../components/OrderNav'
+import { WordCount } from '../components/WordCount'
 import { NotePath } from '../components/NotePath'
 import type { View } from '../components/Sidebar'
 import { DueDate } from './dueDate'
@@ -685,6 +686,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
               <RelatedNotes noteId={noteId} onOpen={onFollowLink} />
             </div>
           </div>
+          <WordCount noteId={noteId} folderId={folderId} />
           {reading && (
             <Suspense fallback={<div className="book-reader" />}>
               <BookReader key={reading.id} noteId={noteId} doc={doc} attachmentId={reading.id} name={reading.name} secondary={secondary} readOnly={readOnly} onClose={() => setOpenBook(noteId, null)} />

@@ -1,5 +1,7 @@
 import * as Y from 'yjs'
+import type { FolderVideo } from './scene'
 import type { FolderSeal, SealedMeta } from './sealed'
+import type { FolderBook, WordCounting } from './writing'
 
 /**
  * Data model
@@ -67,6 +69,12 @@ export interface FolderData {
   icon: string | null
   /** its notes (and its subfolders') are read in order, as one piece: dragged into order, numbered – see order.ts */
   ordered: boolean
+  /** read in order, and a video is made of it, each note a scene – see scene.ts */
+  video: FolderVideo | null
+  /** its word count is shown (all its notes', read in order), with a goal – see writing.ts */
+  words: WordCounting | null
+  /** the title, author and cover of an EPUB made of it */
+  book: FolderBook | null
   /** run as a project: it (with its subfolders and notes) has a board, with its own columns – see board.ts */
   project: FolderProject | null
 }
@@ -122,6 +130,8 @@ export interface NoteData {
   color: string | null
   /** the text colour its title is written in, or null (kept in step with the note, like title) */
   titleColor: string | null
+  /** its word count is shown, with a goal – see writing.ts */
+  words: WordCounting | null
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -160,6 +170,9 @@ export function readFolder(m: FolderMap): FolderData {
     color: (m.get('color') as string | null | undefined) ?? null,
     icon: (m.get('icon') as string | null | undefined) ?? null,
     ordered: Boolean(m.get('ordered')),
+    video: (m.get('video') as FolderVideo | null | undefined) ?? null,
+    words: (m.get('words') as WordCounting | null | undefined) ?? null,
+    book: (m.get('book') as FolderBook | null | undefined) ?? null,
     project: (m.get('project') as FolderProject | null | undefined) ?? null,
   }
 }
@@ -186,6 +199,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     sealedMeta: (m.get('sealedMeta') as SealedMeta | undefined) ?? null,
     color: (m.get('color') as string | null | undefined) ?? null,
     titleColor: (m.get('titleColor') as string | null | undefined) ?? null,
+    words: (m.get('words') as WordCounting | null | undefined) ?? null,
   }
 }
 
@@ -214,7 +228,8 @@ export type Tool = 'pen' | 'marker' | 'highlighter' | 'pencil'
  */
 export interface Stroke {
   id: string
-  tool: Tool
+  /** `pixel`: a sprite's pixels, see pixels.ts */
+  tool: Tool | 'pixel'
   color: string
   size: number
   /** flat list of x, y, pressure triples */

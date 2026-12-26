@@ -15,14 +15,15 @@ import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban, Workflow } from 'lucide-react'
+import { ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban, WholeWord, Workflow } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
-import { getNotes, readNote, updateNote } from '@nodaro/core'
+import { countingOf, getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
 import { checklistInfo, uncheckAll } from './checklistKind'
 import { HIGHLIGHTS, TEXT_COLORS, highlight, highlightColor, lastHighlight, setTextColor, textColor } from './colors'
 import { addFiles } from './addFiles'
 import { copyNoteMarkdown, exportNoteMarkdown } from '../lib/noteBundle'
+import { openCount } from '../lib/wordCount'
 import { handAllToAi, startNow } from './aiTask'
 import { finishedIn } from './aiShared'
 import { putAwayFinished } from '../lib/putAway'
@@ -155,6 +156,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
 
   const meta = getNotes(workspaceDoc).get(noteId)
   const pinned = meta ? readNote(meta).pinned : false
+  const counted = Boolean(meta && countingOf(readNote(meta)))
   const refCount = useRefs(noteId).length
   // in a project: it has a board
   const project = useProjectOf(meta ? readNote(meta).folderId : null)
@@ -645,6 +647,9 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                 <History size={16} /> Version history…
               </button>
             )}
+            <button className={counted ? 'checked' : ''} onClick={() => (setMenu(null), openCount({ kind: 'note', id: noteId }))} title="How many words this note has, with a goal if you like">
+              <WholeWord size={16} /> Word count…
+            </button>
             <div className="menu-sep" />
             <MenuGroup icon={<Sparkles size={16} />} label="AI" open={sub === 'ai'} onToggle={() => toggleSub('ai')}>
               <button

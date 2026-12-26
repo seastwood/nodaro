@@ -94,12 +94,12 @@ export function saveAnswer(c: StudyCard, shown: Flashcard, grade: Grade): Promis
   return save
 }
 
-/** Open these notes one by one so their cards are counted (lib/sync.ts does that with every note it opens). */
-export async function countNotes(ids: string[]) {
+/** Open these notes one by one so their cards and words are counted (lib/sync.ts does that with every note it opens). `counted`: no need to. */
+export async function countNotes(ids: string[], counted: (id: string) => boolean = (id) => Boolean(cardTimesIn(id))) {
   const queue = [...ids]
   const worker = async () => {
     for (let id = queue.shift(); id; id = queue.shift()) {
-      if (cardTimesIn(id)) continue
+      if (counted(id)) continue
       try {
         const { handle, close } = await openNote(id)
         try {

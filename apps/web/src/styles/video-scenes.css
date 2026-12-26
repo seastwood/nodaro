@@ -1,0 +1,182 @@
+/* a video from notes read in order (components/VideoScenes.tsx): the scenes, and joining them */
+.video-scenes {
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.vs-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line);
+}
+.vs-page {
+  max-width: 740px;
+  margin: 0 auto;
+  padding: 16px 20px 40px;
+}
+.vs-look,
+.vs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.vs-look label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--muted);
+}
+.video-scenes select {
+  max-width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+}
+.vs-actions button:not(.link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: 14px;
+  text-align: left;
+}
+.vs-actions button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.video-scenes button:disabled {
+  opacity: 0.5;
+}
+.video-scenes button.link {
+  min-height: 38px;
+  color: var(--accent-text);
+  font-size: 14px;
+}
+.vs-hint button.link {
+  min-height: 0;
+  text-decoration: underline;
+}
+.vs-hint,
+.vs-text,
+.vs-error {
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.vs-hint {
+  color: var(--muted);
+}
+.vs-error {
+  color: var(--danger);
+}
+.vs-list {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.vs-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.vs-scene {
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--line);
+}
+.vs-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vs-title h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.vs-list small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.vs-scene.skipped h3 {
+  color: var(--muted);
+  font-weight: 400;
+}
+.vs-changed {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+.video-scenes .note-video {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  margin: 10px 0;
+  border-radius: 10px;
+  background: #000;
+}
+.vs-foot .note-video {
+  max-height: 36vh;
+  margin: 0;
+}
+.vs-going {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.vs-foot {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: 12px max(20px, calc((100% - 700px) / 2)) calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 14px;
+}
+.vs-foot small {
+  color: var(--muted);
+}
+@media (max-width: 560px) {
+  .vs-title {
+    flex-wrap: wrap;
+  }
+  .vs-title h3 {
+    flex-basis: 60%;
+  }
+  .vs-changed {
+    order: 1;
+  }
+}
