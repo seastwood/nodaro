@@ -10,6 +10,15 @@
   and use AI running on your own hardware (or Claude, if you like).</b>
 </p>
 
+<h3 align="center">
+  <a href="https://www.nodaro.com">▶ Try the live demo at www.nodaro.com</a>
+</h3>
+
+<p align="center">
+  The real app, filled with sample notes: write, draw, study flash cards, track workouts and see how the AI features work.<br>
+  Nothing to install and no account. What you change stays in your own browser. (The AI answers there are written examples.)
+</p>
+
 <p align="center">
   <img width="800" alt="A note in Nodaro" src="https://github.com/user-attachments/assets/00c53302-e3fe-493b-867d-eff7bf68b89d" />
 </p>
