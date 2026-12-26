@@ -72,9 +72,9 @@ export async function placesIn(ws: Y.Doc, noteId: string, book: string): Promise
 }
 
 /** Keep this device's place in a book, sealed when the note is in an encrypted `folder`. */
-export async function keepPlace(ws: Y.Doc, noteId: string, folder: string | null, book: string, p: { cfi: string; fraction: number }) {
+export async function keepPlace(ws: Y.Doc, noteId: string, folder: string | null, book: string, p: { cfi: string; fraction: number }, at = Date.now()) {
   const name = `${noteId}:${deviceId()}`
-  const place: ReadingPlace = { cfi: p.cfi, fraction: p.fraction, at: Date.now(), on: deviceLabel() }
+  const place: ReadingPlace = { cfi: p.cfi, fraction: p.fraction, at, on: deviceLabel() }
   const had = await openEntry(noteId, readingMap(ws).get(name))
   const e = await makeEntry(noteId, { ...had, [book]: place }, folder)
   if (e) readingMap(ws).set(name, e)

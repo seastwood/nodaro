@@ -289,6 +289,21 @@
   padding: 4px;
   justify-content: center;
 }
+.shelf-copy {
+  display: flex;
+  align-items: stretch;
+  max-width: 300px;
+}
+.menu .shelf-copy button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.menu .shelf-copy button.danger {
+  flex: none;
+  width: 44px;
+  justify-content: center;
+}
 .menu-label.shelf-about {
   display: flex;
   flex-direction: column;

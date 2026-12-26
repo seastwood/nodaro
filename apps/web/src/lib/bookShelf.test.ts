@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NoteData, ShelfBook } from '@nodaro/core'
-import { bookFolder, filterShelf, genresOf, groupShelf, shelfOf, sortShelf, tidyGenres } from './bookShelf'
+import { bookFolder, filterShelf, genresOf, groupShelf, mayTell, mergeCopies, shelfOf, sortShelf, tidyGenres } from './bookShelf'
 
 const note = (id: string, books: Partial<ShelfBook>[], more: Partial<NoteData> = {}) =>
   ({ id, title: id, folderId: null, createdAt: 1, trashedAt: null, template: false, book: false, books: books.map((b) => ({ file: `f-${b.key}`, name: 'x.epub', mime: '', ...b })), ...more }) as NoteData
@@ -28,6 +28,30 @@ describe('the Books page’s list', () => {
   it('your mark goes over how far you are', () => {
     const marked = shelfOf([note('n1', [{ key: 'a', title: 'x', finished: false }])], () => ({ fraction: 1, at: 1 }))
     expect(marked[0].state).toBe('reading')
+  })
+  it('shows a book in several notes once, as the copy read last', () => {
+    const sagan = { title: 'Cosmos', author: 'Carl Sagan' }
+    const copies = [
+      note('c1', [{ ...sagan, key: 'k', rating: 4, added: 5 }], { book: true, title: 'Cosmos' }),
+      note('c2', [{ ...sagan, key: 'k', cover: 'pic', added: 7 }], { book: true, title: 'My Cosmos' }),
+      note('c3', [{ ...sagan, key: 'other download', finished: true, added: 6 }]),
+      note('c4', [{ ...sagan, key: 'pdf', name: 'x.pdf', mime: 'application/pdf' }]),
+      note('c5', [{ key: 'z', title: 'Cosmos' }]),
+      note('c6', [{ ...sagan, key: 'k' }], { trashedAt: 1 }),
+    ]
+    const at: Record<string, number> = { c1: 10, c2: 20 }
+    const merged = mergeCopies(shelfOf(copies, (n) => (at[n] ? { fraction: at[n] / 100, at: at[n] } : undefined)))
+    expect(merged.map((b) => b.copies.map((c) => c.noteId))).toEqual([['c2', 'c1', 'c3'], ['c4'], ['c5']])
+    expect(merged[0]).toMatchObject({ noteId: 'c2', progress: 0.2, rating: 4, cover: 'pic', added: 5, state: 'finished' })
+  })
+  it('tells nothing of a copy in an encrypted folder to one outside it', () => {
+    const [open, vault] = shelfOf([note('a', [{ key: 'k', rating: 3, finished: true }]), note('b', [{ key: 'k', finished: false }], { sealedMeta: { k: 'vault', d: new Uint8Array() } as never })], (n) => ({ fraction: 0.5, at: n === 'b' ? 2 : 1 }))
+    expect([mayTell(open, vault), mayTell(vault, open), mayTell(vault, vault)]).toEqual([true, false, true])
+    expect(mergeCopies([open, vault])[0]).toMatchObject({ noteId: 'b', state: 'reading', rating: 0 })
+  })
+  it('joins copies that only a third one shows to be the same', () => {
+    const two = [note('a', [{ key: 'k', title: 'X', author: 'Y' }]), note('b', [{ key: 'm', title: 'Z', author: 'Y' }]), note('c', [{ key: 'k', title: 'Z', author: 'Y' }])]
+    expect(mergeCopies(shelfOf(two, () => undefined)).map((b) => b.copies.length)).toEqual([3])
   })
   it('sorts, with what has nothing to go by last either way', () => {
     expect(titles(sortShelf(all, 'read'))).toEqual(['Dune', 'Children of Dune', 'The Hobbit', 'war_and_peace', 'Élan'])

@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowDownUp, ArrowUp, BookCheck, BookOpen, Check, ChevronDown, FileText, FileUp, LibraryBig, Library, Loader2, MoreHorizontal, Plus, Search, Star, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, BookCheck, BookOpen, Check, ChevronDown, FileText, FileUp, LibraryBig, Library, Loader2, MoreHorizontal, Plus, Search, Star, Trash2, X } from 'lucide-react'
 import { effectiveFolderId, folderPaths } from '@nodaro/core'
 import { attachmentUrl } from '../lib/attachments'
-import { changeBook, readOldBooks } from '../lib/bookDetails'
-import { BOOK_SORTS, DONE_AT, SORT_NAMES, bookFolder, filterShelf, genresOf, groupShelf, setBookSort, shelfOf, shelfScroll, shelfView, sortShelf, type BookSort, type ShelfState, type Shelved } from '../lib/bookShelf'
+import { besides, changeBook, readOldBooks } from '../lib/bookDetails'
+import { BOOK_SORTS, DONE_AT, SORT_NAMES, bookFolder, filterShelf, genresOf, groupShelf, mayTell, mergeCopies, setBookSort, shelfOf, shelfScroll, shelfView, sortShelf, type BookSort, type ShelfEntry, type ShelfState, type Shelved } from '../lib/bookShelf'
 import { closeBooks } from '../lib/booksPage'
-import { allPlaces, onPlaces, setOpenBook } from '../lib/books'
+import { allPlaces, onPlaces, savePlace, setOpenBook } from '../lib/books'
 import { calibreOn } from '../lib/calibre'
 import { fileKind, openFile } from '../lib/files'
 import { folderKeys } from '../lib/folderKeys'
 import { openAtFile } from '../lib/itemJump'
 import { topLayer } from '../lib/layers'
+import { trashNotes } from '../lib/noteActions'
 import { placeKey, type ReadingPlace } from '../lib/readingPlaces'
 import { isSyncConfigured } from '../lib/settings'
 import { useStore } from '../lib/store'
@@ -110,7 +111,7 @@ function Progress({ book }: { book: Shelved }) {
 type Change = { rating?: number; finished?: boolean }
 
 /** A book on the shelf: its cover goes to the note it's in. */
-function Book({ book: b, where, onOpen, onRead, onChange }: { book: Shelved; where: string; onOpen: (b: Shelved) => void; onRead: (b: Shelved) => void; onChange: (b: Shelved, c: Change) => void }) {
+function Book({ book: b, where, onOpen, onRead, onChange, onRemove }: { book: ShelfEntry; where: (folderId: string | null) => string; onOpen: (b: Shelved) => void; onRead: (b: Shelved) => void; onChange: (b: ShelfEntry, c: Change) => void; onRemove: (b: ShelfEntry, copy: Shelved) => Promise<void> }) {
   const [menu, setMenu] = useState(false)
   const more = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setMenu(false), [])
@@ -118,6 +119,8 @@ function Book({ book: b, where, onOpen, onRead, onChange }: { book: Shelved; whe
     close()
     fn()
   }
+  const several = b.copies.length > 1
+  const place = (c: Shelved) => [where(c.folderId) || 'Unfiled', !c.own && (c.noteTitle || 'Untitled')].filter(Boolean).join(' › ')
   return (
     <li className="shelf-book" data-state={b.state}>
       <button className="shelf-open" onClick={() => onOpen(b)} aria-label={`${b.title}${b.author ? `, by ${b.author}` : ''}. ${bookNow(b)}`} title="Open the note it’s in">
@@ -135,7 +138,10 @@ function Book({ book: b, where, onOpen, onRead, onChange }: { book: Shelved; whe
       {b.author && <div className="shelf-by">{b.author}</div>}
       {b.rating > 0 && <Stars n={b.rating} />}
       <div className="shelf-foot">
-        <span>{bookNow(b)}</span>
+        <span>
+          {bookNow(b)}
+          {several && ` · ${b.copies.length} copies`}
+        </span>
         <button ref={more} className="icon" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu} aria-label={`More for ${b.title}`}>
           <MoreHorizontal size={16} />
         </button>
@@ -145,9 +151,11 @@ function Book({ book: b, where, onOpen, onRead, onChange }: { book: Shelved; whe
           <button onClick={pick(() => onRead(b))}>
             <BookOpen size={14} /> {readVerb(b)}
           </button>
-          <button onClick={pick(() => onOpen(b))}>
-            <FileText size={14} /> Open its note
-          </button>
+          {!several && (
+            <button onClick={pick(() => onOpen(b))}>
+              <FileText size={14} /> Open its note
+            </button>
+          )}
           {b.key && (
             <>
               <button onClick={pick(() => onChange(b, { finished: b.state !== 'finished' }))}>
@@ -162,8 +170,30 @@ function Book({ book: b, where, onOpen, onRead, onChange }: { book: Shelved; whe
               </div>
             </>
           )}
+          {several && (
+            <div role="group" aria-label="Its copies">
+              <div className="menu-label">In {b.copies.length} places</div>
+              {b.copies.map((c) => (
+                <div key={c.id} className="shelf-copy">
+                  <button onClick={pick(() => onOpen(c))} aria-label={`Open the note in ${place(c)}`}>
+                    <FileText size={14} />
+                    <span>
+                      {place(c)}
+                      <small className="menu-sub">{[bookNow(c), c.lastRead && `read ${ago(c.lastRead)}`].filter(Boolean).join(' · ')}</small>
+                    </span>
+                  </button>
+                  {/* (a note with more in it than the book isn't deleted from here) */}
+                  {c.own && (
+                    <button className="danger" onClick={pick(() => void onRemove(b, c))} aria-label={`Delete the copy in ${place(c)}`} title="Delete this copy: its note goes to Recently Deleted">
+                      <Trash2 size={15} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="menu-label shelf-about">
-            {[b.series && `${b.series}${b.seriesNo !== null ? ` ${b.seriesNo}` : ''}`, b.genres.join(', '), b.lastRead && `Read ${ago(b.lastRead)}`, `Added ${ago(b.added)}`, where && `In ${where}`].filter(Boolean).map((line) => (
+            {[b.series && `${b.series}${b.seriesNo !== null ? ` ${b.seriesNo}` : ''}`, b.genres.join(', '), b.lastRead && `Read ${ago(b.lastRead)}`, `Added ${ago(b.added)}`, !several && where(b.folderId) && `In ${where(b.folderId)}`].filter(Boolean).map((line) => (
               <span key={String(line)}>{line}</span>
             ))}
           </div>
@@ -210,17 +240,18 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
     }
   }, [])
 
-  const all = useMemo(
+  const each = useMemo(
     () =>
       shelfOf(ws.notes, (noteId, key) => places?.get(placeKey(noteId, key))).map((b) => {
         const c = mine[b.id]
-        return c ? { ...b, rating: c.rating ?? b.rating, state: c.finished === undefined ? b.state : c.finished ? ('finished' as const) : b.progress !== null ? ('reading' as const) : ('new' as const) } : b
+        return c ? { ...b, marked: b.marked || c.finished !== undefined, rating: c.rating ?? b.rating, state: c.finished === undefined ? b.state : c.finished ? ('finished' as const) : b.progress !== null ? ('reading' as const) : ('new' as const) } : b
       }),
     [ws.notes, places, mine],
   )
+  const all = useMemo(() => mergeCopies(each), [each])
 
   // books from before their covers and details were kept: looked into while the page is open
-  const unread = useMemo(() => all.filter((b) => !b.key).length + ws.notes.filter((n) => n.book && !n.books.length).length, [all, ws.notes])
+  const unread = useMemo(() => each.filter((b) => !b.key).length + ws.notes.filter((n) => n.book && !n.books.length).length, [each, ws.notes])
   const online = useStore(syncStatus, (s) => s.state === 'online')
   /** goes up when there are more of them (a folder unlocked, notes that came in): those that couldn't be had are tried again too */
   const [round, setRound] = useState(0)
@@ -288,12 +319,12 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
     setOpenBook(b.noteId, b.file)
     onOpenNote(b.noteId)
   }
-  const onChange = (b: Shelved, c: Change) => {
+  const changeCopy = (b: Shelved, c: Change, always = false) => {
     setMine((m) => ({ ...m, [b.id]: { ...m[b.id], ...c } }))
     const forget = () => setMine(({ [b.id]: _gone, ...rest }) => rest)
-    // (as far as you are says the same: no mark needed)
+    // (as far as you are says the same: no mark needed, unless another copy that isn't told says otherwise)
     const byPlace = (b.progress ?? 0) >= DONE_AT
-    const finished = c.finished === undefined ? undefined : c.finished === byPlace ? null : c.finished
+    const finished = c.finished === undefined ? undefined : c.finished === byPlace && !always ? null : c.finished
     changeBook(b.noteId, b.key!, { ...(c.rating === undefined ? {} : { rating: c.rating }), ...(finished === undefined ? {} : { finished }) }).then(
       () => setTimeout(forget, 3000),
       (e: Error) => {
@@ -301,6 +332,39 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
         showToast(`Couldn’t save that: ${e.message}`)
       },
     )
+  }
+
+  // (every copy that may know: they'd say different things otherwise)
+  const onChange = (b: ShelfEntry, c: Change) => {
+    const told = b.copies.filter((copy) => copy.key && mayTell(b, copy))
+    told.forEach((copy) => changeCopy(copy, c, told.length < b.copies.length))
+  }
+  /** One copy to Recently Deleted; how far you were in it, your stars and “finished” go on in the one that stays. */
+  const onRemove = async (b: ShelfEntry, copy: Shelved) => {
+    const others = b.copies.filter((c) => c.id !== copy.id)
+    const stays = others.find((c) => c.key === copy.key && mayTell(copy, c)) ?? others.find((c) => mayTell(copy, c)) ?? others[0]
+    const at = copy.key ? places?.get(placeKey(copy.noteId, copy.key)) : undefined
+    // (only further on: a copy just added opens at its start)
+    const further = at && at.fraction > Math.max(0, ...others.map((c) => c.progress ?? 0)) ? at : undefined
+    const carries = stays.key === copy.key && mayTell(copy, stays)
+    const has = await besides(copy.noteId, copy.file).catch(() => null)
+    const loses = [
+      !has && 'It couldn’t be checked whether you wrote or highlighted anything in it.',
+      has?.written && 'What you wrote under the book in that note goes with it.',
+      has?.marks && 'Its highlights, bookmarks and drawings go with it.',
+      further && !carries && `You’re further in this copy (${percent(copy)}%), and that can’t be carried over to the other one.`,
+    ].filter(Boolean)
+    if (loses.length && !window.confirm(`Delete this copy of “${b.title}”?\n\n${loses.join('\n')}\n\nYou can get it back from Recently Deleted.`)) return
+    if (stays.key && mayTell(copy, stays)) {
+      // (after the last place in that one, or it wouldn't count)
+      if (further && carries) await savePlace(stays.noteId, stays.key, further, Math.max(further.at, (stays.lastRead ?? 0) + 1)).catch(() => undefined)
+      const c: Change = {
+        ...(copy.rating && copy.rating !== stays.rating && (copy.id === b.id || !stays.rating) ? { rating: copy.rating } : {}),
+        ...(copy.state === 'finished' && b.state === 'finished' && stays.state !== 'finished' ? { finished: true } : {}),
+      }
+      if (Object.keys(c).length) changeCopy(stays, c)
+    }
+    trashNotes([copy.noteId])
   }
 
   const addMenu = (anchor: typeof addBtn) => (
@@ -450,7 +514,7 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
               )}
               <ul className="shelf-grid">
                 {g.books.map((b) => (
-                  <Book key={b.id} book={b} where={where(b.folderId)} onOpen={open} onRead={read} onChange={onChange} />
+                  <Book key={b.id} book={b} where={where} onOpen={open} onRead={read} onChange={onChange} onRemove={onRemove} />
                 ))}
               </ul>
             </section>

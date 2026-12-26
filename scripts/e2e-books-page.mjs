@@ -205,6 +205,44 @@ try {
   await p.keyboard.press('Escape')
   check(!(await p.locator('.books-page').count()), 'and then closes the page')
 
+  // the same book added twice
+  await shelf()
+  await sort('Title')
+  const far = async () => (await book('The Quiet Harbour').textContent()).match(/\d+% read/)?.[0]
+  const was = await far()
+  await add([BOOKS[0]])
+  // (one book alone opens in the reader)
+  await p.waitForSelector('.book-bottom', { state: 'attached', timeout: 15000 })
+  await p.waitForTimeout(900)
+  await p.keyboard.press('ArrowRight')
+  await p.waitForTimeout(3200)
+  await p.evaluate(() => document.querySelector('[aria-label="Back to the note"]').click())
+  // (something of yours under the book that was there first)
+  const first = [...ws.getMap('notes').values()].filter((m) => m.get('title') === 'The Quiet Harbour').sort((a, b) => a.get('createdAt') - b.get('createdAt'))[0]
+  const firstDoc = await docOf(`note:${first.get('id')}`)
+  firstDoc.getXmlFragment('content').push([par('What I thought of it')])
+  await p.waitForTimeout(500)
+  await shelf()
+  await until(async () => /2 copies/.test(await book('The Quiet Harbour').textContent()), 'a book added twice is there once, and says so')
+  check((await titles()).length === 5 && (await p.locator('.shelf-now li').count()) === 1, 'also among those being read', await titles())
+  await book('The Quiet Harbour').locator('[aria-label^="More for"]').click()
+  check((await p.locator('.shelf-copy').count()) === 2, 'its menu has both copies')
+  await shot('7b-copies')
+  check((await far()) !== was, '(the new copy, opened last, isn’t as far)', [await far(), was])
+  const asked = []
+  let yes = false
+  p.on('dialog', (d) => (asked.push(d.message()), yes ? d.accept() : d.dismiss()))
+  await p.locator('.shelf-copy .danger').last().click()
+  await until(() => asked.length === 1, 'a copy with something of yours in it asks first')
+  check(/What you wrote/.test(asked[0]) && !first.get('trashedAt') && /2 copies/.test(await book('The Quiet Harbour').textContent()), 'and stays when you say no', asked)
+  yes = true
+  await book('The Quiet Harbour').locator('[aria-label^="More for"]').click()
+  await p.locator('.shelf-copy .danger').last().click()
+  await until(async () => !/copies/.test(await book('The Quiet Harbour').textContent()), 'one can be deleted there')
+  await until(async () => (await far()) === was, 'and how far you were is kept')
+  p.removeAllListeners('dialog')
+  await p.keyboard.press('Escape')
+
   // another device, a phone
   const phone = await open({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' })
   await phone.waitForTimeout(1500)

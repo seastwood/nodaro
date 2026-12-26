@@ -1,4 +1,4 @@
-import type { NoteData, ShelfBook } from '@nodaro/core'
+import { bookType, type NoteData, type ShelfBook } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet } from './store'
 
 /**
@@ -35,6 +35,16 @@ export interface Shelved {
   state: ShelfState
   /** you marked it, it doesn't go by how far you are */
   marked: boolean
+  /** the note is this book (not a note with the book somewhere in it) */
+  own: boolean
+  noteTitle: string
+  /** the encrypted folder its note is sealed for */
+  sealed: string | null
+}
+/** A book on the page: once, however many notes it's in. It has what's known of the copy you read last. */
+export interface ShelfEntry extends Shelved {
+  /** every copy, that one first */
+  copies: Shelved[]
 }
 
 /** the end of a book is often not quite 100%: what's left is the notes and the cover */
@@ -69,7 +79,52 @@ function shelved(n: NoteData, b: ShelfBook, place: Place | undefined): Shelved {
     added: b.added ?? n.createdAt,
     state: (b.finished ?? read) ? 'finished' : place ? 'reading' : 'new',
     marked: b.finished !== undefined,
+    own: n.book && n.books.length === 1,
+    noteTitle: n.title,
+    sealed: n.sealedMeta?.k ?? null,
   }
+}
+
+/** The same file, or the same title by the same author in the same format (a book downloaded twice can differ a little). */
+function namesOf(b: Shelved): string[] {
+  const names = b.key ? [`key ${b.key}`] : []
+  if (b.key && b.title && b.author) names.push(`book ${JSON.stringify([plain(b.title).trim(), plain(b.author).trim(), b.series && plain(b.series), b.seriesNo, bookType(b.name, b.mime)?.label ?? b.mime])}`)
+  return names
+}
+
+/** May what you did in one copy be kept in another? Not from an encrypted folder to where it could be read. */
+export const mayTell = (from: Shelved, to: Shelved) => !from.sealed || from.sealed === to.sealed
+
+/** Books that are in more than one note, as one. */
+export function mergeCopies(books: Shelved[]): ShelfEntry[] {
+  const groups = new Set<Shelved[]>()
+  const named = new Map<string, Shelved[]>()
+  for (const b of books) {
+    const names = namesOf(b)
+    const [into = [], ...more] = new Set(names.flatMap((n) => (named.has(n) ? [named.get(n)!] : [])))
+    into.push(b)
+    groups.add(into)
+    for (const g of more) {
+      into.push(...g)
+      groups.delete(g)
+    }
+    for (const c of into) for (const n of namesOf(c)) named.set(n, into)
+  }
+  return [...groups].map((g) => {
+    if (g.length === 1) return { ...g[0], copies: g }
+    const copies = [...g].sort((a, b) => (b.lastRead ?? 0) - (a.lastRead ?? 0) || a.added - b.added || (a.id < b.id ? -1 : 1))
+    const [first] = copies
+    return {
+      ...first,
+      cover: first.cover ?? copies.find((c) => c.cover)?.cover ?? null,
+      genres: first.genres.length ? first.genres : (copies.find((c) => c.genres.length)?.genres ?? []),
+      // (your own mark on a copy in an encrypted folder isn't told to the others: it goes over theirs)
+      rating: first.sealed ? first.rating : first.rating || (copies.find((c) => c.rating)?.rating ?? 0),
+      added: Math.min(...copies.map((c) => c.added)),
+      state: !(first.sealed && first.marked) && copies.some((c) => c.state === 'finished') ? 'finished' : first.state,
+      copies,
+    }
+  })
 }
 
 // --- order ----------------------------------------------------------------------
@@ -93,7 +148,7 @@ const authorKey = (a: string) => {
 }
 
 /** `reverse` turns the order around; books without what it goes by stay last. */
-export function sortShelf(books: Shelved[], sort: BookSort, reverse = false): Shelved[] {
+export function sortShelf<T extends Shelved>(books: T[], sort: BookSort, reverse = false): T[] {
   const dir = reverse ? -1 : 1
   const by = (has: (b: Shelved) => boolean, cmp: (a: Shelved, b: Shelved) => number, then: (a: Shelved, b: Shelved) => number) =>
     [...books].sort((a, b) => Number(has(b)) - Number(has(a)) || (has(a) ? dir * cmp(a, b) : 0) || then(a, b))
@@ -117,9 +172,9 @@ export function sortShelf(books: Shelved[], sort: BookSort, reverse = false): Sh
 const far = (b: Shelved) => (b.state === 'finished' ? 1 : (b.progress ?? 0))
 
 /** The headings an order has: its genres, or its authors. */
-export function groupShelf(books: Shelved[], sort: BookSort): { name: string | null; books: Shelved[] }[] {
+export function groupShelf<T extends Shelved>(books: T[], sort: BookSort): { name: string | null; books: T[] }[] {
   if (sort !== 'genre') return [{ name: null, books }]
-  const out: { name: string | null; books: Shelved[] }[] = []
+  const out: { name: string | null; books: T[] }[] = []
   for (const b of books) {
     const name = b.genres[0] ?? 'No genre'
     const last = out.at(-1)
@@ -133,7 +188,7 @@ export function groupShelf(books: Shelved[], sort: BookSort): { name: string | n
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
-export function filterShelf(books: Shelved[], f: { state?: ShelfState | null; genre?: string | null; query?: string }): Shelved[] {
+export function filterShelf<T extends Shelved>(books: T[], f: { state?: ShelfState | null; genre?: string | null; query?: string }): T[] {
   const asked = plain(f.query ?? '').split(/\s+/).filter(Boolean)
   const genre = f.genre ? plain(f.genre) : null
   return books.filter((b) => {

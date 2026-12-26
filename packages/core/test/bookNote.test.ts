@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
-import { getContent, isBookNote, listBooks, markBook, noteFileIds, replaceFileIds, setBookDetails } from '../src'
+import { besidesBook, getContent, getStrokes, isBookNote, listBooks, markBook, noteFileIds, replaceFileIds, setBookDetails } from '../src'
 
 const file = (name = 'dune.epub', mime = '') => ['file', { attachmentId: 'a1', name, mime }] as const
 type Block = readonly [string, (string | Record<string, unknown>)?]
@@ -34,6 +34,23 @@ it('knows a note that is a book from one with a book in it', () => {
   expect(note(['heading', 'Dune'], file('tax.pdf'), file())).toBe(false)
   expect(note(['heading', 'Dune'], ['file', { name: 'dune.epub' }])).toBe(false)
   expect(isBookNote(new Y.Doc())).toBe(false)
+})
+
+it('knows what of yours a book’s note has besides the book', () => {
+  const doc = new Y.Doc()
+  const el = (name: string, text = '') => {
+    const e = new Y.XmlElement(name)
+    if (text) e.insert(0, [new Y.XmlText(text)])
+    return e
+  }
+  getContent(doc).insert(0, [el('heading', 'Dune'), el('paragraph', 'by Frank Herbert'), el('file'), el('paragraph')])
+  expect(besidesBook(doc)).toEqual({ written: false, marks: false })
+  getContent(doc).insert(4, [el('paragraph', 'My thoughts')])
+  getStrokes(doc, 'book-page-k-1').push([{} as never])
+  expect(besidesBook(doc)).toEqual({ written: true, marks: true })
+  getContent(doc).delete(4, 1)
+  doc.getMap('highlights')
+  expect(besidesBook(doc).written).toBe(false)
 })
 
 describe('the books in a note', () => {

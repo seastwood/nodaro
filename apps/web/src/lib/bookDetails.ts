@@ -1,4 +1,4 @@
-import { getBookDetails, isBookFile, listBooks, markBook, noteDocName, setBookDetails, type BookDetails, type ShelfBook } from '@nodaro/core'
+import { besidesBook, getBookDetails, isBookFile, listBooks, markBook, noteDocName, setBookDetails, type BookDetails, type ShelfBook } from '@nodaro/core'
 import type { Doc } from 'yjs'
 import type { BookInfo } from '../reader/openBook'
 import { attachmentBlob } from './attachments'
@@ -125,6 +125,18 @@ export async function changeBook(noteId: string, key: string, m: Parameters<type
     // (changing a note that's still empty here would list it as empty everywhere)
     if (!(await booksWhen(handle.doc, (all) => all.some((b) => b.key === key)))) throw new Error('This book’s note isn’t on this device yet. Try again when you’re online.')
     markBook(handle.doc, key, m)
+  } finally {
+    close()
+  }
+}
+
+/** What of yours goes with a book's note besides the book (see besidesBook); null when it can't be told now. */
+export async function besides(noteId: string, file: string): Promise<ReturnType<typeof besidesBook> | null> {
+  const { handle, close } = sync.open(noteDocName(noteId))
+  try {
+    await handle.loaded
+    if (handle.mode.kind === 'sealed' && !handle.sealed) return null
+    return (await booksWhen(handle.doc, (all) => all.some((b) => b.file === file), 4000)) ? besidesBook(handle.doc) : null
   } finally {
     close()
   }

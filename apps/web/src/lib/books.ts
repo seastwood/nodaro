@@ -80,7 +80,7 @@ const sealedFolder = (noteId: string) => {
 export const readPlaces = (noteId: string, book: string) => placesIn(ws(), noteId, book)
 /** The latest place in every book, by `placeKey(note, book)`; those of locked folders are left out. */
 export const allPlaces = () => latestPlaces(ws())
-export const savePlace = (noteId: string, book: string, p: { cfi: string; fraction: number }) => keepPlace(ws(), noteId, sealedFolder(noteId), book, p)
+export const savePlace = (noteId: string, book: string, p: { cfi: string; fraction: number }, at?: number) => keepPlace(ws(), noteId, sealedFolder(noteId), book, p, at)
 
 /** Called when a place changes, here or on another device. */
 export function onPlaces(fn: () => void): () => void {

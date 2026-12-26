@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent } from './schema'
+import { BOOK_INK, getContent } from './schema'
 
 /** Which files are books the reader opens, told by name or type, and which notes are a book. */
 
@@ -44,6 +44,16 @@ export function isBookNote(doc: Y.Doc): boolean {
     else return false
   }
   return false
+}
+
+/** What a note that is a book has of yours besides the book: something under it, or highlights, bookmarks and ink in the book. */
+export function besidesBook(doc: Y.Doc): { written: boolean; marks: boolean } {
+  const all = getContent(doc).toArray()
+  const at = all.findIndex((el) => el instanceof Y.XmlElement && el.nodeName === 'file')
+  const written = all.slice(at + 1).some((el) => !(el instanceof Y.XmlElement) || el.nodeName !== 'paragraph' || el.toArray().some((c) => (c instanceof Y.XmlText ? c.toDelta().some((d: { insert: unknown }) => typeof d.insert !== 'string' || d.insert.trim()) : !(c instanceof Y.XmlElement) || c.nodeName !== 'hardBreak')))
+  const names = [...doc.share.keys()]
+  const marks = ['highlights', 'bookmarks'].some((n) => names.includes(n) && doc.getMap(n).size > 0) || names.some((n) => n.startsWith(`ink:${BOOK_INK}`) && doc.getArray(n).length > 0)
+  return { written, marks }
 }
 
 // --- the books in a note, for the Books page ------------------------------------
