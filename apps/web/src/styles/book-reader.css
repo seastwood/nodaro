@@ -707,6 +707,12 @@
 .book-reader[data-aloud] .book-page {
   bottom: calc(var(--aloud-h) + env(safe-area-inset-bottom));
 }
+/* (pages of text keep their size, or other words would be on them: they move up by their empty margin of 24px, and the
+   buttons take that and the one below) */
+.book-reader[data-aloud][data-swipes]:not([data-fixed]) .book-page {
+  bottom: max(0px, env(safe-area-inset-bottom) - 24px);
+  transform: translateY(-24px);
+}
 .book-aloud {
   position: absolute;
   left: 0;
@@ -727,6 +733,11 @@
 .book-reader.bars .book-aloud {
   bottom: calc(52px + env(safe-area-inset-bottom));
   padding-bottom: 3px;
+}
+/* (exactly as high as the room there: the buttons reach into an iPhone's home bar's space a little) */
+.book-reader[data-swipes]:not([data-fixed], .bars) .book-aloud {
+  height: calc(24px + max(24px, env(safe-area-inset-bottom)));
+  padding-bottom: max(3px, env(safe-area-inset-bottom) - 24px);
 }
 .book-aloud select {
   min-height: 36px;

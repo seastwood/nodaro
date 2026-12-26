@@ -15,6 +15,8 @@ export interface Sentence {
   text: string
   range: Range
   lang: string
+  /** what's left of it from a place on the page on; null when that's nothing. `whole`: not from the middle of a word */
+  rest: (at: Range, whole?: boolean) => Sentence | null
 }
 
 /** Chrome's online voices stop after some 15 seconds: longer sentences are said in parts. */
@@ -31,8 +33,17 @@ export function sentencesOf(doc: Document, lang = ''): Sentence[] {
   }
   return blocksOf(doc).flatMap((b) => {
     const l = langOf(b.el)
+    const part = (from: number, to: number): Sentence => ({
+      text: b.text.slice(from, to),
+      range: b.range(from, to),
+      lang: l,
+      rest: (at, whole) => {
+        const i = b.after(at, from, to, whole)
+        return i < 0 ? null : part(i, to)
+      },
+    })
     return sentenceSpans(b.text, l, LONGEST)
-      .map(([from, to]) => ({ text: b.text.slice(from, to), range: b.range(from, to), lang: l }))
+      .map(([from, to]) => part(from, to))
       .filter((s) => /[\p{L}\p{N}]/u.test(s.text))
   })
 }
@@ -52,6 +63,24 @@ export function sentenceAt(list: Sentence[], at: Range | null | undefined, insid
   }
   // (after the last one, at a picture that ends the chapter: past the end, so on to the next chapter)
   return holds >= 0 ? holds : before ? list.length : 0
+}
+
+/**
+ * Where to start, so that the page you're looking at stays: the sentence with the chosen words, or the first one that
+ * starts on the page. One that began on the page before is said from here on. `top`: where the page starts.
+ */
+export function startOn(list: Sentence[], inSight: (r: Range) => boolean, top: Range | null | undefined, chosen?: Range | null): { list: Sentence[]; at: number } {
+  if (!chosen) {
+    const at = list.findIndex((s) => inSight(s.range))
+    if (at >= 0) return { list, at }
+  }
+  const from = chosen ?? top
+  const at = sentenceAt(list, from, true)
+  const s = list[at]
+  if (!from || !s || inSight(s.range)) return { list, at }
+  const rest = s.range.startContainer.getRootNode() === from.startContainer.getRootNode() ? s.rest(from, !chosen) : null
+  // (only its last letters are on this page: the next one)
+  return rest ? { list: list.map((x, i) => (i === at ? rest : x)), at } : { list, at: Math.min(at + 1, list.length) }
 }
 
 // --- voices --------------------------------------------------------------------

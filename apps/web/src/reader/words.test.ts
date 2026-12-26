@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Book } from './foliate/view.js'
 import { blocksOf, bookText, flatToc, sentenceSpans } from './words'
-import { ReadAloud, sentenceAt, sentencesOf, voiceFor, type AloudState, type Sentence } from './readAloud'
+import { ReadAloud, sentenceAt, sentencesOf, startOn, voiceFor, type AloudState, type Sentence } from './readAloud'
 
 const page = (body: string) => new DOMParser().parseFromString(`<html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><title>t</title></head><body>${body}</body></html>`, 'application/xhtml+xml')
 const say = (t: string, max?: number) => sentenceSpans(t, 'en', max).map(([a, b]) => t.slice(a, b))
@@ -40,6 +40,29 @@ describe('sentences', () => {
     at.setStart(words, 13)
     expect(sentenceAt(list, at, true)).toBe(1)
     expect(sentenceAt(list, null)).toBe(0)
+  })
+  it('start on the page you’re looking at, without going back to the one before', () => {
+    const d = page('<p>One is here and goes on. Two is here.</p><p>Three.</p>')
+    const list = sentencesOf(d)
+    const words = d.querySelector('p')!.firstChild!
+    const at = (n: number) => {
+      const r = d.createRange()
+      r.setStart(words, n)
+      return r
+    }
+    const said = (r: { list: Sentence[]; at: number }) => r.list.slice(r.at).map((s) => s.text)
+    const shows = (...n: number[]) => (r: Range) => n.some((i) => list[i].range === r)
+    // the first that starts on the page, wherever the page is said to start
+    expect(said(startOn(list, shows(1, 2), null))).toEqual(['Two is here.', 'Three.'])
+    // none does: what's on it of the one from the page before, from a whole word on
+    expect(said(startOn(list, () => false, at(5)))[0]).toBe('here and goes on.')
+    expect(said(startOn(list, () => false, at(22)))[0]).toBe('Two is here.')
+    // chosen words: their sentence, or from those words on when it began on the page before
+    expect(said(startOn(list, shows(0, 1), null, at(12)))[0]).toBe('One is here and goes on.')
+    const cut = startOn(list, () => false, null, at(12))
+    expect(said(cut)).toEqual(['and goes on.', 'Two is here.', 'Three.'])
+    expect(cut.list[0].range.toString()).toBe('and goes on.')
+    expect(said(startOn(list, () => false, null))[0]).toBe('One is here and goes on.')
   })
   it('are over at a picture that ends the chapter', () => {
     const d = page('<p>One is here.</p><img alt=""/>')
@@ -80,7 +103,7 @@ describe('reading aloud', () => {
   const shown: (string | null)[] = []
   const states: AloudState[] = []
   const problems: string[] = []
-  const line = (text: string): Sentence => ({ text, range: document.createRange(), lang: 'en' })
+  const line = (text: string): Sentence => ({ text, range: document.createRange(), lang: 'en', rest: () => null })
   const make = (chapters: Sentence[][], local = false) =>
     new ReadAloud({ next: async () => chapters.shift() ?? null, show: (s) => shown.push(s?.text ?? null), onState: (s) => states.push(s), onProblem: (w) => problems.push(w), local: () => local })
   const end = async () => {

@@ -456,7 +456,9 @@ export class Paginator extends HTMLElement {
     #margin = 0
     #index = -1
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
-    #justAnchored = false
+    // Nodaro: where going to an anchor left the page (null: it has been scrolled since). It was a flag the next scroll
+    // took down, so when going there hadn't scrolled anything, the reader's own scroll went unnoticed
+    #anchoredAt = null
     #locked = false // while true, prevent any further navigation
     #styles
     #styleMap = new WeakMap()
@@ -600,14 +602,13 @@ export class Paginator extends HTMLElement {
 
         this.#observer.observe(this.#container)
         this.#container.addEventListener('scroll', () => {
-            if (!this.#justAnchored) this.#moved = true
+            if (!this.#atAnchor) this.#moved = true
             this.dispatchEvent(new Event('scroll'))
         })
         this.#container.addEventListener('scroll', debounce(() => {
             this.#moved = false
             if (this.scrolled) {
-                if (this.#justAnchored) this.#justAnchored = false
-                else this.#afterScroll('scroll')
+                if (!this.#atAnchor) this.#afterScroll('scroll')
             }
         }, 250))
 
@@ -819,6 +820,10 @@ export class Paginator extends HTMLElement {
     get scrolled() {
         return this.getAttribute('flow') === 'scrolled'
     }
+    get #atAnchor() {
+        return this.#anchoredAt !== null
+            && Math.abs(this.#container[this.scrollProp] - this.#anchoredAt) < 1
+    }
     get scrollProp() {
         const { scrolled } = this
         return this.#vertical ? (scrolled ? 'scrollLeft' : 'scrollTop')
@@ -980,8 +985,6 @@ export class Paginator extends HTMLElement {
         if (element[scrollProp] === offset) {
             this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
             this.#afterScroll(reason)
-            // Nodaro: nothing scrolled, so the next scroll is the reader's own
-            this.#justAnchored = false
             return
         }
         // FIXME: vertical-rl only, not -lr
@@ -1041,9 +1044,10 @@ export class Paginator extends HTMLElement {
         const range = this.#getVisibleRange()
         this.#lastVisibleRange = range
         // don't set new anchor if relocation was to scroll to anchor
-        if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
+        if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor') {
             this.#anchor = range
-        else this.#justAnchored = true
+            this.#anchoredAt = null
+        } else this.#anchoredAt = this.#container[this.scrollProp]
 
         const index = this.#index
         const detail = { reason, range, index }

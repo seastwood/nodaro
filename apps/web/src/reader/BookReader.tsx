@@ -24,6 +24,7 @@ import {
   pageInk,
   passageInk,
   passageToShow,
+  placesArrived,
   readPlaces,
   removeHighlight,
   savePlace,
@@ -59,7 +60,7 @@ import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, sharedText,
 import { infoOf, openBookFile, plain } from './openBook'
 import { recordBook } from '../lib/bookDetails'
 import { asBookFile } from '../lib/bookFile'
-import { RATES, ReadAloud, canSpeak, sentenceAt, sentencesOf, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
+import { RATES, ReadAloud, canSpeak, sentencesOf, startOn, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
 import { WordCursor } from './pickWords'
 import { hasText } from './words'
 import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, sizeNear, type Look } from './look'
@@ -104,7 +105,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   /** ask, flash cards, read aloud */
   const [study, setStudy] = useState(false)
   const [offer, setOffer] = useState<ReadingPlace | null>(null)
-  const [back, setBack] = useState<{ cfi: string; fraction: number; turns: number } | null>(null)
+  /** `from`: the device whose place it went to by itself */
+  const [back, setBack] = useState<{ cfi: string; fraction: number; turns: number; from?: string } | null>(null)
   const [edge, setEdge] = useState({ top: false, bottom: false })
   const [marks, setMarks] = useState<Bookmark[]>([])
   const [highlights, setHighlights] = useState<Highlight[]>([])
@@ -134,6 +136,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   /** a click still to come from the touch that started the drawing */
   const skipClick = useRef(false)
 
+  /** when a page was last turned here, or another place gone to */
+  const turnedAt = useRef(0)
+  /** in the middle of something: the page isn't turned to where another device is (below) */
+  const busy = useRef<() => boolean>(() => false)
   /** drawn over the pages (below) */
   const drawHighlights = useRef<() => void>(() => undefined)
 
@@ -237,6 +243,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
 
   /** remember where a jump started, for the way back */
   const leaving = useCallback(() => {
+    turnedAt.current = Date.now()
     const at = viewRef.current?.lastLocation
     if (at?.cfi) setBack({ cfi: at.cfi, fraction: at.fraction ?? 0, turns: 0 })
   }, [])
@@ -668,13 +675,19 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     let stopPlaces = () => {}
     let timer: ReturnType<typeof setTimeout> | null = null
     let key = ''
-    let waiting: { cfi: string; fraction: number } | null = null
+    let waiting: { cfi: string; fraction: number; at: number } | null = null
     /** as far as this device knows: a place kept elsewhere later than this is news */
     let knownAt = 0
+    /** the latest place of another device that was dealt with */
+    let heardAt = 0
+    /** going to another device's place: that isn't reading here */
+    let following = false
+    let going = false
+    turnedAt.current = 0
     const save = () => {
       if (timer) clearTimeout(timer)
       timer = null
-      if (waiting) void savePlace(noteId, key, waiting)
+      if (waiting) void savePlace(noteId, key, waiting, waiting.at)
       waiting = null
     }
     const onHide = () => document.visibilityState === 'hidden' && save()
@@ -708,6 +721,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     }
 
     const start = async () => {
+      const arrived = placesArrived().catch(() => undefined)
       // (kept on this device, so the book is there offline too)
       const blob = await keptBlob(attachmentId, (part) => {
         quiet = 0
@@ -796,22 +810,31 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         edges()
         // laid out again (another size): the same place
         const { reason } = (e as CustomEvent<{ reason?: string }>).detail
-        if (!started || reason === 'anchor' || reason === 'selection') return
+        // (turned by hand meanwhile: that is)
+        if (reason === 'page' || reason === 'snap') following = false
+        if (!started || following || reason === 'anchor' || reason === 'selection') return
         // turned to another place by hand while it's read aloud: on from there
         if (!followed.current && (reason === 'page' || reason === 'snap' || reason === 'navigation')) aloudFromHere.current()
         // (the bars lie over a page that has no margin)
         if (reason === 'snap' && view?.isFixedLayout) setBars(false)
         if (reason === 'page' || reason === 'snap') view?.clearSearch()
-        if (reason === 'page' || reason === 'snap') setBack((b) => (!b || b.turns >= 6 ? null : { ...b, turns: b.turns + 1 }))
-        knownAt = Date.now()
+        // (text that scrolls gives no reason, or 'scroll'; and the voice turns pages too)
+        if (reason === 'page' || reason === 'snap' || followed.current || (!view?.isFixedLayout && (!reason || reason === 'scroll'))) setBack((b) => (!b || b.turns >= 6 ? null : { ...b, turns: b.turns + 1 }))
+        turnedAt.current = Date.now()
+        // (later than any place known, also when another device's clock is ahead)
+        knownAt = Math.max(turnedAt.current, knownAt + 1)
         setOffer(null)
-        waiting = { cfi: at.cfi, fraction: at.fraction ?? 0 }
+        waiting = { cfi: at.cfi, fraction: at.fraction ?? 0, at: knownAt }
         timer ??= setTimeout(save, 2500)
       })
 
+      // where you last were, on whichever device that was
+      await arrived
+      if (!live) return
       const places = await readPlaces(noteId, key)
-      const from = places.find((p) => p.mine) ?? places[0]
-      knownAt = from?.at ?? 0
+      const from = places[0]
+      const openedAt = (knownAt = from?.at ?? 0)
+      heardAt = places.find((p) => !p.mine)?.at ?? 0
       quiet = 0
       placing = Boolean(from?.cfi) && !badPlace.current
       if (placing) await view.init({ lastLocation: from?.cfi }).catch((e: unknown) => console.warn('Couldn’t open the book at its saved place', e))
@@ -832,9 +855,31 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       settled()
       badPlace.current = false
       setStatus('ready')
+      const mine = places.find((p) => p.mine)
+      if (from && !from.mine && mine && !samePage(mine, view.lastLocation)) setBack({ cfi: mine.cfi, fraction: mine.fraction, turns: 0, from: from.on })
+      // read on elsewhere, or a place that arrives late
       const news = async () => {
         const other = (await readPlaces(noteId, key)).find((p) => !p.mine)
-        if (live && other && other.at > knownAt && Math.abs(other.fraction - (view?.lastLocation?.fraction ?? 0)) > 0.003) setOffer(other)
+        // (one at a time: the latest is gone to after this one)
+        if (!live || !view || going || !other || other.at <= heardAt || other.at <= openedAt) return
+        heardAt = other.at
+        const later = other.at > knownAt
+        knownAt = Math.max(knownAt, other.at)
+        const was = view.lastLocation
+        if (samePage(other, was)) return setOffer(null)
+        // (nothing is taken from under you: then it's offered)
+        if (!later || busy.current() || Date.now() - turnedAt.current < 60_000) return setOffer(other)
+        following = going = true
+        try {
+          await view.goTo(other.cfi)
+        } finally {
+          following = going = false
+        }
+        void news()
+        if (!live || !was || samePage(was, view.lastLocation)) return
+        setOffer(null)
+        // (as it's read on there: the way back stays the one to where you were here)
+        setBack((b) => ({ ...(b?.from && b.turns === 0 ? b : { cfi: was.cfi, fraction: was.fraction ?? 0 }), turns: 0, from: other.on }))
       }
       void news()
       stopPlaces = onPlaces(() => void news())
@@ -1158,6 +1203,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
   }
   const saidLast = useRef<Range | null>(null)
+  /** where the reading aloud began */
+  const aloudBegan = useRef<{ cfi: string; fraction: number } | null>(null)
   const byItself = async (f: () => Promise<unknown> | undefined) => {
     followed.current = true
     try {
@@ -1194,7 +1241,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       new ReadAloud({
         next: () => aloudPage.current.nextToSay(),
         show: (s) => aloudPage.current.showSaid(s),
-        onState: setAloud,
+        onState: (s) => {
+          setAloud(s)
+          if (s !== 'off') return
+          // it has read on: a way back to the page it began on
+          const [began, now] = [aloudBegan.current, viewRef.current?.lastLocation]
+          aloudBegan.current = null
+          if (began && now && !samePage(began, now)) setBack((b) => (b?.turns === 0 ? b : { ...began, turns: 0 }))
+        },
         onProblem: (why) => showToast(why),
         local: () => isEncryptedNote(noteId),
       }),
@@ -1202,18 +1256,21 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   useEffect(() => () => reader.stop(), [reader, attachmentId])
   aloudFromHere.current = () => {
     if (reader.state === 'off') return
-    const list = toSay()
-    reader.move(list, sentenceAt(list, viewRef.current?.lastLocation?.range))
+    const all = toSay()
+    const top = viewRef.current?.lastLocation?.range
+    const { list, at } = startOn(all, inSight, top)
+    // (between two chapters: the next one is on its way)
+    if (all.length && top?.collapsed && top.startContainer === top.startContainer.ownerDocument?.body && !all.some((s) => inSight(s.range))) return
+    reader.move(list, at)
   }
+  busy.current = () => reader.state !== 'off' || Boolean(pickedRef.current || cursor.current || drawing || panel)
   const canRead = Boolean(book?.words) && canSpeak()
   /** from the selected words, or the top of the page */
   const readAloud = () => {
     if (!canRead) return showToast(book?.words ? 'This device can’t read aloud' : 'There’s no text in this book to read')
-    const list = toSay()
-    const view = viewRef.current
-    let from = view?.lastLocation?.range
-    if (picked) from = picked.range
-    const at = sentenceAt(list, from, Boolean(picked))
+    const now = viewRef.current?.lastLocation
+    const { list, at } = startOn(toSay(), inSight, now?.range, picked?.range)
+    if (reader.state === 'off') aloudBegan.current = now ? { cfi: now.cfi, fraction: now.fraction ?? 0 } : null
     letGo()
     setStudy(false)
     setPanel(null)
@@ -1744,7 +1801,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         {offer && (
           <div className="book-pill" role="status">
             <span>
-              You were at {pct(offer.fraction)} on {/^(another|Windows|Android)/.test(offer.on) ? (offer.on.startsWith('another') ? offer.on : `your ${offer.on}`) : `your ${offer.on}`}
+              You were at {pct(offer.fraction)} on {yours(offer.on)}
             </span>
             <button onClick={() => (setOffer(null), void jump(offer.cfi))}>Go there</button>
             <button className="icon" aria-label="Stay here" title="Stay here" onClick={() => setOffer(null)}>
@@ -1762,7 +1819,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
               void viewRef.current?.goTo(to)
             }}
           >
-            <Undo2 size={15} /> Back to {pct(back.fraction)}
+            <Undo2 size={15} /> {back.from && back.turns === 0 ? `This is where you were on ${yours(back.from)}. Back to ${pct(back.fraction)}` : `Back to ${pct(back.fraction)}`}
           </button>
         )}
         {edge.top && (place?.section?.current ?? 0) > 0 && !edge.bottom && shown && (
@@ -2097,6 +2154,19 @@ export function onPage(mark: string, page: string): boolean {
   const end = collapse(page, true)
   return compare(mark, start) === 0 || (compare(start, mark) < 0 && compare(mark, end) < 0)
 }
+
+/** whether a kept place is on the page shown */
+function samePage(p: { cfi: string; fraction?: number }, page: { cfi: string; fraction?: number } | null | undefined): boolean {
+  if (!page) return false
+  try {
+    return onPage(collapse(p.cfi), page.cfi)
+  } catch {
+    return Math.abs((p.fraction ?? 0) - (page.fraction ?? 0)) < 0.003
+  }
+}
+
+/** "your iPad" */
+const yours = (device: string) => (device.startsWith('another') ? device : `your ${device}`)
 
 const labelOf = (t: TocItem) => t.label?.trim() || 'Untitled'
 

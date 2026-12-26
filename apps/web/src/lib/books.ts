@@ -5,7 +5,7 @@ import { detailsFor, type FromLibrary } from './bookDetails'
 import { attachTo, fillNewNote, placeFor } from './newItem'
 import { Store, safeLocalGet, safeLocalSet } from './store'
 import { keepPlace, latestPlaces, placesIn, readingMap } from './readingPlaces'
-import { sync } from './sync'
+import { sync, syncStatus } from './sync'
 
 export type { ReadingPlace } from './readingPlaces'
 
@@ -81,6 +81,13 @@ export const readPlaces = (noteId: string, book: string) => placesIn(ws(), noteI
 /** The latest place in every book, by `placeKey(note, book)`; those of locked folders are left out. */
 export const allPlaces = () => latestPlaces(ws())
 export const savePlace = (noteId: string, book: string, p: { cfi: string; fraction: number }, at?: number) => keepPlace(ws(), noteId, sealedFolder(noteId), book, p, at)
+
+/** Waits (a moment at most) for the places kept on other devices to come in. */
+export async function placesArrived(ms = 2500) {
+  const until = Date.now() + ms
+  while (syncStatus.get().state === 'connecting' && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+  await sync.workspace.settle(Math.max(0, until - Date.now()))
+}
 
 /** Called when a place changes, here or on another device. */
 export function onPlaces(fn: () => void): () => void {

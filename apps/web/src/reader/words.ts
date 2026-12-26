@@ -30,6 +30,19 @@ export class Block {
     r.setEnd(this.nodes[to - 1], this.offsets[to - 1] + 1)
     return r
   }
+  /** the first of its letters (from `from` on) at or after a place on the page; -1: none. `whole`: not in the middle of a word */
+  after(at: Range, from = 0, to = this.text.length, whole = false): number {
+    let i = from
+    while (i < to && at.comparePoint(this.nodes[i], this.offsets[i]) < 0) i++
+    if (whole && i > from && this.text[i - 1] !== ' ') {
+      const space = this.text.slice(i, to).indexOf(' ')
+      if (space >= 0) i += space
+      // (only the end of its last word; but writing without spaces has words anywhere)
+      else if (this.text.slice(from, i).includes(' ')) return -1
+    }
+    while (i < to && this.text[i] === ' ') i++
+    return i < to ? i : -1
+  }
   get start(): Text {
     return this.nodes[0]
   }
