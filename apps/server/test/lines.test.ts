@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { getStrokes, noteDocName, type Stroke } from '@nodaro/core'
+import { getStrokes, joinRunningLines, noteDocName, type Stroke } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 
@@ -177,6 +177,29 @@ describe('guarding against repetition loops', () => {
     const reads = calls.filter((c) => c.model === 'glm-ocr:q8_0')
     expect(reads.length).toBeGreaterThan(0)
     expect(reads.every((c) => c.prompt === 'Text Recognition:')).toBe(true)
+  })
+})
+
+describe('a page of running handwriting', () => {
+  it('reads slanted lines in order: one paragraph for the note, a line each for search', async () => {
+    const noteId = 'noteslant00000000001'
+    // four lines climbing to the right, with wide spaces between the words
+    const rows = [0, 1, 2, 3].map((r) => [3, 6, 5].flatMap((letters, k) => word(40 + [0, 200, 480][k], 300 + r * 105 - [0, 14, 34][k], letters, 45)))
+    await app.sync.change(noteDocName(noteId), (doc) => getStrokes(doc, 'drawingslant0000001').push(rows.flat().reverse()))
+    const ocr = app.ai.agents.save({ name: 'Slant', kind: 'ollama', baseUrl: app.ai.agents.agents()[0].baseUrl, model: 'slant-ocr' })
+    const routing = app.ai.agents.settings().routing
+    app.ai.agents.updateSettings({ routing: { ...routing, handwriting: [ocr.id], format: [app.ai.agents.agents().find((a) => a.model === 'tidy')!.id] } })
+    const lines = ['We walked to the lake', 'and swam until the sun', 'went down. Then we ate', 'by the fire']
+    ocrAnswers.splice(0, ocrAnswers.length, ...lines)
+    ocrIndex = 0
+    tidyAnswer = ''
+    calls.length = 0
+    const r = await app.sync.recogniseDrawing(noteId, 'drawingslant0000001', { requireText: true })
+    expect(calls.filter((c) => c.model === 'slant-ocr')).toHaveLength(4)
+    expect(r.text).toBe(lines.join('\n'))
+    expect(r.byLine).toBe(true)
+    expect(joinRunningLines(r.text)).toBe(lines.join(' '))
+    app.ai.agents.updateSettings({ routing })
   })
 })
 

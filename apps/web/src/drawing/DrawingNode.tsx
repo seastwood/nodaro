@@ -2,10 +2,13 @@ import { errorText } from '../lib/jobs'
 import { Capacitor } from '@capacitor/core'
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { Suspense, createContext, lazy, useContext, useEffect, useState } from 'react'
+import { Suspense, createContext, lazy, useContext, useEffect, useRef, useState } from 'react'
 import * as Y from 'yjs'
-import { ArrowDown, ArrowUp, Copy, GripVertical, Loader2, Maximize2, Palette, ScanText, Scissors, Sparkles, Trash2 } from 'lucide-react'
-import { copyBlock } from '../editor/blockClipboard'
+import { ArrowDown, ArrowUp, Copy, Download, GripVertical, Image as ImageIcon, Loader2, Maximize2, Palette, ScanText, Scissors, Sparkles, Trash2 } from 'lucide-react'
+import { copyBlock, copyPicture } from '../editor/blockClipboard'
+import { Popover } from '../components/Popover'
+import { saveBlob } from '../lib/files'
+import { showToast } from '../lib/toast'
 import { getStrokes, getTranscripts, inkHash, newId, tidyHandwriting, transcriptSourceKey } from '@nodaro/core'
 import { DrawingCanvas } from './LazyDrawingCanvas'
 import { CanvasPicture, useIsCanvas } from './CanvasPicture'
@@ -121,6 +124,8 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
   const [transcript, setTranscript] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const pictureRef = useRef<HTMLButtonElement>(null)
+  const [pictureMenu, setPictureMenu] = useState(false)
 
   // iOS app: recognise the handwriting on the device a few seconds after the
   // writer pauses, so the drawing is searchable (synced to every device).
@@ -191,6 +196,29 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
     } finally {
       setBusy(false)
     }
+  }
+
+  /** This drawing as a PNG, dark on white, for other apps. */
+  const picture = async () => {
+    const paint = await import('./canvasPaint')
+    const png = layered ? await paint.canvasPng(ctx.doc, drawingId, false) : await paint.writingPng(ctx.doc, drawingId)
+    if (!png) throw new Error('no picture')
+    return png
+  }
+  const copyAsPicture = async () => {
+    setPictureMenu(false)
+    showToast((await copyPicture(picture())) ? 'Copied as a picture' : 'Couldn’t copy the picture. Try “Save picture”.')
+  }
+  const savePicture = async () => {
+    setPictureMenu(false)
+    let png: Blob
+    try {
+      png = await picture()
+    } catch {
+      return showToast('Couldn’t make the picture.')
+    }
+    // (closing the share sheet isn't an error)
+    await saveBlob(png, 'Handwriting.png').catch(() => undefined)
   }
 
   /** Straighten lines, level words, align margins, smooth wobbles (undoable). */
@@ -352,6 +380,19 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
       {!layered && <button onClick={convert} disabled={busy} title="Convert handwriting to text below this drawing">
         {busy ? <Loader2 size={16} className="spin" /> : <ScanText size={16} />} Convert to text
       </button>}
+      <button ref={pictureRef} onClick={() => setPictureMenu(!pictureMenu)} aria-haspopup="menu" aria-expanded={pictureMenu} title="Copy or save this as a picture, for other apps">
+        <ImageIcon size={16} /> Picture
+      </button>
+      {pictureMenu && (
+        <Popover anchorRef={pictureRef} onClose={() => setPictureMenu(false)}>
+          <button onClick={() => void copyAsPicture()}>
+            <Copy size={16} /> Copy as picture
+          </button>
+          <button onClick={() => void savePicture()}>
+            <Download size={16} /> Save picture…
+          </button>
+        </Popover>
+      )}
       <button onClick={() => void copyBlock(editor, getPos(), ctx.doc)} title="Copy this handwriting (paste it in any note)" aria-label="Copy drawing">
         <Copy size={16} />
       </button>

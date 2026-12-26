@@ -241,6 +241,39 @@ export async function canvasPng(doc: Y.Doc, drawingId: string, clear: boolean, f
   return blob
 }
 
+/** Handwriting as a PNG on white, just the writing with a margin around it (to paste in a message, say). */
+export async function writingPng(doc: Y.Doc, drawingId: string): Promise<Blob | null> {
+  const boxes = listLayers(doc, drawingId)
+    .filter((l) => !l.hidden)
+    .flatMap((l) => layerStrokes(doc, drawingId, l.id).toArray())
+    .map(strokeBounds)
+  if (!boxes.length) return null
+  const margin = 30
+  // (loops, not Math.min(...): a page can have many thousands of strokes)
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const b of boxes) {
+    x0 = Math.min(x0, b.x)
+    y0 = Math.min(y0, b.y)
+    x1 = Math.max(x1, b.x + b.w)
+    y1 = Math.max(y1, b.y + b.h)
+  }
+  const w = x1 - x0 + 2 * margin
+  const h = y1 - y0 + 2 * margin
+  const scale = Math.min(3, Math.sqrt(12_000_000 / (w * h)), 8000 / Math.max(w, h))
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(w * scale))
+  c.height = Math.max(1, Math.round(h * scale))
+  const ctx = c.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, c.width, c.height)
+  ctx.setTransform(scale, 0, 0, scale, (margin - x0) * scale, (margin - y0) * scale)
+  paintLayers(ctx, doc, drawingId, listLayers(doc, drawingId), [255, 255, 255])
+  const blob = await toPng(c)
+  c.width = c.height = 0
+  return blob
+}
+
 /**
  * Play an animation, going round, from this frame on. `show` is called for every picture on the screen,
  * with the frame to show and whether it's another one than before. Returns how to stop.

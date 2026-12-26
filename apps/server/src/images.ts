@@ -274,6 +274,8 @@ export interface PictureLine {
   png: Buffer
   bullet: boolean
   level: number
+  /** see InkLine */
+  flows?: boolean
 }
 
 /**
@@ -297,7 +299,7 @@ export function pictureLines(data: Buffer, mime: string): PictureLine[] | null {
     const box = { x, y, w: Math.max(...parts.map((p) => p.x + p.w)) - x, h: Math.max(...parts.map((p) => p.y + p.h)) - y }
     // draw only this line's ink (not descenders of the line above poking in)
     const only = new Set(l.ids.map((id) => Number(id.slice(1)) + 1))
-    return { png: cropPng(bmp, box, Math.max(6, box.h * 0.25), only), bullet: l.bullet, level: l.level }
+    return { png: cropPng(bmp, box, Math.max(6, box.h * 0.25), only), bullet: l.bullet, level: l.level, flows: l.flows }
   })
 }
 

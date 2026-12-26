@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { linesToMarkdown, segmentLines, type Stroke } from '../src'
+import { joinRunningLines, linesToMarkdown, segmentBoxes, segmentLines, type Stroke } from '../src'
 
 let n = 0
 /** A "word" of handwriting: one zig-zag stroke per letter, ~h tall, with a little jitter. */
@@ -236,5 +236,70 @@ describe('which way up a photo of text is', () => {
   it('lines on their side', () => {
     expect(linesOnTheirSide([0, 1, 2].map(() => ({ text: 'a long line', w: 0.03, h: 0.5 })), 0.75)).toBe(true)
     expect(linesOnTheirSide([0, 1, 2].map(() => ({ text: 'a long line', w: 0.5, h: 0.03 })), 0.75)).toBe(false)
+  })
+})
+
+describe('a page of running handwriting that climbs to the right', () => {
+  // like a journal page on a tablet: lines close together, all climbing, wide spaces between words
+  const SLOPE = -0.07
+  const wordsPerLine = [[2, 5, 1, 8, 9], [1, 5, 8, 2, 4, 3], [4, 1, 4, 1, 6, 3, 4], [6, 4, 3, 4, 5], [3, 5, 6, 4, 6], [4, 3, 4, 4, 1, 4]]
+  const page = (space: number, slope = SLOPE) => {
+    const lines: Stroke[][] = wordsPerLine.map((ws, row) => {
+      let x = 40 + (row % 3) * 8
+      const out: Stroke[] = []
+      ws.forEach((letters, k) => {
+        out.push(...word(x, 300 + row * 58 + slope * x + ((row + k) % 3) * 2, letters, 26, { slope, descender: (row + k) % 4 === 0 }))
+        x += letters * 26 * 0.6 + space
+      })
+      return out
+    })
+    return lines
+  }
+  const ids = (ss: Stroke[]) => ss.map((s) => s.id).sort()
+
+  for (const [name, space, slope] of [['usual spaces', 34, SLOPE], ['wide spaces', 75, SLOPE], ['falling instead', 60, 0.08], ['level', 60, 0]] as const)
+    it(`keeps every line whole and in order (${name})`, () => {
+      const written = page(space, slope)
+      // drawn in any order: words added later are read where they stand
+      const found = segmentLines(written.flat().reverse())
+      expect(found.map((l) => ids(l.strokes))).toEqual(written.map(ids))
+      expect(found.every((l) => !l.bullet && l.level === 0)).toBe(true)
+    })
+
+  for (const drop of [12, 20, 30])
+    it(`leaves two level columns apart, the right one ${drop} lower`, () => {
+      const column = (x: number, y: number) => Array.from({ length: 5 }, (_, r) => word(x, y + r * 60, 8 + (r % 3), 26))
+      const [left, right] = [column(60, 300), column(560, 300 + drop)]
+      const found = segmentLines([...left, ...right].flat())
+      expect(found.map((l) => ids(l.strokes)).sort()).toEqual([...left, ...right].map(ids).sort())
+    })
+
+  it('stays quick on a noisy photo', () => {
+    const specks = Array.from({ length: 1500 }, (_, i) => ({ id: String(i), box: { x: (i * 7919) % 1600, y: (i * 104729) % 1597, w: 4 + (i % 9), h: 4 + (i % 7) } }))
+    const start = performance.now()
+    segmentBoxes(specks)
+    expect(performance.now() - start).toBeLessThan(5000)
+  })
+
+  it('makes one paragraph of it, with each written line still on its own line', () => {
+    const lines = segmentLines(page(34).flat())
+    const texts = ['We spent 9 years together.', 'I never expected to lose this', 'soon. I wish I walked you more', 'often, and gave more treats', 'and slept later on Sundays.', 'Then we went home']
+    expect(linesToMarkdown(lines, texts)).toBe(texts.join('\n'))
+  })
+})
+
+describe('paragraph or list', () => {
+  const flowing = (n: number) => Array.from({ length: n }, (_, i) => ({ bullet: false, level: 0, flows: i > 0 }))
+
+  it('leaves things of about the same length apart when they aren’t running text', () => {
+    expect(linesToMarkdown(flowing(3), ['Call the plumber', 'Order new filters', 'Book the dentist'])).toBe('Call the plumber\n\nOrder new filters\n\nBook the dentist')
+  })
+
+  it('joins a sentence that carries on, and not what Markdown takes for a list or heading', () => {
+    expect(linesToMarkdown(flowing(2), ['The meeting moved to', 'next Tuesday'])).toBe('The meeting moved to\nnext Tuesday')
+    expect(joinRunningLines('The meeting moved to\nnext Tuesday\n\n- bring\n  - snacks\n\nBye')).toBe('The meeting moved to next Tuesday\n\n- bring\n  - snacks\n\nBye')
+    const table = '| a | b |\n|---|---|\n| 1 | 2 |'
+    expect(joinRunningLines(table)).toBe(table)
+    expect(linesToMarkdown(flowing(3), ['Things to do', '1. shop', '2. cook'])).toBe('Things to do\n\n1. shop\n\n2. cook')
   })
 })

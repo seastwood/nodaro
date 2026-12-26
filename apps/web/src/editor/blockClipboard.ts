@@ -170,6 +170,24 @@ async function asPng(b: Blob): Promise<Blob> {
   return new Promise((resolve, reject) => c.toBlob((p) => (p ? resolve(p) : reject(new Error('no PNG'))), 'image/png'))
 }
 
+/**
+ * Copy one picture made on the spot (a PNG), to paste in any app. Call it straight from a tap:
+ * browsers only allow the clipboard then, so the picture may still be on its way. Resolves to
+ * whether it worked.
+ */
+export async function copyPicture(png: Promise<Blob>): Promise<boolean> {
+  try {
+    if (nativeClipboard()) {
+      await NativeClipboard.write({ text: '', images: [{ data: await toBase64(await png), mime: 'image/png' }] })
+      return true
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The pictures in a slice, in order. */
 function picturesIn(slice: Slice): string[] {
   const ids: string[] = []

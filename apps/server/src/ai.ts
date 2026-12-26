@@ -7,7 +7,7 @@ import { extraInstructions, isRedo, jobSignal, withExtra } from './jobs'
 import type { Store } from './store'
 import { fixHeard, Vocabulary } from './vocabulary'
 import { reportProgress } from './jobs'
-import { DRAWING_WIDTH, drawingToSvg, extractMarkdownTags, isTag, linesToMarkdown, segmentLines, unionBounds, type Stroke, cardsFromAi, type Flashcard, canvasSvg, getCanvasData, getDrawingHeight, getStrokes, isCanvas, layerStrokes, listLayers } from '@nodaro/core'
+import { DRAWING_WIDTH, drawingToSvg, extractMarkdownTags, isTag, joinRunningLines, linesToMarkdown, segmentLines, unionBounds, type Stroke, cardsFromAi, type Flashcard, canvasSvg, getCanvasData, getDrawingHeight, getStrokes, isCanvas, layerStrokes, listLayers } from '@nodaro/core'
 import type { Config } from './config'
 import { EmptyReplyError, NoTextError, describeError, freeOllamaGpu, readingMode, rememberSpeechNeedsRoom, speechNeedsRoom, speechUsed, streaming, tracing, type AgentConfig, type AgentRegistry, type AiTask, type Backend, type Part, type ToolPick, type ToolSpec } from './agents'
 import { log } from './log'
@@ -868,7 +868,7 @@ ${c.diff}`
     }
     const filled = texts.filter((t) => t).length
     if (filled < Math.max(1, lines.length * 0.4)) return null
-    const md = linesToMarkdown(lines, texts)
+    const md = joinRunningLines(linesToMarkdown(lines, texts))
     log.info(`picture via "${agent.name}" line by line: ${lines.length} lines, ${md.length} chars`)
     return md
   }
@@ -892,11 +892,13 @@ ${c.diff}`
   async transcribeDrawing(
     strokes: Stroke[],
     opts: { requireText?: boolean; format?: boolean } = {},
-  ): Promise<{ text: string; agent: string | null; raw?: string }> {
+  ): Promise<{ text: string; agent: string | null; raw?: string; /** each written line is on a line of its own: for a note, its paragraphs are to be joined (joinRunningLines) */ byLine?: boolean }> {
     const page = renderDrawingPng(strokes)
     if (!page) return { text: '', agent: null }
     const lines = segmentLines(strokes)
+    let byLine = false
     const { result, agent } = await this.agents.run('handwriting', async (backend, agent) => {
+      byLine = false
       if (readingMode(agent) === 'page' || lines.length < 2) return this.transcribeWith(backend, agent, page, opts)
       const texts: string[] = []
       for (const line of lines) {
@@ -912,10 +914,12 @@ ${c.diff}`
       const md = linesToMarkdown(lines, texts)
       log.info(`handwriting via "${agent.name}" line by line: ${lines.length} lines, ${md.length} chars`)
       if (opts.requireText && !md.trim()) throw new Error(`returned no text for any of the ${lines.length} lines`)
+      byLine = true
       return md
     })
     const text = opts.format && result.trim() ? await this.tidy(result, page, 'image/png') : result
-    return { text, agent: agent.name, raw: result }
+    // (the lines stay apart here for search, which finds a word's ink by its line)
+    return { text, agent: agent.name, raw: result, byLine }
   }
 
   /**

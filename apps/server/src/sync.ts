@@ -428,7 +428,7 @@ export class SyncEngine {
     noteId: string,
     drawingId: string,
     opts: { requireText?: boolean; strokeIds?: string[] } = {},
-  ): Promise<{ text: string; agent: string | null; raw?: string }> {
+  ): Promise<{ text: string; agent: string | null; raw?: string; byLine?: boolean }> {
     const doc = this.getDoc(noteDocName(noteId))
     if (!doc) throw new Error('note not found')
     // became a canvas while it waited to be read
@@ -442,9 +442,9 @@ export class SyncEngine {
     if (!renderDrawingPng(strokes) && opts.requireText) throw new EmptyDrawingError()
     // An explicit "Convert to text" also gets the clean-up pass; background
     // recognition (for search) doesn't need it.
-    const { text, agent, raw } = await this.ai.transcribeDrawing(strokes, { requireText: opts.requireText, format: opts.requireText })
+    const { text, agent, raw, byLine } = await this.ai.transcribeDrawing(strokes, { requireText: opts.requireText, format: opts.requireText })
     // part of a drawing (a lasso selection): not the drawing's transcript
-    if (only) return { text, agent, raw }
+    if (only) return { text, agent, raw, byLine }
     this.store.setDrawingHash(noteId, drawingId, hash)
     await this.change(noteDocName(noteId), (d) => {
       const tr = getTranscripts(d)
@@ -455,7 +455,7 @@ export class SyncEngine {
       if (tr.get(transcriptSourceKey(drawingId)) !== `device:${ink}`) tr.set(transcriptSourceKey(drawingId), `server:${ink}`)
     })
     log.info(`recognised handwriting in ${noteId}/${drawingId} (${text.length} chars)`)
-    return { text, agent, raw }
+    return { text, agent, raw, byLine }
   }
 
   /** Live (non-trashed) note metadata, used to filter search results. */
