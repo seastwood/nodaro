@@ -7,6 +7,8 @@
   /* from the bottom edge: clear of the home indicator, never flush with the screen's edge */
   --nav-b: max(10px, calc(env(safe-area-inset-bottom) - 8px));
   --nav-h: 62px;
+  /* what a screen that scrolls under the bar leaves empty at its end */
+  --nav-clear: calc(var(--nav-b) + var(--nav-h) + 32px);
   --nav-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
 }
 .phone-nav {
@@ -224,7 +226,7 @@
 /* lists end clear of the bar */
 .app.narrow .folders,
 .app.narrow .notes:not(.sidebar-results .notes) {
-  padding-bottom: calc(var(--nav-b, 0px) + var(--nav-h, 0px) + 32px);
+  padding-bottom: var(--nav-clear, 32px);
 }
 
 /* the Search screen (PhoneSearch): over the folders and the list, under a note opened from it */
@@ -253,7 +255,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 8px calc(var(--nav-b, 0px) + var(--nav-h, 0px) + 32px);
+  padding: 0 8px var(--nav-clear, 32px);
 }
 .phone-search-body .search-suggestions {
   padding: 0;
