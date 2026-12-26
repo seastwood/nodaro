@@ -28,6 +28,7 @@ export function limitsFrom(info: unknown, at: number): ClaudeLimits | null {
     resetsAt?: number
     utilization?: number
     overageStatus?: string
+    isUsingOverage?: boolean
     unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number; status?: string }>
   }
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -39,7 +40,9 @@ export function limitsFrom(info: unknown, at: number): ClaudeLimits | null {
     if (old) Object.assign(old, w)
     else windows.push(w)
   }
-  const extra = i.status !== 'rejected' && /^allowed/.test(i.overageStatus ?? '')
+  // the plan reads "rejected" when it's used up, also while paid extra usage (usage credits) covers you: only the
+  // overage's own status says whether that carries on
+  const extra = i.isUsingOverage === true || /^allowed/.test(i.overageStatus ?? '')
   return { at, status: i.status ?? null, windows, ...(extra ? { extra: true as const } : {}) }
 }
 

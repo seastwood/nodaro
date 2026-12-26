@@ -21,6 +21,10 @@ describe('the Claude plan’s limits', () => {
     expect(blockedUntil(lim({ ...five(1), seven_day: { utilization: 1, resetsAt: sec(NOW + 50 * HOUR) } }), '', NOW)).toBe(NOW + 50 * HOUR + 30_000)
     // paid extra usage carries on
     expect(blockedUntil(lim(five(1), { overageStatus: 'allowed' }), '', NOW)).toBeNull()
+    // also once the plan is used up, which then reads "rejected"
+    expect(blockedUntil(lim(five(1), { status: 'rejected', rateLimitType: 'five_hour', overageStatus: 'allowed' }), '', NOW)).toBeNull()
+    // the credits used up as well: held back until the reset
+    expect(blockedUntil(lim(five(1), { status: 'rejected', rateLimitType: 'five_hour', overageStatus: 'rejected' }), '', NOW)).not.toBeNull()
   })
 
   it('one model’s limit holds back only that model', () => {
