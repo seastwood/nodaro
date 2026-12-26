@@ -23,6 +23,7 @@ import { forgetMemoryOnly } from './search'
 import { sync } from './sync'
 import { copiesUploaded } from './attachments'
 import { keyNeeds } from './keyNeeds'
+import { apiUrl, isSyncConfigured } from './settings'
 
 /**
  * Password-protected folders
@@ -107,8 +108,9 @@ export async function unlockFolder(folderId: string, password: string): Promise<
  * wrapped by the new password; `encrypt`: encrypt a newly locked folder.
  */
 export async function setFolderPassword(folderId: string, password: string, opts: { encrypt?: boolean } = {}) {
-  const old = folder(folderId)?.lock
   const lock: FolderLock = await makeLock(password)
+  // (looked at only now: making the lock takes a moment, and a key that arrived meanwhile mustn't be lost)
+  const old = folder(folderId)?.lock
   if (old?.seal) {
     const key = folderKey(folderId)
     if (!key) throw new Error('Unlock the folder first.')
@@ -120,6 +122,41 @@ export async function setFolderPassword(folderId: string, password: string, opts
   }
   updateFolder(workspaceDoc, folderId, { lock })
   unlocked.set({ ids: new Set([...unlocked.get().ids, folderId]) })
+}
+
+/**
+ * Can a forgotten password be replaced? Only for a folder that's just locked: an encrypted one's key opens
+ * with its password alone (also once encrypting is turned off: some notes or files may still need it). And only with a server, as that's who checks the access token.
+ */
+export function canResetPassword(folderId: string): boolean {
+  const lock = folder(folderId)?.lock
+  return Boolean(lock && !lock.seal && isSyncConfigured())
+}
+
+/**
+ * Is this the server's own access token (NODARO_TOKEN)? A device's own key doesn't count: every connected
+ * device has one. Throws when the server can't be asked.
+ */
+async function isServerToken(token: string): Promise<boolean> {
+  // (a header can't hold anything else)
+  if (!/^[\x20-\x7e]+$/.test(token)) return false
+  const res = await fetch(apiUrl('/api/auth/check'), { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }).catch(() => null)
+  if (res?.status === 401) return false
+  if (!res?.ok) throw new Error('your server couldn’t be reached to check the access token. Try again once you’re connected.')
+  const { caller } = (await res.json()) as { caller?: { kind?: string } }
+  return caller?.kind === 'main'
+}
+
+/** Set a new password without the old one, for whoever has the server's access token; false if that's not it. */
+export async function resetFolderPassword(folderId: string, token: string, password: string): Promise<boolean> {
+  if (!(await isServerToken(token.trim()))) return false
+  // This device's copy may be behind: writing over a lock that has a key by now would lose the key, and the notes with it
+  await sync.workspace.settle()
+  if (!sync.online || !sync.workspace.synced) throw new Error('this device isn’t up to date with your server yet. Try again in a moment.')
+  // (it may have been encrypted, or its password removed, on another device meanwhile)
+  if (!canResetPassword(folderId)) throw new Error('this folder’s password can’t be reset: it’s encrypted (or was), or no longer locked.')
+  await setFolderPassword(folderId, password)
+  return true
 }
 
 /** The folder's notes still encrypted with its key. */

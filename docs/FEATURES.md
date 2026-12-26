@@ -270,7 +270,8 @@ It's built for one person's daily notes, and anyone can run it.
   calendar. Folders can be *kept offline* (⋯ on a folder › *Keep offline on this device*): every picture, recording, file
   and book in them is downloaded ahead of time, and new ones by themselves soon after they're added. A single
   note can be shared as a **read-only link**. Saved searches can be pinned to the sidebar as
-  smart folders, and folders can have a password (opened with Face ID in the app). A locked folder
+  smart folders, and folders can have a password (opened with Face ID in the app; if you forget it, *Forgot password?*
+  sets a new one with your server's access token, unless the folder is, or once was, encrypted). A locked folder
   can also be **encrypted**: its notes and titles are encrypted on your devices, so the server only
   keeps what it can't read (no server search, AI or version history for that folder; its photos and
   files aren't encrypted yet). What the server had from its notes goes: earlier versions, AI job results

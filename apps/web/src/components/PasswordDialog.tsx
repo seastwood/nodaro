@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, Lock, ScanFace } from 'lucide-react'
-import { KeyStillNeeded, encryptFolder, removeFolderPassword, setFolderPassword, stopEncrypting, unlockFolder } from '../lib/folderLock'
+import { KeyStillNeeded, canResetPassword, encryptFolder, removeFolderPassword, resetFolderPassword, setFolderPassword, stopEncrypting, unlockFolder } from '../lib/folderLock'
 import { canEncrypt } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { biometricName, forgetBiometricPassword, hasBiometricPassword, readBiometricPassword, saveBiometricPassword } from '../lib/biometric'
@@ -9,13 +9,16 @@ import { biometricName, forgetBiometricPassword, hasBiometricPassword, readBiome
 /** Why encryption can't be offered here: browsers only give pages their crypto tools over https. */
 export const INSECURE = `Encrypting needs a secure connection, and this page is open over plain http. Open Nodaro at its https address (usually https://${typeof location === 'undefined' ? '<your server>' : location.hostname}:8443) or in the iPhone/iPad app to encrypt.`
 
-export type PasswordMode = 'set' | 'unlock' | 'change' | 'remove' | 'encrypt' | 'decrypt'
+export type PasswordMode = 'set' | 'unlock' | 'change' | 'remove' | 'encrypt' | 'decrypt' | 'reset'
 
 /**
  * Asks for a folder's password: to set one, open the folder, change it, or
- * take it off. `onDone` runs when it worked (e.g. to show the folder).
+ * take it off – or, forgotten, to replace it with the server's access token.
+ * `onDone` runs when it worked (e.g. to show the folder).
  */
-export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: { folderId: string; folderName: string; mode: PasswordMode; onClose: () => void; onDone?: () => void }) {
+export function PasswordDialog({ folderId, folderName, mode: asked, onClose, onDone }: { folderId: string; folderName: string; mode: PasswordMode; onClose: () => void; onDone?: () => void }) {
+  // “Forgot password?” turns it into a reset
+  const [mode, setMode] = useState(asked)
   const [current, setCurrent] = useState('')
   const [pw, setPw] = useState('')
   const [again, setAgain] = useState('')
@@ -53,7 +56,7 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
     void tryBiometric()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const needsNew = mode === 'set' || mode === 'change'
+  const needsNew = mode === 'set' || mode === 'change' || mode === 'reset'
   const title =
     mode === 'set'
       ? `Lock “${folderName}”`
@@ -61,11 +64,13 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
         ? `“${folderName}” is locked`
         : mode === 'change'
           ? `Change the password for “${folderName}”`
-          : mode === 'encrypt'
-            ? `Encrypt “${folderName}”`
-            : mode === 'decrypt'
-              ? `Stop encrypting “${folderName}”`
-              : `Remove the password from “${folderName}”`
+          : mode === 'reset'
+            ? `Set a new password for “${folderName}”`
+            : mode === 'encrypt'
+              ? `Encrypt “${folderName}”`
+              : mode === 'decrypt'
+                ? `Stop encrypting “${folderName}”`
+                : `Remove the password from “${folderName}”`
 
   const submit = async (anyway = false) => {
     setError(null)
@@ -75,7 +80,9 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
     setBusy(true)
     try {
       if (mode === 'set') await setFolderPassword(folderId, pw, { encrypt })
-      else if (mode === 'encrypt') {
+      else if (mode === 'reset') {
+        if (!(await resetFolderPassword(folderId, current, pw))) return setError('That’s not your server’s access token. (A key made for one device doesn’t work here.)')
+      } else if (mode === 'encrypt') {
         if (!(await encryptFolder(folderId, current))) return setError('That’s not the password.')
         showToast('Encrypting its notes on this device – keep Nodaro open for a moment.')
       } else if (mode === 'decrypt') {
@@ -95,7 +102,7 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
       } else if (bio && (saved || useBio)) {
         const keep = mode === 'unlock' ? current : pw
         await saveBiometricPassword(folderId, keep).catch(() => forgetBiometricPassword(folderId))
-      } else if (mode === 'change') forgetBiometricPassword(folderId)
+      } else if (mode === 'change' || mode === 'reset') forgetBiometricPassword(folderId)
       finish()
     } catch (e) {
       if (e instanceof KeyStillNeeded) {
@@ -129,7 +136,8 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
         {mode === 'set' && (
           <p className="hint">
             Its notes (and its subfolders’) are hidden – in lists, search, tags and “Ask your notes” – until it’s unlocked with this password, on any of your
-            devices. It locks again after a minute in the background. There’s no way to recover a forgotten password.
+            devices. It locks again after a minute in the background. If you forget the password, you can set a new one with your server’s
+            access token – unless its notes are, or once were, encrypted.
           </p>
         )}
         {mode === 'set' && (
@@ -145,16 +153,22 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
             device. The password stays.
           </p>
         )}
+        {mode === 'reset' && (
+          <p className="hint">
+            To show it’s you, enter your server’s access token: the <code>NODARO_TOKEN</code> in <code>/etc/nodaro.env</code> on your server (or in its{' '}
+            <code>.env</code> with Docker). Its notes stay as they are.
+          </p>
+        )}
         {needsCurrent && (
           <label>
-            {mode === 'change' ? 'Current password' : 'Password'}
-            <input type="password" autoFocus enterKeyHint="go" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+            {mode === 'reset' ? 'Access token' : mode === 'change' ? 'Current password' : 'Password'}
+            <input key={mode} type="password" autoFocus enterKeyHint="go" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete={mode === 'reset' ? 'off' : 'current-password'} />
           </label>
         )}
         {needsNew && (
           <>
             <label>
-              {mode === 'change' ? 'New password' : 'Password'}
+              {mode === 'set' ? 'Password' : 'New password'}
               <input type="password" autoFocus={!needsCurrent} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
             </label>
             <label>
@@ -167,6 +181,19 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
           <label className="check">
             <input type="checkbox" checked={useBio} onChange={(e) => setUseBio(e.target.checked)} /> Open it with {bio} on this device
           </label>
+        )}
+        {mode === 'unlock' && canResetPassword(folderId) && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setCurrent('')
+              setError(null)
+              setMode('reset')
+            }}
+          >
+            Forgot password?
+          </button>
         )}
         {error && <p className="error-text">{error}</p>}
         <div className="row">
@@ -199,7 +226,7 @@ export function PasswordDialog({ folderId, folderName, mode, onClose, onDone }: 
             }}
           >
             {busy && <Loader2 size={15} className="spin" />}{' '}
-            {mode === 'unlock' ? 'Unlock' : mode === 'remove' ? 'Remove password' : mode === 'set' ? 'Lock folder' : mode === 'encrypt' ? 'Encrypt' : mode === 'decrypt' ? 'Stop encrypting' : 'Change'}
+            {mode === 'unlock' ? 'Unlock' : mode === 'remove' ? 'Remove password' : mode === 'set' ? 'Lock folder' : mode === 'encrypt' ? 'Encrypt' : mode === 'decrypt' ? 'Stop encrypting' : mode === 'reset' ? 'Set new password' : 'Change'}
           </button>
         </div>
       </form>
