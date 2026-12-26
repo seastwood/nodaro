@@ -48,7 +48,7 @@ import { CommandPalette } from './components/CommandPalette'
 import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
 import { addTab, besideTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setSplit, setTabOpener, tabs as tabsStore, useSplit, useTabs, type SplitPlace } from './lib/noteTabs'
-import { NoteTabs } from './components/NoteTabs'
+import { moveTabBy, NoteTabs } from './components/NoteTabs'
 import { SideNote } from './components/SideNote'
 import { SplitResizer } from './components/SplitResizer'
 import { PaneDropLayer } from './components/PaneDrag'
@@ -856,6 +856,8 @@ export function App() {
         cmds.push(
           { id: 'tab-next', label: 'Next tab', section: T, shortcut: '⌃Tab', keywords: 'switch note', run: () => go(1) },
           { id: 'tab-prev', label: 'Previous tab', section: T, shortcut: '⌃⇧Tab', keywords: 'switch note', run: () => go(-1) },
+          ...(openTabs.ids[0] === id ? [] : [{ id: 'tab-left', label: 'Move this tab left', section: T, keywords: 'order sort reorder', run: () => moveTabBy(id, -1) }]),
+          ...(openTabs.ids[openTabs.ids.length - 1] === id ? [] : [{ id: 'tab-right', label: 'Move this tab right', section: T, keywords: 'order sort reorder', run: () => moveTabBy(id, 1) }]),
           { id: 'tab-close', label: 'Close this tab', section: T, keywords: 'note', run: () => tabRef.current.closeNoteTab(id) },
         )
       }

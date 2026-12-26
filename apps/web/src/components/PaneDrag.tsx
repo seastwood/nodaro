@@ -25,11 +25,22 @@ function placeAt(area: DOMRect, x: number, y: number): SplitPlace | null {
   return nearestPlace((x - area.left) / area.width, (y - area.top) / area.height)
 }
 
+/** the click after a drag isn't a tap on what was dragged */
+export function swallowClick() {
+  const swallow = (ce: MouseEvent) => {
+    ce.stopPropagation()
+    ce.preventDefault()
+  }
+  window.addEventListener('click', swallow, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+}
+
 /**
  * Call from a pointerdown on what can be dragged. A click (no real move) stays a click; after a
- * drag, the click that follows is swallowed.
+ * drag, the click that follows is swallowed. `home`: where it was pulled out of (the tab bar) –
+ * back over it, this drag ends and `back` carries on there.
  */
-export function startPaneDrag(e: React.PointerEvent, name: string, onDrop: (place: SplitPlace) => void) {
+export function startPaneDrag(e: { button: number; clientX: number; clientY: number }, name: string, onDrop: (place: SplitPlace) => void, home?: { over: (ev: PointerEvent) => boolean; back: (ev: PointerEvent) => void }) {
   if (e.button !== 0) return
   const x0 = e.clientX
   const y0 = e.clientY
@@ -43,6 +54,10 @@ export function startPaneDrag(e: React.PointerEvent, name: string, onDrop: (plac
     drag.set({ d: null })
   }
   const move = (ev: PointerEvent) => {
+    if (home?.over(ev)) {
+      end()
+      return home.back(ev)
+    }
     if (!on) {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < SLOP) return
       const el = document.querySelector(AREA)
@@ -62,13 +77,7 @@ export function startPaneDrag(e: React.PointerEvent, name: string, onDrop: (plac
     const was = on
     end()
     if (!was) return
-    // (the click after a drag isn't a tap on what was dragged)
-    const swallow = (ce: MouseEvent) => {
-      ce.stopPropagation()
-      ce.preventDefault()
-    }
-    window.addEventListener('click', swallow, { capture: true, once: true })
-    setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+    swallowClick()
     if (over) onDrop(over)
   }
   const cancel = () => end()

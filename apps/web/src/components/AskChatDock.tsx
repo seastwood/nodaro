@@ -1,4 +1,5 @@
 // The Ask chat (AskChat.tsx): the panel beside the note, its slide on a phone, and where a swipe can put it away.
+import { fingerBusy } from '../appSwipe'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { safeLocalGet, safeLocalSet, useStore } from '../lib/store'
 import { askChat, closeAskChat, type AskChatTarget } from '../lib/askChat'
@@ -131,6 +132,7 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
       const dx = (t.clientX - d.x0) * sign
       const dy = t.clientY - d.y0
       if (!d.locked) {
+        if (fingerBusy()) return void (d = null)
         if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
         if (Math.abs(dx) < 8) return
         if ((d.mode === 'open' && dx > 0) || (d.mode === 'close' && dx < 0)) return void (d = null)

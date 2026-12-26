@@ -19,24 +19,29 @@ export interface TabsState {
   ids: string[]
   /** the note beside the open one, or null */
   side: string | null
+  /** the tabs you've been on, the latest last (their place in the bar says nothing: they can be moved) */
+  used?: string[]
 }
 
 const KEY = 'nodaro.tabs'
-/** more than this and the oldest tab you're not on is closed */
+/** more than this and the tab you haven't been on for longest is closed */
 export const MAX_TABS = 12
 
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 const load = (): TabsState => {
   const s = safeLocalGet<Partial<TabsState>>(KEY, {})
   return {
-    ids: Array.isArray(s.ids) ? s.ids.filter((x): x is string => typeof x === 'string') : [],
+    ids: strings(s.ids),
+    used: strings(s.used),
     side: typeof s.side === 'string' ? s.side : null,
   }
 }
 
 export const tabs = new Store<TabsState>(load())
-const set = (s: TabsState) => {
+const set = (next: TabsState) => {
   const now = tabs.get()
-  if (now.side === s.side && now.ids.join() === s.ids.join()) return
+  const s = { ...next, used: (next.used ?? []).filter((id) => next.ids.includes(id)) }
+  if (now.side === s.side && now.ids.join() === s.ids.join() && now.used?.join() === s.used.join()) return
   tabs.set(s)
   safeLocalSet(KEY, s)
 }
@@ -45,14 +50,42 @@ export const useTabs = () => useStore(tabs, (s) => s)
 
 /* ---------------------------------------------------------------- the rules (pure, tested) */
 
-/** too many tabs: drop the oldest that isn't one of these (the open one, the one just opened) */
-const cap = (ids: string[], ...keep: (string | null)[]) => {
-  const out = [...ids]
+/** too many tabs: drop the one not used for longest that isn't one of these (the open one, the one just opened) */
+const cap = (ids: string[], used: string[] = [], ...keep: (string | null)[]) => {
+  let out = ids
   while (out.length > MAX_TABS) {
-    const i = out.findIndex((x) => !keep.includes(x))
-    out.splice(i, 1)
+    // (never been on: before all the others)
+    const drop = out.filter((x) => !keep.includes(x)).reduce((a, b) => (used.indexOf(b) < used.indexOf(a) ? b : a))
+    out = out.filter((x) => x !== drop)
   }
   return out
+}
+
+/** `id` is the tab you're on now */
+export const usedNow = (s: TabsState, id: string | null): TabsState => (id ? { ...s, used: [...(s.used ?? []).filter((x) => x !== id), id] } : s)
+
+/** `id`'s tab moved to place `to` (0 is the first), the others closing up around it */
+export function moveTab(s: TabsState, id: string, to: number): TabsState {
+  const from = s.ids.indexOf(id)
+  const at = Math.max(0, Math.min(s.ids.length - 1, to))
+  if (from < 0 || from === at) return s
+  const ids = s.ids.filter((x) => x !== id)
+  ids.splice(at, 0, id)
+  return { ...s, ids }
+}
+
+/**
+ * Where a dragged tab would land: `boxes` are the tabs as they lie in the bar, the one at `from`
+ * pulled `by` pixels along. It takes a neighbour's place once its edge is past that one's middle.
+ */
+export function dropPlace(boxes: { left: number; width: number }[], from: number, by: number): number {
+  const left = boxes[from].left + by
+  const right = left + boxes[from].width
+  const middle = (b: { left: number; width: number }) => b.left + b.width / 2
+  let to = from
+  while (to < boxes.length - 1 && right > middle(boxes[to + 1])) to++
+  while (to > 0 && to <= from && left < middle(boxes[to - 1])) to--
+  return to
 }
 
 /**
@@ -62,13 +95,13 @@ const cap = (ids: string[], ...keep: (string | null)[]) => {
 export function shownIn(s: TabsState, prev: string | null, next: string | null): TabsState {
   if (!next) return s
   const side = s.side === next ? (prev && prev !== next ? prev : null) : s.side
-  if (s.ids.includes(next)) return { ids: s.ids, side }
+  if (s.ids.includes(next)) return { ...s, side }
   const at = prev ? s.ids.indexOf(prev) : -1
-  if (at < 0) return { ids: cap([...s.ids, next], next), side }
+  if (at < 0) return { ...s, ids: cap([...s.ids, next], s.used, next), side }
   // (swapped with the side note: the one you were on goes beside, its tab becomes this one)
   const ids = [...s.ids]
   ids[at] = next
-  return { ids, side }
+  return { ...s, ids, side }
 }
 
 /** a new tab for `id`, just after the one you're on (the tab it already has, if any) */
@@ -78,8 +111,8 @@ export function withTab(s: TabsState, current: string | null, id: string): TabsS
     const at = current ? ids.indexOf(current) : -1
     ids.splice(at < 0 ? ids.length : at + 1, 0, id)
   }
-  ids = cap(ids, current, id)
-  return { ids, side: s.side === id ? null : s.side }
+  ids = cap(ids, s.used, current, id)
+  return { ...s, ids, side: s.side === id ? null : s.side }
 }
 
 /** close `id`'s tab; when it's the open one, which note to show instead (its neighbour), or null */
@@ -88,7 +121,7 @@ export function withoutTab(s: TabsState, current: string | null, id: string): { 
   if (at < 0) return { state: s, open: undefined }
   const ids = s.ids.filter((x) => x !== id)
   const open = id === current ? (ids[at] ?? ids[at - 1] ?? null) : undefined
-  return { state: { ids, side: s.side }, open }
+  return { state: { ...s, ids }, open }
 }
 
 /** the tab after (or before) the open one, round the end */
@@ -108,18 +141,28 @@ export function besideTab(s: TabsState, current: string | null, dir: 1 | -1): st
 export function onlyThese(s: TabsState, exists: (id: string) => boolean): TabsState {
   const ids = s.ids.filter(exists)
   const side = s.side && exists(s.side) ? s.side : null
-  return ids.length === s.ids.length && side === s.side ? s : { ids, side }
+  return ids.length === s.ids.length && side === s.side ? s : { ...s, ids, side }
 }
 
 /* ---------------------------------------------------------------- doing it */
 
-export const noteShown = (prev: string | null, next: string | null) => set(shownIn(tabs.get(), prev, next))
+export const noteShown = (prev: string | null, next: string | null) => set(usedNow(shownIn(tabs.get(), prev, next), next))
 export const addTab = (current: string | null, id: string) => set(withTab(tabs.get(), current, id))
 export function closeTab(current: string | null, id: string): string | null | undefined {
   const { state, open } = withoutTab(tabs.get(), current, id)
   set(state)
   return open
 }
+/** moves a tab to a place in the bar; its new place (from 1) when it moved */
+export function putTab(id: string, to: number): number | null {
+  const was = tabs.get()
+  const next = moveTab(was, id, to)
+  if (next === was) return null
+  set(next)
+  return next.ids.indexOf(id) + 1
+}
+/** one place to the left or right (the keyboard, ⌘K, a screen reader) */
+export const stepTab = (id: string, dir: 1 | -1) => putTab(id, tabs.get().ids.indexOf(id) + dir)
 export const setSide = (id: string | null) => set({ ...tabs.get(), side: id })
 export const pruneTabs = (exists: (id: string) => boolean) => set(onlyThese(tabs.get(), exists))
 

@@ -77,7 +77,7 @@ export function useSideSwipe(
       const dx = t.clientX - d.x0
       const dy = t.clientY - d.y0
       if (!d.locked) {
-        if (selectingInk()) return void (d = null)
+        if (fingerBusy()) return void (d = null)
         if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
         if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return
         const opening = dx > 0
@@ -149,8 +149,8 @@ export function useSideSwipe(
 export type Pane = 'folders' | 'list' | 'note'
 const PANE_CLASS: Record<Pane, string> = { folders: '.panel-sidebar', list: '.panel-list', note: '.panel-editor' }
 
-/** A finger that held handwriting is sliding on to select more of it. */
-export const selectingInk = () => Boolean(document.querySelector('.ink-input[data-dragging]'))
+/** The finger is busy: it held handwriting and slides on to select more of it, or it carries a tab along the bar. */
+export const fingerBusy = () => Boolean(document.querySelector('.ink-input[data-dragging], .note-tab[data-lifted]'))
 
 /**
  * Phones: the screens – folders › notes › note (› chat, AskChat.tsx) – move with the finger, like
@@ -214,7 +214,7 @@ export function usePaneSwipe(
       const dx = t.clientX - d.x0
       const dy = t.clientY - d.y0
       if (!d.locked) {
-        if (selectingInk()) return void (d = null)
+        if (fingerBusy()) return void (d = null)
         if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
         if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return
         const dir = dx > 0 ? 'back' : 'fwd'

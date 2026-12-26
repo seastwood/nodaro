@@ -1,7 +1,7 @@
 // Phones: the swipes from the screen's edges that go through the open tabs, and between Ask your notes and the workspace.
 import { useEffect, useRef } from 'react'
 import { safeLocalGet, safeLocalSet } from './lib/store'
-import { selectingInk } from './appSwipe'
+import { fingerBusy } from './appSwipe'
 
 /**
  * From left to right on a phone: folders › notes › the open tabs, in order › Ask your notes or the
@@ -71,7 +71,7 @@ export function useEdgeTurns(enabled: boolean, pick: (edge: 'left' | 'right', on
       const dy = Math.abs(t.clientY - d.y0)
       if (!d.locked) {
         // (two fingers pinch; up or down scrolls)
-        if (e.touches.length > 1 || selectingInk() || (dy > 14 && dy > Math.abs(dx)) || dx < -10) return void (d = null)
+        if (e.touches.length > 1 || fingerBusy() || (dy > 14 && dy > Math.abs(dx)) || dx < -10) return void (d = null)
         if (dx < 10 || dx < dy * 1.2) return
         d.locked = true
         d.turn.begin()

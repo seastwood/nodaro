@@ -151,7 +151,8 @@ It's built for one person's daily notes, and anyone can run it.
   note*, or *Ask this folder*) answers from your own notes as it's written, with sources that open
   at the passage it used, and follow-up questions. On a computer or iPad the chat sits beside the note
   (drag its edge to resize) and stays open as you move between notes; on iPhone, swipe in from the
-  right edge (with several tabs open, the edges go through the tabs first; from the chat, the right edge goes on to the
+  right edge (with several tabs open, the edges go through the tabs first, in the order of the tab bar:
+  hold a tab and drag it to move it, or just drag it with a mouse; from the chat, the right edge goes on to the
   workspace and back, and a note's right edge opens whichever of the two you used last;
   the left edge goes straight back to the note from either). *Chats* in the sidebar lists every chat – about all your notes, a folder or a note –
   to carry on any of them. Switch a note's chat to *Edit* and tell it what to change – "make the

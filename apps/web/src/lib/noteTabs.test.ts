@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_TABS, SPLIT_MAX, SPLIT_MIN, besideTab, clampSplit, nearestPlace, nextTab, onlyThese, readSplit, shownIn, withTab, withoutTab } from './noteTabs'
+import { MAX_TABS, SPLIT_MAX, SPLIT_MIN, besideTab, clampSplit, dropPlace, moveTab, nearestPlace, nextTab, onlyThese, readSplit, shownIn, usedNow, withTab, withoutTab } from './noteTabs'
 
 describe('note tabs', () => {
   it('shows a note opened the usual way in the tab you are on', () => {
@@ -34,6 +34,31 @@ describe('note tabs', () => {
     expect(s.ids).toHaveLength(MAX_TABS)
     expect(s.ids).toContain('new')
     expect(s.ids).not.toContain('n1')
+  })
+  it('drops the one not used for longest, wherever it was moved to', () => {
+    const ids = Array.from({ length: MAX_TABS }, (_, i) => `n${i}`)
+    const s = moveTab({ ids, side: null, used: ids }, 'n0', MAX_TABS - 1)
+    const more = withTab(s, 'n5', 'new').ids
+    expect(more).not.toContain('n0')
+    expect(more).toHaveLength(MAX_TABS)
+    // been on it again: the next one goes
+    const again = withTab(usedNow(s, 'n0'), 'n5', 'new').ids
+    expect(again).toContain('n0')
+    expect(again).not.toContain('n1')
+  })
+  it('moves a tab to another place', () => {
+    const s = { ids: ['a', 'b', 'c'], side: 'x' }
+    expect(moveTab(s, 'a', 2)).toEqual({ ids: ['b', 'c', 'a'], side: 'x' })
+    expect(moveTab(s, 'c', 0).ids).toEqual(['c', 'a', 'b'])
+    expect(moveTab(s, 'a', 9).ids).toEqual(['b', 'c', 'a'])
+    expect(moveTab(s, 'a', -1)).toBe(s)
+    expect(moveTab(s, 'z', 1)).toBe(s)
+  })
+  it('lands a dragged tab past the middle of its neighbours', () => {
+    const boxes = [{ left: 0, width: 100 }, { left: 100, width: 200 }, { left: 300, width: 100 }]
+    expect([0, 99, 101, 249, 251, 300].map((by) => dropPlace(boxes, 0, by))).toEqual([0, 0, 1, 1, 2, 2])
+    expect([-99, -101, -249, -251].map((by) => dropPlace(boxes, 2, by))).toEqual([2, 1, 1, 0])
+    expect([-49, -51, 49, 51].map((by) => dropPlace(boxes, 1, by))).toEqual([1, 0, 1, 2])
   })
   it('closes a tab and shows its neighbour', () => {
     expect(withoutTab({ ids: ['a', 'b', 'c'], side: null }, 'b', 'b')).toEqual({ state: { ids: ['a', 'c'], side: null }, open: 'c' })
