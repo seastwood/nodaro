@@ -354,7 +354,10 @@ try {
       const app = () => Math.round(document.getElementById('root').getBoundingClientRect().height)
       const el = document.querySelector('.ProseMirror li:nth-child(3) p')
       el.closest('.editor-scroll').scrollTop += el.getBoundingClientRect().top - 300
+      // (nothing selected as the finger comes down: or it would be taken for one on a handle)
+      getSelection().removeAllRanges()
       await wait(300)
+      const clear = getSelection().isCollapsed
       const on = document.createElement('div')
       if (gone) document.body.append(on)
       window.finger('touchstart', gone ? on : undefined)
@@ -372,9 +375,9 @@ try {
       document.activeElement.blur()
       window.keyboardIs(0)
       await wait(1400)
-      return { during, after, open }
+      return { clear, during, after, open }
     }, what !== 'lifted')
-    check(held.during === 874 && held.after === above && held.open, `the finger still down as the keyboard comes: the app shrinks once it's ${what}`, held)
+    check(held.clear && held.during === 874 && held.after === above && held.open, `the finger still down as the keyboard comes: the app shrinks once it's ${what}`, held)
   }
   // a handle taken as the keyboard comes: no finger is told of, but the selection keeps changing
   const handle = await page.evaluate(async () => {
