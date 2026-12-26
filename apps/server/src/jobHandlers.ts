@@ -600,9 +600,9 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
   })
 
   // "Anything" in a note's chat: the AI's own answer, with the note and the rules it points to in its references
-  const generalAbout = (input: Record<string, unknown>, question: string) => {
+  const generalAbout = (input: Record<string, unknown>, question: string, used: Set<string>) => {
     const scope = scopeFromInput(input)
-    return scope.notes?.length === 1 ? noteContext(store, sync, scope.notes[0], question, scope, historyFromInput(input.history)) : ''
+    return scope.notes?.length === 1 ? noteContext(store, sync, scope.notes[0], question, scope, historyFromInput(input.history), used) : ''
   }
 
   jobs.register('ask', async (job) => {
@@ -632,9 +632,11 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
       saveTurn(store, job.id, job.input, { question: String(job.input.question ?? ''), answer, sources: [], at: Date.now() })
       return { result: { answer, sources: [], question: String(job.input.question ?? ''), todo: { noteId: scope.notes![0], text: route.text } }, ...(route.by === 'command' ? {} : { agent: route.by }) }
     }
+    // the notes an "Anything" answer was given: said with it, so it goes when one of them is encrypted
+    const used = new Set<string>()
     const r: Awaited<ReturnType<typeof askNotes>> & { general?: boolean } =
       job.input.mode === 'general'
-        ? await askGeneral(ai, route.question, when, historyFromInput(job.input.history), generalAbout(job.input, route.question))
+        ? await askGeneral(ai, route.question, when, historyFromInput(job.input.history), generalAbout(job.input, route.question, used))
         : book
           ? await askBook(store, sync, ai, route.question, book, scope, historyFromInput(job.input.history))
           : await askNotes(store, sync, ai, route.question, sync.meaning, when, scope, historyFromInput(job.input.history))
@@ -646,11 +648,12 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
       ...(r.cites ? { cites: r.cites } : {}),
       ...(r.read ? { read: r.read } : {}),
       ...(r.readIds ? { readIds: r.readIds } : {}),
-      ...(r.general ? { general: true, ...(scope.notes?.length === 1 ? { uses: [scope.notes[0], ...askRefs(store, scope.notes[0])] } : {}) } : {}),
+      ...(r.general ? { general: true } : {}),
+      ...(used.size ? { uses: [...used] } : {}),
       ...(book ? { book } : {}),
       at: Date.now(),
     })
-    return { result: { ...r, question: String(job.input.question ?? '') } as unknown as Record<string, unknown>, agent: r.agent }
+    return { result: { ...r, ...(used.size ? { uses: [...used] } : {}), question: String(job.input.question ?? '') } as unknown as Record<string, unknown>, agent: r.agent }
   })
 
   /**

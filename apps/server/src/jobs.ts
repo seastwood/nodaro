@@ -762,7 +762,7 @@ export class Jobs {
             this.drop(id)
             this.changed()
           } catch {
-            // (the server is stopping: it goes at the next start)
+            // (the server is stopping: it goes when the note is next saved)
           }
         }, HAND_OVER_MS)
         t.unref()

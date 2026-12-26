@@ -97,6 +97,9 @@ describe('what the AI made of a note that is encrypted', () => {
       jobs.record({ kind: 'flashcards', title: 'f', noteId: B, input: { fromNoteId: A }, result: { cards: [] } }),
       jobs.record({ kind: 'flashcards', title: 'f', input: { folderId: 'folderx0001' }, result: { cards: [] } }),
       old,
+      // an "Anything" answer given its text, and a follow-up that carries that answer
+      jobs.record({ kind: 'ask', title: 'q', input: { notes: [B] }, result: { answer: 'secret', sources: [], uses: [B, A] } }),
+      jobs.record({ kind: 'ask', title: 'q', input: { notes: [B], history: [{ question: 'q', answer: 'secret', sources: [], uses: [A] }] }, result: { answer: 'fine' } }),
     ]
     fs.writeFileSync(jobs.filePath(gone[0].id), 'secret')
     const stays = jobs.record({ kind: 'summary', title: 's', noteId: B, result: { text: 'fine' } })
@@ -158,6 +161,18 @@ describe('what the AI made of a note that is encrypted', () => {
     expect(own.store.encryptedNotes.has(D)).toBe(true)
     expect(own.jobs.get(j.id)).not.toBeNull()
     expect(own.store.db.prepare('SELECT id FROM ask_history').all()).toHaveLength(1)
+    // nor when every note is indexed again (an import, a new setup guide): only once the note is saved
+    const doc = new Y.Doc()
+    const sealed = new SealedNote(doc, new Y.Doc(), await newFolderKey(), 'folder1', D)
+    await sealed.ready
+    await sealed.destroy()
+    own.store.saveDocument(noteDocName(D), Y.encodeStateAsUpdate(doc))
+    own.sync.reindexAll()
+    expect(own.jobs.get(j.id)).not.toBeNull()
+    expect(own.store.db.prepare('SELECT id FROM ask_history').all()).toHaveLength(1)
+    own.sync.indexNote(D, doc)
+    expect(own.jobs.get(j.id)).toBeNull()
+    expect(own.store.db.prepare('SELECT id FROM ask_history').all()).toHaveLength(0)
     await own.close()
     fs.rmSync(data, { recursive: true, force: true })
   })

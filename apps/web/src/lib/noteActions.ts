@@ -130,7 +130,7 @@ export function restoreNotes(ids: string[]) {
  * Before readable notes go into an encrypted folder: what the server deletes then, which Undo can't
  * bring back. True: go on (also when nothing would be encrypted by it).
  */
-function okToEncrypt(ids: string[], folderId: string | null): boolean {
+export function okToEncrypt(ids: string[], folderId: string | null): boolean {
   const folders = listFolders(workspaceDoc)
   if (!isSyncConfigured() || !encryptedFolderOf({ folderId }, folders)) return true
   const notes = getNotes(workspaceDoc)

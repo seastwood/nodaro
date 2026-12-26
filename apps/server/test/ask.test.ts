@@ -7,7 +7,7 @@ import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WORKSPACE_DOC, createFolder, createNote, updateFolder, getContent, getNotes, noteDocName } from '@nodaro/core'
 import { annotateDates, findDates, timeRange } from '../src/timeRange'
-import { setAskRefs } from '../src/askHistory'
+import { listConversations, setAskRefs } from '../src/askHistory'
 import { findReferences, setIgnoredRef } from '../src/references'
 import { unwrapLink } from '../src/webImport'
 import { markdownToNodes } from '../src/importNotes'
@@ -875,6 +875,11 @@ describe('a note that refers to another (its manual)', () => {
     expect(about).toContain('R402 in "7 Robot Construction"')
     expect(about).toContain('pool noodles of 2 1/2 in. diameter')
     expect(about).not.toContain('3/4 in. plywood')
+    // …and its job and its chat say which notes that was from (they go when one of them is encrypted)
+    const job = app.jobs.submit({ kind: 'ask', title: 'q', input: { question: 'what is the A. Padding section of R402?', mode: 'general', notes: ['splitmain00001'] } })
+    const done = await app.jobs.wait(job.id)
+    expect(done.result?.uses).toEqual(['splitmain00001', 'splitchapter71'])
+    expect(listConversations(app.store, 'note:splitmain00001').find((c) => c.id === job.id)?.turns[0].uses).toEqual(['splitmain00001', 'splitchapter71'])
     app.store.setSetting('webImports', {})
   })
   it('a reference in a folder left out of search is still read – the manual as a PDF gives it, letters lost', async () => {

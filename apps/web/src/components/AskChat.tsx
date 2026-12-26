@@ -170,21 +170,25 @@ export function AskChat({
     if (!isSyncConfigured()) return setError('Asking uses the AI agents on your Nodaro server – connect one in Settings.')
     // the chat so far, so a follow-up can say "it" and "that" (a model made in it: what it is, and its script)
     const modelText = (m: ChatModel) => `Made a 3D model: ${m.title}. Its Sculta script:\n${m.script.slice(0, 4000)}`
+    const usesOf = (j: Job) => (Array.isArray(j.result?.uses) ? { uses: j.result.uses.map(String) } : {})
     const turns = [
       ...saved.map((t) => ({
         question: t.question,
         answer: t.model ? modelText(t.model) : t.answer,
         sources: t.sources.map((s) => s.noteId),
+        // (so the server knows whose text this is, once one of them is encrypted)
+        ...(t.uses ? { uses: t.uses } : {}),
       })),
       ...live
         .filter((j) => j.status === 'done' && (typeof j.result?.answer === 'string' || (j.kind === 'model3d' && j.result?.model)))
         .map((j) => {
-          if (j.kind === 'model3d') return { question: String(j.input.question ?? j.input.request), answer: modelText(j.result!.model as ChatModel), sources: [] as string[] }
+          if (j.kind === 'model3d') return { question: String(j.input.question ?? j.input.request), answer: modelText(j.result!.model as ChatModel), sources: [] as string[], ...usesOf(j) }
           const r = j.result as unknown as AskResult
           return {
             question: String(j.input.question),
             answer: r.answer,
             sources: r.sources.map((s) => s.noteId),
+            ...usesOf(j),
           }
         }),
     ]

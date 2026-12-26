@@ -169,16 +169,17 @@ export class SyncEngine {
   /**
    * A note that's now encrypted (see sealed.ts in core): nothing readable is kept about it – its
    * search entry, vectors, overview, the versions saved while it was readable, and what the AI made
-   * of it (chats, job results) go.
+   * of it (chats, job results) go. `answers` false: those last stay until the note is next saved.
    */
-  private forgetReadable(noteId: string, name: string) {
+  private forgetReadable(noteId: string, name: string, answers = true) {
     try {
       this.store.indexNote(noteId, '', '', [])
       this.store.removeNoteFromIndex(noteId)
       this.meaning?.removeNote(noteId)
       forgetOverview(this.store, noteId)
       forgetBookTexts(this.store, noteId)
-      this.forgetAnswers([noteId])
+      if (answers) this.forgetAnswers([noteId])
+      else if (!this.store.encryptedNotes.has(noteId)) this.store.encryptedNotes.set(noteId, Date.now())
       for (const fn of this.onSealed) fn(noteId)
       const old = this.store.listVersions(name).map((v) => v.id)
       if (old.length) {
@@ -207,8 +208,8 @@ export class SyncEngine {
     for (const m of this.noteMeta().values()) if (m.sealedMeta && !this.store.encryptedNotes.has(m.id)) this.store.encryptedNotes.set(m.id, now)
   }
 
-  indexNote(noteId: string, doc: Y.Doc) {
-    if (sealedBy(doc)) return this.forgetReadable(noteId, noteDocName(noteId))
+  indexNote(noteId: string, doc: Y.Doc, answers = true) {
+    if (sealedBy(doc)) return this.forgetReadable(noteId, noteDocName(noteId), answers)
     const ex = extractNote(doc)
     // (a book taken out of the note: its text goes too)
     forgetBookTexts(this.store, noteId, ex.attachments)
@@ -362,11 +363,14 @@ export class SyncEngine {
     }
   }
 
-  /** Re-index every note (e.g. after an upgrade or restoring a backup). */
+  /**
+   * Re-index every note (e.g. after an upgrade, an import or restoring a backup). The chats and job
+   * results of notes encrypted long ago aren't deleted by it: nobody touched those notes.
+   */
   reindexAll() {
     for (const name of this.store.listDocuments('note:')) {
       const doc = this.getDoc(name)
-      if (doc) this.indexNote(noteIdFromDocName(name)!, doc)
+      if (doc) this.indexNote(noteIdFromDocName(name)!, doc, false)
     }
   }
 

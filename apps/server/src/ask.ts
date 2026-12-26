@@ -994,8 +994,9 @@ ${history.length ? `The conversation so far (the request may refer to it):\n${hi
 /**
  * What "Anything" is given when asked in a note's chat: the note's parts about the question, and
  * the rules it (or the question) names, from the notes it refers to – the same ones "This note" reads.
+ * `used` is given the notes it took text from.
  */
-export function noteContext(store: Store, sync: SyncEngine, noteId: string, question: string, scope: Scope = {}, history: AskTurn[] = []): string {
+export function noteContext(store: Store, sync: SyncEngine, noteId: string, question: string, scope: Scope = {}, history: AskTurn[] = [], used?: Set<string>): string {
   const meta = sync.noteMeta()
   const canRead = unlockedFilter(sync, scope.unlocked)
   const ok = (id: string) => Boolean(meta.get(id)) && !meta.get(id)!.trashedAt && canRead(id)
@@ -1012,6 +1013,7 @@ export function noteContext(store: Store, sync: SyncEngine, noteId: string, ques
     .filter((w) => w.length >= 3 && !STOP.has(w))
   const rules = ruleIds(asked)
   const main = textOf(noteId)
+  used?.add(noteId)
   let out = `=== "${meta.get(noteId)!.title || 'Untitled'}" (the note) ===\n${excerpt(main, [...words, ...rules.map((r) => r.toLowerCase())], PER_NOTE * 2)}`
   // its trackers in short: the cut above can leave their values out
   for (const x of trackerSources(sync, { noteIds: [noteId], pinned: true, usable: (id) => id === noteId, question, words, range: null, tz: 0 })) out += `\n\n=== ${x.section} in this note (what was logged) ===\n${x.text}`
@@ -1025,7 +1027,9 @@ export function noteContext(store: Store, sync: SyncEngine, noteId: string, ques
     for (const [r, part] of pointed) {
       const id = refs.find((x) => definesRule(texts.get(x)!, r))
       const text = id ? onlyRules(texts.get(id)!, new Map([[r, part]])) : ''
-      if (text && out.length < TOTAL) out += `\n\n=== ${r} in "${meta.get(id!)!.title || 'Untitled'}" (a document the note refers to) ===\n${text.slice(0, PER_NOTE)}`
+      if (!text || out.length >= TOTAL) continue
+      used?.add(id!)
+      out += `\n\n=== ${r} in "${meta.get(id!)!.title || 'Untitled'}" (a document the note refers to) ===\n${text.slice(0, PER_NOTE)}`
     }
   }
   return out.slice(0, TOTAL)

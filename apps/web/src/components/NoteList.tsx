@@ -47,7 +47,7 @@ import { isLocalSort, setLocalSort, sortByFolder, sortByViewed, useLocalSort, ty
 import { useNoteViews, viewedAt } from '../lib/recentNotes'
 import { type NoteWork, noteWork, useProjectWork, useRunningAutomations } from '../lib/jobs'
 import { watchAutomation } from '../lib/terminal'
-import { deleteNotesForever, emptyTrashUndoable, moveNotes, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
+import { deleteNotesForever, emptyTrashUndoable, moveNotes, okToEncrypt, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
 import { duplicateNote, saveAsTemplate } from '../lib/templates'
 import { openAskChat } from '../lib/askChat'
 import { useStore } from '../lib/store'
@@ -300,6 +300,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     setDropAt(null)
     const p = getDrag(e)
     if (p?.kind !== 'note' || p.id === target.id || view.kind !== 'folder') return
+    // (dragged here from another window, it may be new to this folder)
+    if (!okToEncrypt([p.id], view.folderId)) return
     // read in order: the dragged notes go in front of the one they're dropped on (or to the end)
     if (ordered) return placeNotes(workspaceDoc, p.ids ? notes.filter((n) => p.ids!.includes(n.id)).map((n) => n.id) : [p.id], view.folderId, index >= 0 ? target.id : null)
     // Dragging to reorder switches the folder to manual order.

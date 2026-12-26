@@ -23,6 +23,8 @@ export interface SavedTurn {
   /** asked about the book in the note */
   book?: BookRef
   cites?: AskResult['cites']
+  /** notes it was made from that aren't among its sources */
+  uses?: string[]
   read?: AskResult['read']
   /** the AI's own answer, not from the notes */
   general?: boolean

@@ -886,10 +886,11 @@ export class Models3d {
       if (job.input.chat === true) {
         const r = await this.design(EMPTY, request, null, maker, refs, about, historyOf(job.input.history))
         const title = titleOf(request)
+        const uses = r.from.length ? { uses: [...new Set(r.from)] } : {}
         const model: ChatModel = { job: job.id, title, maker, script: r.script, glb: r.glb, png: r.png, version: r.version }
-        saveTurn(this.ctx.store, job.id, job.input, { question: String(job.input.question ?? request), answer: `Made a 3D model: ${title}.`, sources: [], ...(r.from.length ? { uses: [...new Set(r.from)] } : {}), model, at: Date.now() })
+        saveTurn(this.ctx.store, job.id, job.input, { question: String(job.input.question ?? request), answer: `Made a 3D model: ${title}.`, sources: [], ...uses, model, at: Date.now() })
         log.info(`3D model “${title}” built in a chat (${r.tries} tr${r.tries > 1 ? 'ies' : 'y'}, ${r.by})`)
-        return { result: { model, tries: r.tries }, agent: r.by }
+        return { result: { model, tries: r.tries, ...uses }, agent: r.by }
       }
       // a note that exists (never a document made up for a wrong id)
       if (!this.ctx.sync.noteMeta().has(noteId)) throw new Error('That note doesn’t exist any more.')
