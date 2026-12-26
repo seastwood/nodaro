@@ -40,7 +40,7 @@ import { settings } from '../lib/settings'
 import { showToast } from '../lib/toast'
 import { useWorkspace } from '../lib/workspace'
 import { Popover } from '../components/Popover'
-import { CanvasExport } from './CanvasExport'
+import { CanvasExport } from './CanvasExport.tsx' // with .tsx: a Mac's disk takes it for canvasExport.ts otherwise
 import { CanvasFrames } from './CanvasFrames'
 import { CanvasLayers } from './CanvasLayers'
 import { watchCanvas } from './CanvasPicture'
