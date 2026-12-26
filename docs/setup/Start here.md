@@ -16,6 +16,7 @@ These notes came with your Nodaro server. They cover setting it up and connectin
 8. [[Workspace]]: your projects' code, terminals that keep running, git and notes on one screen, with Claude connected to your notes.
 9. [[3D models]]: describe something and your AI designs it as a 3D model in the note, to turn round, change, 3D print or open in CAD.
 10. [[Pictures]]: describe a picture and Google Gemini or OpenAI makes it in the note.
-11. [[Browser clipper]]: a button in Chrome, Firefox or Safari that saves the page you're on, or the part you've selected, as a note.
+11. [[Videos from notes]]: each note is a scene, made by Google Gemini and joined into one video.
+12. [[Browser clipper]]: a button in Chrome, Firefox or Safari that saves the page you're on, or the part you've selected, as a note.
 
 In each guide, `<server address>` means the address your devices reach the server at, like `192.168.1.20` or `10.8.0.1`.

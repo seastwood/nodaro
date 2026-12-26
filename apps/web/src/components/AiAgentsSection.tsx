@@ -165,8 +165,9 @@ export function AiAgentsSection({ part = 'agents' }: { part?: 'agents' | 'recogn
                 <div className="agent-sub">
                   {a.model || 'no model chosen'}
                   {a.kind !== 'anthropic' && a.kind !== 'gemini' && <> · {a.baseUrl}</>}
-                  {!a.vision && a.kind !== 'wyoming' && !a.pictures && <> · text only</>}
+                  {!a.vision && a.kind !== 'wyoming' && !a.pictures && !a.videos && <> · text only</>}
                   {a.pictures && <> · makes pictures</>}
+                  {a.videos && <> · makes videos</>}
                   {a.kind === 'wyoming' && <> · speech to text</>}
                 </div>
                 {a.status.lastError && (a.status.lastErrorAt ?? 0) >= (a.status.lastOkAt ?? 0) && (
@@ -205,7 +206,7 @@ export function AiAgentsSection({ part = 'agents' }: { part?: 'agents' | 'recogn
           </button>
         )}
         {!state.agents.length && editing !== 'new' && (
-          <p className="hint">No AI agents yet. Add your Ollama server, a Claude API key, or any OpenAI-compatible server. For making pictures: Google Gemini or OpenAI.</p>
+          <p className="hint">No AI agents yet. Add your Ollama server, a Claude API key, or any OpenAI-compatible server. For making pictures: Google Gemini or OpenAI. For videos: Google Gemini.</p>
         )}
       </div>
 
@@ -215,7 +216,7 @@ export function AiAgentsSection({ part = 'agents' }: { part?: 'agents' | 'recogn
           <p className="hint">Agents are tried from the top. If one fails or is unreachable, the next one takes over.</p>
           {state.tasks.map((t) => {
             const list = state.settings.routing[t.id]
-            const unused = state.agents.filter((a) => !list.includes(a.id) && Boolean(a.pictures) === (t.id === 'picture'))
+            const unused = state.agents.filter((a) => !list.includes(a.id) && (a.videos ? 'video' : a.pictures ? 'picture' : null) === (t.id === 'picture' || t.id === 'video' ? t.id : null))
             return (
               <div key={t.id} className="task-route">
                 <div className="task-head">
@@ -432,18 +433,20 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
 
   /** it makes pictures: Gemini, or OpenAI's image models ("OpenAI pictures" in the list of types) */
   const pictures = kind === 'gemini' || (kind === 'openai' && Boolean(form.pictures))
-  const changeKind = (choice: AgentKind | typeof OPENAI_PICTURES) => {
-    const forPictures = choice === OPENAI_PICTURES || choice === 'gemini'
-    const k: AgentKind = choice === OPENAI_PICTURES ? 'openai' : choice
+  /** …or videos: Gemini with a video model (the server tells them apart by it too) */
+  const videos = kind === 'gemini' && VIDEO_MODEL.test(form.model ?? '')
+  const changeKind = (choice: AgentKind | typeof OPENAI_PICTURES | typeof GEMINI_VIDEOS) => {
+    const forPictures = choice === OPENAI_PICTURES || choice === GEMINI_VIDEOS || choice === 'gemini'
+    const k: AgentKind = choice === OPENAI_PICTURES ? 'openai' : choice === GEMINI_VIDEOS ? 'gemini' : choice
     set({
       kind: k,
       baseUrl: choice === OPENAI_PICTURES ? OPENAI_URL : DEFAULT_URLS[k],
-      model: k === 'anthropic' ? 'claude-opus-5-5' : k === 'gemini' ? 'gemini-nano-banana-3' : choice === OPENAI_PICTURES ? 'gpt-image-2.6-sunburst' : '',
+      model: k === 'anthropic' ? 'claude-opus-5-5' : choice === GEMINI_VIDEOS ? 'gemini-omni-1.2-flash' : k === 'gemini' ? 'gemini-nano-banana-3' : choice === OPENAI_PICTURES ? 'gpt-image-2.6-sunburst' : '',
       name: form.name,
       // a speech-to-text server doesn't read images
       vision: k !== 'wyoming' && !forPictures,
       pictures: forPictures,
-      // each picture costs money: a limit from the start
+      // each picture (or scene) costs money: a limit from the start
       ...(forPictures && !pictures ? { monthlyLimitUsd: 10 } : {}),
     })
   }
@@ -476,7 +479,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
     const t = setTimeout(() => void loadModels(), 500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, pictures, form.baseUrl, apiKey])
+  }, [kind, pictures, videos, form.baseUrl, apiKey])
 
   const test = async () => {
     setBusy('test')
@@ -525,13 +528,17 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
     <div className="agent-form">
       <label>
         Type
-        <select value={kind === 'openai' && pictures ? OPENAI_PICTURES : kind} onChange={(e) => changeKind(e.target.value as AgentKind | typeof OPENAI_PICTURES)}>
+        <select
+          value={videos ? GEMINI_VIDEOS : kind === 'openai' && pictures ? OPENAI_PICTURES : kind}
+          onChange={(e) => changeKind(e.target.value as AgentKind | typeof OPENAI_PICTURES | typeof GEMINI_VIDEOS)}
+        >
           {(Object.keys(KIND_LABELS) as AgentKind[]).map((k) => (
             <option key={k} value={k}>
               {KIND_LABELS[k]}
             </option>
           ))}
           <option value={OPENAI_PICTURES}>OpenAI – makes pictures (GPT Image)</option>
+          <option value={GEMINI_VIDEOS}>Google Gemini – makes videos (Omni)</option>
         </select>
       </label>
       <label>
@@ -570,7 +577,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
           {pictures && (
             <span className="hint">
               {kind === 'gemini'
-                ? 'Make one at aistudio.google.com/apikey, in a project with billing switched on: Google has no free pictures in its API.'
+                ? 'Make one at aistudio.google.com/apikey, in a project with billing switched on: Google has no free pictures or videos in its API.'
                 : 'Make one at platform.openai.com/api-keys. OpenAI may ask you to verify your organization there before it makes pictures.'}{' '}
               The key stays on your server.
             </span>
@@ -693,7 +700,9 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
           />
           <span className="hint">
             {agent?.spentThisMonthUsd !== undefined ? `Spent this month: about $${agent.spentThisMonthUsd.toFixed(2)}. ` : ''}
-            {pictures
+            {videos
+              ? 'Counted from Google’s prices, about 7¢ a second at normal quality (a model Nodaro has no price for counts as 50¢ a second). A scene that would go past the limit isn’t made. 0 = no limit.'
+              : pictures
               ? 'Counted from the service’s prices, about 3 to 13¢ a picture depending on the model (a model Nodaro has no price for counts as 30¢, one on your own network as free). At the limit, it makes no more until next month. 0 = no limit.'
               : 'Once it reaches the limit, Claude isn’t used until next month and the next agent in each list takes over – put Claude last to use it only when your own models fail. 0 = no limit.'}
           </span>
@@ -785,13 +794,16 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
 
 /** in the form's list of types: an OpenAI-compatible agent that makes pictures */
 const OPENAI_PICTURES = 'openai-pictures'
+/** …and a Gemini agent that makes videos */
+const GEMINI_VIDEOS = 'gemini-videos'
+const VIDEO_MODEL = /^(gemini-omni|veo-)/i
 
 function defaultName(kind: AgentKind, model: string) {
   const short = model.split('/').pop()?.split(':')[0]
   if (kind === 'anthropic') return 'Claude'
   if (kind === 'ollama') return short ? `Ollama · ${short}` : 'Ollama'
   if (kind === 'wyoming') return 'Whisper (Wyoming)'
-  if (kind === 'gemini') return 'Google Gemini'
+  if (kind === 'gemini') return VIDEO_MODEL.test(model) ? 'Google Gemini (videos)' : 'Google Gemini'
   return short || 'OpenAI-compatible'
 }
 

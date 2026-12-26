@@ -65,7 +65,7 @@ async function recognize(pngBase64: string): Promise<VisionLine[]> {
 
 /** Render strokes like the server does for recognition: dark, even lines on white, cropped to the ink. */
 export function renderStrokesForRecognition(strokes: Stroke[]): string | null {
-  const ink = strokes.filter((s) => s.tool !== 'highlighter')
+  const ink = strokes.filter((s) => s.tool !== 'highlighter' && s.tool !== 'pixel')
   const b = unionBounds(ink)
   if (!b) return null
   const pad = 20

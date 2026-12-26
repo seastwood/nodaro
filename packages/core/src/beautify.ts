@@ -75,7 +75,7 @@ export function tidyHandwriting(strokes: Stroke[], newId: () => string): Stroke[
   // 4. Smooth small wobbles (every pen stroke, not highlighter).
   return strokes.map((s) => {
     const t = get(s)
-    const smooth = t.tool === 'highlighter' ? t : smoothStroke(t)
+    const smooth = t.tool === 'highlighter' || t.tool === 'pixel' ? t : smoothStroke(t)
     if (smooth === s) return s
     return { ...smooth, id: newId(), pts: smooth.pts.map((v, i) => (i % 3 === 2 ? round2(v) : round1(v))) }
   })

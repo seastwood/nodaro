@@ -181,7 +181,7 @@ export async function recognizeDrawingLocally(noteId: string, drawingId: string,
     let text = (await recognizeDrawingOnDevice(strokes)).trim()
     if (!text) return ''
     if ((opts.cleanup ?? true) && settings.get().deviceOcrCleanup && isSyncConfigured()) {
-      text = await tidyOnServer(text, renderStrokesForRecognition(strokes), 'image/png')
+      text = await tidyOnServer(noteId, text, renderStrokesForRecognition(strokes), 'image/png')
     }
     // part of the drawing: not the drawing's transcript (search keeps reading all of it)
     if (only) return text
@@ -197,9 +197,9 @@ export async function recognizeDrawingLocally(noteId: string, drawingId: string,
 }
 
 /** Optional polish by the server's "Clean up converted text" agents; never fails. */
-async function tidyOnServer(text: string, imageBase64: string | null, mime: string): Promise<string> {
+async function tidyOnServer(noteId: string, text: string, imageBase64: string | null, mime: string): Promise<string> {
   try {
-    const job = await runJob({ kind: 'tidy', title: text.slice(0, 60), input: { text, mime }, file: imageBase64 ?? undefined })
+    const job = await runJob({ kind: 'tidy', title: text.slice(0, 60), input: { text, mime, noteId }, file: imageBase64 ?? undefined })
     return String(job.result?.text ?? '').trim() || text
   } catch {
     return text
@@ -266,7 +266,7 @@ export async function convertImage(editor: Editor, noteId: string, attachmentId:
     // Apple's recognizer on the device (iOS app)
     let text = (await recognizeImageOnDevice(image)).trim()
     if (text) {
-      if (settings.get().deviceOcrCleanup && isSyncConfigured()) text = await tidyOnServer(text, await toBase64(image), image.type || 'image/jpeg')
+      if (settings.get().deviceOcrCleanup && isSyncConfigured()) text = await tidyOnServer(noteId, text, await toBase64(image), image.type || 'image/jpeg')
       const at = insertAt()
       if (at === undefined) throw new Error('The picture no longer exists')
       const id = localJobId()

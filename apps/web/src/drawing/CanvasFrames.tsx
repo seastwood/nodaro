@@ -7,7 +7,8 @@ import {
   addFrame,
   deleteFrame,
   getCanvasData,
-  getDrawingHeight,
+  getGrid,
+  canvasHeight,
   getFps,
   inkPlace,
   listLayers,
@@ -235,8 +236,9 @@ function useStamps(doc: Y.Doc, drawingId: string) {
 function Thumb({ doc, drawingId, frame, stamp }: { doc: Y.Doc; drawingId: string; frame: string; stamp: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [seen, setSeen] = useState(false)
-  const height = getDrawingHeight(doc, drawingId)
+  const height = canvasHeight(doc, drawingId)
   const bg = getCanvasData(doc, drawingId).bg
+  const grid = getGrid(doc, drawingId)
   const width = Math.min(92, Math.max(26, Math.round((THUMB * DRAWING_WIDTH) / height)))
   useEffect(() => {
     const c = ref.current!
@@ -258,5 +260,5 @@ function Thumb({ doc, drawingId, frame, stamp }: { doc: Y.Doc; drawingId: string
     ctx.setTransform(k, 0, 0, k, (c.width - DRAWING_WIDTH * k) / 2, (c.height - height * k) / 2)
     paintLayers(ctx, doc, drawingId, listLayers(doc, drawingId), bg ? null : backgroundBehind(c), undefined, frame)
   }, [doc, drawingId, frame, stamp, seen, width, height, bg])
-  return <canvas ref={ref} style={{ width, height: THUMB, background: bg }} />
+  return <canvas ref={ref} style={{ width, height: THUMB, background: bg ?? (grid ? '#ffffff' : undefined) }} />
 }

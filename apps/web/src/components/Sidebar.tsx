@@ -49,7 +49,6 @@ import {
   panelFolder,
   createFolder,
   getSettings,
-  moveFolder,
   moveNote,
   orderedBy,
   updateFolder,
@@ -61,7 +60,7 @@ import {
 } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
-import { moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
+import { moveFolderTo, moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
 import { PINNED_KEY, SMART_KEY, TAGS_KEY, folds, isFolded, openFolder, setFolded } from '../lib/folderFold'
@@ -331,14 +330,14 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
     if (!p) return
     if (p.kind === 'note') return moveNotes(p.ids ?? [p.id], node.folder.id)
     if (p.kind !== 'folder' || p.id === node.folder.id) return
-    if (where === 'inside') return void (moveFolder(workspaceDoc, p.id, node.folder.id), openFolder(node.folder.id))
+    if (where === 'inside') return void (moveFolderTo(p.id, node.folder.id) && openFolder(node.folder.id))
     // reorder among siblings: switch the parent to manual sort
     const parentId = node.folder.parentId
     const others = siblings.filter((s) => s.folder.id !== p.id)
     const idx = others.findIndex((s) => s.folder.id === node.folder.id) + (where === 'after' ? 1 : 0)
+    if (!moveFolderTo(p.id, parentId, idx)) return
     if (parentId) updateFolder(workspaceDoc, parentId, { sort: 'manual' })
     else getSettings(workspaceDoc).set('rootSort', 'manual')
-    moveFolder(workspaceDoc, p.id, parentId, idx)
   }
 
   /** the folders beside this one are in the order they were put in (not A–Z…) */
@@ -900,7 +899,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
           onDrop={(e) => {
             // dropped on empty space: move folder to the top level
             const p = getDrag(e)
-            if (p?.kind === 'folder' && e.target === e.currentTarget) moveFolder(workspaceDoc, p.id, null)
+            if (p?.kind === 'folder' && e.target === e.currentTarget) moveFolderTo(p.id, null)
           }}
         >
           {renderNodes(tree, 0)}

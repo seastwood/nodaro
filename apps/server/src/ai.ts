@@ -26,7 +26,7 @@ export const isAiImage = (mime: string) => IMAGE_MIMES.has(mime)
  * Render a drawing to PNG, cropped to the ink. Returns null for an empty drawing.
  */
 export function renderDrawingPng(allStrokes: Stroke[]): Buffer | null {
-  const strokes = allStrokes.filter((s) => s.tool !== 'highlighter')
+  const strokes = allStrokes.filter((s) => s.tool !== 'highlighter' && s.tool !== 'pixel')
   const b = unionBounds(strokes)
   if (!b) return null
   const pad = 20

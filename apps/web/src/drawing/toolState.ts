@@ -81,9 +81,11 @@ export interface InkUi {
   palette: { x: number; y: number } | null
   /** the drawing open full screen, as a canvas (CanvasEditor) */
   canvas: string | null
+  /** that's a sprite: it has tools of its own (pixelState.ts) */
+  sprite: boolean
   /** true once an Apple Pencil has been used in this session */
   pencilSeen: boolean
 }
 
-export const inkUi = new Store<InkUi>({ activeDrawing: null, palette: null, canvas: null, pencilSeen: false })
+export const inkUi = new Store<InkUi>({ activeDrawing: null, palette: null, canvas: null, sprite: false, pencilSeen: false })
 export const useInkUi = <S,>(select: (s: InkUi) => S) => useStore(inkUi, select)

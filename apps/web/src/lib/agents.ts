@@ -3,7 +3,7 @@ import { apiUrl, authHeaders } from './settings'
 /** Client for the server's AI agent management API (see apps/server/src/agents.ts). */
 
 export type AgentKind = 'anthropic' | 'ollama' | 'openai' | 'wyoming' | 'gemini'
-export type AiTask = 'handwriting' | 'format' | 'images' | 'pdf' | 'compile' | 'ask' | 'model3d' | 'picture' | 'audio' | 'embed'
+export type AiTask = 'handwriting' | 'format' | 'images' | 'pdf' | 'compile' | 'ask' | 'model3d' | 'picture' | 'video' | 'audio' | 'embed'
 export type ReadingMode = 'auto' | 'page' | 'lines'
 
 export interface Agent {
@@ -22,7 +22,9 @@ export interface Agent {
   reading: ReadingMode
   /** it makes pictures, and does nothing else (Gemini always; OpenAI with an image model) */
   pictures?: boolean
-  /** Claude and picture agents: stop using it once it has cost this much this month (US$); 0 = no limit */
+  /** it makes videos, and does nothing else (Gemini with a video model) */
+  videos?: boolean
+  /** Claude, picture and video agents: stop using it once it has cost this much this month (US$); 0 = no limit */
   monthlyLimitUsd?: number
   spentThisMonthUsd?: number
   hasApiKey: boolean
@@ -129,6 +131,8 @@ export const TASK_HELP: Record<AiTask, string> = {
     'Writes the scripts for 3D models (“Add 3D model”, “Make it taller”): Sculta builds what it writes, and tells it what to fix. Coding models do best (e.g. qwen2.5-coder, or Claude). Leave empty to use the “Ask your notes” agents.',
   picture:
     'Makes a picture from a description (“Make a picture” in a note). Only agents that make pictures: Google Gemini, or OpenAI. Descriptions, and pictures you add to them, are sent to that service, and each picture costs a few cents.',
+  video:
+    'Makes the scenes of a video from notes (“Make a video” in the ⋯ menu of a folder read in order). Only Google Gemini with a video model. A scene’s note, its pictures and the notes it links to are sent to Google; a 10-second scene costs about 70¢. Only the first agent here is used: a scene is never tried again with another by itself.',
   audio:
     '“Transcribe” on recordings and audio files, and background transcripts for search. Needs a speech-to-text server: a Home Assistant Wyoming Whisper server (e.g. wyoming-faster-whisper, port 10300), an OpenAI-compatible one (Speaches, whisper.cpp) or OpenAI (model whisper-1). Ollama and Claude can’t transcribe audio. The iPad app uses Apple’s recognition first.',
   embed:

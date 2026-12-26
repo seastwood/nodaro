@@ -134,7 +134,7 @@ export async function askNotes(
   history: AskTurn[] = [],
   /** what to look for in the notes, when it isn't the question itself (a long instruction around a short request) */
   searchFor?: string,
-): Promise<{ answer: string; sources: AskSource[]; cites?: AskCite[]; read?: string[]; agent: string }> {
+): Promise<{ answer: string; sources: AskSource[]; cites?: AskCite[]; read?: string[]; readIds?: string[]; agent: string }> {
   const meta = sync.noteMeta()
   const sought = searchFor?.trim() || question
   const allowed = noteFilter(sync, scope)
@@ -148,6 +148,8 @@ export async function askNotes(
   const usable = (id: string) => {
     const m = meta.get(id)
     // weekly digests only when asked about directly ("Ask about this note")
+    // (an encrypted one has nothing to read here)
+    if (store.encryptedNotes.has(id) && !scope.notes?.includes(id)) return false
     return Boolean(m && !m.trashedAt && !m.template && allowed(id) && (!aiSkips(m) || scope.notes?.includes(id)))
   }
   const wordsOf = (q: string) =>
@@ -642,7 +644,7 @@ ${history.length ? 'Follow-up question' : 'Question'} (again): ${question}`
   const cited = new Set(cites.map((c) => c.n))
   // what was read, for "Read N parts of the note" under the answer
   const readParts = sources.map((s) => (s.section ? s.section : s.title))
-  return { answer: text, sources: cited.size ? sources.filter((s) => cited.has(s.n)) : usedSources(text, sources, texts), cites, read: readParts, agent }
+  return { answer: text, sources: cited.size ? sources.filter((s) => cited.has(s.n)) : usedSources(text, sources, texts), cites, read: readParts, readIds: sources.map((s) => s.noteId), agent }
 }
 
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()

@@ -96,6 +96,8 @@ export const JOB_KINDS: Record<string, string> = {
   overview: 'Overview of a long note (for Ask)',
   model3d: '3D model',
   picture: 'Picture',
+  scene: 'Scene of a video',
+  video: 'Video from scenes',
   flashcards: 'Flash cards',
 }
 
@@ -643,7 +645,8 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
       sources: r.sources,
       ...(r.cites ? { cites: r.cites } : {}),
       ...(r.read ? { read: r.read } : {}),
-      ...(r.general ? { general: true } : {}),
+      ...(r.readIds ? { readIds: r.readIds } : {}),
+      ...(r.general ? { general: true, ...(scope.notes?.length === 1 ? { uses: [scope.notes[0], ...askRefs(store, scope.notes[0])] } : {}) } : {}),
       ...(book ? { book } : {}),
       at: Date.now(),
     })

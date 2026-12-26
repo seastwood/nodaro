@@ -5,11 +5,24 @@ import { Download, Film, Layers, Settings2, X, ZoomIn, ZoomOut } from 'lucide-re
 import {
   DRAWING_WIDTH,
   PEN_PRESSURE,
+  brushPixels,
   canvasSvg,
+  everyInk,
+  floodPixels,
+  getGrid,
+  pixelAt,
+  pixelBox,
+  pixelSide,
+  pixelStrokes,
+  pixelsOf,
+  putPixels,
+  readPixels,
+  setGrid,
+  shiftPixels,
   eraseFromStroke,
   getCanvasData,
   getCanvasMap,
-  getDrawingHeight,
+  canvasHeight,
   getDrawingMeta,
   inkPlace,
   keepLayer,
@@ -27,6 +40,9 @@ import {
   translateStroke,
   unionBounds,
   type DrawnShape,
+  type Grid,
+  type Pixels,
+  type Place,
   type Rect,
   type Stroke,
   type Tool,
@@ -44,10 +60,13 @@ import { CanvasExport } from './CanvasExport.tsx' // with .tsx: a Mac's disk tak
 import { CanvasFrames } from './CanvasFrames'
 import { CanvasLayers } from './CanvasLayers'
 import { watchCanvas } from './CanvasPicture'
-import { canvasPng, paintLayers, paintOnion, paintStroke, paintStrokes, pixelRatio, playFrames } from './canvasPaint'
+import { AnyColor } from './ColorPicker'
+import { canvasPng, paintLayers, paintOnion, paintPixels, spritePng, paintStroke, paintStrokes, pixelRatio, playFrames } from './canvasPaint'
 import { inkClipboard } from './inkClipboard'
 import { InkToolbar } from './InkToolbar'
 import { PencilPalette } from './PencilPalette'
+import { GridSizes, PixelToolbar, checkered, toolForKey } from './PixelTools'
+import { pixelState, selectPixelTool, setPixelColor, usePixels } from './pixelState'
 import { SIZES, inkUi, selectTool, toolState, useTools } from './toolState'
 
 /**
@@ -65,6 +84,8 @@ import { SIZES, inkUi, selectTool, toolState, useTools } from './toolState'
  *   painted sharp again right after.
  * - An animation has frames (CanvasFrames), one row for all layers: one is drawn on, with the ones before
  *   and after it shown faintly. Playing paints whole frames on a picture of their own, over the others.
+ * - A sprite is a canvas with a pixel grid, and tools of its own (PixelTools): what a hand does is shown
+ *   as it goes and written when it lifts, pixel by pixel into the same ink (core's pixels.ts).
  * - It has an undo history of its own: undo here never changes text you can't see.
  */
 
@@ -84,6 +105,12 @@ type Gesture =
   | { kind: 'lasso'; poly: number[] }
   | { kind: 'move'; x: number; y: number; dx: number; dy: number }
   | { kind: 'scale'; k: number }
+  /** a sprite's pencil, or (color: null) its eraser */
+  | { kind: 'pixels'; at: Set<number>; last: Place; color: string | null; brush: number }
+  | { kind: 'fill' }
+  | { kind: 'pick' }
+  /** a sprite's selection being drawn, from one pixel to another */
+  | { kind: 'box'; a: Place; b: Place }
   | { kind: 'pan'; x: number; y: number; from: View }
 
 const HANDLE = 14
@@ -157,9 +184,12 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const playingNow = useRef(playing)
   playingNow.current = playing
   const [exporting, setExporting] = useState(false)
-  const height = getDrawingHeight(doc, drawingId)
+  const height = canvasHeight(doc, drawingId)
   const ownBg = getCanvasData(doc, drawingId).bg
   const strokes = layerStrokes(doc, drawingId, active.id, frame)
+  const grid = getGrid(doc, drawingId)
+  const pixelTool = usePixels((s) => s.tool)
+  const gridLines = usePixels((s) => s.lines)
 
   const [um, setUm] = useState<Y.UndoManager | null>(null)
   useEffect(() => {
@@ -239,7 +269,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   }, [size.w, size.h, fitted])
 
   // --- painting ---------------------------------------------------------------
-  const [selection, setSelection] = useState<{ ids: Set<string>; bounds: Rect } | null>(null)
+  const [selection, setSelection] = useState<{ ids: Set<string>; bounds: Rect; /** in a sprite: its pixels */ pixels?: Pixels } | null>(null)
   const selectionRef = useRef(selection)
   selectionRef.current = selection
   const gesture = useRef<Gesture | null>(null)
@@ -293,6 +323,21 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     if (!ctx) return
     const sel = lifted.current ? selectionRef.current : null
     const all = strokes.toArray()
+    if (grid) {
+      const g = gesture.current
+      const box = (c: CanvasRenderingContext2D, p: number, color: string | null) => {
+        const [x, y] = [p % grid.w, Math.floor(p / grid.w)]
+        if (color === null) return c.clearRect(x, y, 1, 1)
+        c.fillStyle = color
+        c.fillRect(x, y, 1, 1)
+      }
+      return paintPixels(ctx, all, grid, (c) => {
+        if (g?.kind === 'pixels') for (const p of g.at) box(c, p, g.color)
+        if (g?.kind !== 'move' || !sel?.pixels) return
+        for (const p of sel.pixels.keys()) box(c, p, null)
+        for (const [p, color] of shiftPixels(sel.pixels, ...steps(g, grid), grid)) box(c, p, color)
+      })
+    }
     paintStrokes(ctx, sel ? all.filter((s) => !sel.ids.has(s.id)) : all, paperRgb(), seen())
   }
   const paintLive = () => {
@@ -303,7 +348,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     if (g?.kind === 'ink') paintStroke(ctx, g.stroke, bg, true)
     const sel = selectionRef.current
     const [dx, dy, k] = [g?.kind === 'move' ? g.dx : 0, g?.kind === 'move' ? g.dy : 0, g?.kind === 'scale' ? g.k : 1]
-    if (sel && lifted.current) {
+    if (sel && lifted.current && !grid) {
       ctx.translate(sel.bounds.x + dx, sel.bounds.y + dy)
       ctx.scale(k, k)
       ctx.translate(-sel.bounds.x, -sel.bounds.y)
@@ -318,9 +363,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const box = selBox.current
     const knob = selKnob.current
     if (box && knob) {
-      box.style.display = knob.style.display = sel ? '' : 'none'
-      if (sel) {
-        const [x, y, w, h] = [px(sel.bounds.x + dx), py(sel.bounds.y + dy), sel.bounds.w * k * v.z, sel.bounds.h * k * v.z]
+      const b = g?.kind === 'box' && grid ? pixelBounds(boxOf(g), grid) : sel?.bounds
+      box.style.display = b ? '' : 'none'
+      knob.style.display = b && !grid ? '' : 'none'
+      if (b) {
+        const [x, y, w, h] = [px(b.x + dx), py(b.y + dy), b.w * k * v.z, b.h * k * v.z]
         for (const [name, value] of Object.entries({ x, y, width: w, height: h })) box.setAttribute(name, String(value))
         knob.setAttribute('cx', String(x + w))
         knob.setAttribute('cy', String(y + h))
@@ -359,7 +406,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   }, [view])
 
   // anything changed here or on another device
-  const print = [frame, playing, onion && stripOpen, ...frames.map((f) => f.id), ...layers.map((l) => `${l.id}:${l.hidden ? 0 : l.opacity}:${l.still ? 1 : 0}`)].join()
+  const print = [frame, grid ? `${grid.w}x${grid.h}` : '', playing, onion && stripOpen, ...frames.map((f) => f.id), ...layers.map((l) => `${l.id}:${l.hidden ? 0 : l.opacity}:${l.still ? 1 : 0}`)].join()
   useLayoutEffect(() => paint.current.paintAll(), [size.w, size.h, height, ownBg, print, active.id])
   useEffect(() => {
     let raf = 0
@@ -377,7 +424,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const onInk = () => {
       const ids = new Set(mine.toArray().map((s) => s.id))
       const sel = selectionRef.current
-      if (sel && ![...sel.ids].every((id) => ids.has(id))) setSelection(null)
+      const g = getGrid(doc, drawingId)
+      if (sel?.pixels) {
+        const now = g && readPixels(mine.toArray(), g)
+        if (![...sel.pixels].every(([p, color]) => now?.get(p) === color)) setSelection(null)
+      } else if (sel && ![...sel.ids].every((id) => ids.has(id))) setSelection(null)
       later(false)
     }
     mine.observe(onInk)
@@ -442,7 +493,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     if (was?.kind === 'erase' && was.erased) um?.undo()
     gesture.current = null
     drawing.current = null
-    if (lifted.current) {
+    if (lifted.current || was?.kind === 'pixels') {
       lifted.current = false
       paintInk()
     }
@@ -556,6 +607,10 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       return
     }
     if (inkUi.get().activeDrawing !== uiId || inkUi.get().palette) inkUi.set({ activeDrawing: uiId, palette: null })
+    if (grid && (e.altKey || pixelState.get().tool === 'pick')) {
+      gesture.current = { kind: 'pick' }
+      return
+    }
     if (active.locked || active.hidden) {
       gesture.current = { kind: 'refused' }
       return
@@ -563,6 +618,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const { x, y } = toPaper(e)
     const t = toolState.get()
     um?.stopCapturing()
+    if (grid) return spriteDown(x, y, e.pointerType === 'pen' && e.button === 5)
     if (t.tool === 'eraser' || (e.pointerType === 'pen' && e.button === 5)) {
       gesture.current = { kind: 'erase', ...(e.pointerType === 'touch' ? { wait: { x, y } } : {}) }
       if (e.pointerType !== 'touch') eraseAt(x, y)
@@ -598,6 +654,112 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     paintLive()
   }
 
+  // --- a sprite's pixels --------------------------------------------------------
+  const placeAt = (x: number, y: number): Place => ({ c: Math.floor(x / pixelSide(grid!)), r: Math.floor(y / pixelSide(grid!)) })
+  const spriteDown = (x: number, y: number, erases: boolean) => {
+    const g = grid!
+    const p = placeAt(x, y)
+    const { tool, color, brush } = pixelState.get()
+    if (erases || tool === 'eraser' || tool === 'pencil') {
+      const hue = erases || tool === 'eraser' ? null : color
+      gesture.current = { kind: 'pixels', at: new Set(brushPixels(p, p, brush, g)), last: p, color: hue, brush }
+      return paintInk()
+    }
+    if (tool === 'fill') gesture.current = { kind: 'fill' }
+    else {
+      const b = selectionRef.current?.bounds
+      if (b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        gesture.current = { kind: 'move', x, y, dx: 0, dy: 0 }
+        lifted.current = true
+      } else {
+        setSelection(null)
+        selectionRef.current = null
+        gesture.current = { kind: 'box', a: p, b: p }
+        paintLive()
+      }
+    }
+  }
+  const selectPixels = (pixels: Pixels) => {
+    const box = grid && pixelBox(pixels.keys(), grid)
+    const next = box ? { ids: new Set<string>(), pixels, bounds: pixelBounds(box, grid!) } : null
+    selectionRef.current = next
+    setSelection(next)
+  }
+  const put = (pixels: Map<number, string | null>) => {
+    if (!pixels.size || active.locked || active.hidden) return
+    change(() => (keepLayer(doc, drawingId, active.id), putPixels(strokes, pixels, grid!)))
+  }
+  /** put the selected pixels somewhere else, or (`copy`) there too */
+  const moveSelected = (dc: number, dr: number, copy = false) => {
+    const from = selectionRef.current?.pixels
+    if (!from || active.locked || active.hidden || !(dc || dr)) return
+    const there = shiftPixels(from, dc, dr, grid!)
+    put(new Map<number, string | null>([...(copy ? [] : [...from.keys()].map((p) => [p, null] as const)), ...there]))
+    selectPixels(there)
+  }
+  const spriteUp = (g: Gesture, { x, y }: { x: number; y: number }) => {
+    const p = pixelAt(placeAt(x, y), grid!)
+    if (g.kind === 'pixels') put(new Map([...g.at].map((at) => [at, g.color])))
+    else if (g.kind === 'fill' && p >= 0) {
+      const { color } = pixelState.get()
+      const now = readPixels(strokes.toArray(), grid!)
+      if (now.get(p) !== color) put(new Map(floodPixels(now, p, grid!).map((at) => [at, color])))
+    } else if (g.kind === 'pick' && p >= 0) {
+      // the colour on top there
+      for (const l of [...layers].reverse()) {
+        const color = !l.hidden && l.opacity > 0 && readPixels(layerStrokes(doc, drawingId, l.id, frame).toArray(), grid!).get(p)
+        if (color) return setPixelColor(color)
+      }
+    } else if (g.kind === 'box') {
+      const { from, to } = boxOf(g)
+      selectPixels(new Map([...readPixels(strokes.toArray(), grid!)].filter(([at]) => at % grid!.w >= from.c && at % grid!.w <= to.c && Math.floor(at / grid!.w) >= from.r && Math.floor(at / grid!.w) <= to.r)))
+    } else if (g.kind === 'move') moveSelected(...steps(g, grid!))
+  }
+  const spriteAct = (action: string, color?: string) => {
+    const pixels = selectionRef.current?.pixels
+    if (action === 'paste') {
+      const clip = inkClipboard.get().strokes.filter((s) => s.tool === 'pixel')
+      if (!clip.length) return showToast('Only pixels can be pasted in a sprite.')
+      if (active.locked || active.hidden) return
+      // (in place; from a bigger sprite, moved to where it can be seen)
+      const from = { w: Math.max(1, Math.round(DRAWING_WIDTH / clip[0].size)), h: 4096 }
+      const all: Pixels = new Map(clip.flatMap((s) => pixelsOf(s, from).map((p) => [p, s.color] as const)))
+      const box = pixelBox(all.keys(), from)
+      if (!box) return
+      const here = shiftPixels(all, box.to.c < grid!.w ? 0 : -box.from.c, box.to.r < grid!.h ? 0 : -box.from.r, from, grid!)
+      put(here)
+      selectPixelTool('select')
+      return selectPixels(here)
+    }
+    if (!pixels) return
+    if (action === 'copy-selection' || action === 'cut-selection') inkClipboard.set({ strokes: pixelStrokes(pixels, grid!), from: uiId })
+    if (active.locked || active.hidden) return
+    if (action === 'cut-selection' || action === 'delete-selection') {
+      put(new Map([...pixels.keys()].map((p) => [p, null])))
+      setSelection(null)
+    } else if (action === 'duplicate-selection') moveSelected(1, 1, true)
+    else if (action === 'recolor-selection' && color) {
+      const recolored: Pixels = new Map([...pixels.keys()].map((p) => [p, color]))
+      put(recolored)
+      selectPixels(recolored)
+    }
+  }
+  const resizeSprite = (next: Grid) => {
+    const ink = everyInk(doc, drawingId)
+    for (const m of [um, noteUndo]) m?.addToScope(ink)
+    setSelection(null)
+    change(() => setGrid(doc, drawingId, next))
+    moved.current = false
+    setMenu(null)
+  }
+  // a new one: how big?
+  const isSprite = Boolean(grid)
+  useEffect(() => {
+    inkUi.set({ sprite: isSprite })
+    if (isSprite && editable && everyInk(doc, drawingId).every((i) => !i.length)) setMenu('canvas')
+    return () => inkUi.set({ sprite: false })
+  }, [isSprite, editable, doc, drawingId])
+
   const onPointerMove = (e: React.PointerEvent) => {
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, local(e))
     const p = pinch.current
@@ -632,16 +794,25 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
         if (Math.abs(pts[pts.length - 3] - x) + Math.abs(pts[pts.length - 2] - y) < 0.4 / Math.max(1, viewRef.current.z)) continue
         pts.push(round2(x), round2(y), round2(ev.pointerType === 'pen' ? ev.pressure || pts[pts.length - 1] : 0.5))
         watchHold(x, y)
-      } else if (g.kind === 'erase') eraseAt(x, y)
+      } else if (g.kind === 'pixels') {
+        const p = placeAt(x, y)
+        for (const at of brushPixels(g.last, p, g.brush, grid!)) g.at.add(at)
+        g.last = p
+      } else if (g.kind === 'box') g.b = placeAt(x, y)
+      else if (g.kind === 'fill' || g.kind === 'pick') continue
+      else if (g.kind === 'erase') eraseAt(x, y)
       else if (g.kind === 'lasso') g.poly.push(round2(x), round2(y))
       else if (g.kind === 'move') {
         g.dx = x - g.x
         g.dy = y - g.y
+        // (a sprite's go by whole pixels)
+        if (grid) [g.dx, g.dy] = steps(g, grid).map((n) => n * pixelSide(grid))
       } else {
         const b = selectionRef.current?.bounds
         if (b) g.k = Math.min(20, Math.max(0.05, ((x - b.x) / Math.max(b.w, 1) + (y - b.y) / Math.max(b.h, 1)) / 2))
       }
     }
+    if (grid) paintInk()
     paintLive()
   }
 
@@ -698,6 +869,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       showToast(`${active.name} is ${active.locked ? 'locked' : 'hidden'}. ${active.locked ? 'Unlock it' : 'Show it'} or pick another layer to draw.`)
       return setPanel(true)
     }
+    if (grid) {
+      spriteUp(g, toPaper(e))
+      paintInk()
+      return paintLive()
+    }
     if (g.kind === 'erase' && g.wait) eraseAt(g.wait.x, g.wait.y)
     if (g.kind === 'ink') {
       // (a shape tapped rather than dragged leaves nothing)
@@ -735,6 +911,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     select(copies)
   }
   const act = (action: string, color?: string) => {
+    if (grid) return spriteAct(action, color)
     if (action === 'copy-selection') copy()
     else if (action === 'cut-selection') (copy(), remove())
     else if (action === 'delete-selection') remove()
@@ -760,8 +937,8 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     window.dispatchEvent(new CustomEvent('nodaro:ink-selection', { detail: { drawingId: uiId, count: selection?.ids.size ?? 0 } }))
   }, [selection, uiId])
   useEffect(() => {
-    if (tool !== 'lasso') setSelection(null)
-  }, [tool])
+    if (isSprite ? pixelTool !== 'select' : tool !== 'lasso') setSelection(null)
+  }, [tool, pixelTool, isSprite])
   useEffect(() => setSelection(null), [active.id, active.locked, active.hidden, active.still, frame])
 
   useEffect(() => {
@@ -788,6 +965,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       else if (animated && stripOpen && !cmd && (k === ',' || k === '.')) step(k === ',' ? -1 : 1)
       else if (animated && stripOpen && k === 'enter' && !el?.closest?.('button')) togglePlay()
       else if (!editable || playing) return
+      else if (grid && !cmd && !e.altKey && toolForKey(k)) selectPixelTool(toolForKey(k)!)
+      else if (grid && cmd && k === 'a') {
+        selectPixelTool('select')
+        selectPixels(readPixels(strokes.toArray(), grid))
+      } else if (grid && selectionRef.current && k.startsWith('arrow') && !gesture.current) moveSelected(k === 'arrowleft' ? -1 : k === 'arrowright' ? 1 : 0, k === 'arrowup' ? -1 : k === 'arrowdown' ? 1 : 0)
       else if (cmd && k === 'z') e.shiftKey ? um?.redo() : um?.undo()
       else if (cmd && k === 'y') um?.redo()
       else if (selectionRef.current && cmd && k === 'c') act('copy-selection')
@@ -863,13 +1045,15 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   )
 
   const fileName = title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Canvas'
-  const save = async (kind: 'png' | 'clear' | 'svg') => {
+  const save = async (kind: 'png' | 'clear' | 'svg', times?: number) => {
     setMenu(null)
     try {
       const blob =
         kind === 'svg'
           ? new Blob([canvasSvg(doc, drawingId, { size: true, names: true, frame, ...(ownBg ? {} : { color: (s: Stroke) => (s.tool === 'highlighter' ? s.color : readableOn(s.color, [255, 255, 255], 3)) }) })], { type: 'image/svg+xml' })
-          : await canvasPng(doc, drawingId, kind === 'clear', frame)
+          : times
+            ? await spritePng(doc, drawingId, times, kind === 'clear', frame)
+            : await canvasPng(doc, drawingId, kind === 'clear', frame)
       if (!blob) throw new Error()
       await saveBlob(blob, `${fileName}.${kind === 'svg' ? 'svg' : 'png'}`)
     } catch {
@@ -883,14 +1067,14 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       <div ref={root} className={`canvas-editor${stripOpen ? ' with-frames' : ''}`} role="dialog" aria-modal="true" aria-label="Canvas" tabIndex={-1}>
         <div
           ref={stage}
-          className={`canvas-stage tool-${editable ? tool : 'none'}`}
+          className={`canvas-stage tool-${editable ? (grid ? pixelTool : tool) : 'none'}`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onContextMenu={(e) => e.preventDefault()}
         >
-          <div className="canvas-paper" style={{ width: DRAWING_WIDTH * view.z, height: height * view.z, transform: `translate(${view.x}px, ${view.y}px)`, background: ownBg }} />
+          <div className="canvas-paper" style={{ width: DRAWING_WIDTH * view.z, height: height * view.z, transform: `translate(${view.x}px, ${view.y}px)`, ...(grid && !ownBg ? checkered(grid) : { background: ownBg }) }} />
           <div ref={painted} className={`canvas-painted${playing ? ' playing' : ''}`}>
             <canvas ref={under} />
             <div style={{ opacity: draftOpacity ?? active.opacity, visibility: active.hidden ? 'hidden' : undefined }}>
@@ -901,6 +1085,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
             <canvas ref={play} className="canvas-play" />
           </div>
           <svg className="canvas-marks" aria-hidden="true">
+            {grid && gridLines && !playing && <GridLines grid={grid} view={view} />}
             <path ref={lassoLine} />
             <rect ref={selBox} />
             <circle ref={selKnob} r={HANDLE / 2} />
@@ -943,8 +1128,24 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
 
         {menu === 'save' && (
           <Popover anchorRef={saveRef} align="right" className="canvas-menu" onClose={() => setMenu(null)}>
-            <button onClick={() => void save('png')}>PNG picture</button>
-            <button onClick={() => void save('clear')}>PNG without a background</button>
+            {grid ? (
+              (ownBg ? (['png', 'clear'] as const) : (['clear'] as const)).map((kind) => (
+                <div key={kind}>
+                  <div className="menu-label">{!ownBg ? 'PNG' : kind === 'png' ? 'PNG with its background' : 'PNG without a background'}</div>
+                  {[1, 4, 8, 16].map((n) => (
+                    <button key={n} onClick={() => void save(kind, n)}>
+                      {grid.w * n} × {grid.h * n}
+                      {n === 1 ? ' (exact size)' : ''}
+                    </button>
+                  ))}
+                </div>
+              ))
+            ) : (
+              <>
+                <button onClick={() => void save('png')}>PNG picture</button>
+                <button onClick={() => void save('clear')}>PNG without a background</button>
+              </>
+            )}
             <button onClick={() => void save('svg')}>SVG (stays sharp at any size)</button>
             {animated && (
               <>
@@ -956,8 +1157,9 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
         )}
         {menu === 'canvas' && (
           <Popover anchorRef={canvasRef} align="right" className="canvas-menu" onClose={() => setMenu(null)}>
-            <div className="menu-label">Size</div>
-            {SIZE_CHOICES.map((c) => (
+            {grid && <GridSizes grid={grid} onPick={resizeSprite} />}
+            {!grid && <div className="menu-label">Size</div>}
+            {!grid && SIZE_CHOICES.map((c) => (
               <button
                 key={c.height}
                 className={c.height === height ? 'on' : ''}
@@ -972,13 +1174,13 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
             ))}
             <div className="menu-label">Background</div>
             <button className={ownBg ? '' : 'on'} onClick={() => (change(() => setCanvasData(doc, drawingId, { bg: undefined })), setMenu(null))}>
-              Like the note
+              {grid ? 'See-through' : 'Like the note'}
             </button>
             <div className="canvas-backgrounds">
               {BACKGROUNDS.map((c) => (
                 <button key={c} data-keep-open className={`swatch${ownBg === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Background ${c}`} onClick={() => change(() => setCanvasData(doc, drawingId, { bg: c }))} />
               ))}
-              <BackgroundPicker value={ownBg ?? '#ffffff'} onPick={(bg) => change(() => setCanvasData(doc, drawingId, { bg }))} />
+              <AnyColor value={ownBg ?? '#ffffff'} label="Another background colour" onPick={(bg) => change(() => setCanvasData(doc, drawingId, { bg }))} />
             </div>
           </Popover>
         )}
@@ -989,28 +1191,29 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
           <CanvasFrames ref={strip} doc={doc} drawingId={drawingId} frames={frames} frame={frame} editable={editable} playing={playing} onion={onion} change={(run) => (endGesture(), change(run))} onPick={goTo} onPlay={togglePlay} onOnion={setOnion} />
         )}
         {exporting && <CanvasExport doc={doc} drawingId={drawingId} name={fileName} onInsert={editable ? onInsert : null} onClose={() => setExporting(false)} />}
-        {editable && <InkToolbar convert={false} canvas />}
-        {editable && <PencilPalette />}
+        {editable && !grid && <InkToolbar convert={false} canvas />}
+        {editable && !grid && <PencilPalette />}
+        {editable && grid && <PixelToolbar selected={selection?.pixels?.size ?? 0} used={() => [...new Set(everyInk(doc, drawingId).flatMap((i) => i.toArray().map((s) => s.color)))].slice(0, 48)} onAction={act} />}
       </div>
     </UndoContext.Provider>,
     document.body,
   )
 }
 
-/** Any colour. Saved when the picker closes, not at every step through it. */
-function BackgroundPicker({ value, onPick }: { value: string; onPick: (color: string) => void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  const pick = useRef(onPick)
-  pick.current = onPick
-  useEffect(() => {
-    const el = ref.current!
-    const on = () => pick.current(el.value)
-    el.addEventListener('change', on)
-    return () => el.removeEventListener('change', on)
-  }, [])
-  return (
-    <label className="swatch custom" title="Another colour">
-      <input ref={ref} type="color" defaultValue={value} aria-label="Another background colour" />
-    </label>
-  )
+/** how many pixels a selection was dragged */
+const steps = (g: { dx: number; dy: number }, grid: Grid): [number, number] => [Math.round(g.dx / pixelSide(grid)), Math.round(g.dy / pixelSide(grid))]
+const boxOf = ({ a, b }: { a: Place; b: Place }) => ({ from: { c: Math.min(a.c, b.c), r: Math.min(a.r, b.r) }, to: { c: Math.max(a.c, b.c), r: Math.max(a.r, b.r) } })
+const pixelBounds = ({ from, to }: { from: Place; to: Place }, grid: Grid): Rect => {
+  const k = pixelSide(grid)
+  return { x: from.c * k, y: from.r * k, w: (to.c - from.c + 1) * k, h: (to.r - from.r + 1) * k }
+}
+
+/** Lines between a sprite's pixels, once they're big enough to have some. */
+function GridLines({ grid: { w, h }, view }: { grid: Grid; view: View }) {
+  const side = (DRAWING_WIDTH / w) * view.z
+  if (side < 5) return null
+  let d = ''
+  for (let c = 1; c < w; c++) d += `M${view.x + c * side},${view.y}v${h * side}`
+  for (let r = 1; r < h; r++) d += `M${view.x},${view.y + r * side}h${w * side}`
+  return <path className="pixel-lines" d={d} />
 }

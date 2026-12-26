@@ -1,3 +1,4 @@
+import { eraseFromPixels, pixelRuns } from './pixels'
 import type { Stroke } from './schema'
 
 /** Geometry helpers for ink strokes (eraser, lasso, bounds). */
@@ -53,6 +54,7 @@ function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: num
 export function strokeHit(s: Stroke, x: number, y: number, r: number): boolean {
   const rr = (r + s.size / 2) ** 2
   const p = s.pts
+  if (s.tool === 'pixel') return pixelRuns(s).some((q) => distToSegmentSq(x, y, q.x, q.y, q.x + (q.n - 1) * s.size, q.y) <= rr)
   if (p.length === 3) return (p[0] - x) ** 2 + (p[1] - y) ** 2 <= rr
   for (let i = 0; i + 5 < p.length; i += 3) {
     if (distToSegmentSq(x, y, p[i], p[i + 1], p[i + 3], p[i + 4]) <= rr) return true
@@ -66,6 +68,7 @@ export function strokeHit(s: Stroke, x: number, y: number, r: number): boolean {
  * that remain (possibly empty) — each becomes a new stroke.
  */
 export function eraseFromStroke(s: Stroke, x: number, y: number, r: number): number[][] | null {
+  if (s.tool === 'pixel') return eraseFromPixels(s, x, y, r)
   const rr = (r + s.size / 2) ** 2
   const p = s.pts
   const runs: number[][] = []

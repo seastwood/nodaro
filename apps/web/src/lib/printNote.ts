@@ -233,6 +233,7 @@ blockquote { margin: 4pt 0 8pt; padding-left: 10pt; border-left: 3px solid #ddd;
 pre { background: #f5f5f5; padding: 8pt; border-radius: 4pt; white-space: pre-wrap; }
 figure { margin: 6pt 0 10pt; break-inside: avoid; }
 figure.drawing svg { width: 100%; height: auto; display: block; }
+figure.drawing svg[shape-rendering] { max-width: 8cm; max-height: 12cm; }
 figure.image { position: relative; max-width: 100%; }
 figure.image img { width: 100%; display: block; border-radius: 4pt; }
 /* resized: beside the next picture when both fit, as in the note */

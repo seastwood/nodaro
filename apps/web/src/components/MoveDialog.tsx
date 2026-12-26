@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { Inbox, X } from 'lucide-react'
-import { buildTree, descendantFolderIds, moveFolder, type TreeNode } from '@nodaro/core'
-import { useWorkspace, workspaceDoc } from '../lib/workspace'
+import { buildTree, descendantFolderIds, type TreeNode } from '@nodaro/core'
+import { useWorkspace } from '../lib/workspace'
 import { FolderGlyph } from '../lib/folderLook'
-import { moveNotes } from '../lib/noteActions'
+import { moveFolderTo, moveNotes } from '../lib/noteActions'
 import { openFolder } from '../lib/folderFold'
 
 /** Pick a destination folder (touch-friendly alternative to drag and drop). */
@@ -20,8 +20,7 @@ export function MoveDialog({ target, onClose }: { target: MoveTarget; onClose: (
     if (target.kind === 'note') moveNotes([target.id], folderId)
     else if (target.kind === 'notes') moveNotes(target.ids, folderId)
     else {
-      moveFolder(workspaceDoc, target.id, folderId)
-      if (folderId) openFolder(folderId)
+      if (moveFolderTo(target.id, folderId) && folderId) openFolder(folderId)
     }
     onClose()
   }

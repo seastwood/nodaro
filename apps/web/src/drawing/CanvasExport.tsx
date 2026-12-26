@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 import { X } from 'lucide-react'
-import { frameTicks, getDrawingHeight, getFps, listFrames } from '@nodaro/core'
+import { frameTicks, canvasHeight, getFps, getGrid, listFrames } from '@nodaro/core'
 import { saveBlob } from '../lib/files'
 import { showToast } from '../lib/toast'
-import { Stopped, gifSize, makeGif, makeSheet, makeVideo, noVideo, sheetLayout, videoSize } from './canvasExport'
+import { Stopped, gifSize, makeGif, makeSheet, makeVideo, noVideo, sheetLayout, spriteWidths, videoSize } from './canvasExport'
 
 type Kind = 'video' | 'gif' | 'sheet'
 /** widths, in pixels: of the picture, or of one frame on a sheet */
@@ -14,9 +14,14 @@ const WIDTHS: Record<Kind, number[]> = { video: [640, 1280, 1920], gif: [240, 48
 export function CanvasExport({ doc, drawingId, name, onInsert, onClose }: { doc: Y.Doc; drawingId: string; name: string; /** null: the note can't be changed */ onInsert: ((file: File) => Promise<boolean>) | null; onClose: () => void }) {
   const wontVideo = noVideo()
   const [kind, setKind] = useState<Kind>(wontVideo ? 'gif' : 'video')
-  const [widths, setWidths] = useState<Record<Kind, number>>({ video: 1280, gif: 480, sheet: 128 })
+  const [grid] = useState(() => getGrid(doc, drawingId))
+  const choices: Record<Kind, number[]> = grid ? { video: spriteWidths(grid, true), gif: spriteWidths(grid, false), sheet: spriteWidths(grid, false) } : WIDTHS
+  const [widths, setWidths] = useState<Record<Kind, number>>(() =>
+    // (a sprite sheet is for a game: at its real size)
+    grid ? { video: choices.video[1] ?? choices.video[0], gif: Math.max(grid.w, ...choices.gif.filter((w) => w <= 512)), sheet: grid.w } : { video: 1280, gif: 480, sheet: 128 },
+  )
   const [times, setTimes] = useState(1)
-  const [clear, setClear] = useState<Record<Kind, boolean>>({ video: false, gif: false, sheet: true })
+  const [clear, setClear] = useState<Record<Kind, boolean>>({ video: false, gif: Boolean(grid), sheet: true })
   const [oneRow, setOneRow] = useState(false)
   const [done, setDone] = useState<number | null>(null)
   /** it's made, and being put where it goes: too late to stop */
@@ -35,7 +40,7 @@ export function CanvasExport({ doc, drawingId, name, onInsert, onClose }: { doc:
   const cell = gifSize(doc, drawingId, width)
   const sheet = kind === 'sheet' ? sheetLayout(frames.length, cell, oneRow) : null
   const tooBig = kind === 'sheet' && !sheet
-  const size = kind === 'video' ? videoSize(getDrawingHeight(doc, drawingId), width) : cell
+  const size = kind === 'video' ? videoSize(canvasHeight(doc, drawingId), width) : cell
   const busy = done !== null
 
   const make = async (to: 'device' | 'note') => {
@@ -90,9 +95,9 @@ export function CanvasExport({ doc, drawingId, name, onInsert, onClose }: { doc:
               <label>
                 {kind === 'sheet' ? 'Width of one frame' : 'Width'}
                 <select value={width} onChange={(e) => setWidths({ ...widths, [kind]: Number(e.target.value) })}>
-                  {WIDTHS[kind].map((w) => (
+                  {choices[kind].map((w) => (
                     <option key={w} value={w}>
-                      {w} px
+                      {w} px{grid && w === grid.w ? ' (exact size)' : ''}
                     </option>
                   ))}
                 </select>

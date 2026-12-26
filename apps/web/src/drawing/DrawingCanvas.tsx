@@ -93,7 +93,7 @@ const isDark = () => document.documentElement.dataset.theme === 'dark'
  * Highlighter is meant to be pale, so it's left alone.
  */
 function displayColor(s: Stroke, bg: RGB | null) {
-  if (!bg || s.tool === 'highlighter') return s.color
+  if (!bg || s.tool === 'highlighter' || s.tool === 'pixel') return s.color
   return readableOn(s.color, bg, 3)
 }
 

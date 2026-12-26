@@ -30,7 +30,7 @@ import {
   Sparkles,
   Trash2,
   WandSparkles,
-  XCircle, PanelLeftClose, Brush } from 'lucide-react'
+  XCircle, PanelLeftClose, Brush, Clapperboard, Film } from 'lucide-react'
 import {
   cancelJob,
   clearFinishedJobs,
@@ -72,6 +72,8 @@ const ICONS: Record<string, typeof Sparkles> = {
   embed: Network,
   benchmark: FlaskConical,
   picture: Brush,
+  scene: Clapperboard,
+  video: Film,
 }
 
 
@@ -556,7 +558,7 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                 </button>
               </>
             )}
-            {j.status === 'done' && !j.result?.removed && !j.replacedBy && (j.kind === 'compile' ? productExists : Boolean(j.noteId) && j.kind !== 'recognise' && j.kind !== 'clean' && j.kind !== 'flashcards' && j.kind !== 'picture') && (
+            {j.status === 'done' && !j.result?.removed && !j.replacedBy && (j.kind === 'compile' ? productExists : Boolean(j.noteId) && j.kind !== 'recognise' && j.kind !== 'clean' && j.kind !== 'flashcards' && j.kind !== 'picture' && j.kind !== 'scene') && (
               <button
                 onClick={run(async () => {
                   if (!confirm(j.kind === 'compile' ? 'Move the compiled note to Recently Deleted?' : 'Remove the text this job added to the note? (Changes you made to it go too.)')) return

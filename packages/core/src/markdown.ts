@@ -12,6 +12,8 @@ export function noteToMarkdown(
   opts: {
     attachmentUrl?: (id: string) => string
     drawingPlaceholder?: (id: string) => string
+    /** false: without the words read from drawings */
+    drawingText?: boolean
     /** replaces the whole image line (used to splice real images into AI input) */
     imagePlaceholder?: (id: string) => string
     /** replaces the whole recording / file line (keeps them through AI compile) */
@@ -219,6 +221,7 @@ export function noteToMarkdown(
       case 'drawing': {
         const id = el.getAttribute('drawingId') as string
         if (opts.drawingPlaceholder) out.push(opts.drawingPlaceholder(id))
+        if (opts.drawingText === false) break
         const t = transcripts.get(id)
         out.push(t ? `> ✍️ ${t.replace(/\n/g, '\n> ')}` : '> ✍️ (drawing)')
         break

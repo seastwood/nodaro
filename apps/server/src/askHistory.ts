@@ -2,6 +2,7 @@ import type { Store } from './store'
 import type { AskCite, AskSource } from './ask'
 import type { BookRef } from './askBook'
 import type { ModelVersion } from './models3d'
+import { jobAskedAt } from './jobs'
 
 /**
  * Ask conversations, kept
@@ -21,6 +22,10 @@ export interface AskTurnSaved {
   cites?: AskCite[]
   /** what was read to answer it (sections, or notes) */
   read?: string[]
+  /** the note each of `read` is from */
+  readIds?: string[]
+  /** notes it was made from that aren't among its sources (a model from a manual, a note's references) */
+  uses?: string[]
   /** answered by the AI itself, not from the notes ("Anything" in the chat) */
   general?: boolean
   /** asked about the book in the note, not the note */
@@ -86,8 +91,12 @@ export function scopeKey(input: Record<string, unknown>): string {
   return folders.length ? `folders:${folders.join(',')}` : ''
 }
 
-/** Keep a question and its answer: a new conversation, or the next turn of one. */
+/**
+ * Keep a question and its answer: a new conversation, or the next turn of one. Not kept when it's
+ * about an encrypted note, or one that was encrypted while it was being answered.
+ */
 export function saveTurn(store: Store, jobId: string, input: Record<string, unknown>, turn: AskTurnSaved) {
+  if (store.namesEncrypted(JSON.stringify(input)) || store.namesEncrypted(JSON.stringify(turn), jobAskedAt())) return
   table(store)
   const id = typeof input.thread === 'string' && input.thread ? input.thread : jobId
   const row = store.db.prepare('SELECT turns FROM ask_history WHERE id = ?').get(id) as { turns: string } | undefined
@@ -167,6 +176,49 @@ export function markModelPlaced(store: Store, chatId: string, jobId: string, not
   if (!m) return
   m.placed = [...new Set([...(m.placed ?? []), noteId])]
   store.db.prepare('UPDATE ask_history SET turns = ? WHERE id = ?').run(JSON.stringify(turns), chatId)
+}
+
+/**
+ * Notes that are encrypted now: the chats about just one of them go. In the others the first answer
+ * that used one goes, with everything after it (follow-ups can repeat it). `jobs`: the jobs that
+ * used them (an older turn says only which job made it). Runs at every save of an encrypted note,
+ * so a chat is only read when it names one of them.
+ */
+export function forgetNotesInChats(store: Store, notes: ReadonlySet<string>, jobs: ReadonlySet<string> = new Set()) {
+  if (!notes.size) return
+  table(store)
+  const wanted = [...notes, ...jobs]
+  const rows = (
+    wanted.length <= 20
+      ? store.db.prepare(`SELECT id, scope, turns FROM ask_history WHERE ${wanted.map(() => 'instr(scope, ?) OR instr(turns, ?)').join(' OR ')}`).all(...wanted.flatMap((id) => [id, id]))
+      : store.db.prepare('SELECT id, scope, turns FROM ask_history').all()
+  ) as { id: string; scope: string; turns: string }[]
+  const names = (v: unknown) => [...JSON.stringify(v ?? null).matchAll(/[a-z0-9]{8,64}/g)].some(([id]) => notes.has(id))
+  for (const r of rows) {
+    if (r.scope.startsWith('note:') && notes.has(r.scope.slice(5))) {
+      deleteConversation(store, r.id)
+      continue
+    }
+    const all = JSON.parse(r.turns) as AskTurnSaved[]
+    const used = (t: AskTurnSaved) =>
+      names([t.sources, t.uses, t.model?.placed]) || Boolean((t.model && jobs.has(t.model.job)) || (t.edit && jobs.has(t.edit.job)))
+    const first = all.findIndex(used)
+    const kept = first < 0 ? all : all.slice(0, first)
+    if (!kept.length) {
+      deleteConversation(store, r.id)
+      continue
+    }
+    // looked at but not used: only the name of what was read (a title, a heading) goes
+    let changed = kept.length < all.length
+    for (const t of kept) {
+      if (!t.readIds?.some((id) => notes.has(id))) continue
+      const ids = t.readIds
+      t.read = t.read?.filter((_, i) => !notes.has(ids[i]))
+      t.readIds = ids.filter((id) => !notes.has(id))
+      changed = true
+    }
+    if (changed) store.db.prepare('UPDATE ask_history SET turns = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(kept), kept[kept.length - 1].at, r.id)
+  }
 }
 
 export function deleteConversation(store: Store, id: string) {

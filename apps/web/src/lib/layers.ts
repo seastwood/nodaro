@@ -3,7 +3,7 @@
  * over the app (used by lib/keyboardNav.ts and lib/controller.ts).
  */
 const LAYERS =
-  '.menu.floating, .dialog-backdrop, .settings-page, .image-viewer, .canvas-editor, .cook-mode, .cook-zoom-backdrop, .read-through, .board, .ws-sheet, .terminal-overlay, .ws-overlay:not(.ws-docked)'
+  '.menu.floating, .dialog-backdrop, .settings-page, .image-viewer, .canvas-editor, .cook-mode, .cook-zoom-backdrop, .read-through, .video-scenes, .board, .ws-sheet, .terminal-overlay, .ws-overlay:not(.ws-docked)'
 
 const zOf = (el: Element) => Number(getComputedStyle(el).zIndex) || 0
 

@@ -14,6 +14,7 @@ import {
   DRAWING_WIDTH,
   canvasSvg,
   getCanvasData,
+  getGrid,
   isCanvas,
 } from '@nodaro/core'
 import type { Store } from './store'
@@ -510,7 +511,7 @@ export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: nu
         return `<td>${children(el)}</td>`
       case 'drawing': {
         const d = el.getAttribute('drawingId') as string | undefined
-        return d ? `<figure class="drawing"><img src="${base}/d/${esc(d)}.svg" alt="Drawing"></figure>` : ''
+        return d ? `<figure class="drawing"><img src="${base}/d/${esc(d)}.svg" alt="Drawing"${getGrid(doc, d) ? ' style="width:auto;max-width:min(320px,100%)"' : ''}></figure>` : ''
       }
       case 'image': {
         if (!att) return ''

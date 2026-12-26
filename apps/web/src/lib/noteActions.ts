@@ -1,8 +1,9 @@
 import * as Y from 'yjs'
-import { emptyTrash, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, orderedBy, readNote, moveNote, restoreFolder, trashFolder, updateNote, type FolderData } from '@nodaro/core'
+import { descendantFolderIds, emptyTrash, encryptedFolderOf, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, orderedBy, readNote, moveFolder, moveNote, restoreFolder, trashFolder, updateNote, type FolderData } from '@nodaro/core'
 import { workspaceDoc } from './workspace'
 import { sync } from './sync'
 import { showToast } from './toast'
+import { isSyncConfigured } from './settings'
 import { keyNeeds, type KeyNeeds } from './keyNeeds'
 import { folderNames, noteNames } from './folderLock'
 
@@ -125,9 +126,44 @@ export function restoreNotes(ids: string[]) {
   showToast(`${plural(ids.length, 'note')} restored`, () => restore(saved))
 }
 
+/**
+ * Before readable notes go into an encrypted folder: what the server deletes then, which Undo can't
+ * bring back. True: go on (also when nothing would be encrypted by it).
+ */
+function okToEncrypt(ids: string[], folderId: string | null): boolean {
+  const folders = listFolders(workspaceDoc)
+  if (!isSyncConfigured() || !encryptedFolderOf({ folderId }, folders)) return true
+  const notes = getNotes(workspaceDoc)
+  const readable = ids.flatMap((id) => {
+    const m = notes.get(id)
+    const n = m && readNote(m)
+    return n && !n.sealedMeta && !encryptedFolderOf(n, folders) ? [n] : []
+  })
+  if (!readable.length) return true
+  const one = readable.length === 1
+  return confirm(
+    `Encrypt ${one ? `“${readable[0].title || 'Untitled'}”` : `${readable.length} notes`}?\n\nThis folder is encrypted, so your server deletes what it kept about ${one ? 'the note' : 'them'}: earlier versions, AI job results and Ask chats. A chat that also covers other notes is kept up to the first answer that used ${one ? 'this one' : 'one of these'}.\n\nMoving ${one ? 'it' : 'them'} back doesn’t bring that back. Older backups keep what they had.`,
+  )
+}
+
+/** Move a folder into another one (or to the top level). False: called off. */
+export function moveFolderTo(id: string, parentId: string | null, index?: number): boolean {
+  const inside = descendantFolderIds(listFolders(workspaceDoc), id)
+  inside.add(id)
+  const ids: string[] = []
+  getNotes(workspaceDoc).forEach((m, noteId) => {
+    const f = m.get('folderId')
+    if (typeof f === 'string' && inside.has(f)) ids.push(noteId)
+  })
+  if (!okToEncrypt(ids, parentId)) return false
+  moveFolder(workspaceDoc, id, parentId, index)
+  return true
+}
+
 export function moveNotes(ids: string[], folderId: string | null) {
   const saved = snapshot(ids, ['folderId', 'order'])
   if (saved.every((s) => (s.before.folderId ?? null) === folderId)) return
+  if (!okToEncrypt(ids, folderId)) return
   // (each goes on top, so the last one first; in a folder read in order, each goes to the end)
   const inOrder = orderedBy(listFolders(workspaceDoc), folderId) ? ids : [...ids].reverse()
   workspaceDoc.transact(() => inOrder.forEach((id) => moveNote(workspaceDoc, id, folderId)))

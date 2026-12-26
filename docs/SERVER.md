@@ -9,7 +9,7 @@ with your own domain via Cloudflare + pfSense + HAProxy, AI agents, backups) are
 [`docs/setup`](setup). They also come with the server: on first start they're added as notes
 in a **Nodaro Setup** folder (each once; edit or delete them freely – an edited guide keeps your text, and a newer version arrives beside it).
 
-You need Node.js 20 or newer (or Docker). Without Docker, also install `ffmpeg` if you'll let AI apps see your videos (as stills) or transcribe
+You need Node.js 20 or newer (or Docker). Without Docker, also install `ffmpeg` if you'll let AI apps see your videos (as stills), join scenes into a video or transcribe
 recordings with a Wyoming (Home Assistant) Whisper server, and `tesseract-ocr` to read photos of
 printed pages imported from a browser: `sudo apt update && sudo apt install ffmpeg tesseract-ocr`.
 (The Docker image already has both.) To import older Office files (.doc, .xls, .ppt) and Pages,

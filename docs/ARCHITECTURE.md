@@ -9,7 +9,7 @@ document can always be merged, the result is the same on every device, and no ed
 | --- | --- |
 | `workspace` | `folders` and `notes` maps: one nested `Y.Map` per folder or note (name, parent, order, sort mode, pinned, trashed…) and a `settings` map |
 | `workspace` › `reading` | where you are in each note's books, one entry per note and device (sealed for a note in an encrypted folder; `lib/readingPlaces.ts`); not in the note, so turning a page isn't an edit |
-| `note:<id>` | `content`: the rich text (a ProseMirror tree in a `Y.XmlFragment`) · `ink:<drawingId>`: one top-level `Y.Array` of strokes per drawing · `ink:<drawingId>/<layer>/<frame>`: the strokes of a canvas's other layers and frames · `drawings`: per-drawing height · `canvas`: each canvas's background, layers and animation frames (packages/core/src/canvas.ts) · `transcripts`: recognised handwriting and text extracted from attachments |
+| `note:<id>` | `content`: the rich text (a ProseMirror tree in a `Y.XmlFragment`) · `ink:<drawingId>`: one top-level `Y.Array` of strokes per drawing · `ink:<drawingId>/<layer>/<frame>`: the strokes of a canvas's other layers and frames · `drawings`: per-drawing height · `canvas`: each canvas's background, layers, animation frames and pixel grid (packages/core/src/canvas.ts, pixels.ts) · `transcripts`: recognised handwriting and text extracted from attachments |
 
 Design decisions that make concurrent offline editing safe:
 
@@ -77,8 +77,8 @@ offline search finds it.
 
 ## What's forgotten when a note is encrypted
 
-`forgetReadable` (`sync.ts`) runs each time an encrypted note is saved, and `forgetEncryptedAnswers` when the
-server starts. `store.encryptedNotes` holds which notes are encrypted and since when. `forgetNotes` (`jobs.ts`)
+`forgetReadable` (`sync.ts`) runs each time an encrypted note is saved. `store.encryptedNotes` holds which notes
+are encrypted and since when; `markEncrypted` fills it when the server starts, and deletes nothing. `forgetNotes` (`jobs.ts`)
 deletes the jobs that name one (in `note_id`, `input` or `result`) with their files, and stops those at work on
 one; `forgetNotesInChats` (`askHistory.ts`) cuts the chats. A job asked for before a note was encrypted keeps nothing
 when it finishes. One asked for afterwards (cards for a deck in it) keeps its result ten minutes, for the device.

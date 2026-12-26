@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { hideKeyboardIfTyping } from '../lib/keyboard'
+import { switchPixelTool } from './pixelState'
 import { inkUi, switchToPrevious, toggleEraser } from './toolState'
 
 /** Where the Pencil was last seen (hovering or touching), so the palette opens next to it. */
@@ -17,9 +18,9 @@ export function usePencilInteractions() {
       if (d.kind === 'squeeze') return openPalette()
       switch (d.action ?? 'switchEraser') {
         case 'switchEraser':
-          return toggleEraser()
+          return inkUi.get().sprite ? switchPixelTool('eraser') : toggleEraser()
         case 'switchPrevious':
-          return switchToPrevious()
+          return inkUi.get().sprite ? switchPixelTool('previous') : switchToPrevious()
         case 'showColorPalette':
         case 'showInkAttributes':
           return openPalette()

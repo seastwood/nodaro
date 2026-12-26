@@ -1,5 +1,5 @@
 import type * as Y from 'yjs'
-import { DRAWING_WIDTH, frameTicks, getDrawingHeight, getFps, listFrames, type Frame } from '@nodaro/core'
+import { DRAWING_WIDTH, frameTicks, canvasHeight, getFps, listFrames, type Frame, type Grid } from '@nodaro/core'
 import { paintFrame, toPng } from './canvasPaint'
 import { gifPixels } from './gifPixels'
 
@@ -42,7 +42,14 @@ function board({ width, height }: Size, read = false) {
   return { c, ctx, free: () => void (c.width = c.height = 0) }
 }
 
-export const gifSize = (doc: Y.Doc, drawingId: string, width: number): Size => ({ width, height: Math.max(1, Math.round((width * getDrawingHeight(doc, drawingId)) / DRAWING_WIDTH)) })
+export const gifSize = (doc: Y.Doc, drawingId: string, width: number): Size => ({ width, height: Math.max(1, Math.round((width * canvasHeight(doc, drawingId)) / DRAWING_WIDTH)) })
+
+/** The widths a sprite is offered in: its own, and whole times that, so every pixel is as big as the next. (Videos: even sides, and not tiny, which some players refuse.) */
+export function spriteWidths({ w, h }: Grid, video: boolean): number[] {
+  const longest = Math.max(w, h)
+  const times = video ? [320, 640, 1080].map((n) => Math.floor(n / longest / 2) * 2) : [1, 2, 4, 8, 16, 32].filter((k) => k === 1 || k * longest <= 2048)
+  return [...new Set(times.filter((k) => k > 0).map((k) => k * w))]
+}
 
 // --- video -------------------------------------------------------------------
 
@@ -72,7 +79,7 @@ async function videoConfig(size: Size, framerate: number): Promise<{ codec: 'avc
 export async function makeVideo(doc: Y.Doc, drawingId: string, opts: { width: number; times: number }, progress: Progress, signal: AbortSignal): Promise<Blob> {
   const { ArrayBufferTarget, Muxer } = await import('mp4-muxer')
   const fps = getFps(doc, drawingId)
-  const size = videoSize(getDrawingHeight(doc, drawingId), opts.width)
+  const size = videoSize(canvasHeight(doc, drawingId), opts.width)
   const { codec, config } = await videoConfig(size, fps)
   const frames = listFrames(doc, drawingId)
   const total = frameTicks(frames) * opts.times

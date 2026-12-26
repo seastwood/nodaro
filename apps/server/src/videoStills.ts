@@ -13,7 +13,7 @@ import { log } from './log'
 export const isVideo = (mime: string, name = '') => mime.startsWith('video/') || ((!mime || mime === 'application/octet-stream') && /\.(mp4|m4v|mov|webm)$/i.test(name))
 
 /** Only real video files: a playlist posing as one could make ffmpeg read other files on the server. */
-const SAFE_INPUT = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts']
+export const SAFE_INPUT = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts']
 const TIMEOUT_MS = 15_000
 const KEEP = 8
 const made = new Map<string, Promise<Buffer[]>>()

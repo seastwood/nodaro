@@ -92,7 +92,7 @@ function letterHeight(items: Item[]): number {
  * a line's picture it hides the words.
  */
 export function shapeStrokes(strokes: Stroke[]): Set<string> {
-  const usable = strokes.filter((s) => s.tool !== 'highlighter' && s.pts.length >= 3)
+  const usable = strokes.filter((s) => s.tool !== 'highlighter' && s.tool !== 'pixel' && s.pts.length >= 3)
   const boxes = usable.map((s) => ({ id: s.id, b: inkBounds(s) }))
   const out = new Set<string>()
   if (boxes.length < 2) return out
@@ -103,7 +103,7 @@ export function shapeStrokes(strokes: Stroke[]): Set<string> {
 
 export function segmentLines(strokes: Stroke[]): InkLine[] {
   const shapes = shapeStrokes(strokes)
-  const usable = strokes.filter((s) => s.tool !== 'highlighter' && s.pts.length >= 3 && !shapes.has(s.id))
+  const usable = strokes.filter((s) => s.tool !== 'highlighter' && s.tool !== 'pixel' && s.pts.length >= 3 && !shapes.has(s.id))
   const byId = new Map(usable.map((s) => [s.id, s]))
   return segmentBoxes(usable.map((s) => ({ id: s.id, box: inkBounds(s) }))).map((l) => ({
     strokes: l.ids.map((id) => byId.get(id)!),

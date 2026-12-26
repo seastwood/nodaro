@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gifDelays, sheetLayout, videoSize } from './canvasExport'
+import { gifDelays, sheetLayout, spriteWidths, videoSize } from './canvasExport'
 import { gifPixels } from './gifPixels'
 
 const rgba = (...colours: number[][]) => new Uint8ClampedArray(colours.flatMap(([r, g, b, a = 255]) => [r, g, b, a]))
@@ -42,6 +42,16 @@ describe('an animation as a file', () => {
     for (const height of [100, 563, 1000, 1414, 9000]) {
       const { width, height: h } = videoSize(height, 1920)
       expect([width % 2, h % 2, width * h <= 1920 * 1088, h <= 1920]).toEqual([0, 0, true, true])
+    }
+  })
+
+  it('offers a sprite in whole times its size', () => {
+    expect(spriteWidths({ w: 32, h: 32 }, false)).toEqual([32, 64, 128, 256, 512, 1024])
+    expect(spriteWidths({ w: 16, h: 64 }, true)).toEqual([64, 160, 256])
+    for (const grid of [{ w: 24, h: 24 }, { w: 15, h: 9 }, { w: 256, h: 200 }, { w: 7, h: 251 }]) {
+      const widths = spriteWidths(grid, true)
+      expect(widths.length).toBeGreaterThan(0)
+      for (const width of widths) expect(videoSize((grid.h * 1000) / grid.w, width)).toEqual({ width, height: (width / grid.w) * grid.h })
     }
   })
 })

@@ -43,6 +43,11 @@ It's built for one person's daily notes, and anyone can run it.
   Play it at 1 to 30 frames per second, there or in the note. Save it as a video (MP4), a GIF or a sprite sheet, to your
   device or into the note; it's made on your device, so it works offline and in encrypted folders. Video needs https
   or the app, and a browser that can make it. Exports, shared links and AI get the first frame.
+- **Sprites.** *Add sprite* in the commands (⌘K) opens a canvas made of square pixels, for 2D games and icons: 8 to 128
+  across, or any size up to 256 × 256, which you can change later. Pencil and eraser (1 to 4 pixels wide), fill, picking
+  a colour from the sprite, and selecting a part to move by whole pixels, copy or recolour. The colours are a palette of
+  sixteen, those already in the sprite, or any other. Layers and animation work as in a canvas. Save it at its exact size or
+  enlarged with sharp edges, as a PNG, SVG, GIF, video or sprite sheet.
 - **Hold a finger on handwriting** (or right-click it) to pick up the word: copy its text, look it up
   in Apple's dictionary (iPhone and iPad app), ask your notes about it, move it, or turn just that into
   typed text. For more than a word, slide on without lifting, or drag the knob at either end of the
@@ -189,7 +194,7 @@ It's built for one person's daily notes, and anyone can run it.
   order, which counts each of its notes and all of them together. Set a goal and a line fills up as you get there. It counts what you typed,
   titles too; not handwriting, recordings, code or flash cards. Encrypted notes are counted on the device while they're unlocked.
 - **Jobs.** Every AI request and processing step is a job in one queue on the server (one at a
-  time, so a local GPU isn't overloaded). *Jobs* in the sidebar shows what's running and for how
+  time, so a local GPU isn't overloaded; videos go beside them). *Jobs* in the sidebar shows what's running and for how
   long, which model is working on it, what's waiting and what finished – with links to the
   results and full error messages. Cancel, pause, run next, retry, remove a result, or redo a
   job with extra instructions ("it's a shopping list", "keep my bullet points") to replace its
@@ -251,6 +256,10 @@ It's built for one person's daily notes, and anyone can run it.
 - **Pictures.** Describe a picture in a note and Google Gemini ("Nano Banana") or OpenAI makes it, with
   your own key and a monthly spending limit. Add your own pictures to change or go by. See
   [`docs/setup/Pictures.md`](setup/Pictures.md).
+- **Videos from notes.** *Make a video* in the *⋯* menu of a folder read in order: each note is a scene, made by Google
+  Gemini from its text, its pictures and the notes it links to (a character, a place), with the price on the button. Make or redo one
+  scene at a time, go back to any version, see which scenes changed since they were made, and join them into one video for
+  free. See [`docs/setup/Videos from notes.md`](setup/Videos%20from%20notes.md).
 - **A key per device.** *Settings › Devices*: give each device its own key and switch a lost one
   off on its own. Setup links connect a new device in one tap.
 - **Quick and versatile.** ⌘K runs any command or opens any note. In long notes, ⋯ has *Go to
@@ -263,7 +272,8 @@ It's built for one person's daily notes, and anyone can run it.
   smart folders, and folders can have a password (opened with Face ID in the app). A locked folder
   can also be **encrypted**: its notes and titles are encrypted on your devices, so the server only
   keeps what it can't read (no server search, AI or version history for that folder; its photos and
-  files aren't encrypted yet).
+  files aren't encrypted yet). What the server had from its notes goes: earlier versions, AI job results
+  and Ask chats. A chat that also covers other notes is kept up to the first answer that used one of them.
 - **iPhone and iPad extras.** Scan documents with the camera, and add notes from the Home Screen or
   Lock Screen widget or from Siri and Shortcuts. Tap your handwriting to hear what was being said
   while you wrote it.

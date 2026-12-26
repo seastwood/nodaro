@@ -861,7 +861,7 @@ export class Models3d {
       /** Claude Code on your Claude plan, as the terminal's user: one answer, no tools (null: not set up) */
       claudeCode?: (prompt: string) => Promise<string>
       /** what the notes say a model must be (sizes, rules, what it must do), read from them like Ask does */
-      brief?: (request: string, about: ModelAbout, history: AskTurn[]) => Promise<{ text: string; agent: string }>
+      brief?: (request: string, about: ModelAbout, history: AskTurn[]) => Promise<{ text: string; agent: string; /** the notes it's from */ notes?: string[] }>
     },
   ) {
     this.sculta = new Sculta(ctx.dataDir, {
@@ -887,7 +887,7 @@ export class Models3d {
         const r = await this.design(EMPTY, request, null, maker, refs, about, historyOf(job.input.history))
         const title = titleOf(request)
         const model: ChatModel = { job: job.id, title, maker, script: r.script, glb: r.glb, png: r.png, version: r.version }
-        saveTurn(this.ctx.store, job.id, job.input, { question: String(job.input.question ?? request), answer: `Made a 3D model: ${title}.`, sources: [], model, at: Date.now() })
+        saveTurn(this.ctx.store, job.id, job.input, { question: String(job.input.question ?? request), answer: `Made a 3D model: ${title}.`, sources: [], ...(r.from.length ? { uses: [...new Set(r.from)] } : {}), model, at: Date.now() })
         log.info(`3D model “${title}” built in a chat (${r.tries} tr${r.tries > 1 ? 'ies' : 'y'}, ${r.by})`)
         return { result: { model, tries: r.tries }, agent: r.by }
       }
@@ -940,7 +940,8 @@ export class Models3d {
   }
 
   /** Write (or take) the script and build it, a change to `current` if it has one; the files are kept as attachments. */
-  private async design(current: ModelInfo, request: string, handScript: string | null, maker = '', refs: string[] = [], about: ModelAbout | null = null, history: AskTurn[] = []): Promise<{ script: string; glb: string; png: string | null; version: ModelVersion; tries: number; by: string }> {
+  private async design(current: ModelInfo, request: string, handScript: string | null, maker = '', refs: string[] = [], about: ModelAbout | null = null, history: AskTurn[] = []): Promise<{ script: string; glb: string; png: string | null; version: ModelVersion; tries: number; by: string; /** the notes read for it */ from: string[] }> {
+    const from: string[] = []
     let script = handScript ?? ''
     let by = 'you'
     let built = handScript !== null ? await this.sculta.build(script) : null
@@ -964,6 +965,7 @@ export class Models3d {
         })
         this.check()
         if (b?.text.trim()) {
+          from.push(...about.notes, ...(b.notes ?? []))
           log.info(`3D model: requirements from the notes (${b.agent}):\n${b.text}`)
           notes = b.text.trim().slice(0, 4000)
           asked = `${asked}\n\nWhat it must be and do, from the user's notes (design to this; turn inches into mm, 1 in = 25.4 mm; what it works with isn't part of it):\n${notes}`
@@ -1043,7 +1045,7 @@ export class Models3d {
     const glb = this.keep(built.files.glb, 'glb', current.title || 'model')
     const png = built.files.png ? this.keep(built.files.png, 'png', current.title || 'model') : null
     const version: ModelVersion = { script, glb, png, request: handScript !== null ? 'edited the script' : request, at: Date.now(), by, ...(refs.length && handScript === null ? { refs } : {}) }
-    return { script, glb, png, version, tries, by }
+    return { script, glb, png, version, tries, by, from }
   }
 
   /** The script from whoever was picked under "Made by": Claude Code on your plan, one of your AI agents, or as Settings › AI says. */

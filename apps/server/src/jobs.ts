@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs'
 import path from 'node:path'
-import { newId } from '@nodaro/core'
+import { ENCRYPTED_TITLE, newId } from '@nodaro/core'
 import type { Store } from './store'
 import { log } from './log'
 
@@ -12,7 +12,8 @@ import { log } from './log'
  * Every AI request and background processing step (reading handwriting,
  * transcribing a recording, compiling a note, extracting text from a PDF…)
  * is a job in one queue. Jobs run one at a time – a local GPU or a paid API
- * shouldn't be hit in parallel – and are saved in the database, so the list
+ * shouldn't be hit in parallel; ones that mostly wait for someone else's computer
+ * (`aside`: a video takes minutes) go one at a time beside them – and are saved in the database, so the list
  * survives restarts and shows what ran, how long it took, which AI agent did
  * it and what came out. A job can be cancelled, paused, moved to the front,
  * retried, or redone with extra instructions (which replaces its result).
@@ -95,6 +96,11 @@ export function jobSignal(): AbortSignal | undefined {
   return context.getStore()?.signal
 }
 
+/** When the job running now was asked for (0: no job). */
+export function jobAskedAt(): number {
+  return context.getStore()?.job.createdAt ?? 0
+}
+
 /** A timeout that also ends when the job running now is cancelled or paused. */
 export function timeoutSignal(ms: number): AbortSignal {
   const own = jobSignal()
@@ -147,6 +153,9 @@ export class JobCancelledError extends Error {
 }
 
 const KEEP_FINISHED = 300
+/** what was made for a note that was encrypted already (cards for its deck) is kept this long, for the device that asked */
+const HAND_OVER_MS = 10 * 60_000
+const ENCRYPTED_MEANWHILE = 'A note this used is encrypted now, so nothing of it was kept.'
 
 interface Row {
   id: string
@@ -184,13 +193,17 @@ export class Jobs {
   /** closures for jobs that only exist while the server runs (no handler) */
   private closures = new Map<string, () => Promise<JobOutcome>>()
   private settle = new Map<string, { resolve: (j: Job) => void }[]>()
-  private running: { id: string; controller: AbortController } | null = null
+  /** kinds that run beside the others, one at a time too */
+  private aside = new Set<string>()
+  /** kinds not run again from the jobs list, and why: each run is asked for where its price is shown */
+  private noRedo = new Map<string, string>()
+  private running = new Map<string, AbortController>()
   private progress = new Map<string, string>()
   private liveAgent = new Map<string, string>()
   private partial = new Map<string, Record<string, unknown>>()
   private partialTimer: NodeJS.Timeout | null = null
   private waiters: (() => void)[] = []
-  private pumping = false
+  private pumping = { main: false, aside: false }
   /**
    * The AI models a job starts and ends with (e.g. the vision model, then the
    * text model that tidies), so the queue can run jobs for the model that's
@@ -246,9 +259,11 @@ export class Jobs {
   queuePaused: boolean
 
   /** How to run (and re-run) a kind of job. */
-  register(kind: string, handler: JobHandler, opts: { autoRetry?: boolean } = {}) {
+  register(kind: string, handler: JobHandler, opts: { autoRetry?: boolean; aside?: boolean; noRedo?: string } = {}) {
     this.handlers.set(kind, handler)
     if (opts.autoRetry === false) this.onceOnly.add(kind)
+    if (opts.aside) this.aside.add(kind)
+    if (opts.noRedo) this.noRedo.set(kind, opts.noRedo)
   }
 
   /** Start handling jobs (after the handlers are registered). */
@@ -288,6 +303,8 @@ export class Jobs {
   record(spec: JobSpec & { startedAt?: number; finishedAt?: number; result?: Record<string, unknown> | null; agent?: string | null; error?: string | null; id?: string }): Job {
     const now = Date.now()
     const id = spec.id && /^[a-z0-9]{8,64}$/.test(spec.id) && !this.get(spec.id) ? spec.id : newId()
+    // done on a device in an encrypted note: that it was done, not what came out
+    if (this.store.namesEncrypted(JSON.stringify([spec.noteId, spec.input, spec.result]))) spec = { ...spec, title: ENCRYPTED_TITLE, noteId: null, input: {}, result: null, prompt: null, error: spec.error ? ENCRYPTED_MEANWHILE : null }
     this.store.db
       .prepare(
         `INSERT INTO jobs (id, kind, title, note_id, status, origin, device, created_at, started_at, finished_at, input, result, error, agent, prompt, parent_id, rank)
@@ -322,6 +339,12 @@ export class Jobs {
         .prepare("SELECT id FROM jobs WHERE dedupe_key = ? AND status IN ('queued', 'paused')")
         .get(spec.dedupeKey) as { id: string } | undefined
       if (dup) return this.get(dup.id)!
+    }
+    // a chat open on a device still has the answers from a note encrypted since: they aren't sent on
+    const said = spec.input?.history
+    if (Array.isArray(said)) {
+      const first = said.findIndex((t) => this.store.namesEncrypted(JSON.stringify(t ?? null)))
+      if (first >= 0) spec = { ...spec, input: { ...spec.input, history: said.slice(0, first) } }
     }
     const id = newId()
     const now = Date.now()
@@ -408,7 +431,7 @@ export class Jobs {
   cancel(id: string): Job | null {
     const j = this.get(id)
     if (!j) return null
-    if (j.status === 'running' && this.running?.id === id) this.running.controller.abort(new JobCancelledError('cancel'))
+    if (j.status === 'running' && this.running.has(id)) this.running.get(id)!.abort(new JobCancelledError('cancel'))
     else if (j.status === 'queued' || j.status === 'paused') this.finish(id, { status: 'cancelled' })
     return this.get(id)
   }
@@ -417,9 +440,9 @@ export class Jobs {
   pause(id: string): Job | null {
     const j = this.get(id)
     if (!j) return null
-    if (j.status === 'running' && this.running?.id === id) {
+    if (j.status === 'running' && this.running.has(id)) {
       if (!this.handlers.has(j.kind) || this.closures.has(id)) return j // can't start it again
-      this.running.controller.abort(new JobCancelledError('pause'))
+      this.running.get(id)!.abort(new JobCancelledError('pause'))
     } else if (j.status === 'queued') {
       this.store.db.prepare("UPDATE jobs SET status = 'paused' WHERE id = ?").run(id)
       this.changed()
@@ -457,6 +480,8 @@ export class Jobs {
     const j = this.get(id)
     if (!j) throw new Error('job not found')
     if (!this.handlers.has(j.kind)) throw new Error('This kind of job can’t be redone.')
+    const no = this.noRedo.get(j.kind)
+    if (no) throw new Error(no)
     // the result to replace: the latest one in this job's chain of redos
     let latest = j
     for (let n = 0; latest.replacedBy && n < 100; n++) latest = this.get(latest.replacedBy) ?? latest
@@ -483,6 +508,12 @@ export class Jobs {
     this.changed()
   }
 
+  /** Keep something with a job (what it has already asked a service for), so it goes on from there after a restart. */
+  keep(id: string, patch: Record<string, unknown>) {
+    const j = this.get(id)
+    if (j) this.store.db.prepare('UPDATE jobs SET input = ? WHERE id = ?').run(JSON.stringify({ ...j.input, ...patch }), id)
+  }
+
   setResult(id: string, result: Record<string, unknown> | null) {
     this.store.db.prepare('UPDATE jobs SET result = ? WHERE id = ?').run(result ? JSON.stringify(result) : null, id)
     this.changed()
@@ -506,6 +537,57 @@ export class Jobs {
     this.changed()
   }
 
+  /**
+   * Notes that are encrypted now: the jobs that used them go, with their results and files, and ones
+   * at work on them stop. (Work asked for since – cards for a deck in an encrypted note – is left to
+   * finish, and goes once the device has it.) Returns the ids of the jobs that used them. Runs at
+   * every save of an encrypted note: a job is only read when it names one of them.
+   */
+  forgetNotes(notes: ReadonlySet<string>): Set<string> {
+    const ids = [...notes]
+    const cols = 'id, status, origin, created_at, finished_at, note_id, input, result'
+    // (cards from a folder, before the job said which notes they're from)
+    const unsaid = "(kind = 'flashcards' AND json_extract(input, '$.folderId') IS NOT NULL AND json_extract(input, '$.readNotes') IS NULL)"
+    const rows = (
+      ids.length <= 20
+        ? this.store.db.prepare(`SELECT ${cols}, ${unsaid} AS unsaid FROM jobs WHERE ${unsaid} OR ${ids.map(() => 'note_id = ? OR instr(input, ?) OR instr(result, ?)').join(' OR ')}`).all(...ids.flatMap((id) => [id, id, id]))
+        : this.store.db.prepare(`SELECT ${cols}, ${unsaid} AS unsaid FROM jobs`).all()
+    ) as (Pick<Row, 'id' | 'status' | 'origin' | 'created_at' | 'finished_at' | 'note_id' | 'input' | 'result'> & { unsaid: number })[]
+    const used = new Set<string>()
+    const over = Date.now() - HAND_OVER_MS
+    let gone = false
+    for (const r of rows) {
+      const text = `${r.note_id} ${r.input} ${r.result}`
+      const named = [...text.matchAll(/[a-z0-9]{8,64}/g)].some(([id]) => notes.has(id))
+      if (!named && !r.unsaid) continue
+      if (named) used.add(r.id)
+      const before = r.unsaid || this.store.namesEncrypted(text, r.created_at)
+      if (r.status === 'running') {
+        // (finish leaves nothing of it)
+        if (before) this.running.get(r.id)?.abort(new JobCancelledError('cancel'))
+      } else if (r.status === 'queued' || r.status === 'paused') {
+        if (before) this.finish(r.id, { status: 'cancelled' })
+      } else if (before || (r.finished_at ?? 0) <= over) {
+        this.drop(r.id)
+        gone = true
+      }
+    }
+    if (gone) this.changed()
+    return used
+  }
+
+  /** A file that's gone from the server (its sealed copy took its place): what was read from it goes too. */
+  forgetFile(id: string) {
+    const rows = this.store.db.prepare("SELECT id FROM jobs WHERE status IN ('done', 'failed', 'cancelled') AND note_id IS NULL AND json_extract(input, '$.attachmentId') = ?").all(id) as { id: string }[]
+    for (const r of rows) this.drop(r.id)
+    if (rows.length) this.changed()
+  }
+
+  private drop(id: string) {
+    this.store.db.prepare('DELETE FROM jobs WHERE id = ?').run(id)
+    this.dropFiles(id)
+  }
+
   /** A file kept with a job (e.g. the picture to read), so it can be redone. */
   filePath(id: string): string {
     return path.join(this.fileDir, id)
@@ -521,22 +603,27 @@ export class Jobs {
   // --- running ---------------------------------------------------------------
 
   private kick() {
-    queueMicrotask(() => void this.pump())
+    queueMicrotask(() => {
+      void this.pump('main')
+      if (this.aside.size) void this.pump('aside')
+    })
   }
 
-  private async pump() {
-    if (this.pumping) return
-    this.pumping = true
+  private async pump(lane: 'main' | 'aside') {
+    if (this.pumping[lane]) return
+    this.pumping[lane] = true
+    const kinds = [...this.aside]
+    const mine = kinds.length ? `AND kind ${lane === 'aside' ? 'IN' : 'NOT IN'} (${kinds.map(() => '?').join(', ')})` : ''
     try {
       while (!this.queuePaused) {
         const ready = this.store.db
-          .prepare("SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY rank LIMIT 40")
-          .all(Date.now()) as Row[]
+          .prepare(`SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ${mine} ORDER BY rank LIMIT 40`)
+          .all(Date.now(), ...kinds) as Row[]
         if (!ready.length) break
-        await this.execute(this.toJob(this.choose(ready)))
+        await this.execute(this.toJob(lane === 'main' ? this.choose(ready) : ready[0]))
       }
     } finally {
-      this.pumping = false
+      this.pumping[lane] = false
       this.wakeForRetries()
     }
   }
@@ -575,7 +662,7 @@ export class Jobs {
       return
     }
     const controller = new AbortController()
-    this.running = { id: job.id, controller }
+    this.running.set(job.id, controller)
     const startedAt = Date.now()
     this.store.db.prepare("UPDATE jobs SET status = 'running', started_at = ?, error = NULL, agent = NULL WHERE id = ?").run(startedAt, job.id)
     this.changed()
@@ -644,10 +731,10 @@ export class Jobs {
         this.finish(job.id, { status: 'failed', error: e.message, agent: this.liveAgent.get(job.id) ?? null })
       }
     } finally {
-      this.running = null
+      this.running.delete(job.id)
       this.moved.delete(job.id)
       this.passedOver.delete(job.id)
-      if (this.modelsOf) this.lastModel = this.modelsOf(job).last ?? this.lastModel
+      if (this.modelsOf && !this.aside.has(job.kind)) this.lastModel = this.modelsOf(job).last ?? this.lastModel
     }
   }
 
@@ -657,7 +744,30 @@ export class Jobs {
     this.liveAgent.delete(id)
   }
 
+  /** A job's last word. One that used a note encrypted since it was asked for keeps nothing of it. */
   private finish(id: string, f: { status: JobStatus; result?: Record<string, unknown> | null; error?: string; agent?: string | null }) {
+    if (this.store.encryptedNotes.size) {
+      const r = this.store.db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as Row | undefined
+      const text = r ? `${r.note_id} ${r.input} ${JSON.stringify(f.result ?? null)}` : ''
+      if (r && this.store.namesEncrypted(text, r.created_at)) {
+        // (which chat it's in, and which app asked, so whoever waits for it hears how it ended)
+        const { thread, notes, folders, keyId } = this.toJob(r).input
+        const input = { thread, notes, folders, keyId, question: ENCRYPTED_TITLE }
+        this.store.db.prepare('UPDATE jobs SET title = ?, note_id = NULL, input = ?, prompt = NULL WHERE id = ?').run(ENCRYPTED_TITLE, JSON.stringify(input), id)
+        this.dropFiles(id)
+        f = r.origin === 'auto' ? { status: 'cancelled' } : { status: 'failed', error: ENCRYPTED_MEANWHILE }
+      } else if (this.store.namesEncrypted(text)) {
+        const t = setTimeout(() => {
+          try {
+            this.drop(id)
+            this.changed()
+          } catch {
+            // (the server is stopping: it goes at the next start)
+          }
+        }, HAND_OVER_MS)
+        t.unref()
+      }
+    }
     this.store.db
       .prepare('UPDATE jobs SET status = ?, finished_at = ?, result = ?, error = ?, agent = COALESCE(?, agent), dedupe_key = NULL, retry_at = NULL WHERE id = ?')
       .run(f.status, Date.now(), f.result ? JSON.stringify(f.result) : null, f.error ?? null, f.agent ?? null, id)
@@ -734,7 +844,7 @@ export class Jobs {
       prompt: r.prompt,
       parentId: r.parent_id,
       replacedBy: r.replaced_by,
-      redoable: this.handlers.has(r.kind),
+      redoable: this.handlers.has(r.kind) && !this.noRedo.has(r.kind),
       retryAt: r.status === 'queued' ? (r.retry_at ?? null) : null,
       attempts: r.attempts ?? 0,
     }

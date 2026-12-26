@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { newId } from './ids'
+import { cleanGrid, gridHeight, pixelSide, pixelsOf, pixelStroke, shiftPixels, type Grid } from './pixels'
 import { strokeColor, strokeOpacity, strokePath } from './render'
 import { DRAWING_WIDTH, getDrawingHeight, getDrawingMeta, getStrokes, type Stroke } from './schema'
 
@@ -53,6 +54,8 @@ export interface CanvasData {
   art?: boolean
   /** an animation's frames per second */
   fps?: number
+  /** a sprite: so many pixels across and down, drawn with pixels (pixels.ts) */
+  grid?: Grid
 }
 export interface FrameData {
   /** from the first on */
@@ -120,15 +123,50 @@ export const getCanvasData = (doc: Y.Doc, drawingId: string): CanvasData => (map
 
 export function setCanvasData(doc: Y.Doc, drawingId: string, data: CanvasData) {
   const next = { ...getCanvasData(doc, drawingId), ...data }
-  if (next.bg || next.art || next.fps) getCanvasMap(doc).set(drawingId, next)
+  if (next.bg || next.art || next.fps || next.grid) getCanvasMap(doc).set(drawingId, next)
   else getCanvasMap(doc).delete(drawingId)
+}
+
+/** A sprite's grid; null: it's no sprite. */
+export const getGrid = (doc: Y.Doc, drawingId: string): Grid | null => cleanGrid(getCanvasData(doc, drawingId).grid)
+
+/** How high a canvas is, in drawing units: a sprite's grid says so itself (an older app can have set another height). */
+export function canvasHeight(doc: Y.Doc, drawingId: string): number {
+  const grid = getGrid(doc, drawingId)
+  return grid ? gridHeight(grid) : getDrawingHeight(doc, drawingId)
+}
+
+/** All the ink a drawing has in any layer and frame, also what isn't shown now. */
+export const everyInk = (doc: Y.Doc, drawingId: string): Y.Array<Stroke>[] =>
+  listLayers(doc, drawingId).flatMap((l) => listFrames(doc, drawingId).map((f) => inkAt(doc, drawingId, l.id, f.id)))
+
+/** Give a sprite so many pixels (or make an empty drawing one). What's drawn stays in the middle, as big as it was in pixels; what no longer fits is gone. */
+export function setGrid(doc: Y.Doc, drawingId: string, grid: Grid) {
+  const was = getGrid(doc, drawingId)
+  doc.transact(() => {
+    setCanvasData(doc, drawingId, { grid, art: true })
+    getDrawingMeta(doc).set(drawingId, { height: gridHeight(grid) })
+    if (!was || (was.w === grid.w && was.h === grid.h)) return
+    const [dc, dr] = [Math.floor((grid.w - was.w) / 2), Math.floor((grid.h - was.h) / 2)]
+    for (const ink of everyInk(doc, drawingId)) {
+      const all = ink.toArray()
+      if (!all.length) continue
+      const moved = all.flatMap((s) => {
+        if (s.tool !== 'pixel') return [s]
+        const pixels = shiftPixels(new Map(pixelsOf(s, was).map((p) => [p, s.color])), dc, dr, was, grid)
+        return pixels.size ? [pixelStroke(pixels.keys(), s.color, grid)] : []
+      })
+      empty(ink)
+      if (moved.length) ink.push(moved)
+    }
+  })
 }
 
 /** Has it anything a simple drawing can't show? Then it's shown as a picture in the note, and drawn on in the canvas. */
 export function isCanvas(doc: Y.Doc, drawingId: string): boolean {
   if (!mapIn(doc)) return false
   const data = getCanvasData(doc, drawingId)
-  if (data.bg || data.art) return true
+  if (data.bg || data.art || data.grid) return true
   if (listFrames(doc, drawingId).length > 1) return true
   const layers = listLayers(doc, drawingId)
   return layers.length > 1 || layers[0].id !== BASE_LAYER || Boolean(layers[0].hidden || layers[0].locked) || layers[0].opacity < 1
@@ -456,9 +494,23 @@ export interface CanvasSvgOptions {
   frame?: string
 }
 
+/** A sprite's stroke in SVG, counted in pixels: sharp boxes at any size. (Ink from an app version that knows no pixels is there too.) */
+function spritePath(s: Stroke, grid: Grid): string {
+  if (s.tool !== 'pixel') return `<path transform="scale(${1 / pixelSide(grid)})" d="${strokePath(s)}" fill="${strokeColor(s.color)}"/>`
+  const pixels = pixelsOf(s, grid)
+  if (!pixels.length) return ''
+  const own = pixelStroke(pixels, s.color, grid)
+  const [size, k] = [own.size, 1 / own.size]
+  return `<path d="${strokePath({ ...own, size: 1, pts: own.pts.map((n, i) => (i % 3 < 2 ? Math.round((n - size / 2) * k) + 0.5 : n)) })}" fill="${strokeColor(s.color)}"/>`
+}
+
 /** A drawing as SVG with all its visible layers, each a group. Safe to put in a page: names and colours are checked. */
 export function canvasSvg(doc: Y.Doc, drawingId: string, opts: CanvasSvgOptions = {}): string {
   const height = Math.max(1, Math.round(Number(getDrawingHeight(doc, drawingId)) || 1))
+  const grid = getGrid(doc, drawingId)
+  // (a sprite is as big as it has pixels: shown that many times larger, so they stay sharp)
+  const [w, h] = grid ? [grid.w, grid.h] : [DRAWING_WIDTH, height]
+  const k = grid ? Math.max(1, Math.floor(512 / Math.max(w, h))) : 1
   const bg = opts.bg === undefined ? getCanvasData(doc, drawingId).bg : opts.bg
   const frame = opts.frame ?? listFrames(doc, drawingId)[0].id
   const groups = listLayers(doc, drawingId)
@@ -466,16 +518,17 @@ export function canvasSvg(doc: Y.Doc, drawingId: string, opts: CanvasSvgOptions 
     .map((l) => {
       const paths = inkOrder(layerStrokes(doc, drawingId, l.id, frame).toArray())
         .map((s) => {
+          if (grid) return spritePath(s, grid)
           const d = strokePath(s)
           const op = strokeOpacity(s)
-          return d ? `<path d="${d}" fill="${strokeColor(opts.color?.(s) ?? s.color)}"${op < 1 ? ` fill-opacity="${op}"` : ''}/>` : ''
+          return d ? `<path d="${d}" fill="${strokeColor((s.tool !== 'pixel' && opts.color?.(s)) || s.color)}"${op < 1 ? ` fill-opacity="${op}"` : ''}/>` : ''
         })
         .join('')
       return paths ? `<g${opts.names ? ` data-name="${attr(l.name)}"` : ''}${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''}>${paths}</g>` : ''
     })
     .join('')
   return (
-    `<svg${opts.className ? ` class="${attr(opts.className)}"` : ''} xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${DRAWING_WIDTH}" height="${height}"` : ''} viewBox="0 0 ${DRAWING_WIDTH} ${height}" preserveAspectRatio="xMinYMin meet">` +
-    `${bg ? `<rect width="${DRAWING_WIDTH}" height="${height}" fill="${strokeColor(bg)}"/>` : ''}${groups}</svg>`
+    `<svg${opts.className ? ` class="${attr(opts.className)}"` : ''} xmlns="http://www.w3.org/2000/svg"${opts.size ? ` width="${w * k}" height="${h * k}"` : ''} viewBox="0 0 ${w} ${h}"${grid ? ' shape-rendering="crispEdges"' : ''} preserveAspectRatio="xMinYMin meet">` +
+    `${bg ? `<rect width="${w}" height="${h}" fill="${strokeColor(bg)}"/>` : ''}${groups}</svg>`
   )
 }

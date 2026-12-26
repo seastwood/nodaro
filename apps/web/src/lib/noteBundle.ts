@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getStrokes, noteDocName, noteToMarkdown, isCanvas } from '@nodaro/core'
+import { getContent, getStrokes, noteDocName, noteToMarkdown, isCanvas, getGrid } from '@nodaro/core'
 import { attachmentBlob } from './attachments'
 import { inkSvg } from './printNote'
 import { saveBlob } from './files'
@@ -56,7 +56,9 @@ export async function drawingPng(doc: Y.Doc, drawingId: string): Promise<Blob | 
   const vb = /viewBox="0 0 (\d+) (\d+)"/.exec(svg)
   const w = Number(vb?.[1] ?? 800)
   const h = Number(vb?.[2] ?? 600)
-  const url = URL.createObjectURL(new Blob([svg.replace('<svg ', `<svg width="${w}" height="${h}" `)], { type: 'image/svg+xml' }))
+  // (a sprite counts in its pixels: whole times that)
+  const k = getGrid(doc, drawingId) ? Math.max(1, Math.floor(1024 / Math.max(w, h))) : 2
+  const url = URL.createObjectURL(new Blob([svg.replace('<svg ', `<svg width="${(w * k) / 2}" height="${(h * k) / 2}" `)], { type: 'image/svg+xml' }))
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const i = new Image()
@@ -65,8 +67,8 @@ export async function drawingPng(doc: Y.Doc, drawingId: string): Promise<Blob | 
       i.src = url
     })
     const c = document.createElement('canvas')
-    c.width = w * 2
-    c.height = h * 2
+    c.width = w * k
+    c.height = h * k
     const g = c.getContext('2d')!
     g.fillStyle = '#fff'
     g.fillRect(0, 0, c.width, c.height)

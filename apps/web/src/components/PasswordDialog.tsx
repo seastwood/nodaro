@@ -222,6 +222,10 @@ function EncryptHint() {
         <li>your server’s AI can’t read, summarise or answer from its notes, or work on their AI to-dos;</li>
         <li>no handwriting, photo or recording text worked out on the server;</li>
         <li>no version history on the server;</li>
+        <li>
+          your server deletes the AI job results and Ask chats about its notes; a chat that also covers other notes is kept up to the first answer
+          that used one of these;
+        </li>
         <li>photos, files and recordings in it are not encrypted yet;</li>
         <li>every device needs this version of Nodaro, and an https address.</li>
       </ul>

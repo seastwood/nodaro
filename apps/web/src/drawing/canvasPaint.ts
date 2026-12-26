@@ -1,5 +1,5 @@
 import type * as Y from 'yjs'
-import { DRAWING_WIDTH, frameAtTick, getCanvasData, getDrawingHeight, getFps, inkOrder, layerStrokes, listFrames, listLayers, strokeBounds, strokeOpacity, strokePath, type Frame, type Layer, type Rect, type Stroke } from '@nodaro/core'
+import { DRAWING_WIDTH, getGrid, gridHeight, pixelRuns, pixelSide, type Grid, frameAtTick, getCanvasData, canvasHeight, getFps, inkOrder, layerStrokes, listFrames, listLayers, strokeBounds, strokeOpacity, strokePath, type Frame, type Layer, type Rect, type Stroke } from '@nodaro/core'
 import { parseColor, readableOn, type RGB } from '../lib/contrast'
 
 /** Painting a canvas (a drawing with layers): on the screen, in the note and as a PNG. */
@@ -32,7 +32,7 @@ function boxOf(s: Stroke) {
 /** `bg`: ink too faint on it is made readable; null: colours just as chosen. `fresh`: a stroke still being drawn. */
 export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null, fresh = false) {
   ctx.globalAlpha = strokeOpacity(s)
-  ctx.fillStyle = bg && s.tool !== 'highlighter' ? readableOn(s.color, bg, 3) : s.color
+  ctx.fillStyle = bg && s.tool !== 'highlighter' && s.tool !== 'pixel' ? readableOn(s.color, bg, 3) : s.color
   ctx.fill(fresh ? new Path2D(strokePath(s)) : pathOf(s))
   ctx.globalAlpha = 1
 }
@@ -47,13 +47,52 @@ export function paintStrokes(ctx: CanvasRenderingContext2D, strokes: Stroke[], b
   }
 }
 
+let small: HTMLCanvasElement | null = null
+/**
+ * Paint a sprite's strokes: at its real size first, then enlarged with sharp edges. Its colours are always
+ * just as chosen. `edit`: changes to the small picture, a unit being a pixel.
+ */
+export function paintPixels(ctx: CanvasRenderingContext2D, strokes: Stroke[], grid: Grid, edit?: (g: CanvasRenderingContext2D) => void) {
+  small ??= document.createElement('canvas')
+  // (setting its size empties it)
+  small.width = grid.w
+  small.height = grid.h
+  const g = small.getContext('2d')
+  if (!g) return
+  for (const s of inkOrder(strokes)) {
+    if (s.tool === 'pixel') {
+      g.fillStyle = s.color
+      for (const { x, y, n } of pixelRuns(s)) g.fillRect(Math.floor(x / s.size), Math.floor(y / s.size), n, 1)
+    } else {
+      // (drawn by an app version that knows no pixels)
+      g.save()
+      g.scale(1 / pixelSide(grid), 1 / pixelSide(grid))
+      paintStroke(g, s, null)
+      g.restore()
+    }
+  }
+  edit?.(g)
+  ctx.save()
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(small, 0, 0, DRAWING_WIDTH, gridHeight(grid))
+  ctx.restore()
+}
+
 /** Layers on top of each other, each with its own opacity as a whole (where its lines cross isn't darker). `frame` unset: the first one. */
 export function paintLayers(ctx: CanvasRenderingContext2D, doc: Y.Doc, drawingId: string, layers: Layer[], bg: RGB | null, view?: Rect, frame = listFrames(doc, drawingId)[0].id) {
   let spare: HTMLCanvasElement | null = null
+  const grid = getGrid(doc, drawingId)
   for (const l of layers) {
     if (l.hidden || l.opacity <= 0) continue
     const strokes = layerStrokes(doc, drawingId, l.id, frame).toArray()
     if (!strokes.length) continue
+    if (grid) {
+      ctx.save()
+      ctx.globalAlpha = l.opacity
+      paintPixels(ctx, strokes, grid)
+      ctx.restore()
+      continue
+    }
     if (l.opacity >= 1) {
       paintStrokes(ctx, strokes, bg, view)
       continue
@@ -120,15 +159,30 @@ export function paintFrame(ctx: CanvasRenderingContext2D, doc: Y.Doc, drawingId:
     ctx.fillStyle = own ?? '#ffffff'
     ctx.fillRect(0, 0, width, height)
   }
-  ctx.setTransform(width / DRAWING_WIDTH, 0, 0, height / getDrawingHeight(doc, drawingId), 0, 0)
+  ctx.setTransform(width / DRAWING_WIDTH, 0, 0, height / canvasHeight(doc, drawingId), 0, 0)
   paintLayers(ctx, doc, drawingId, listLayers(doc, drawingId), own || opts.clear ? null : [255, 255, 255], undefined, opts.frame)
 }
 
 export const toPng = (c: HTMLCanvasElement) => new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/png'))
 
+/** A sprite as a PNG, each pixel so many times as big. */
+export async function spritePng(doc: Y.Doc, drawingId: string, times: number, clear: boolean, frame?: string): Promise<Blob | null> {
+  const grid = getGrid(doc, drawingId)
+  if (!grid) return null
+  const c = document.createElement('canvas')
+  c.width = grid.w * times
+  c.height = grid.h * times
+  const ctx = c.getContext('2d')
+  if (!ctx) return null
+  paintFrame(ctx, doc, drawingId, { frame, clear })
+  const blob = await toPng(c)
+  c.width = c.height = 0
+  return blob
+}
+
 /** The whole canvas as a PNG (one frame of it; unset: the first). */
 export async function canvasPng(doc: Y.Doc, drawingId: string, clear: boolean, frame?: string): Promise<Blob | null> {
-  const height = getDrawingHeight(doc, drawingId)
+  const height = canvasHeight(doc, drawingId)
   const scale = Math.min(3, Math.sqrt(12_000_000 / (DRAWING_WIDTH * height)), 8000 / height)
   const c = document.createElement('canvas')
   c.width = Math.round(DRAWING_WIDTH * scale)

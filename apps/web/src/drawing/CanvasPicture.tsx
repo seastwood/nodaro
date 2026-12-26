@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 import { Pause, Play } from 'lucide-react'
-import { DRAWING_WIDTH, getCanvasData, getCanvasMap, getDrawingHeight, getDrawingMeta, isCanvas, layerStrokes, listFrames, listLayers } from '@nodaro/core'
+import { DRAWING_WIDTH, getCanvasData, getGrid, getCanvasMap, canvasHeight, getDrawingMeta, isCanvas, layerStrokes, listFrames, listLayers } from '@nodaro/core'
 import { backgroundBehind } from '../lib/contrast'
+import { checkered } from './PixelTools'
 import { paintLayers, pixelRatio, playFrames } from './canvasPaint'
 
 /** Calls back when anything of a canvas changes: its layers, their ink, its size; with what changed. Returns how to stop. */
@@ -40,8 +41,9 @@ export function CanvasPicture({ doc, drawingId, paused, onOpen }: { doc: Y.Doc; 
   const [near, setNear] = useState(false)
   const [, redraw] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const height = getDrawingHeight(doc, drawingId)
+  const height = canvasHeight(doc, drawingId)
   const bg = getCanvasData(doc, drawingId).bg
+  const grid = getGrid(doc, drawingId)
 
   useEffect(() => {
     const el = wrap.current!
@@ -105,10 +107,11 @@ export function CanvasPicture({ doc, drawingId, paused, onOpen }: { doc: Y.Doc; 
       <div
         ref={wrap}
         className="canvas-picture"
-        style={{ aspectRatio: `${DRAWING_WIDTH} / ${height}`, background: bg }}
+        // (a sprite is small: it isn't blown up to the width of the note)
+        style={{ aspectRatio: `${DRAWING_WIDTH} / ${height}`, ...(grid ? { maxWidth: 320 * Math.min(1, grid.w / grid.h) } : {}), ...(grid && !bg ? checkered(grid) : { background: bg }) }}
         role="button"
         tabIndex={0}
-        aria-label={frames > 1 ? `Animation, ${frames} frames – open it` : 'Canvas – open it'}
+        aria-label={frames > 1 ? `Animation, ${frames} frames – open it` : grid ? `Sprite, ${grid.w} × ${grid.h} pixels – open it` : 'Canvas – open it'}
         onClick={onOpen}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' && e.key !== ' ') return
@@ -117,7 +120,7 @@ export function CanvasPicture({ doc, drawingId, paused, onOpen }: { doc: Y.Doc; 
         }}
       >
         <canvas ref={canvas} />
-        {empty && <span className="canvas-empty">Empty canvas – tap to draw</span>}
+        {empty && <span className="canvas-empty">{grid ? 'Empty sprite – tap to draw' : 'Empty canvas – tap to draw'}</span>}
       </div>
       {frames > 1 && (
         <button className="canvas-play-here" onClick={() => setPlaying(!plays)} aria-label={plays ? 'Pause' : 'Play the animation'}>

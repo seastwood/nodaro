@@ -38,6 +38,19 @@ export class Store {
   readonly db: Database.Database
   readonly blobDir: string
 
+  /**
+   * The notes known to be encrypted now, and since when (as this server saw it): what's made from
+   * one while it was still readable isn't kept (jobs.ts, askHistory.ts).
+   */
+  readonly encryptedNotes = new Map<string, number>()
+
+  /** Does this text (a job's input, an answer's sources…) name a note that was encrypted after `since`? */
+  namesEncrypted(text: string, since = 0): boolean {
+    if (!this.encryptedNotes.size) return false
+    for (const [id] of text.matchAll(/[a-z0-9]{8,64}/g)) if ((this.encryptedNotes.get(id) ?? -1) >= since) return true
+    return false
+  }
+
   constructor(readonly dataDir: string) {
     fs.mkdirSync(dataDir, { recursive: true })
     this.blobDir = path.join(dataDir, 'blobs')

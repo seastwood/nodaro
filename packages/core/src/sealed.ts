@@ -1,4 +1,5 @@
 import * as Y from 'yjs'
+import { sceneFiles, swapSceneFiles } from './scene'
 import { CONTENT_FIELD, TRANSCRIPTS_FIELD } from './schema'
 
 /**
@@ -629,10 +630,11 @@ function swapBlockFiles(el: Y.XmlElement, swap: (id: string) => string) {
   for (const [attr, keys] of Object.entries(lists ?? {})) swapInList(el, attr, keys, swap)
 }
 
-/** The attachment ids a note points at (pictures, recordings, files, 3D models' files, flash cards' pictures). */
+/** The attachment ids a note points at (pictures, recordings, files, 3D models' files, flash cards' pictures, every version of its scene). */
 export function noteFileIds(doc: Y.Doc): string[] {
   const ids = new Set<string>()
   walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => swapBlockFiles(el, (id) => (ids.add(id), id)))
+  for (const id of sceneFiles(doc)) ids.add(id)
   return [...ids]
 }
 
@@ -655,6 +657,7 @@ export function replaceFileIds(doc: Y.Doc, swaps: ReadonlyMap<string, string>, o
   if (!swaps.size) return
   doc.transact(() => {
     walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => swapBlockFiles(el, (id) => swaps.get(id) ?? id))
+    swapSceneFiles(doc, (id) => swaps.get(id) ?? id)
     if (!doc.share.has(TRANSCRIPTS_FIELD)) return
     const t = doc.getMap<unknown>(TRANSCRIPTS_FIELD)
     for (const k of [...t.keys()]) {

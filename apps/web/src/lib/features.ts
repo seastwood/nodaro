@@ -1,4 +1,4 @@
-import { Box, Brush, CalendarCheck, ChefHat, FolderCode, Layers, MessagesSquare, TrendingUp, Users, type LucideIcon } from 'lucide-react'
+import { Box, Brush, CalendarCheck, ChefHat, Clapperboard, FolderCode, Layers, MessagesSquare, TrendingUp, Users, type LucideIcon } from 'lucide-react'
 import { getSettings } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
 import { sync } from './sync'
@@ -17,7 +17,7 @@ import { workspaceDoc } from './workspace'
  * device that syncs with your server. A copy in localStorage gives the first
  * paint the right menus before the library has loaded.
  */
-export type Feature = 'daily' | 'meetings' | 'chat' | 'model3d' | 'pictures' | 'recipes' | 'flashcards' | 'trackers' | 'workspace'
+export type Feature = 'daily' | 'meetings' | 'chat' | 'model3d' | 'pictures' | 'video' | 'recipes' | 'flashcards' | 'trackers' | 'workspace'
 
 export const FEATURES: { id: Feature; label: string; icon: LucideIcon; blurb: string }[] = [
   { id: 'chat', label: 'Ask chat', icon: MessagesSquare, blurb: 'Questions answered from your notes, a folder or a note, and the list of chats.' },
@@ -26,6 +26,7 @@ export const FEATURES: { id: Feature; label: string; icon: LucideIcon; blurb: st
   { id: 'recipes', label: 'Recipes', icon: ChefHat, blurb: 'Recipe from photos, and a recipe note’s tools: scale it, the shopping list, cook mode.' },
   { id: 'model3d', label: '3D models', icon: Box, blurb: 'Describe an object and your AI designs it (for 3D printing).' },
   { id: 'pictures', label: 'Make pictures', icon: Brush, blurb: 'Describe a picture in a note and Google Gemini or OpenAI makes it.' },
+  { id: 'video', label: 'Videos from notes', icon: Clapperboard, blurb: '“Make a video” in the ⋯ menu of a folder read in order: each note is a scene, made by Google Gemini.' },
   { id: 'flashcards', label: 'Flash cards', icon: Layers, blurb: 'Decks of cards to study in a note.' },
   { id: 'trackers', label: 'Trackers', icon: TrendingUp, blurb: 'Log workouts, habits or anything else, with a graph.' },
   { id: 'workspace', label: 'Workspace & terminal', icon: FolderCode, blurb: 'Your projects’ code, terminals, git and automations, and the server’s terminal.' },

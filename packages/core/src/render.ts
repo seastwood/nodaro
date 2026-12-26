@@ -1,4 +1,5 @@
 import { getStroke } from 'perfect-freehand'
+import { pixelPath } from './pixels'
 import type { Stroke, Tool } from './schema'
 import { steadyInk } from './smoothInk'
 
@@ -23,6 +24,8 @@ export const TOOL_STYLES: Record<Tool, ToolStyle> = {
   marker: { sizeMul: 2.2, thinning: 0.15, opacity: 1, simulatePressure: false },
   highlighter: { sizeMul: 5, thinning: 0, opacity: 0.35, simulatePressure: false },
 }
+
+const styleOf = (s: Stroke): ToolStyle => TOOL_STYLES[s.tool as Tool] ?? TOOL_STYLES.pen
 
 /** Pen pressure sensitivity presets (Settings › Pencil), stored on each stroke as `pr`. */
 export const PEN_PRESSURE = { off: 0, light: 0.5, normal: 1, strong: 1.6 } as const
@@ -51,7 +54,7 @@ export function pressureWidth(p: number, k: number): number {
 const OUTLINE_SMOOTHING = 0.3
 
 export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?: number }): number[][] {
-  const style = { ...(TOOL_STYLES[s.tool] ?? TOOL_STYLES.pen), ...(override ?? {}) }
+  const style = { ...styleOf(s), ...(override ?? {}) }
   const raw: number[][] = []
   // Mouse / touch input reports a constant pressure; let perfect-freehand
   // simulate pressure from velocity in that case so lines still look natural.
@@ -67,7 +70,7 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
   // Real pen pressure with a chosen sensitivity: map pressure to width
   // ourselves (thinning 1 hands the raw pressure to the easing function).
   if (s.pr !== undefined && !simulate && style.thinning > 0 && override?.thinning === undefined) {
-    const k = s.pr * PRESSURE_GAIN[s.tool]
+    const k = s.pr * (PRESSURE_GAIN[s.tool as Tool] ?? 1)
     return getStroke(pts, {
       size,
       thinning: 1,
@@ -96,6 +99,7 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
 
 /** SVG path data for a stroke outline. */
 export function strokePath(s: Stroke, override?: Partial<ToolStyle> & { size?: number }): string {
+  if (s.tool === 'pixel') return pixelPath(s)
   const pts = strokeOutline(s, override)
   if (!pts.length) return ''
   const avg = (a: number, b: number) => ((a + b) / 2).toFixed(2)
@@ -109,7 +113,7 @@ export function strokePath(s: Stroke, override?: Partial<ToolStyle> & { size?: n
 }
 
 export function strokeOpacity(s: Stroke): number {
-  return (TOOL_STYLES[s.tool] ?? TOOL_STYLES.pen).opacity
+  return styleOf(s).opacity
 }
 
 /**

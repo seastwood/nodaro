@@ -17,10 +17,12 @@ import {
   speakerNamesKey,
   sealedBy,
   isCanvas,
+  sceneFiles,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { Ai, renderDrawingPng } from './ai'
+import { forgetNotesInChats } from './askHistory'
 import { log } from './log'
 import { maybeSnapshot } from './versions'
 import type { Devices } from './devices'
@@ -55,6 +57,8 @@ export class SyncEngine {
   meaning: MeaningIndex | null = null
   private embedTimers = new Map<string, NodeJS.Timeout>()
   /** told each time a note is saved (after edits settle) */
+  /** told when a note is stored encrypted: what was kept readable about it goes */
+  readonly onSealed: ((noteId: string) => void)[] = []
   readonly onStored: ((noteId: string, doc: Y.Doc) => void)[] = []
   private overviewTimers = new Map<string, NodeJS.Timeout>()
 
@@ -142,6 +146,7 @@ export class SyncEngine {
     const noteId = noteIdFromDocName(name)
     if (!noteId) return
     if (sealedBy(doc)) return this.forgetReadable(noteId, name)
+    this.store.encryptedNotes.delete(noteId)
     for (const fn of this.onStored) {
       try {
         fn(noteId, doc)
@@ -163,7 +168,8 @@ export class SyncEngine {
 
   /**
    * A note that's now encrypted (see sealed.ts in core): nothing readable is kept about it – its
-   * search entry, vectors, overview and the versions saved while it was readable go.
+   * search entry, vectors, overview, the versions saved while it was readable, and what the AI made
+   * of it (chats, job results) go.
    */
   private forgetReadable(noteId: string, name: string) {
     try {
@@ -172,6 +178,8 @@ export class SyncEngine {
       this.meaning?.removeNote(noteId)
       forgetOverview(this.store, noteId)
       forgetBookTexts(this.store, noteId)
+      this.forgetAnswers([noteId])
+      for (const fn of this.onSealed) fn(noteId)
       const old = this.store.listVersions(name).map((v) => v.id)
       if (old.length) {
         this.store.deleteVersions(old)
@@ -182,6 +190,23 @@ export class SyncEngine {
     }
   }
 
+  /** The chats and job results made from notes that are encrypted now. */
+  private forgetAnswers(ids: string[]) {
+    const now = Date.now()
+    for (const id of ids) if (!this.store.encryptedNotes.has(id)) this.store.encryptedNotes.set(id, now)
+    const notes = new Set(ids)
+    forgetNotesInChats(this.store, notes, this.jobs?.forgetNotes(notes))
+  }
+
+  /**
+   * When the server starts: which notes are encrypted already, so nothing new is kept about them. What was
+   * kept before stays until the note is next saved: deleting it can't be undone.
+   */
+  markEncrypted() {
+    const now = Date.now()
+    for (const m of this.noteMeta().values()) if (m.sealedMeta && !this.store.encryptedNotes.has(m.id)) this.store.encryptedNotes.set(m.id, now)
+  }
+
   indexNote(noteId: string, doc: Y.Doc) {
     if (sealedBy(doc)) return this.forgetReadable(noteId, noteDocName(noteId))
     const ex = extractNote(doc)
@@ -189,7 +214,8 @@ export class SyncEngine {
     forgetBookTexts(this.store, noteId, ex.attachments)
     const attTexts = this.store.attachmentTexts(ex.attachments)
     const full = extractNote(doc, attTexts)
-    this.store.indexNote(noteId, full.title, full.text, full.attachments)
+    // (every version of its scene is a file of this note)
+    this.store.indexNote(noteId, full.title, full.text, [...new Set([...full.attachments, ...sceneFiles(doc)])])
 
     // Copy extracted attachment text into the note itself so it syncs to every
     // device and offline search can find it too.

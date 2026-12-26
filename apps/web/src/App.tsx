@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { ArrowLeft, FolderCode, PanelLeft, X } from 'lucide-react'
-import { getNotes, hasTimeline, readNote } from '@nodaro/core'
+import { getNotes, hasTimeline, readNote, videoOf } from '@nodaro/core'
 import { Sidebar, type View } from './components/Sidebar'
 import { NoteList } from './components/NoteList'
 import { setJobNavigator, useRunningAutomations } from './lib/jobs'
@@ -61,6 +61,7 @@ import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
 import { board, closeBoard, openBoard } from './lib/board'
 import { closeReading, openReading, reading } from './lib/readOrder'
+import { filming, openVideo } from './lib/videos'
 import { countSettings } from './lib/wordCount'
 import { closeStudy, openStudy, startDeckCounts, studying } from './lib/studyCount'
 import { closeImageViewer, imageViewer } from './lib/imageViewer'
@@ -117,6 +118,7 @@ const SettingsDialog = lazy(() => import('./components/SettingsDialog').then((m)
 const Workspace = lazy(() => import('./components/workspace/Workspace').then((m) => ({ default: m.Workspace })))
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
+const VideoScenes = lazy(() => import('./components/VideoScenes').then((m) => ({ default: m.VideoScenes })))
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
 const WordGoal = lazy(() => import('./components/WordGoal').then((m) => ({ default: m.WordGoal })))
 const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
@@ -637,6 +639,7 @@ export function App() {
   }, [])
   const boardOf = useStore(board, (s) => s.target)
   const readingOf = useStore(reading, (s) => s)
+  const filmOf = useStore(filming, (s) => s.folderId)
   const counting = useStore(countSettings, (s) => s.of)
   const study = useStore(studying, (s) => s)
   const picture = useStore(imageViewer, (s) => s.target)
@@ -912,7 +915,7 @@ export function App() {
   // (not those in a locked folder)
   const projects = isSyncConfigured() ? ws.folders.filter((f) => !f.trashedAt && f.project && !f.project.off && !access.lockedFolder(f.id)) : []
   const inOrder = ws.folders.filter((f) => !f.trashedAt && f.ordered && !access.lockedFolder(f.id))
-  const inOrderKey = inOrder.map((f) => `${f.id}:${f.name}`).join('|')
+  const inOrderKey = inOrder.map((f) => `${f.id}:${f.name}:${Boolean(videoOf(f))}`).join('|')
   const projectsKey = projects.map((f) => `${f.id}:${f.name}`).join('|')
   const openNoteMeta = note && !note.trashedAt ? note : null
   useEffect(() => {
@@ -960,6 +963,7 @@ export function App() {
       ...projects.filter((f) => hasTimeline(ws.folders, f.id)).map((f) => ({ id: `timeline-${f.id}`, label: `Timeline: ${f.name}`, section: G, keywords: 'gantt project management schedule dates plan start due after', run: () => openBoard({ folderId: f.id }, 'timeline') })),
       // (folders whose notes are read in order)
       ...inOrder.map((f) => ({ id: `read-${f.id}`, label: `Read as one page: ${f.name}`, section: G, keywords: 'in order book chapters song script export', run: () => openReading(f.id) })),
+      ...inOrder.filter((f) => videoOf(f)).map((f) => ({ id: `video-${f.id}`, feature: 'video' as const, label: `Scenes and video: ${f.name}`, section: G, keywords: 'film movie clip make generate scene join', run: () => openVideo(f.id) })),
       {
         id: 'ai-queue',
         label: 'AI queue',
@@ -1305,6 +1309,8 @@ export function App() {
             <TerminalView onClose={() => setTerminalOpen(false)} />
           </Suspense>
         )}
+        {/* (before the settings, which open over it) */}
+        {filmOf && <VideoScenes key={filmOf} folderId={filmOf} onOpenNote={openNote} />}
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} onClose={() => setSettingsOpen(false)} />}
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}

@@ -90,10 +90,21 @@ interface Tokens {
 }
 const cost = (p: Price, t: Tokens | null) => (t && t.imageOut ? (t.textIn * p.textIn + t.imageIn * p.imageIn + t.imageOut * p.imageOut + t.textOut * p.textOut) / 1e6 : p.each)
 
+/** Google's Interactions API, as it was then */
+export const API_REVISION = '2026-05-20'
+
 // --- the services -----------------------------------------------------------
 
-/** The service said no, or gave no picture: `said` is its own words. */
-class PictureError extends Error {}
+/** The service said no, or gave no picture (or video: videoApi.ts): `said` is its own words. */
+export class MakeError extends Error {
+  constructor(
+    message: string,
+    /** the service's answer (HTTP), when it was one */
+    readonly status?: number,
+  ) {
+    super(message)
+  }
+}
 
 /** what a service's reply came to: a picture (base64) or why not, and the tokens it says it took */
 interface Reply {
@@ -102,14 +113,14 @@ interface Reply {
   tokens: Tokens | null
 }
 
-const words = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+export const words = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
 /** never got there, so nothing to pay: refused, no such host, no connection (explainNetworkError in agents.ts) */
-const NEVER_SENT = /^(connection refused|can't find the host|can't reach|connection to .* timed out|TLS\/certificate problem)/
+export const NEVER_SENT = /^(connection refused|can't find the host|can't reach|connection to .* timed out|TLS\/certificate problem)/
 const REFUSED = /safety|prohibited|blocklist|spii|recitation|content_blocked|moderation/i
-const refusal = (who: string, code: string, message: string) => (REFUSED.test(code) ? `${who} won’t make this picture (its content rules). Try describing it differently.` : message || code || '')
+export const refusal = (who: string, code: string, message: string, what = 'picture') => (REFUSED.test(code) ? `${who} won’t make this ${what} (its content rules). Try describing it differently.` : message || code || '')
 
 /** An error answer (4xx, 5xx) in words: what the service says is wrong. */
-async function failure(who: string, res: Response): Promise<PictureError> {
+export async function failure(who: string, res: Response, what = 'picture'): Promise<MakeError> {
   const text = await res.text()
   let code = ''
   let message = words(text)
@@ -123,15 +134,16 @@ async function failure(who: string, res: Response): Promise<PictureError> {
   } catch {
     /* not JSON */
   }
-  if (REFUSED.test(code)) return new PictureError(refusal(who, code, message))
-  if (res.status === 401 || /api key not valid|incorrect api key/i.test(message)) return new PictureError(`${who} rejected the API key`)
-  if (res.status === 429) return new PictureError(`${who} is refusing more requests for now (no billing on the key’s account, or too many at once)${message ? `: ${message}` : ''}`)
-  return new PictureError(`${who} answered ${res.status}${message ? `: ${message}` : ''}`)
+  if (REFUSED.test(code)) return new MakeError(refusal(who, code, message, what), res.status)
+  if (res.status === 401 || /api key not valid|incorrect api key/i.test(message)) return new MakeError(`${who} rejected the API key`, res.status)
+  if (res.status === 429) return new MakeError(`${who} is refusing more requests for now (no billing on the key’s account, or too many at once)${message ? `: ${message}` : ''}`, res.status)
+  return new MakeError(`${who} answered ${res.status}${message ? `: ${message}` : ''}`, res.status)
 }
 
-interface Interaction {
+export interface Interaction {
+  id?: string
   status?: string
-  steps?: { type?: string; content?: { type?: string; text?: string; data?: string }[] }[]
+  steps?: { type?: string; content?: { type?: string; text?: string; data?: string; uri?: string }[] }[]
   errors?: { code?: string; message?: string }[]
   usage?: {
     total_input_tokens?: number
@@ -146,7 +158,7 @@ async function askGemini(agent: AgentConfig, r: PictureRequest, signal: AbortSig
   const res = await fetchWithHints(trimSlash(agent.baseUrl || DEFAULT_URLS.gemini) + '/interactions', {
     method: 'POST',
     signal,
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': agent.apiKey, 'Api-Revision': '2026-05-20' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': agent.apiKey, 'Api-Revision': API_REVISION },
     body: JSON.stringify({
       model: agent.model,
       input: [{ type: 'text', text: r.prompt }, ...r.refs.map((p) => ({ type: 'image', mime_type: p.mime, data: p.data.toString('base64') }))],
@@ -208,8 +220,8 @@ async function askOpenAi(agent: AgentConfig, r: PictureRequest, signal: AbortSig
 
 /** Make one picture with this agent; what it cost is added to the agent's spending. */
 export async function makePicture(agent: AgentConfig, r: PictureRequest): Promise<MadePicture> {
-  if (!agent.model) throw new PictureError('no model chosen')
-  if (agent.kind === 'gemini' && !agent.apiKey) throw new PictureError('no API key')
+  if (!agent.model) throw new MakeError('no model chosen')
+  if (agent.kind === 'gemini' && !agent.apiKey) throw new MakeError('no API key')
   checkSpendLimit(agent)
   const p = await priceFor(agent)
   const signal = timeoutSignal(agent.timeoutSec * 1000)
@@ -218,16 +230,16 @@ export async function makePicture(agent: AgentConfig, r: PictureRequest): Promis
     reply = await (agent.kind === 'gemini' ? askGemini : askOpenAi)(agent, r, signal)
   } catch (e) {
     // given up on (cancelled, too slow) or cut off while the service worked on it: it's most likely charged all the same
-    if (signal.aborted || !(e instanceof PictureError || NEVER_SENT.test((e as Error).message))) recordSpend(agent.id, p.each)
+    if (signal.aborted || !(e instanceof MakeError || NEVER_SENT.test((e as Error).message))) recordSpend(agent.id, p.each)
     if (jobSignal()?.aborted) throw jobSignal()!.reason
     throw e
   }
   const usd = reply.picture || reply.tokens?.imageOut ? cost(p, reply.tokens) : 0
   recordSpend(agent.id, usd)
-  if (!reply.picture) throw new PictureError(reply.why || 'it answered without a picture')
+  if (!reply.picture) throw new MakeError(reply.why || 'it answered without a picture')
   const data = Buffer.from(reply.picture, 'base64')
   const mime = pictureMime(data)
-  if (!mime || !isComplete(mime, data)) throw new PictureError('it sent a picture that can’t be read')
+  if (!mime || !isComplete(mime, data)) throw new MakeError('it sent a picture that can’t be read')
   return { data, mime, usd }
 }
 

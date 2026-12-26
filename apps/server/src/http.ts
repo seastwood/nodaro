@@ -62,6 +62,7 @@ import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Automatio
 import { EngineChecks, enginesOf } from './engines'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
 import { PictureBusyError, Pictures } from './pictures'
+import { SceneBusyError, SceneError, Videos } from './videos'
 import { changeTask, refreshMeta } from './aiTaskWrite'
 import { ITEM_REF, markdownToNodes } from './importNotes'
 import { FORMATS, type Format } from './sculta'
@@ -249,13 +250,16 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         // no notes named: found from what was asked for ("…based on the game manual"), not from the instructions above
         about.search ? request : undefined,
       )
-      return { text: r.answer, agent: r.agent }
+      return { text: r.answer, agent: r.agent, notes: r.sources.map((s) => s.noteId) }
     },
   })
   models3d.register()
   // pictures in notes (pictures.ts): an image model draws what you describe
   const pictures = new Pictures({ store, sync, ai, jobs, yourAi })
   pictures.register()
+  // a video from notes read in order (videos.ts): each note a scene
+  const videos = new Videos({ store, sync, ai, jobs })
+  videos.register()
   // a to-do for your AI that asks for a 3D model: built in its note (from the notes it names, found by search)
   if (yourAi) yourAi.makeModel = (noteId, request, fromNotes) =>
     models3d.add(noteId, { request, about: fromNotes ? { notes: [], unlocked: [], search: { folders: [] } } : { notes: [noteId], unlocked: [] } })
@@ -798,6 +802,51 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       throw e
     }
   })
+  // a video from the notes of a folder read in order: its scenes and prices, making one, choosing a version, joining them
+  const orSceneError = (e: unknown): never => {
+    if (e instanceof SceneError || e instanceof SceneBusyError || e instanceof EncryptedNoteError) throw new HttpError(409, e.message)
+    throw e
+  }
+  const sceneNote = (id: unknown) => {
+    const noteId = String(id ?? '')
+    if (!/^[a-z0-9]{8,64}$/.test(noteId)) throw new HttpError(400, 'Say which note.')
+    if (!sync.noteMeta().has(noteId)) throw new HttpError(404, 'No such note.')
+    if (videos.readOnly(noteId)) throw new HttpError(409, 'This note is read only.')
+    return noteId
+  }
+  route('GET', '/api/videos/([a-z0-9]{8,64})', (_req, res, [folderId]) => json(res, 200, videos.scenes(folderId)))
+  route('GET', '/api/videos/([a-z0-9]{8,64})/file', (_req, res, [folderId]) => {
+    const file = videos.file(folderId)
+    if (!file) throw new HttpError(404, 'There’s no video here, or one of its scenes is locked.')
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+    fs.createReadStream(file).pipe(res)
+  })
+  route('POST', '/api/videos/make', async (req, res) => {
+    const b = await readJson<{ noteId?: string; seconds?: number; shape?: string; size?: string; usd?: number }>(req)
+    const noteId = sceneNote(b.noteId)
+    try {
+      json(res, 202, { jobId: videos.ask(noteId, { seconds: b.seconds, shape: b.shape, size: b.size, usd: Number(b.usd) }, deviceName(req)) })
+    } catch (e) {
+      orSceneError(e)
+    }
+  })
+  route('POST', '/api/videos/scene', async (req, res) => {
+    const b = await readJson<{ noteId?: string; seconds?: number; skip?: boolean; choose?: string }>(req)
+    const noteId = sceneNote(b.noteId)
+    await videos
+      .change(noteId, { ...(typeof b.seconds === 'number' ? { seconds: b.seconds } : {}), ...(typeof b.skip === 'boolean' ? { skip: b.skip } : {}), ...(typeof b.choose === 'string' ? { choose: b.choose } : {}) })
+      .catch(orSceneError)
+    json(res, 200, { ok: true })
+  })
+  route('POST', '/api/videos/join', async (req, res) => {
+    const { folderId } = await readJson<{ folderId?: string }>(req)
+    if (!/^[a-z0-9]{8,64}$/.test(String(folderId ?? ''))) throw new HttpError(400, 'Say which folder.')
+    try {
+      json(res, 202, { jobId: videos.askJoin(String(folderId), deviceName(req)) })
+    } catch (e) {
+      orSceneError(e)
+    }
+  })
   route('POST', '/api/models3d/export', async (req, res) => {
     const b = await readJson<{ script?: string; format?: string; name?: string }>(req)
     const format = String(b.format ?? '') as Format
@@ -993,6 +1042,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (store.notesReferencing(id).length) throw new HttpError(409, 'A readable note still uses this file')
     const by = url.searchParams.get('replacedBy') ?? ''
     store.deleteAttachment(id, new RegExp(`^${ID}$`).test(by) && by !== id ? by : undefined)
+    jobs.forgetFile(id)
     json(res, 200, { id, deleted: true })
   })
   // a deleted file's sealed copy (a device that still points at the readable one moves on to it)
@@ -1312,10 +1362,12 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const meta = sync.noteMeta()
     let source = ''
     let from = ''
+    const readNotes: string[] = []
     const add = (id: string) => {
       const doc = sync.getDoc(noteDocName(id))
       if (!doc) return
       const md = noteToMarkdown(doc).trim()
+      if (md) readNotes.push(id)
       if (md) source += `\n\n# ${meta.get(id)?.title || 'Untitled'}\n\n${md}`
     }
     if (b.noteId) {
@@ -1360,7 +1412,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         title: topic || from || 'Flash cards',
         // Open note goes to the deck's note (where the cards are), not the one they're made from
         noteId: deck?.noteId ?? b.noteId ?? null,
-        input: { topic, fromNoteId: b.noteId, folderId: b.folderId, count, ...(agentId ? { agentId } : {}), ...(deck ? { deckNoteId: deck.noteId, deckId: deck.deckId } : {}) },
+        input: { topic, fromNoteId: b.noteId, folderId: b.folderId, ...(b.folderId ? { readNotes } : {}), count, ...(agentId ? { agentId } : {}), ...(deck ? { deckNoteId: deck.noteId, deckId: deck.deckId } : {}) },
         device: deviceName(req),
       },
       async () => {
@@ -1531,7 +1583,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       throw new HttpError(400, 'invalid JSON')
     }
     const kind = String(spec.kind ?? '')
-    if (!JOB_KINDS[kind] || kind === 'recognise' || kind === 'extract-text' || kind === 'overview') throw new HttpError(400, 'unknown job kind')
+    if (!JOB_KINDS[kind] || kind === 'recognise' || kind === 'extract-text' || kind === 'overview' || kind === 'scene' || kind === 'video') throw new HttpError(400, 'unknown job kind')
     const noteId = spec.noteId && /^[a-z0-9]{8,64}$/.test(spec.noteId) ? spec.noteId : null
     const title = String(spec.title ?? '').trim() || (noteId ? sync.noteMeta().get(noteId)?.title : '') || JOB_KINDS[kind]
     const job = jobs.submit({ kind, title, noteId, input: { ...(spec.input ?? {}), ...(noteId ? { noteId } : {}) }, prompt: spec.prompt ?? null, device: deviceName(req) })

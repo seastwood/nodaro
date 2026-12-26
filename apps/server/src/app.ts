@@ -70,6 +70,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   const { server, secure, closeSockets, shares, previews, settle } = createHttpServer(config, store, sync, ai, devices, jobs, notifier, samples, yourAi)
   const shareServer = createShareServer({ store, sync, shares })
   const previewServer = createPreviewServer(previews, loadTls(config))
+  sync.markEncrypted()
   jobs.start()
   resumePendingAttachments(config, store, ai, sync)
   sync.embedMissing()
