@@ -244,6 +244,54 @@
 .canvas-editor input[type='range'] {
   accent-color: var(--accent);
 }
+/* its toolbar put away, and brought back (drawing/InkToolbar.tsx) */
+.ink-toolbar > .ink-bar-close {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--paper);
+  /* (what scrolls under it doesn't show beside it) */
+  box-shadow: 8px 0 var(--paper);
+}
+.canvas-editor .ink-bar-open {
+  bottom: calc(16px + env(safe-area-inset-bottom));
+}
+.canvas-editor .ink-bar-open.paste {
+  left: calc(72px + env(safe-area-inset-left));
+}
+/* a sprite's tools over its colours, with the toolbar put away */
+.pixel-squeezed {
+  padding: 4px 10px 6px;
+}
+.pixel-squeezed > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.menu .pixel-squeezed button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  min-width: 0;
+  height: 42px;
+  min-height: 0;
+  padding: 0;
+}
+.menu .pixel-squeezed .ink-sizes button {
+  width: 34px;
+}
+.menu .pixel-squeezed button.on {
+  background: var(--active);
+}
+.ink-bar-open span {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+}
 /* messages: above the pens, not over them */
 body:has(.canvas-editor) .toast {
   bottom: calc(88px + env(safe-area-inset-bottom));

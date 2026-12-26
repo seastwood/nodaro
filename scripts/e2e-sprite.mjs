@@ -78,6 +78,20 @@ try {
   await p.screenshot({ path: `${SHOTS}/sprite-1-size.png` })
   await p.click('.grid-sizes [aria-label="16 × 16"]')
   await p.waitForSelector('.pixel-toolbar')
+  await p.click('[aria-label="Hide the toolbar"]')
+  check((await p.locator('.pixel-toolbar').count()) === 0, 'the toolbar can be put away')
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail: { kind: 'squeeze' } })))
+  await p.waitForSelector('.color-picker')
+  await p.click('.pixel-squeezed [aria-label="Fill"]')
+  check((await p.locator('.pixel-squeezed').count()) === 0, 'the Pencil’s squeeze then has the tools too')
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail: { kind: 'squeeze' } })))
+  await p.click('.pixel-squeezed [aria-label="Pencil"]')
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail: { kind: 'squeeze' } })))
+  await p.waitForSelector('.pixel-squeezed')
+  await p.screenshot({ path: `${SHOTS}/sprite-1b-no-toolbar.png` })
+  await p.keyboard.press('Escape')
+  await p.click('[aria-label="Show the toolbar"]')
+  await p.waitForSelector('.pixel-toolbar')
   /** the middle of a pixel, on screen */
   let n = 16
   const spot = async (c, r) => {

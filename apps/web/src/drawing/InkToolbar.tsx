@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Eraser, Highlighter, Lasso, PenLine, Pencil, Redo2, Trash2, Undo2, X, Brush, Copy, Scissors, ClipboardPaste, CopyPlus, Type, Square, Circle, Triangle, Minus, MoveUpRight, Shapes } from 'lucide-react'
+import { useEffect, useState, type RefObject } from 'react'
+import { ChevronDown, Eraser, Highlighter, Lasso, PenLine, Pencil, Redo2, Trash2, Undo2, X, Brush, Copy, Scissors, ClipboardPaste, CopyPlus, Type, Square, Circle, Triangle, Minus, MoveUpRight, Shapes } from 'lucide-react'
 import { useInkClipboard } from './inkClipboard'
 import type { DrawnShape, Tool } from '@nodaro/core'
 import { PenArt } from './PenArt'
@@ -153,13 +153,47 @@ function SizeSlider() {
   )
 }
 
+/** Puts the canvas's toolbar away; at its end, in sight however narrow the screen is. */
+export function CloseBar({ onClose }: { onClose?: () => void }) {
+  return (
+    <button
+      className="ink-bar-close"
+      onClick={() => {
+        toolState.set({ canvasBarClosed: true })
+        onClose?.()
+      }}
+      aria-label="Hide the toolbar"
+      title="Hide the toolbar"
+    >
+      <ChevronDown size={20} />
+    </button>
+  )
+}
+/** What's left of the canvas's toolbar once it's put away: the tool in use, in its colour, which brings it back; and Paste, when there's something to. */
+export function OpenBar({ icon: Icon, color, ref, onPaste }: { icon: typeof PenLine; color?: string; ref?: RefObject<HTMLButtonElement | null>; onPaste?: () => void }) {
+  return (
+    <>
+      <button ref={ref} className="pencil-tools-button ink-bar-open" onPointerDown={(e) => e.preventDefault()} onClick={() => toolState.set({ canvasBarClosed: false })} aria-label="Show the toolbar" title="Show the toolbar">
+        <Icon size={22} />
+        {color && <span style={{ background: color }} />}
+      </button>
+      {onPaste && (
+        <button className="pencil-tools-button ink-bar-open paste" onPointerDown={(e) => e.preventDefault()} onClick={onPaste} aria-label="Paste" title="Paste (⌘V)">
+          <ClipboardPaste size={20} />
+        </button>
+      )}
+    </>
+  )
+}
+
 /**
  * Toolbar shown at the bottom of the screen while drawing (like Apple Notes).
  * With `hideForPencil`, it stays out of the way once an Apple Pencil is in
  * use (its squeeze / double-tap, or Tools above the drawing, open the same
  * tools next to the pen) unless there's a lasso selection to act on, or the
  * "always show" setting is on. `convert`: selected writing can become text here.
- * `canvas`: in the full-screen canvas, with any line width, and closed with the canvas itself.
+ * `canvas`: in the full-screen canvas, with any line width. There it can be put away (CloseBar), and is
+ * back while strokes are selected, for what can be done with them.
  */
 export function InkToolbar({ hideForPencil = false, convert = true, canvas = false }: { hideForPencil?: boolean; convert?: boolean; canvas?: boolean }) {
   const activeDrawing = useInkUi((s) => s.activeDrawing)
@@ -171,6 +205,9 @@ export function InkToolbar({ hideForPencil = false, convert = true, canvas = fal
   const clipCount = useInkClipboard()
   const lasso = useTools((s) => s.tool === 'lasso')
   const shapeTool = useTools((s) => s.tool === 'shape')
+  const closed = useTools((s) => canvas && !!s.canvasBarClosed)
+  const tool = useTools((s) => s.tool)
+  const color = useTools((s) => (s.tool === 'shape' ? s.colors.pen : s.colors[s.tool as Tool]))
 
   useEffect(() => {
     const on = (e: Event) => {
@@ -185,6 +222,7 @@ export function InkToolbar({ hideForPencil = false, convert = true, canvas = fal
   if (hideForPencil && pencilSeen && !alwaysShow && selCount === 0 && !(lasso && clipCount > 0)) return null
   const action = (a: string, extra: object = {}) =>
     window.dispatchEvent(new CustomEvent('nodaro:ink-action', { detail: { drawingId: activeDrawing, action: a, ...extra } }))
+  if (closed && selCount === 0) return <OpenBar icon={TOOL_ICONS[tool]} color={color} onPaste={lasso && clipCount > 0 ? () => action('paste') : undefined} />
 
   return (
     <div className="ink-toolbar" role="toolbar" aria-label="Drawing tools" onPointerDown={(e) => e.preventDefault()}>
@@ -236,6 +274,7 @@ export function InkToolbar({ hideForPencil = false, convert = true, canvas = fal
           {canvas && <SizeSlider />}
         </>
       )}
+      {canvas && selCount === 0 && <CloseBar />}
       {!canvas && (
         <>
           <span className="sep" />

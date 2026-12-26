@@ -15,6 +15,8 @@ export interface ToolState {
   recentColors: string[]
   /** the shapes tool's shape (drawn in the pen's colour and size) */
   shape?: DrawnShape
+  /** the canvas's toolbar is put away: a round button in the corner brings it back */
+  canvasBarClosed?: boolean
 }
 
 export const INK_TOOLS: Tool[] = ['pen', 'pencil', 'marker', 'highlighter']

@@ -36,7 +36,8 @@ It's built for one person's daily notes, and anyone can run it.
   artwork: pinch or scroll to zoom, any line width, and **layers** you can add, name, hide, lock, reorder,
   duplicate, merge and make see-through. Choose its size and background, and save it as a PNG (with or without the
   background) or an SVG. It has its own undo. The note shows all its layers as a picture – tap it to draw on –
-  and so do printing, exports, shared links and AI. A drawing without layers stays the simple drawing it was.
+  and so do printing, exports, shared links and AI. The arrow at the end of its toolbar puts the toolbar away, for
+  drawing with the Pencil's side button; the round button in the corner brings it back. A drawing without layers stays the simple drawing it was.
 - **Animation.** *Animation* (the film button) in a canvas shows its frames in a row: add an empty one or a copy, drag or
   use the arrows to reorder them, and hold one for longer. *Onion skin* shows the frame before (red) and after (blue)
   faintly while you draw. Every layer has its own ink in each frame, or is the *same in every frame*, as a background.
