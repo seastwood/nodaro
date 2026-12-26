@@ -58,6 +58,7 @@ import { CODEX_MODELS } from './codingAgents'
 import { TmuxSetup } from './tmuxSetup'
 import { checkWorkspace } from './workspaceCheck'
 import { AutoCommit } from './autoCommit'
+import { GithubWatch } from './githubWatch'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Automation, type Engine } from './automations'
 import { EngineChecks, enginesOf } from './engines'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
@@ -215,6 +216,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const commits = new AutoCommit({ store, sync })
   const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, checks: engineChecks, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() })
   automations.start()
+  // new issues and failed workflow runs on a project's GitHub, as to-dos (githubWatch.ts)
+  const githubWatch = new GithubWatch({ store, sync, projects, notifier, ready: () => Boolean(terminal.user), held: (): boolean => autoUpdate.holding(), limitUntil: (projectId, model) => automations.limitUntil({ projectId, engine: 'claude', model }), onReady: () => void automations.tick().catch(() => {}) })
+  githubWatch.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
     store,
@@ -499,6 +503,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     await soon(runs.forget(id))
     projects.remove(id)
     automations.removeProject(id)
+    githubWatch.removeProject(id)
     json(res, 200, { ok: true })
   })
   route('POST', `/api/projects/${ID}/claude`, async (req, res, [id]) => {
@@ -867,7 +872,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       limits: automations.limits(),
       // (limits: of the computer it runs on, which may be signed in to another Claude account)
       // (codex: is it signed in there; only looked at for a project with an automation on it)
-      projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p) })),
+      projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
       engines: engines().map(({ id, name, model, kind, paid }) => ({ id, name, model, ...(kind ? { kind, paid } : {}) })),
       // automations can run on Codex too: models to suggest
       codexModels: CODEX_MODELS,
@@ -889,6 +894,18 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('DELETE', `/api/automations/${ID}`, (_req, res, [id]) => {
     automations.remove(id)
     json(res, 200, { ok: true })
+  })
+  // watching a project's GitHub: switching things off needs no unlock, switching on does
+  route('PATCH', `/api/projects/${ID}/github-watch`, async (req, res, [id]) => {
+    const b = await readJson<Record<string, unknown>>(req)
+    if (Object.values(b).some((v) => v !== false)) unlocked(req)
+    json(res, 200, { github: await githubWatch.set(id, b) })
+  })
+  route('POST', `/api/projects/${ID}/github-watch/look`, async (req, res, [id]) => {
+    unlocked(req)
+    // (judging new issues takes minutes: that goes on by itself)
+    await soon(githubWatch.look())
+    json(res, 200, { github: githubWatch.view(id) })
   })
   // a model about to go on an automation's list: can Claude Code work on it?
   route('POST', '/api/automations/check-model', async (req, res) => {
@@ -2734,6 +2751,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     previews.close()
     autoUpdate.close()
     automations.stop()
+    githubWatch.stop()
     models3d.sculta.stop()
     userSsh.close()
     machines.close()

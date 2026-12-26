@@ -51,7 +51,7 @@ import type { Notifier } from './notify'
 import { drawingPng } from './ai'
 import { fitForAi } from './images'
 import { isVideo, videoStills } from './videoStills'
-import { TaskError, changeTask, flatLines, refreshMeta, writeOutcome } from './aiTaskWrite'
+import { appendTaskItem, newTaskItem, TaskError, changeTask, flatLines, refreshMeta, writeOutcome } from './aiTaskWrite'
 import { ITEM_REF, markdownToNodes } from './importNotes'
 import { findItem } from './itemLinks'
 import { snapshotNow } from './versions'
@@ -1049,15 +1049,6 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const ref = `${note.id}:${id}`
       let placed = ''
       await ctx.sync.change(noteDocName(note.id), (doc) => {
-        const item = new Y.XmlElement('taskItem')
-        item.setAttribute('checked', false as unknown as string)
-        const attrs: Record<string, string | number> = { [AI_ATTRS.id]: id }
-        if (ready) Object.assign(attrs, { [AI_ATTRS.status]: 'ready', [AI_ATTRS.at]: Date.now() })
-        if (after.length) attrs[AI_ATTRS.after] = after.map((r) => storedRef(r, note.id)).join(' ')
-        if (priority) attrs[AI_ATTRS.priority] = priority
-        if (model) attrs[AI_ATTRS.pick] = model
-        if (from) attrs[AI_ATTRS.from] = `${from.note.id}:${from.aiId}`
-        for (const [k, val] of Object.entries(attrs)) item.setAttribute(k, val as unknown as string)
         // Markdown, so [[Note title]] becomes a note link; only paragraphs go under a to-do
         const paras = (md: string) => (md ? blocksFrom(v, flatLines(md), undefined, ctx.sync).filter((b) => b.nodeName === 'paragraph') : [])
         const plain = () => {
@@ -1069,22 +1060,20 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         // where it came from, on the to-do itself, so the link travels with it when it's moved or put away (a step inside that very task needs none)
         const stepOfFrom = from && under && under.note.id === from.note.id && under.aiId === from.aiId
         const source = from && !stepOfFrom ? paras(`↩ Created from [[${from.note.id}:${from.aiId}]]`) : []
-        item.insert(0, [head, ...paras(details).slice(0, 20), ...source])
+        const item = newTaskItem(id, [head, ...paras(details).slice(0, 20), ...source], {
+          ...(ready ? { status: 'ready', at: Date.now() } : {}),
+          after: after.length ? after.map((r) => storedRef(r, note.id)).join(' ') : null,
+          priority,
+          pick: model,
+          from: from ? `${from.note.id}:${from.aiId}` : null,
+        })
         const target = under ?? (from && from.note.id === note.id && !args.note ? from : null)
         const el = target ? findAiTasks(doc).find((t) => t.id === target.aiId)?.el : undefined
         if (target && !el) throw new ToolError('That task is gone from its note.')
         if (followUps && from) {
           // into the list at the end of the note; the to-do's own "Created from" line says where it came from
           // (not one under an older "From: [[task]]" heading: that list is that task's)
-          const root = getContent(doc)
-          const last = root.length ? root.get(root.length - 1) : null
-          const prev = root.length > 1 ? root.get(root.length - 2) : null
-          if (last instanceof Y.XmlElement && last.nodeName === 'taskList' && last.getAttribute('kind') !== 'list' && !isFromHeading(prev)) last.push([item])
-          else {
-            const fresh = new Y.XmlElement('taskList')
-            fresh.insert(0, [item])
-            root.push([fresh])
-          }
+          appendTaskItem(doc, item, isFromHeading)
           placed = `in “${FOLLOW_UPS}”, linked to the task you’re on`
         } else if (el && under) {
           // a step inside it: into its own list of sub-items (made the first time)
@@ -1100,14 +1089,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           list.insert(list.toArray().indexOf(el) + 1, [item])
           placed = 'right after the task you’re on'
         } else {
-          const root = getContent(doc)
-          const last = root.get(root.length - 1)
-          if (last instanceof Y.XmlElement && last.nodeName === 'taskList' && last.getAttribute('kind') !== 'list') last.push([item])
-          else {
-            const list = new Y.XmlElement('taskList')
-            list.insert(0, [item])
-            root.push([list])
-          }
+          appendTaskItem(doc, item)
           placed = 'at the end of the note'
         }
       })

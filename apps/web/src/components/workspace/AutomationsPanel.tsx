@@ -7,6 +7,7 @@ import { wapi } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import type { ListedModel } from '@nodaro/core'
 import { EngineModels } from './EngineModels'
+import { GithubWatch, type GithubWatchView } from './GithubWatch'
 import { safeLocalGet, safeLocalSet } from '../../lib/store'
 
 /** the automations opened up to show everything (the rest show one line); folded by default */
@@ -147,7 +148,7 @@ export interface AutomationList {
   runs: AutomationRun[]
   limits?: ClaudeLimits | null
   /** codex: Codex there, for a project with an automation on it. where: the computer its runs are on ("server" or a machine's id), and that computer's name (null: the server) */
-  projects: { id: string; name: string; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null }[]
+  projects: { id: string; name: string; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null; /** watching its GitHub (none: an older server) */ github?: GithubWatchView }[]
   /** Codex's models, to suggest (none: a server that can't run Codex yet) */
   codexModels?: string[]
   engines?: EngineChoice[]
@@ -436,6 +437,7 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
             </button>
           )}
         </div>
+        {own?.github && <GithubWatch key={project} project={project} watch={own.github} works={mine.some((a) => a.enabled && a.onReady)} onChanged={() => void load()} />}
       </div>
     </div>
   )

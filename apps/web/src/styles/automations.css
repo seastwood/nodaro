@@ -333,3 +333,28 @@
   margin: 14px 0 4px;
 }
 
+/* watching the project's GitHub (workspace/GithubWatch.tsx) */
+.ws-github {
+  margin-top: 10px;
+}
+.ws-github .ws-auto-head {
+  justify-content: space-between;
+}
+.ws-github .ws-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 8px 0;
+}
+.ws-github .ws-check > input {
+  flex: none;
+  margin-top: 3px;
+}
+.ws-github .ws-check > span,
+.ws-github p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-github .ws-check small {
+  color: var(--ws-soft);
+}

@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ANSWER_MARK, NEEDS_YOU_MARK, REPLY_AT, WORKSPACE_DOC, needsYouIn, createFolder, createNote, dayLabel, extractNote, listFolders, listNotes, moveNote, updateFolder, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
+import { AI_ATTRS, ANSWER_MARK, NEEDS_YOU_MARK, REPLY_AT, WORKSPACE_DOC, needsYouIn, createFolder, createNote, dayLabel, extractNote, listFolders, listNotes, moveNote, updateFolder, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -52,6 +52,27 @@ export async function changeTask<T>(ctx: Ctx, noteId: string, aiId: string, fn: 
   forgetNote(ctx.sync, noteId)
   if (err) throw err
   return out as T
+}
+
+/** A new to-do with this id: `blocks` are its line and what goes under it (only paragraphs may); `attrs`: AI_ATTRS by name. */
+export function newTaskItem(id: string, blocks: Y.XmlElement[], attrs: Parameters<typeof setAiAttrs>[1] = {}): Y.XmlElement {
+  const item = new Y.XmlElement('taskItem')
+  item.setAttribute('checked', false as unknown as string)
+  item.setAttribute(AI_ATTRS.id, id)
+  for (const [k, val] of Object.entries(attrs)) if (val !== null && val !== undefined) item.setAttribute(AI_ATTRS[k as keyof typeof AI_ATTRS], val as unknown as string)
+  item.insert(0, blocks)
+  return item
+}
+
+/** Put a to-do at the end of the note: in the list it ends with (unless `apart` says that one is something else's), or a new one. */
+export function appendTaskItem(doc: Y.Doc, item: Y.XmlElement, apart: (before: unknown) => boolean = () => false): void {
+  const root = getContent(doc)
+  const last = root.length ? root.get(root.length - 1) : null
+  const before = root.length > 1 ? root.get(root.length - 2) : null
+  if (last instanceof Y.XmlElement && last.nodeName === 'taskList' && last.getAttribute('kind') !== 'list' && !apart(before)) return void last.push([item])
+  const list = new Y.XmlElement('taskList')
+  list.insert(0, [item])
+  root.push([list])
 }
 
 /** Result notes go in a folder of their own, inside the task's folder, so they don't crowd the notes. */

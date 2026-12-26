@@ -127,6 +127,20 @@ When a run fails, the next to-do is tried. After two failed runs in a row, or at
 
 With **Get the latest from git first** (on for new automations), each run pulls before it starts, so Claude works on the newest code. It only pulls when that needs no merge; otherwise it says so and works on what's there. The Git tab's ⤓ button does the same by hand. Switch any automation off, or delete it, in the Auto tab or in *Settings › Advanced › Workspace*. Switching one off or deleting it needs no password. Switching one on or editing it happens in the workspace.
 
+## Watching GitHub
+
+For a project whose `origin` is on github.com, the **Auto** tab has a **GitHub** box. Both watchers are off until you switch them on, and look every 5 minutes. Looking uses no AI. What was there before you switched one on is left alone.
+
+- **New issues.** Claude (Sonnet) reads the code and judges whether the issue is valid, and how much work it is. It's then filed in the project's *GitHub* note as a question, and your devices are notified. Answer under the to-do to have AI start on it, or tick it off. With **Start on valid ones from people who can push**, issues written by you or someone else with write access start without asking. Issues by others always ask.
+- **Failed workflow runs** on the main branch. Each becomes a to-do with a link to the run and the end of its log. With **Fix them without asking** it's Ready for AI at once. After two to-dos that didn't get the workflow to pass, it asks you first. If the workflow passes before anyone starts, the to-do is finished by itself.
+
+Good to know:
+
+- It needs GitHub connected on the project's computer (the *Git* tab), and Claude Code signed in there for judging issues. An automation that takes the project's Ready for AI to-dos does the work.
+- Anyone can write an issue in a public repository, so the session that judges it can only read and search the project's files. It can't run commands, use the web or change your notes.
+- At most 10 issues a day are judged per project, so strangers can't use up your Claude plan. The others follow the next day.
+- Nodaro never comments on or closes an issue. The only thing it does on GitHub is start a run again, once, when it failed without any step failing (no runner was free, say) or is an iOS build.
+
 ## Automations on Codex (ChatGPT)
 
 An automation can run on OpenAI's Codex instead of Claude Code: choose it under **Which AI** in the automation. Each automation has its own choice, so one project can use Claude and another Codex.
