@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PanelLeft, PanelLeftOpen, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
 import { BOOK_INK, getNotes, newId, noteDocName, readNote } from '@nodaro/core'
 import { announce } from '../lib/announce'
@@ -79,7 +79,7 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
  * passage (in its box), or on the pages of a comic or a laid-out book (bookInk.tsx). Without a finger or a mouse, S selects
  * words with the arrow keys or a D-pad (pickWords.ts). The ⌘K commands below are also what a controller can use.
  */
-export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnly, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; readOnly?: boolean; onClose: () => void }) {
+export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnly, onTogglePanels, fullScreen, onClose }: { noteId: string; doc: Y.Doc; attachmentId: string; name: string; secondary?: boolean; readOnly?: boolean; onTogglePanels?: () => void; fullScreen?: boolean; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
@@ -550,9 +550,21 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   useEffect(() => {
     const el = root.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const o = new ResizeObserver(() => setAtEdge(Boolean(el.closest('.app.narrow')) || el.getBoundingClientRect().left < 28))
+    // (not while a finger is on it: the swipe moves the book along, and a strip taken away would take the swipe with it)
+    let held = false
+    const look = () => !held && setAtEdge(Boolean(el.closest('.app.narrow')) || el.getBoundingClientRect().left < 28)
+    const touch = (e: TouchEvent) => {
+      held = e.type === 'touchstart' ? held || Boolean((e.target as Element).closest?.('.book-edge')) : held && e.touches.length > 0
+      look()
+    }
+    const types = ['touchstart', 'touchend', 'touchcancel'] as const
+    for (const t of types) el.addEventListener(t, touch, { passive: true })
+    const o = new ResizeObserver(look)
     o.observe(el)
-    return () => o.disconnect()
+    return () => {
+      o.disconnect()
+      for (const t of types) el.removeEventListener(t, touch)
+    }
   }, [])
 
   // (up and down on it still scrolls the text)
@@ -1452,7 +1464,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       } else if (inButtons) return false
       else if (a === 'press') {
         setBars(true)
-        toButtons(picked ? '.book-act button' : panel ? '.book-list button, .book-tabs button' : looks || study ? '.book-look button' : '.book-top button:nth-of-type(2)')
+        toButtons(picked ? '.book-act button' : panel ? '.book-list button, .book-tabs button' : looks || study ? '.book-look button' : '.book-top [aria-label="Contents"]')
       } else if (a === 'left' || a === 'right') void side(a)
       else if (a === 'up' || a === 'down') onKey.current(new KeyboardEvent('keydown', { key: a === 'up' ? 'ArrowUp' : 'ArrowDown' }))
       else return false
@@ -1542,6 +1554,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       )}
 
       <div className="book-top" inert={!shown}>
+        {onTogglePanels && (
+          <button className="icon" aria-label={fullScreen ? 'Show notes' : 'Hide panels'} title={fullScreen ? 'Show folders and notes' : 'Hide folders / full screen'} onClick={onTogglePanels}>
+            {fullScreen ? <PanelLeftOpen size={19} /> : <PanelLeft size={19} />}
+          </button>
+        )}
         <button className="icon" aria-label="Back to the note" title="Back to the note" onClick={onClose}>
           <ArrowLeft size={19} />
         </button>

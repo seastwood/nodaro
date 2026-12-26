@@ -11,6 +11,7 @@ Changed (marked "Nodaro" in the code):
   a chapter isn't loaded in a `display: none` frame (in Safari it would ignore the browser's zoom, and be cut off);
   pages, columns and gaps are whole pixels; a new look lays the pages out again at once; nothing is laid out
   before its chapter is there; `gap-small` (phones) and `max-inline-size-portrait` (upright screens) use more of the width; two fingers don't drag the page, and a touch the system takes away settles.
+- `drop-caps.js` (ours): a large first letter at the top of a page gets the room it needs, so it isn't cut off.
 - `fixed-layout.js`: pages left behind are unloaded; a zoomed page can be scrolled to all its edges;
   no `display: none` while loading, as above; each page has a slot over it for the app's ink, and `laidOut` lists those laid out.
 - Highlights: `overlayer.js` marks the lines of text, not the boxes of whole paragraphs; `paginator.js` turns the page

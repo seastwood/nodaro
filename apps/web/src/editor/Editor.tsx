@@ -689,7 +689,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           <WordCount noteId={noteId} folderId={folderId} />
           {reading && (
             <Suspense fallback={<div className="book-reader" />}>
-              <BookReader key={reading.id} noteId={noteId} doc={doc} attachmentId={reading.id} name={reading.name} secondary={secondary} readOnly={readOnly} onClose={() => setOpenBook(noteId, null)} />
+              <BookReader key={reading.id} noteId={noteId} doc={doc} attachmentId={reading.id} name={reading.name} secondary={secondary} readOnly={readOnly} onTogglePanels={onTogglePanels} fullScreen={fullScreen} onClose={() => setOpenBook(noteId, null)} />
             </Suspense>
           )}
           <ItemCopyButton editor={editor} doc={doc} noteId={noteId} />

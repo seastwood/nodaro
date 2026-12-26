@@ -1,3 +1,5 @@
+import { fitDropCaps } from './drop-caps.js' // Nodaro
+
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const debounce = (f, wait, immediate) => {
@@ -372,6 +374,8 @@ class View {
     expand() {
         if (!this.ready) return
         const { documentElement } = this.document
+        // Nodaro: a large first letter isn't cut off at the top of a page
+        if (!this.#vertical) fitDropCaps(this.document)
         if (this.#column) {
             const side = this.#vertical ? 'height' : 'width'
             const otherSide = this.#vertical ? 'width' : 'height'

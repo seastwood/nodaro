@@ -46,7 +46,8 @@ export function useSideSwipe(
       if (e) e.style.transition = e.style.marginLeft = ''
     }
     const down = (e: TouchEvent) => {
-      d = null
+      // (a second finger, or a swipe that never got its end: the column isn't left half-way)
+      settle()
       const t = e.touches[0]
       if (!ref.current.enabled || e.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
       const target = e.target as Element
@@ -56,7 +57,20 @@ export function useSideSwipe(
       const onPanel = Boolean(target.closest?.('.sidebar, .list-col')) && !target.closest?.('input, textarea, [contenteditable="true"]')
       if (!fromEdge && !onPanel) return
       d = { x0: t.clientX, y0: t.clientY, fromEdge, onPanel, t0: Date.now(), locked: null, last: [] }
+      // what was touched may be taken off the page during the swipe: from then on only it hears of the finger
+      const lost = (f: (e: TouchEvent) => void) => (e: Event) => void (!target.isConnected && f(e as TouchEvent))
+      stopLost()
+      const [onMove, onUp] = [lost(move), lost(up)]
+      target.addEventListener('touchmove', onMove, { passive: false })
+      target.addEventListener('touchend', onUp)
+      target.addEventListener('touchcancel', onUp)
+      stopLost = () => {
+        target.removeEventListener('touchmove', onMove)
+        target.removeEventListener('touchend', onUp)
+        target.removeEventListener('touchcancel', onUp)
+      }
     }
+    let stopLost = () => {}
     const move = (e: TouchEvent) => {
       const t = e.touches[0]
       if (!d || !t) return
@@ -83,12 +97,14 @@ export function useSideSwipe(
       const w = width(col)
       put(col, opening ? Math.min(0, Math.max(-w, -w + dx)) : Math.min(0, Math.max(-w, dx)), false)
     }
-    const up = (e: TouchEvent) => {
+    const up = (e: TouchEvent) => settle(e.changedTouches[0]?.clientX)
+    /** the finger let go, at `x` (not known: where it was last seen) */
+    const settle = (x?: number) => {
+      stopLost()
       const drag = d
       d = null
       if (!drag?.locked) return
-      const t = e.changedTouches[0]
-      const dx = (t?.clientX ?? drag.x0) - drag.x0
+      const dx = (x ?? drag.last[drag.last.length - 1]?.x ?? drag.x0) - drag.x0
       const { opening, col } = drag.locked
       if (!col) {
         // what can't follow the finger: on a flick, as before
@@ -121,6 +137,7 @@ export function useSideSwipe(
     window.addEventListener('touchend', up, { passive: true, capture: true })
     window.addEventListener('touchcancel', up, { passive: true, capture: true })
     return () => {
+      stopLost()
       window.removeEventListener('touchstart', down, { capture: true })
       window.removeEventListener('touchmove', move, { capture: true })
       window.removeEventListener('touchend', up, { capture: true })
