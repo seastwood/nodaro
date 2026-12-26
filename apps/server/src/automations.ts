@@ -16,7 +16,7 @@ import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
 import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, isCodexModel, type CodingAgent, type NotesConnection } from './codingAgents'
 import { changeTask, writeOutcome } from './aiTaskWrite'
-import { loadSnapshot, modeFor, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
+import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
 
 /**
@@ -325,6 +325,9 @@ interface Trouble {
 interface SavedBefore {
   before: SavedSnapshot | null
   repos: Record<string, SavedSnapshot>
+  /** the same from when that run ended (none: couldn't be read, or kept before this was) */
+  end?: SavedSnapshot | null
+  endRepos?: Record<string, SavedSnapshot>
 }
 /** second tries and carried-on to-dos remembered over a restart, at most (the newest) */
 const MAX_REMEMBERED = 50
@@ -357,6 +360,13 @@ const loadRepos = (o: PendingRun['repos'] | null): RepoSnapshots =>
     return s ? [[id, s] as [string, Snapshot]] : []
   }))
 const saveRepos = (m: RepoSnapshots): Record<string, SavedSnapshot> => Object.fromEntries([...m].map(([k, v]) => [k, saveSnapshot(v)]))
+/** an earlier run for a to-do that didn't finish it: the project's git from before it, and from when it ended */
+interface Unfinished {
+  before: Snapshot | null
+  repos: RepoSnapshots
+  end: Snapshot | null
+  endRepos: RepoSnapshots
+}
 /** the server's limits, and those of the project's other computers by machine id */
 const LIMITS = 'claudeLimits'
 const MACHINE_LIMITS = 'claudeLimitsOn'
@@ -407,9 +417,9 @@ const OLD_DEFAULT_PROMPTS = [
 export const RETRY_NOTE =
   '\n\nAn earlier session on a smaller model started this to-do and didn’t finish it. Its changes may still be in the files: look at git status and git diff first, keep what is right and correct or undo the rest.'
 
-/** Said to the run that goes on with a to-do whose model ran out of usage credits halfway. */
+/** Said to the run that goes on with a to-do an earlier one left unfinished (cut off, failed, or it asked something). */
 export const CONTINUE_NOTE =
-  '\n\nAn earlier session started this to-do and was cut off. Its changes may still be in the files: look at git status and git diff first, and go on from there.'
+  '\n\nAn earlier session started this to-do and didn’t finish it. Its changes may still be in the files: look at git status and git diff first, and go on from there.'
 
 /** Claude is told which to-do its run is for, so it takes that one (not another the run didn't mark as started). */
 export function claudeStep(prompt: string, tasks: RunTask[], commits = false): string {
@@ -682,7 +692,7 @@ export class Automations {
   private recall() {
     const m = this.ctx.store.getSetting<Partial<Memory>>(MEMORY)
     if (!m) return
-    const load = (o: SavedBefore) => ({ before: loadSnapshot(o.before), repos: loadRepos(o.repos) })
+    const load = (o: SavedBefore): Unfinished => ({ before: loadSnapshot(o.before), repos: loadRepos(o.repos), end: loadSnapshot(o.end), endRepos: loadRepos(o.endRepos ?? null) })
     for (const [k, v] of Object.entries(m.seen ?? {})) this.seen.set(k, new Set(v))
     for (const [k, v] of Object.entries(m.trouble ?? {})) this.trouble.set(k, v)
     for (const [k, v] of Object.entries(m.retries ?? {})) this.retries.set(k, v && load(v))
@@ -691,7 +701,7 @@ export class Automations {
 
   /** Keep which to-dos were started for, tried again or held back, so a restart (an update, say) doesn't start them over. */
   private remember() {
-    const save = (o: { before: Snapshot | null; repos: RepoSnapshots }): SavedBefore => ({ before: o.before && saveSnapshot(o.before), repos: saveRepos(o.repos) })
+    const save = (o: Unfinished): SavedBefore => ({ before: o.before && saveSnapshot(o.before), repos: saveRepos(o.repos), end: o.end && saveSnapshot(o.end), endRepos: saveRepos(o.endRepos) })
     const m: Memory = {
       seen: Object.fromEntries([...this.seen].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
       trouble: Object.fromEntries(this.trouble),
@@ -1062,10 +1072,10 @@ export class Automations {
   }
 
   /** to-dos tried once more on a stronger model (tryStronger), with the project's git from before the first try (null: that second try has started) */
-  private retries = new Map<string, { before: Snapshot | null; repos: RepoSnapshots } | null>()
+  private retries = new Map<string, Unfinished | null>()
 
-  /** to-dos whose model ran out of usage credits while at work: the project's git from before that run, for the one that goes on */
-  private carried = new Map<string, { before: Snapshot | null; repos: RepoSnapshots }>()
+  /** to-dos a run left unfinished (cut off, failed, gone after a restart, a question): the project's git from before it, for the one that goes on */
+  private carried = new Map<string, Unfinished>()
 
   private workCache: { at: number; v: ProjectWork[] } | null = null
 
@@ -1287,9 +1297,54 @@ export class Automations {
     const run = { tasks: earlier.tasks.map((t) => ({ ...t, ...this.taskState(t.ref) })), output: '' } as AutomationRun
     const before = loadSnapshot(earlier.before)
     const repos = loadRepos(earlier.repos)
-    if (before || repos.size) await this.commitRun(p, run, before, repos)
-    else await this.cantCommit(p, run, 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s')
+    if (before || repos.size) {
+      await this.commitRun(p, run, before, repos)
+      await this.keepStart(p, run, before, repos)
+    } else await this.cantCommit(p, run, 'Nodaro restarted while it ran, and had no record of the project’s git from before it started, so it can’t tell which changes are this run’s')
     if (run.output.trim()) log.info(`${p.name}: a run that ended while Nodaro was down: ${run.output.trim()}`)
+  }
+
+  /**
+   * A run ended without finishing some of its to-dos: the project's git from before it is kept for the run that goes on
+   * with them (else what this one changed would count as someone else's work, and stay behind uncommitted).
+   * prior: what was kept from their tries before this one. always: also when nothing was changed.
+   */
+  private async keepStart(p: Project, run: AutomationRun, before: Snapshot | null, repos: RepoSnapshots, prior = new Map<string, Unfinished>(), always = false) {
+    const tasks = (run.tasks ?? []).filter((t) => t.status && t.status !== 'done')
+    if (!tasks.length) return
+    const commits = this.ctx.commits
+    if (!commits || (!before && !repos.size)) {
+      // nothing known of the git before this run: what was known before it still holds. (none: only that it was started)
+      for (const { ref } of tasks) {
+        const v = prior.get(ref) ?? (always ? { before: null, repos: new Map(), end: null, endRepos: new Map() } : undefined)
+        if (v) this.carried.set(ref, v)
+      }
+      return
+    }
+    const ssh = this.sshOf(p)
+    // what finished to-dos of the same run needed is committed: that commit isn't the next run's
+    const committed = (run.tasks ?? []).some((t) => t.status === 'done')
+    const from = async (was: Snapshot, end: Snapshot | null | undefined, dir: string): Promise<Snapshot> =>
+      end && end.head !== was.head && (committed || (await commits.onlyPulled(ssh, dir, was.head))) ? { ...was, head: end.head } : was
+    const end = before ? await commits.snapshot(ssh, p.dir) : null
+    const endRepos: RepoSnapshots = repos.size ? await this.snapshotRepos(p) : new Map()
+    const start = before && (await from(before, end, p.dir))
+    const starts: RepoSnapshots = new Map()
+    for (const [id, was] of repos) {
+      const r = p.repos?.find((x) => x.id === id)
+      if (r) starts.set(id, await from(was, endRepos.get(id), r.dir))
+    }
+    const differs = (was: Snapshot, now: Snapshot | null | undefined) => !now || now.head !== was.head || Boolean(was.aside?.length || was.earlier) || changedPaths(was, now).length > 0
+    const changed = Boolean(start && differs(start, end)) || [...starts].some(([id, was]) => differs(was, endRepos.get(id)))
+    // (its computer can't be reached any more: end is null, so what it left is named instead of claimed)
+    const v: Unfinished = { before: start, repos: starts, end, endRepos }
+    for (const { ref } of tasks) {
+      const second = this.retries.get(ref)
+      if (second) this.retries.set(ref, v)
+      if (!always && (second || !changed)) continue
+      this.carried.delete(ref)
+      this.carried.set(ref, v)
+    }
   }
 
   /** What's dirty in each of the project's other repositories now (those git can be read in). */
@@ -1352,6 +1407,7 @@ export class Automations {
       run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
       if (c.skipped.length) run.output += `\n⚠ Left out (they look like secrets): ${c.skipped.join(', ')}.`
       if (c.named.length) run.output += `\nAlso committed, as the changes refer to them (left uncommitted from before the run): ${c.named.join(', ')}.`
+      if (c.left.length) run.output += `\n⚠ Still not committed (changes from before the run): ${c.left.join(', ')}.`
       for (const ref of done) await commits.link(ref, o.repo ? { ...c, repo: o.repo } : c)
     } catch (e) {
       run.output += `\n\n⚠ Couldn’t commit what it changed${inRepo}: ${(e as Error).message}`
@@ -1462,7 +1518,7 @@ export class Automations {
       return true
     }).catch(() => false)
     if (!done) return null
-    this.retries.set(t.ref, { before, repos })
+    this.retries.set(t.ref, { before, repos, end: null, endRepos: new Map() })
     t.status = 'ready'
     return next
   }
@@ -1808,18 +1864,24 @@ export class Automations {
     // kept before anything is waited for: closed during that, the next start knows its to-dos never got to start (pickUp)
     if (!opts.adoptOnly) this.setPending(id, { ...about, ...kept, before: null })
     if (commits && !opts.adoptOnly && tasks.length) [before, beforeRepos] = await Promise.all([this.ctx.commits!.snapshot(this.sshOf(p), p.dir), this.snapshotRepos(p)])
-    // a second try: what the first one left in the files is part of this to-do's work, so it's compared with before that one
+    // tried before: what the earlier tries left in the files is part of this to-do's work, so that's compared with before them
     const firstTry = tasks.length && !opts.adoptOnly ? this.retries.get(tasks[0].ref) : undefined
+    const prior = new Map<string, Unfinished>()
+    const tries: Unfinished[] = []
+    if (!opts.adoptOnly)
+      for (const { ref } of tasks) {
+        const known = [this.retries.get(ref), this.carried.get(ref)].filter((x): x is Unfinished => Boolean(x))
+        if (!known.length) continue
+        tries.push(...known)
+        prior.set(ref, known[known.length - 1])
+        this.carried.delete(ref)
+      }
     if (firstTry) this.retries.set(tasks[0].ref, null)
-    if (firstTry && commits) {
-      before = firstTry.before ?? before
-      beforeRepos = new Map([...beforeRepos, ...firstTry.repos])
-    }
-    const carried = tasks.length && !opts.adoptOnly ? this.carried.get(tasks[0].ref) : undefined
-    if (carried) this.carried.delete(tasks[0].ref)
-    if (carried && commits) {
-      before = carried.before ?? before
-      beforeRepos = new Map([...beforeRepos, ...carried.repos])
+    const carried = tries.length > 0
+    if (commits && carried) {
+      if (before) before = resumeFrom(before, tries.flatMap((t) => (t.before ? [{ before: t.before, end: t.end }] : [])))
+      for (const [rid, now] of beforeRepos)
+        beforeRepos.set(rid, resumeFrom(now, tries.flatMap((t) => (t.repos.has(rid) ? [{ before: t.repos.get(rid)!, end: t.endRepos.get(rid) ?? null }] : []))))
     }
     if (firstTry || carried) this.remember()
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
@@ -1937,7 +1999,10 @@ export class Automations {
         for (const t of earlier?.tasks ?? []) this.seen.get(a.projectId)?.delete(t.ref)
         this.remember()
         // it ended while Nodaro was down: what it finished is committed now
-        if (earlier?.tasks.length) await this.commitLate(p, earlier, commits)
+        if (earlier?.tasks.length) {
+          await this.commitLate(p, earlier, commits)
+          this.remember()
+        }
         if (earlier?.plan) await this.settlePlan(id, earlier.plan)
         this.setPending(id, null)
         return nothing()
@@ -1950,6 +2015,9 @@ export class Automations {
         // what this run was started for wasn't given to the run picked up: those still ready start a run once it ends
         for (const t of run.tasks ?? []) this.seen.get(a.projectId)?.delete(t.ref)
         delete run.tasks
+        // (nor were they gone on with: what's kept from their earlier tries still counts)
+        for (const [ref, v] of prior) this.carried.set(ref, v)
+        prior.clear()
         // ...but what the run picked up was for is known (kept when it started): its to-dos, and the snapshot to commit by
         before = loadSnapshot(earlier?.before)
         beforeRepos = loadRepos(earlier?.repos ?? null)
@@ -2043,10 +2111,13 @@ export class Automations {
     if (!engine && !codex && mayRetry) stronger = await this.tryStronger(a, p, run, model, before, beforeRepos)
     // (not when the connection failed: Claude may still be at it)
     if (!run.ok && !limited && !stronger && (ended || timedOut)) await this.release(p, run)
-    if (moved && worked) for (const t of run.tasks ?? []) this.carried.set(t.ref, { before, repos: beforeRepos })
     if (stronger) run.output += `\n\n↻ ${own ? model : claudeName(model)} didn’t finish its to-do, so it’s tried once more on ${own ? stronger : claudeName(stronger)}.`
     if ((before || beforeRepos.size) && this.ctx.commits) await this.commitRun(p, run, before, beforeRepos)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
+    // (after the commit, which is of what its finished to-dos changed)
+    await this.keepStart(p, run, before, beforeRepos, prior, Boolean(moved && worked)).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+    // (before the run is forgotten: closed in between, one of the two still knows)
+    this.remember()
     // counted once it's written, also when the session was cut off after that. It ended well but wrote nothing: its
     // to-dos start without a plan (planning them again could go on forever)
     if (planning && !(await this.settlePlan(id, planning)) && run.ok) {

@@ -5,7 +5,7 @@ import path from 'node:path'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { afterAll, describe, expect, it } from 'vitest'
-import { AutoCommit, branchFor, changedPaths, cleanMessage, commitMessage, isSecret, manyMessage, modeFor, parseSnapshot, subjectOf, summaryOf } from '../src/autoCommit'
+import { AutoCommit, branchFor, changedPaths, cleanMessage, commitMessage, isSecret, manyMessage, modeFor, nameFiles, parseSnapshot, resumeFrom, subjectOf, summaryOf } from '../src/autoCommit'
 
 /** runs commands here, like the terminal user's SSH would */
 const local = {
@@ -134,6 +134,91 @@ describe('committing what an AI to-do changed', () => {
     expect(git(dir, 'status', '--porcelain').split('\n').sort()).toEqual(['?? .env.local', '?? mine.txt'])
   })
 
+  it('names what still has changes from before the run, those it changed too first, never secrets', async () => {
+    const { dir } = repo('left')
+    const lines = (f: (i: number) => string) => Array.from({ length: 30 }, (_, i) => f(i)).join('\n') + '\n'
+    fs.writeFileSync(path.join(dir, 'z.ts'), lines((i) => `line ${i}`))
+    git(dir, 'add', 'z.ts')
+    git(dir, 'commit', '-q', '-m', 'z')
+    fs.writeFileSync(path.join(dir, 'z.ts'), lines((i) => (i === 2 ? 'earlier' : `line ${i}`)))
+    fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=1\n')
+    const before = (await commits.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'z.ts'), lines((i) => (i === 2 ? 'earlier' : i === 27 ? 'this run' : `line ${i}`)))
+    const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c.left).toEqual(['z.ts', 'mine.txt'])
+  })
+
+  it('a second try commits what the first one left, but not what was changed in between', async () => {
+    const { dir } = repo('tries')
+    const before = (await commits.snapshot(local, dir))!
+    // the first try: cut off
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'the fix\n')
+    fs.writeFileSync(path.join(dir, 'both.txt'), 'first try\n')
+    const end = (await commits.snapshot(local, dir))!
+    // you, before the second: a commit, and a file the first try had changed
+    fs.writeFileSync(path.join(dir, 'gone.txt'), 'yours\n')
+    git(dir, 'commit', '-q', '-m', 'yours', 'gone.txt')
+    fs.writeFileSync(path.join(dir, 'both.txt'), 'first try\nand you\n')
+    const now = (await commits.snapshot(local, dir))!
+    const from = resumeFrom(now, [{ before, end }])
+    expect(from.head).toBe(now.head)
+    expect(from.aside).toEqual(['both.txt'])
+    // nothing more to change but a test
+    fs.writeFileSync(path.join(dir, 'test.txt'), 't\n')
+    const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before: from, done: ['n1:t1'] })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort()).toEqual(['a.txt', 'test.txt'])
+    expect(c.left).toEqual(['both.txt', 'mine.txt'])
+    // the next try changes nothing at all: what stays behind is still said
+    const again = resumeFrom((await commits.snapshot(local, dir))!, [{ before, end }])
+    expect(await commits.afterRun({ ssh: local, dir, mode: 'main', before: again, done: ['n1:t1'] })).toEqual({ error: expect.stringContaining('both.txt changed between two tries') })
+  })
+
+  it('never pushes your commit made after the AI’s own, but says that one isn’t pushed', async () => {
+    const { dir, remote } = repo('since')
+    const start = git(remote, 'rev-parse', 'main')
+    const before = (await commits.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'by the AI\n')
+    git(dir, 'commit', '-q', '-m', 'its own', 'a.txt')
+    const end = (await commits.snapshot(local, dir))!
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'yours')
+    const from = resumeFrom((await commits.snapshot(local, dir))!, [{ before, end }])
+    expect(await commits.afterRun({ ssh: local, dir, mode: 'main', before: from, done: ['n1:t1'] })).toEqual({ error: expect.stringContaining(`${end.head.slice(0, 7)} isn’t pushed`) })
+    expect(git(remote, 'rev-parse', 'main')).toBe(start)
+    git(dir, 'push', '-q')
+    expect(await commits.afterRun({ ssh: local, dir, mode: 'main', before: from, done: ['n1:t1'] })).toBeNull()
+  })
+
+  it('names a file put aside also when a secret changed', async () => {
+    const { dir } = repo('asidesecret')
+    const before = (await commits.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'try\n')
+    fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=1\n')
+    const end = (await commits.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'you\n')
+    const from = resumeFrom((await commits.snapshot(local, dir))!, [{ before, end }])
+    expect(await commits.afterRun({ ssh: local, dir, mode: 'main', before: from, done: ['n1:t1'] })).toEqual({ error: expect.stringMatching(/: a\.txt changed between/) })
+  })
+
+  it('what a try is compared with', () => {
+    const s = (head: string, files: Record<string, string>) => ({ head, branch: 'main', ci: true, origin: '', files: new Map(Object.entries(files)) })
+    // it committed itself: from its first commit on
+    expect(resumeFrom(s('h2', {}), [{ before: s('h1', {}), end: s('h2', {}) }]).head).toBe('h1')
+    // changed by both tries: not put aside, as the later one is known
+    const chain = resumeFrom(s('h', { a: '3' }), [{ before: s('h', {}), end: s('h', { a: '2' }) }, { before: s('h', {}), end: s('h', { a: '3' }) }])
+    expect([...chain.files]).toEqual([])
+    expect(chain.aside).toBeUndefined()
+    // not known how it ended: nothing is claimed
+    const unread = resumeFrom(s('h', { a: '2', b: '1' }), [{ before: s('h', { b: '1' }), end: null }])
+    expect([...unread.files]).toEqual([['a', '2'], ['b', '1']])
+    expect(unread.aside).toEqual(['a'])
+    // committed since: nothing left of it
+    expect(resumeFrom(s('h3', {}), [{ before: s('h', {}), end: s('h', { a: '2' }) }]).files.size).toBe(0)
+    expect(nameFiles(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c and 2 more')
+    expect(nameFiles(['a', 'b'])).toBe('a and b')
+  })
+
   it('puts the commit on top when the remote moved on meanwhile', async () => {
     const { dir, remote } = repo('behind')
     const other = path.join(tmp, 'behind-other')
@@ -250,6 +335,10 @@ describe('committing what an AI to-do changed', () => {
     const line = (item.get(1) as Y.XmlElement).toArray().map((x) => (x as Y.XmlText).toDelta()).flat() as { insert: string; attributes?: { link?: { href: string } } }[]
     expect(line.map((d) => d.insert).join('')).toBe(`✅ Claude – site: Made it work. · committed ${c.hash.slice(0, 7)} pushed to main`)
     expect(line.find((d) => d.attributes?.link)?.attributes?.link?.href).toBe('https://github.com/me/site/commit/abc')
+    // your own file from before stays behind: said on a line of its own, after the ✅ line
+    expect(c.left).toEqual(['mine.txt'])
+    expect(item.toString()).toContain('Not in the commit: mine.txt still has changes from before this run')
+    expect(item.getAttribute('aiNeeds')).toContain('mine.txt')
   })
 
   it('pieces', () => {

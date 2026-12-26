@@ -768,7 +768,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     expect(await a.tick()).toHaveLength(1)
     await settle()
     expect(commands[1]).toMatch(/--model '\\''opus/)
-    expect(commands[1]).toContain('An earlier session started this to-do and was cut off')
+    expect(commands[1]).toContain('An earlier session started this to-do and didn’t finish it')
     // failed: ready again, but it doesn't start over by itself
     expect(a.readyItems('p1')).toHaveLength(1)
     expect(await a.tick()).toEqual([])

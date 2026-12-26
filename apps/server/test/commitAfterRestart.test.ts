@@ -66,6 +66,92 @@ describe('committing a run that Nodaro restarted in the middle of', () => {
     expect((settings.get('automationPending') as Record<string, unknown>)[auto.id]).toBeUndefined()
   })
 
+  describe('a to-do that takes more than one run', () => {
+    const state = (a: Automations, status: string) => ((a as unknown as { taskState: () => unknown }).taskState = () => ({ status, by: 'Claude' }))
+    const t = [{ ref: 'n1:t5', text: 'Fix' }]
+    /** the second run: starts with what the first left, finishes the to-do */
+    const second = async (m: ReturnType<typeof make>, a = m.a) => {
+      state(a, 'done')
+      m.out.stdout = 'Done.'
+      m.out.snapshot = snap([['old.ts', 'h0'], ['fix.ts', 'h1']])
+      await a.run(m.auto.id, 'ready', t)
+      expect(m.asked).toHaveLength(1)
+      expect([...m.asked[0].before.files]).toEqual([['old.ts', 'h0']])
+    }
+    /** the run changes fix.ts: what's dirty when it has ended */
+    const ends = (m: ReturnType<typeof make>, by: () => { code: number; stdout: string; stderr: string }) => {
+      ;(m.a as unknown as { ctx: { ssh: unknown } }).ctx.ssh = {
+        exec: async () => {
+          m.out.snapshot = snap([['old.ts', 'h0'], ['fix.ts', 'h1']])
+          return by()
+        },
+      }
+    }
+
+    it('gone after a restart: the next run still commits what it left', async () => {
+      const m = make()
+      state(m.a, 'ready')
+      m.settings.set('automationPending', { [m.auto.id]: { at: 1, tasks: t, before: saveSnapshot(snap([['old.ts', 'h0']])) } })
+      m.out.stdout = '@@nothing-to-pick-up'
+      m.out.snapshot = snap([['old.ts', 'h0'], ['fix.ts', 'h1']])
+      await m.a.run(m.auto.id, 'still going from before Nodaro restarted', [], { adoptOnly: true })
+      expect(m.asked).toHaveLength(0)
+      expect(m.settings.get('automationMemory')).toMatchObject({ carried: { 'n1:t5': { before: { files: [['old.ts', 'h0']] } } } })
+      await second(m)
+    })
+
+    for (const [what, status, code, stdout] of [
+      ['failed', 'working', 1, '→ Edit fix.ts\n✗ It broke'],
+      ['ended with a question', 'question', 0, 'Asked.'],
+      ['hit the usage limit', 'working', 1, 'You\'ve hit your limit · resets 3am (UTC)'],
+    ] as const)
+      it(`${what}: the same, and it's done with once the to-do is`, async () => {
+        const m = make()
+        state(m.a, status)
+        ends(m, () => ({ code, stdout, stderr: '' }))
+        await m.a.run(m.auto.id, 'ready', t)
+        expect(m.asked).toHaveLength(0)
+        await second(m)
+        expect(m.settings.get('automationMemory')).toMatchObject({ carried: {} })
+      })
+
+    it('a try in between that never reached the computer loses nothing', async () => {
+      const m = make()
+      state(m.a, 'question')
+      ends(m, () => ({ code: 0, stdout: 'Asked.', stderr: '' }))
+      await m.a.run(m.auto.id, 'ready', t)
+      state(m.a, 'ready')
+      ends(m, () => {
+        m.out.snapshot = null
+        throw new Error('offline')
+      })
+      m.out.snapshot = null
+      await m.a.run(m.auto.id, 'ready', t)
+      ends(m, () => ({ code: 0, stdout: 'Done.', stderr: '' }))
+      await second(m)
+    })
+  })
+
+  it('each repository of a project is gone on with from its own start', async () => {
+    const m = make()
+    const now: Record<string, Snapshot> = { '/main': snap([]), '/api': snap([['mine.ts', 'h0']]) }
+    const seen: Record<string, [string, string][]> = {}
+    const ctx = (m.a as unknown as { ctx: Record<string, unknown> }).ctx
+    ctx.projects = { get: (id: string) => ({ id, name: 'Site', dir: '/main', commitMode: 'main', repos: [{ id: 'r1', name: 'api', dir: '/api' }] }) }
+    ctx.commits = {
+      snapshot: async (_: unknown, dir: string) => now[dir],
+      afterRun: async (o: { dir: string; before: Snapshot }) => ((seen[o.dir] = [...o.before.files]), null),
+      forget: () => {},
+    }
+    let status = 'question'
+    ;(m.a as unknown as { taskState: () => unknown }).taskState = () => ({ status, by: 'Claude' })
+    ctx.ssh = { exec: async () => ((now['/api'] = snap([['mine.ts', 'h0'], ['fix.ts', 'h1']])), { code: 0, stdout: 'Ok.', stderr: '' }) }
+    await m.a.run(m.auto.id, 'ready', [{ ref: 'n1:t6', text: 'Fix' }])
+    status = 'done'
+    await m.a.run(m.auto.id, 'ready', [{ ref: 'n1:t6', text: 'Fix' }])
+    expect(seen).toEqual({ '/main': [], '/api': [['mine.ts', 'h0']] })
+  })
+
   it('with no snapshot from before it, it says so under the to-do instead of skipping it silently', async () => {
     const { a, auto, out, asked, notCommitted } = make()
     out.snapshot = null // git couldn't be read before the run

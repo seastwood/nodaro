@@ -39,6 +39,12 @@ import { sh, type UserSsh } from './userSsh'
  * run that didn't finish can leave such files behind, and a commit pointing at
  * a file it doesn't carry is broken for everyone else (see namedScript).
  *
+ * A to-do that takes more than one run (cut off, out of credits, a question to
+ * you) is compared with before its first one: Automations keeps that snapshot,
+ * and the one from when the run ended, until the to-do is done (resumeFrom).
+ * What still has changes from before the run after the commit is named under the
+ * to-do, so work left in the folder never looks shipped.
+ *
  * Per project (Workspace › Edit project › When an AI to-do is done):
  *  - main:   commit on the branch it's on and push (after a rebase onto the
  *            remote when it's behind);
@@ -64,6 +70,10 @@ export interface Snapshot {
   origin: string
   /** dirty paths (against HEAD, untracked too) → their content's hash ('-': deleted) */
   files: Map<string, string>
+  /** files an earlier try at the to-do changed that were changed again before this one: whose they are can't be told */
+  aside?: string[]
+  /** the last commit the AI made itself in an earlier try, when others came after it: not pushed along by itself */
+  earlier?: string
 }
 
 /** What became of the commit. */
@@ -81,6 +91,8 @@ export interface CommitResult {
   carried: string[]
   /** files not committed yet, left from before the run, that went in because the run's changes name them */
   named: string[]
+  /** files that still have changes from before the run, not committed: those this to-do changed too first */
+  left: string[]
   /** what went wrong pushing, said plainly */
   problem: string | null
   /** one of the project's other repositories, by name; none: the main one */
@@ -121,15 +133,63 @@ export interface SavedSnapshot {
   ci: boolean
   origin: string
   files: [string, string][]
+  aside?: string[]
+  earlier?: string
 }
 
 export function saveSnapshot(s: Snapshot): SavedSnapshot {
-  return { head: s.head, branch: s.branch, ci: s.ci, origin: s.origin, files: [...s.files] }
+  return { head: s.head, branch: s.branch, ci: s.ci, origin: s.origin, files: [...s.files], ...(s.aside?.length ? { aside: s.aside } : {}), ...(s.earlier ? { earlier: s.earlier } : {}) }
 }
 
 export function loadSnapshot(o: SavedSnapshot | null | undefined): Snapshot | null {
   if (!o || typeof o.head !== 'string' || !o.head || !Array.isArray(o.files)) return null
-  return { head: o.head, branch: o.branch ?? '', ci: Boolean(o.ci), origin: o.origin ?? '', files: new Map(o.files) }
+  return { head: o.head, branch: o.branch ?? '', ci: Boolean(o.ci), origin: o.origin ?? '', files: new Map(o.files), ...(o.aside?.length ? { aside: o.aside } : {}), ...(o.earlier ? { earlier: o.earlier } : {}) }
+}
+
+/** An earlier try at a to-do that didn't finish it: the project's git before it and when it ended (null: couldn't be read). */
+export interface Try {
+  before: Snapshot
+  end: Snapshot | null
+}
+
+/**
+ * What the next try at a to-do is compared with: the git as it is `now`, but for what the earlier tries changed as it
+ * was before them, so their work is committed with it. Only files that are still as the try left them: one changed
+ * since (by you, or another to-do) counts as it is now, and is put `aside`, to be named instead of committed silently.
+ */
+export function resumeFrom(now: Snapshot, tries: Try[]): Snapshot {
+  const files = new Map(now.files)
+  const aside = new Set<string>()
+  for (const { before, end } of tries) {
+    for (const f of before.aside ?? []) aside.add(f)
+    for (const f of changedPaths(before, end ?? now)) {
+      const is = now.files.get(f)
+      // (not known how the try left it: can't be told either)
+      if (!end || is !== end.files.get(f)) aside.add(f)
+      else {
+        const was = before.files.get(f)
+        if (was === undefined) files.delete(f)
+        else files.set(f, was)
+      }
+    }
+  }
+  // HEAD as it is now, or your own commits since would count as the AI's: unless the only ones since are its own
+  const made = tries.filter((t) => t.end && t.end.head !== t.before.head)
+  const last = made[made.length - 1]
+  const own = last?.end?.head === now.head ? last : undefined
+  const earlier = own ? undefined : (last?.end?.head ?? tries.map((t) => t.before.earlier).filter(Boolean).pop())
+  // one committed or undone since isn't left any more, and one a later try left as it is now is known after all
+  const left = [...aside].filter((f) => now.files.has(f) && files.get(f) === now.files.get(f))
+  const { aside: _a, earlier: _e, ...rest } = now
+  return { ...rest, head: own ? own.before.head : now.head, files, ...(left.length ? { aside: left } : {}), ...(earlier ? { earlier } : {}) }
+}
+
+/** Files by name for a line under a to-do: three at most (long paths by their end), then how many more. */
+export function nameFiles(files: string[]): string {
+  const names = files.slice(0, 3).map((f) => (f.length > 50 ? `…${f.slice(-49)}` : f))
+  const more = files.length - names.length
+  if (more) return `${names.join(', ')} and ${more} more`
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '')
 }
 
 /** The paths that are new or different after the run. */
@@ -414,8 +474,11 @@ export class AutoCommit {
     const files = changed.filter((f) => !isSecret(f))
     // Claude committed itself: its commits are pushed along (main only), even with nothing left to commit
     // (not commits that only came in with the pull a run starts with)
+    const aside = (o.before.aside ?? []).filter((f) => after.files.has(f) && !isSecret(f))
+    // nothing to commit, but an earlier try's work may still be in the folder: not silently
+    const unsure = aside.length ? { error: `Not committed: ${nameFiles(aside)} changed between two tries at this to-do, so Nodaro can’t tell whose changes those are.` } : await this.unpushed(o.ssh, o.dir, o.before.earlier)
     const moved = after.head !== o.before.head && !(mode === 'main' && !files.length && (await this.onlyPulled(o.ssh, o.dir, o.before.head)))
-    if (!files.length && !(moved && mode === 'main')) return skipped.length ? { error: `Not committed: the only files it changed look like secrets (${skipped.join(', ')}).` } : null
+    if (!files.length && !(moved && mode === 'main')) return skipped.length && !unsure ? { error: `Not committed: the only files it changed look like secrets (${skipped.join(', ')}).` } : unsure
     const named = files.length ? await this.named(o.ssh, o.dir, o.before, after, files) : []
     const [first] = o.done
     const todo = this.todo(first)
@@ -431,7 +494,7 @@ export class AutoCommit {
       if (!o.keep) this.forget(o.done)
       const pushed = hasOrigin && r.code === 0
       const head = after.head
-      return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
+      return { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], left: this.leftIn(o.before, after, []), problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
     }
     const input = commitInput(files, o.before, mode === 'main') + named.map((f) => `W\t${f}\0`).join('')
     const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input, timeoutMs: 240_000 })
@@ -439,7 +502,7 @@ export class AutoCommit {
     if (!o.keep) this.forget(o.done)
     if (r.code === 3) return { error: `${o.dir} isn’t there any more.` }
     if (r.code === 4) return { error: 'Not committed: git doesn’t know who you are yet (Workspace › Git: fill in your name and email).' }
-    if (r.code === 5) return null
+    if (r.code === 5) return unsure
     const said = r.stdout.split('@@said\n')[1] ?? r.stderr
     const hash = [...r.stdout.matchAll(/^@@commit (\w+)$/gm)].pop()?.[1]
     if (r.code !== 0 || !hash) return { error: `Couldn’t commit: ${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'git failed'}` }
@@ -452,11 +515,28 @@ export class AutoCommit {
         ? null
         : pushProblem(said, hasOrigin) + kept
     const carried = [...r.stdout.matchAll(/^@@whole (.+)$/gm)].map((m) => m[1])
-    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files: [...files, ...named], skipped, carried, named, problem }
+    const now = o.before.files.size ? await this.snapshot(o.ssh, o.dir) : null
+    const left = now ? this.leftIn(o.before, now, files) : []
+    return { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files: [...files, ...named], skipped, carried, named, left, problem }
+  }
+
+  /** Is a commit the AI made in an earlier try still only here, under others made since? Then that's said. */
+  private async unpushed(ssh: UserSsh, dir: string, commit: string | undefined): Promise<{ error: string } | null> {
+    if (!commit || !/^[0-9a-f]{7,64}$/.test(commit)) return null
+    // 1: it's in this branch, but not in the remote's
+    const r = await ssh.exec(`cd ${sh(dir)} && git merge-base --is-ancestor ${commit} HEAD && git rev-parse -q --verify '@{u}' >/dev/null && { git merge-base --is-ancestor ${commit} '@{u}' || echo '@@here'; }`, { timeoutMs: 20_000 }).catch(() => null)
+    return r?.stdout.includes('@@here') ? { error: `Not committed: an earlier try’s own commit ${commit.slice(0, 7)} isn’t pushed, as other commits came after it: push them together.` } : null
+  }
+
+  /** The files that had changes before the run and still have some now: those of this to-do first. Never secrets. */
+  private leftIn(before: Snapshot, now: Snapshot, changed: string[]): string[] {
+    const its = new Set([...changed, ...(before.aside ?? [])])
+    const left = [...now.files.keys()].filter((f) => before.files.has(f) && !isSecret(f))
+    return [...left.filter((f) => its.has(f)), ...left.filter((f) => !its.has(f))]
   }
 
   /** Did HEAD get from `from` to where it is by fast-forward pulls alone (git's reflog)? Can't tell: false. */
-  private async onlyPulled(ssh: UserSsh, dir: string, from: string): Promise<boolean> {
+  async onlyPulled(ssh: UserSsh, dir: string, from: string): Promise<boolean> {
     try {
       const r = await ssh.exec(`cd ${sh(dir)} && git log -g -n 200 --format='%H %gs' HEAD`, { timeoutMs: 20_000 })
       const moves = r.stdout.split('\n').filter(Boolean)
@@ -565,5 +645,7 @@ export class AutoCommit {
         ? `Its work${c.repo ? ` in ${c.repo}` : ''} is on the branch ${c.branch}: open a pull request for it and merge it.`
         : c.pushed || c.problem?.startsWith('the project has no remote') ? '' : `Its commit ${short}${c.repo ? ` in ${c.repo}` : ''} isn’t pushed${c.problem ? ` (${c.problem.replace(/[.\s]+$/, '')})` : ''}: push it from Workspace › Git, or run \`git push\` in the project.`
     if (left) await addNeedsYou(this.ctx, noteId, aiId, left)
+    // (a line of its own: the ✅ line has to end with the commit)
+    if (c.left.length) await addNeedsYou(this.ctx, noteId, aiId, `Not in the commit${c.repo ? ` in ${c.repo}` : ''}: ${nameFiles(c.left)} still ${c.left.length > 1 ? 'have' : 'has'} changes from before this run. If they should ship too, commit them from Workspace › Git.`)
   }
 }
