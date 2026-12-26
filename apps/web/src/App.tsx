@@ -71,7 +71,7 @@ import { hideKeyboardIfTyping, holdCaretScroll } from './lib/keyboard'
 import { placeWithoutRoom } from './lib/noteRoom'
 import { useMedia } from './lib/media'
 import { topLayer } from './lib/layers'
-import { type Place, lastPlace, placeTurn, rememberPlace, tabTurn, useEdgeTurns } from './placeSwipe'
+import { lastPlace, placeTurn, rememberPlace, tabTurn, useEdgeTurns } from './placeSwipe'
 import { type Column, useSideSwipe, type Pane, usePaneSwipe } from './appSwipe'
 import { useTheme } from './useTheme'
 import { startAnnouncer } from './lib/announce'
@@ -699,13 +699,6 @@ export function App() {
   useEffect(() => {
     if (workspace !== 'open') chatsListed.current = false
   }, [workspace])
-  /** the one of the two that was gone to first from the note: the other lies to its right, until the note is back (null: the one on screen) */
-  const [firstPlace, setFirstPlace] = useState<Place | null>(null)
-  useEffect(() => {
-    if (workspace !== 'open' && !chatOnScreen && !wsPeek) setFirstPlace(null)
-  }, [workspace, chatOnScreen, wsPeek])
-  /** what the left edge goes back to from the chat or the workspace: the other one, or null (the note) */
-  const placeBefore = (on: Place) => (narrow && firstPlace && firstPlace !== on && chatOn && wsHere ? firstPlace : null)
   useEdgeTurns(narrow, (edge, on) => {
     if (on === 'note') {
       // (a note reached through a link: the left edge goes back along the links first)
@@ -715,16 +708,12 @@ export function App() {
       if (id) return tabTurn(dir, readNote(getNotes(workspaceDoc).get(id)!).title || 'Untitled', () => openNote(id))
       if (edge === 'left' || nextPlace() !== 'workspace') return null // the notes list, or the chat: their own swipes
     }
-    // back to the one before: this one slides off it (from the first of them, the note: their own swipes)
-    const back = edge === 'left'
-    if (back && (on === 'note' || !placeBefore(on))) return null
-    const slide = (to: Place, begin: () => void, end: (go: boolean) => void) => (back ? placeTurn(on as Place, begin, end, true) : placeTurn(to, begin, end))
+    if (edge === 'left') return null
     if (on !== 'workspace')
       return wsHere
-        ? slide('workspace', () => setWsPeek(true), (go) => {
+        ? placeTurn('workspace', () => setWsPeek(true), (go) => {
             setWsPeek(false)
             if (!go) return
-            if (on === 'chat') setFirstPlace((f) => f ?? on)
             hideKeyboardIfTyping()
             if (on === 'chat') {
               chatsListed.current = askChat.get().browsing
@@ -735,13 +724,12 @@ export function App() {
         : null
     if (!chatOn) return null
     const { target, hidden, browsing } = askChat.get()
-    return slide(
+    return placeTurn(
       'chat',
-      () => askChat.set({ target: target ?? lastChatTarget() ?? ALL_NOTES, hidden: false, browsing: browsing || chatsListed.current, dragX: back ? 0 : innerWidth }),
+      () => askChat.set({ target: target ?? lastChatTarget() ?? ALL_NOTES, hidden: false, browsing: browsing || chatsListed.current, dragX: innerWidth }),
       (go) => {
         if (!go) return askChat.set({ target, hidden, browsing, dragX: null })
         chatsListed.current = false
-        setFirstPlace((f) => f ?? on)
         askChat.set({ dragX: null })
         setWorkspace('closed')
       },
@@ -765,7 +753,6 @@ export function App() {
     document.querySelector('.app .panel:not(.panel-exit) :is(.notes, .folders, .editor-scroll)')?.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const onPhoneTab = (t: PhoneTab) => {
-    setFirstPlace(null)
     // the chat covers the screen on a phone: any other tab puts it aside
     if (t !== 'chats' && chatOnScreen) closeChatScreen()
     // from the Search screen, Notes is its Cancel: back to where you were (unless that was Tasks)
@@ -1161,8 +1148,6 @@ export function App() {
       onShowFolder={(folderId) => showView({ kind: 'folder', folderId })}
       current={note && nav.noteId && !note.trashedAt ? { noteId: nav.noteId, title: note.title, folderId: note.folderId ?? null } : null}
       swipeOpens={noteShown && editorVisible && !noteLockedBy && (!narrow || (workspace !== 'open' && !tabBeside(1) && nextPlace() === 'chat'))}
-      // (nor while one of the two is still sliding over the other)
-      swipeCloses={!placeBefore('chat') && !(narrow && chatComing && workspace === 'open')}
       slot={!narrow && columnOf(colLayout, 'chat') ? chatSlot : null}
     />
   )
@@ -1289,7 +1274,6 @@ export function App() {
               side={wsLay.side}
               onDock={canDock ? setDocked : undefined}
               onClose={() => setWorkspace('closed')}
-              swipeCloses={!placeBefore('workspace') && !(narrow && chatOnScreen && (wsPeek || chatComing))}
               // beside the notes: the note opens next to it; over them: the workspace steps aside, a pill brings it back
               onOpenNote={(id, find) => {
                 if (!wsDocked) setWorkspace('hidden')

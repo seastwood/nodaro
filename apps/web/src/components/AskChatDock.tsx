@@ -54,13 +54,11 @@ export function ChatDock({ children }: { children: ReactNode }) {
  * left, a swipe left on it hides it (the left edge's swipe stays the folders' and notes'), and the
  * chat button brings it back.
  */
-export function useChatSlide(docked: boolean, openable: () => AskChatTarget | null, closable: () => boolean) {
+export function useChatSlide(docked: boolean, openable: () => AskChatTarget | null) {
   const dockedRef = useRef(docked)
   dockedRef.current = docked
   const openableRef = useRef(openable)
   openableRef.current = openable
-  const closableRef = useRef(closable)
-  closableRef.current = closable
   useEffect(() => {
     const EDGE = 24
     type Drag = { mode: 'open' | 'close'; x0: number; y0: number; locked: boolean; wasHidden: boolean; target: AskChatTarget | null; last: { x: number; t: number }[] }
@@ -121,7 +119,7 @@ export function useChatSlide(docked: boolean, openable: () => AskChatTarget | nu
         const can = openableRef.current()
         const target = can && s.hidden && s.target ? s.target : can
         if (target) d = { mode: 'open', x0: t.clientX, y0: t.clientY, locked: false, wasHidden: s.hidden, target, last: [] }
-      } else if (showing && closableRef.current() && closableFrom(ev.target)) {
+      } else if (showing && closableFrom(ev.target)) {
         d = { mode: 'close', x0: t.clientX, y0: t.clientY, locked: false, wasHidden: false, target: null, last: [] }
       }
     }

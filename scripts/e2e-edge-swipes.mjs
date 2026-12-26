@@ -8,7 +8,7 @@ import { epub } from './e2e-book-file.mjs'
 
 /**
  * A phone's swipes from the edges of the screen: through the open tabs (notes and a book), to the notes list
- * before the first, and to Ask your notes or the workspace (the one last used) after the last, and back through both.
+ * before the first, and to Ask your notes or the workspace (the one last used) after the last.
  *
  *   npm run build && npm run e2e:edge-swipes [screenshot-dir]
  */
@@ -94,13 +94,12 @@ try {
   const cdp = await page.context().newCDPSession(page)
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] })
   /** from an edge, `far` across; `shot`: a picture half-way */
-  const swipe = async (edge, { far = 0.7, shot, y = 420, from: x, under } = {}) => {
-    const [from, sign] = edge === 'left' ? [x ?? 6, 1] : [x ?? W - 6, -1]
+  const swipe = async (edge, { far = 0.7, shot, y = 420 } = {}) => {
+    const [from, sign] = edge === 'left' ? [6, 1] : [W - 6, -1]
     await touch('touchStart', from, y)
     for (let i = 1; i <= 8; i++) {
       await touch('touchMove', from + (sign * W * far * i) / 8, y)
       await page.waitForTimeout(16)
-      if (under && i === 5 && !(await page.evaluate((s) => Boolean(document.elementFromPoint(40, 420)?.closest(s)), under))) throw new Error(`check failed: ${under} is drawn under what slides off`)
       if (shot && i === 5) await page.screenshot({ path: path.join(SHOTS, `${shot}.png`) })
     }
     // (held a moment: not a flick)
@@ -115,7 +114,7 @@ try {
     page.evaluate(() => {
       const seen = (s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length && Math.abs(e.getBoundingClientRect().left) < 2)
       const place = seen('.ws-overlay') ? 'workspace' : seen('.ask-browser') ? 'chats' : seen('.ask-chat') ? 'chat' : seen('.panel-editor') ? JSON.parse(localStorage.getItem('nodaro.nav')).noteId : seen('.panel-list') ? 'list' : 'folders'
-      return document.querySelector('.tab-coming, [data-place-moving]') ? `${place} (still moving)` : place
+      return document.querySelector('.tab-coming, [data-place-coming]') ? `${place} (still moving)` : place
     })
   const goes = (where, what) => until(async () => (await at()) === where, what).catch(async (e) => { throw new Error(`${e.message} – at ${await at()}`) })
 
@@ -149,44 +148,16 @@ try {
   await goes('chat', 'its right edge: the chat again')
   await swipe('right')
   await swipe('left')
-  await goes('chat', 'the workspace’s left edge: back to the chat, which came first')
+  await goes(ids[2], 'the workspace’s left edge: straight back to the book, not to the chat before it')
   await swipe('right')
-  await swipe('left', { far: 0.15 })
-  await goes('workspace', 'let go too soon, the workspace stays')
-  await until(async () => !(await page.locator('.ask-chat').count()), 'with no chat left under it')
-  await swipe('left', { shot: '6-back-to-chat', under: '.ask-chat' })
-  await goes('chat', 'then back to the chat')
-  await swipe('left')
-  await goes(ids[2], 'and from the chat to the book')
-  await swipe('right')
-  await swipe('right')
-  await goes('workspace', 'on to the workspace again')
+  await goes('workspace', 'whose right edge brings the workspace back')
   await start(ids, ids[2])
   await swipe('right')
   await goes('workspace', 'the workspace was last: the book’s right edge opens it, after a restart too')
   await swipe('right')
   await goes('chat', 'from there, the chat')
-  await swipe('left', { far: 0.15 })
-  await goes('chat', 'let go too soon, the chat stays')
-  await swipe('left', { shot: '7-back-to-workspace', under: '.ws-overlay' })
-  await goes('workspace', 'the chat’s left edge: back to the workspace, which came first now')
   await swipe('left')
-  await goes(ids[2], 'and from there to the book')
-  await swipe('right')
-  await swipe('right')
-  await goes('chat', 'the workspace, then the chat')
-  await swipe('left', { from: 150, far: 0.5, y: 300 })
-  await goes('workspace', 'a swipe right in the middle of the chat goes back too')
-  await swipe('left')
-  await swipe('right')
-  await swipe('right')
-  await swipe('left')
-  await swipe('left')
-  await goes(ids[2], 'there and back again')
-  await swipe('right')
-  await swipe('right')
-  await page.locator('.ask-chat button[title="Back"]').click()
-  await goes(ids[2], 'the chat’s back button goes straight to the book')
+  await goes(ids[2], 'which a swipe right puts away')
   await swipe('right')
   await goes('chat', 'the chat was last: it opens now')
   await swipe('left')
@@ -198,15 +169,6 @@ try {
   await swipe('left')
   await swipe('left')
   await goes('list', 'and the left edge the notes list’s')
-  await start([ids[0]], ids[0])
-  await swipe('right')
-  await swipe('right')
-  await swipe('left')
-  await swipe('left')
-  await page.locator('.phone-nav button', { hasText: 'Workspace' }).click()
-  await goes('workspace', 'the workspace from the bar along the bottom')
-  await swipe('left')
-  await goes(ids[0], 'has the note before it, not the chat')
   if (errors.length) throw new Error(`page errors:\n${errors.join('\n')}`)
 } catch (e) {
   failed = e

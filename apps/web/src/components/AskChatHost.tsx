@@ -19,7 +19,6 @@ export function AskChatHost({
   onShowFolder,
   current,
   swipeOpens,
-  swipeCloses,
   slot,
 }: {
   onOpen: (noteId: string, find?: string) => void
@@ -28,8 +27,6 @@ export function AskChatHost({
   current: { noteId: string; title: string; folderId: string | null } | null
   /** the right-edge swipe opens the chat: a note is what's on screen (on a phone, its last tab, and the chat is next) */
   swipeOpens: boolean
-  /** a swipe right on the chat puts it away (phones: not when it goes back to the workspace, placeSwipe.ts) */
-  swipeCloses: boolean
   /** big screens: the chat is stacked in a column at the left (see lib/columns) – drawn in there */
   slot?: HTMLElement | null
 }) {
@@ -41,15 +38,13 @@ export function AskChatHost({
   currentRef.current = current
   const swipeOpensRef = useRef(swipeOpens)
   swipeOpensRef.current = swipeOpens
-  const swipeClosesRef = useRef(swipeCloses)
-  swipeClosesRef.current = swipeCloses
   // the swipe brings back the chat last open (the chat button, the one about the note on screen);
   // with none yet, one about the note
   useChatSlide(docked, () => {
     if (!swipeOpensRef.current) return null
     const c = currentRef.current
     return lastChatTarget() ?? (c ? { noteId: c.noteId, title: c.title } : null)
-  }, () => swipeClosesRef.current)
+  })
   if (!target && !browsing) return null
   const inner = (
     <Suspense fallback={null}>
