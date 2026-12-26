@@ -34,8 +34,6 @@ import {
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { newNoteFromTemplate } from '../lib/templates'
 import { startMeeting } from '../lib/meeting'
-import { DueList } from './DueList'
-import { TasksList } from './TasksList'
 import { useProgressive } from '../lib/progressive'
 import { addFilesToFolder, fileKind, formatSize } from '../lib/files'
 import { getDrag, setDrag, type View } from './Sidebar'
@@ -58,6 +56,11 @@ import { copyNoteLink } from '../lib/copyNoteLink'
 import { showToast } from '../lib/toast'
 import { useGuideHidden } from '../lib/guide'
 
+// not needed to show the notes: loaded once the app is idle (below), or when first opened
+const loadDueList = () => import('./DueList')
+const loadTasksList = () => import('./TasksList')
+const DueList = lazy(() => loadDueList().then((m) => ({ default: m.DueList })))
+const TasksList = lazy(() => loadTasksList().then((m) => ({ default: m.TasksList })))
 // opened now and then: loaded the first time it is
 const WebImportDialog = lazy(() => import('./WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const ServerGuide = lazy(() => import('./ServerGuide').then((m) => ({ default: m.ServerGuide })))
@@ -102,6 +105,11 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   // how many references each note has (the notes Ask reads with it)
   const allRefs = useStore(refsStore, (s) => s.all)
   useEffect(() => void loadRefs(), [])
+  // Due and Tasks, ready before they're opened
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 200))
+    idle(() => void Promise.all([loadDueList(), loadTasksList()]).catch(() => undefined))
+  }, [])
   const liveRef = (id: string) => {
     const m = getNotes(workspaceDoc).get(id)
     return Boolean(m && !readNote(m).trashedAt)
@@ -555,8 +563,10 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
 
       {lockedBy && <LockedScreen folderId={lockedBy} what="folder" />}
       <ul className="notes" hidden={Boolean(lockedBy)} {...(isGrid ? { role: 'grid', 'aria-label': title, 'aria-multiselectable': selecting || undefined } : {})}>
-        {view.kind === 'due' && <DueList activeNoteId={noteId} onOpen={onOpen} />}
-        {view.kind === 'tasks' && <TasksList activeNoteId={noteId} onOpen={onOpen} />}
+        <Suspense fallback={null}>
+          {view.kind === 'due' && <DueList activeNoteId={noteId} onOpen={onOpen} />}
+          {view.kind === 'tasks' && <TasksList activeNoteId={noteId} onOpen={onOpen} />}
+        </Suspense>
 
         {trashedFolders.map((f) => (
           <li key={f.id} className="note-row trashed-folder" role="row">

@@ -310,6 +310,11 @@ export const savedAsk = new Store<{ tasks: number; jobs: number }>({ tasks: 0, j
 export const unfoldSaved = (place: 'tasks' | 'jobs') => savedAsk.set({ [place]: Date.now() })
 /** Fired to go to Tasks › AI for that list (App.tsx). */
 export const SHOW_SAVED = 'nodaro:saved-for-later'
+/**
+ * Fired (after showing Tasks) to switch it to the AI queue. Save 'ai' as nodaro.tasksState first: Tasks
+ * loads when it's first opened, so it may not be there yet to hear this.
+ */
+export const SHOW_AI_QUEUE = 'nodaro:ai-queue'
 /** Go to the Saved for later list in Tasks › AI, from anywhere. */
 export function showSavedForLater() {
   unfoldSaved('tasks')

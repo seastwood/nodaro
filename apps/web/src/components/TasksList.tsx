@@ -9,7 +9,7 @@ import { useFolderAccess } from '../lib/folderLock'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { showToast } from '../lib/toast'
 import { AiQueue } from './AiQueue'
-import { useWaitingOnYou } from '../lib/aiQueue'
+import { SHOW_AI_QUEUE, useWaitingOnYou } from '../lib/aiQueue'
 
 interface Task {
   noteId: string
@@ -24,8 +24,6 @@ interface Task {
 }
 
 type TasksState = 'open' | 'done' | 'ai'
-/** Fired (after showing Tasks) to switch it to the AI queue. */
-export const SHOW_AI_QUEUE = 'nodaro:ai-queue'
 
 // the last list while the app is open: shown at once when you come back
 let last: { key: string; tasks: Task[] } | null = null

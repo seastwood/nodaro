@@ -6,6 +6,11 @@ vi.mock('../../lib/workspace', async () => {
   const { Store } = await import('../../lib/store')
   return { unlockedFolders: new Store({ ids: new Set<string>() }) }
 })
+// (the list marks to-dos done through it; the real one opens IndexedDB, which jsdom lacks)
+vi.mock('../../lib/sync', async () => {
+  const Y = await import('yjs')
+  return { sync: { open: vi.fn(), workspace: { doc: new Y.Doc(), loaded: Promise.resolve() } } }
+})
 const openItem = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/itemJump', () => ({ openItem }))
 import { aiQueueStore, waitingOnYou, type Queue, type QueueItem } from '../../lib/aiQueue'
