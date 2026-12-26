@@ -132,6 +132,8 @@ export interface NoteData {
   titleColor: string | null
   /** its word count is shown, with a goal – see writing.ts */
   words: WordCounting | null
+  /** the note is a book (kept in step with the note, like title) – see bookNote.ts */
+  book: boolean
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -200,6 +202,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     color: (m.get('color') as string | null | undefined) ?? null,
     titleColor: (m.get('titleColor') as string | null | undefined) ?? null,
     words: (m.get('words') as WordCounting | null | undefined) ?? null,
+    book: Boolean(m.get('book')),
   }
 }
 

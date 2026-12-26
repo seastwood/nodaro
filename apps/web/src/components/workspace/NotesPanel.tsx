@@ -5,6 +5,7 @@ import { extractTags, updateNote, type FolderData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../../lib/workspace'
 import { fillNewNote, placeFor } from '../../lib/newItem'
 import { showToast } from '../../lib/toast'
+import { NoteIcon } from '../NoteIcon'
 import type { Project } from '../../lib/workspaceApi'
 
 /**
@@ -110,7 +111,7 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
               </div>
             </li>
           )}
-          {rest.map((n) => row(n, <FileText size={14} />))}
+          {rest.map((n) => row(n, <NoteIcon note={n} size={14} />))}
         </ul>
         <form
           className="ws-new-note"

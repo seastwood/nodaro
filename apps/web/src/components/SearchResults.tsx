@@ -1,6 +1,6 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { row } from '../lib/keyboardNav'
-import { ArrowUpDown, FileText, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
+import { ArrowUpDown, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
 import { buildTree, effectiveFolderId, folderPaths, foldersNamedIn, type FolderData, type NoteData, type TreeNode } from '@nodaro/core'
 import { localText, searchNotes, type SearchResult } from '../lib/search'
 import { parseQuery, textPasses, type ParsedQuery } from '../lib/searchQuery'
@@ -12,6 +12,7 @@ import { useWorkspace } from '../lib/workspace'
 import { useRecentNotes } from '../lib/recentNotes'
 import { TintIcon, TintText } from '../lib/folderLook'
 import { useProgressive } from '../lib/progressive'
+import { NoteIcon, isBook, noteIcon } from './NoteIcon'
 import { Popover } from './Popover'
 
 // "Ask your notes" (and its Markdown) loads when it's first opened
@@ -137,6 +138,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
     return ids
   }, [scope, tree])
   const tags = useMemo(() => [...new Set(ws.notes.filter((n) => !n.trashedAt).flatMap((n) => n.tags))].sort(), [ws.notes])
+  const books = useMemo(() => new Set(ws.notes.filter(isBook).map((n) => n.id)), [ws.notes])
   const folderName = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
 
   const byId = useMemo(() => new Map(ws.notes.map((n) => [n.id, n])), [ws.notes])
@@ -296,6 +298,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
         {results?.slice(0, shown.limit).map((r) => (
           <li key={r.noteId} {...row('note')} className={`note-row${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => (addRecentSearch(q), onOpen(r.noteId, findTermFor(r, parsed)))}>
             <div className="note-title">
+              {books.has(r.noteId) && <NoteIcon note={{ book: true }} size={14} className="file-mark" aria-label="Book" />}{' '}
               {r.title || 'Untitled'}
               {r.meaning && (
                 <span className="related-badge" title="Found by meaning – no exact word match">
@@ -480,7 +483,7 @@ export function SearchSuggestions({ onPick, onOpenNote }: { onPick: (query: stri
             return (
               <div key={n.id} {...row()} className="recent-tile" onClick={() => onOpenNote?.(n.id)}>
                 <span className="recent-tile-icon">
-                  <TintIcon icon={FileText} color={n.titleColor ?? n.color ?? folder?.color} size={26} strokeWidth={1.7} />
+                  <TintIcon icon={noteIcon(n)} color={n.titleColor ?? n.color ?? folder?.color} size={26} strokeWidth={1.7} />
                 </span>
                 <span className="recent-tile-title">
                   <TintText color={n.titleColor ?? n.color}>{n.title || 'Untitled'}</TintText>

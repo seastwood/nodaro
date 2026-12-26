@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowLeftRight, Columns2, FileText, GripVertical, PanelTop, Rows2, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, Columns2, GripVertical, PanelTop, Rows2, X } from 'lucide-react'
 import { getNotes, readNote } from '@nodaro/core'
-import { useNoteDoc, useWorkspace, workspaceDoc } from '../lib/workspace'
+import { noteDetails, useNoteDoc, useWorkspace, workspaceDoc } from '../lib/workspace'
 import { useFolderAccess } from '../lib/folderLock'
 import { setSplit, stackedSplit, useSplit } from '../lib/noteTabs'
 import { startPaneDrag } from './PaneDrag'
 import { LockedScreen } from './LockedScreen'
 import type { NoteEditor } from '../editor/Editor'
+import { NoteIcon } from './NoteIcon'
 import { NoteOpening } from './NoteOpening'
 
 interface Props {
@@ -73,7 +74,7 @@ export function SideNote({ noteId, Editor, onFollow, onOpenNote, onSwap, onInTab
         </button>
       )}
       <span className="side-note-title" title={title}>
-        <FileText size={13} aria-hidden /> <span>{title}</span>
+        <NoteIcon note={noteDetails(noteId)} size={13} aria-hidden /> <span>{title}</span>
       </span>
       <button
         className="icon"

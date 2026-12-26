@@ -2,11 +2,12 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, FileText, ListChecks, Plus, SquareCheck } from 'lucide-react'
+import { BookOpen, ListChecks, Plus, SquareCheck } from 'lucide-react'
 import * as Y from 'yjs'
 import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
+import { NoteIcon } from '../components/NoteIcon'
 import { FooterList } from '../components/FooterList'
 import { itemLinkLabel, savedWords, searchTodos, todoId, useLiveItem, type FoundTodo } from '../lib/liveItems'
 import type { Passage } from '../lib/books'
@@ -100,7 +101,7 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
         }}
         title={gone ? 'This note was deleted' : item ? (now?.done ? 'Done – go to this to-do, wherever it is now' : 'Go to this to-do, wherever it is now') : passage ? 'Open the book at this passage' : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
       >
-        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : passage ? <BookOpen size={13} /> : <FileText size={13} />}
+        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : passage ? <BookOpen size={13} /> : <NoteIcon note={note} size={13} />}
         {label}
       </button>
     </NodeViewWrapper>
@@ -292,7 +293,7 @@ export function LinkPicker({
           {matches.map((n, i) => (
             <li key={n.id}>
               <button className={i === sel ? 'on' : ''} onPointerEnter={() => setSel(i)} onClick={() => void choose(i)}>
-                <FileText size={15} /> {n.title || 'Untitled'}
+                <NoteIcon note={n} size={15} /> {n.title || 'Untitled'}
               </button>
             </li>
           ))}
@@ -336,7 +337,7 @@ export function LinkedFrom({ noteId, onOpen }: { noteId: string; onOpen: (id: st
     <FooterList id="linked-from" title="Linked from">
       {from.map((n) => (
         <button key={n.id} onClick={() => onOpen(n.id)}>
-          <FileText size={14} /> <span>{(n.title || 'Untitled').replace(/\s+/g, ' ')}</span>
+          <NoteIcon note={n} size={14} /> <span>{(n.title || 'Untitled').replace(/\s+/g, ' ')}</span>
         </button>
       ))}
     </FooterList>

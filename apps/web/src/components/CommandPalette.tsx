@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Folder, Hash, Search, Zap } from 'lucide-react'
+import { FileText, Folder, Hash, Search, Zap, type LucideIcon } from 'lucide-react'
 import { matchScore, useCommands } from '../lib/commands'
 import { useWorkspace } from '../lib/workspace'
+import { noteIcon } from './NoteIcon'
 import { useRecentNotes } from '../lib/recentNotes'
 
 interface Item {
@@ -10,6 +11,8 @@ interface Item {
   detail?: string
   shortcut?: string
   kind: 'command' | 'note' | 'folder' | 'tag'
+  /** a note's own icon (a book's) */
+  icon?: LucideIcon
   score: number
   run: () => void
 }
@@ -44,7 +47,7 @@ export function CommandPalette({ onClose, onOpenNote, onOpenFolder, onOpenTag, o
       for (const n of ws.notes) {
         if (n.trashedAt) continue
         const score = matchScore(n.title || 'Untitled', q)
-        if (score) out.push({ key: `n:${n.id}`, label: n.title || 'Untitled', detail: n.template ? 'Template' : 'Note', kind: 'note', score, run: () => onOpenNote(n.id) })
+        if (score) out.push({ key: `n:${n.id}`, label: n.title || 'Untitled', detail: n.template ? 'Template' : 'Note', kind: 'note', icon: noteIcon(n), score, run: () => onOpenNote(n.id) })
       }
       for (const f of ws.folders) {
         if (f.trashedAt) continue
@@ -63,7 +66,7 @@ export function CommandPalette({ onClose, onOpenNote, onOpenFolder, onOpenTag, o
       const recent: Item[] = []
       for (const id of [...new Set(ids)].slice(0, 6)) {
         const n = live.get(id)!
-        recent.push({ key: `n:${n.id}`, label: n.title || 'Untitled', detail: recentIds.includes(id) ? 'Opened recently' : 'Edited recently', kind: 'note', score: 1000, run: () => onOpenNote(n.id) })
+        recent.push({ key: `n:${n.id}`, label: n.title || 'Untitled', detail: recentIds.includes(id) ? 'Opened recently' : 'Edited recently', kind: 'note', icon: noteIcon(n), score: 1000, run: () => onOpenNote(n.id) })
       }
       // (first: going back to a note is what ⌘K is used for most)
       out.unshift(...recent)
@@ -116,7 +119,7 @@ export function CommandPalette({ onClose, onOpenNote, onOpenFolder, onOpenTag, o
         </div>
         <ul ref={list} className="cp-list">
           {items.map((it, i) => {
-            const Icon = ICON[it.kind]
+            const Icon = it.icon ?? ICON[it.kind]
             return (
               <li key={it.key}>
                 <button className={i === sel ? 'on' : ''} onPointerEnter={() => setSel(i)} onClick={() => run(it)}>

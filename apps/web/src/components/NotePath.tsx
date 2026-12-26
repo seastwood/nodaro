@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronRight, ChevronUp, FileText, Folder, FolderMinus, Inbox } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Folder, FolderMinus, Inbox } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { keyboardPlaced } from '../lib/keyboardGlide'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import type { FolderData } from '@nodaro/core'
 import { FolderGlyph } from '../lib/folderLook'
 import { useWorkspace } from '../lib/workspace'
+import { NoteIcon } from './NoteIcon'
 import type { View } from './Sidebar'
 
 const OPEN = 'nodaro.notePathOpen'
@@ -28,7 +29,8 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
     }
     return out
   }, [ws.folders, folderId])
-  const title = ws.allNotes.find((n) => n.id === noteId)?.title.trim() || 'Untitled'
+  const note = ws.allNotes.find((n) => n.id === noteId)
+  const title = note?.title.trim() || 'Untitled'
   const [open, setOpenState] = useState(() => safeLocalGet<boolean>(OPEN, true))
   const setOpen = (v: boolean) => {
     setOpenState(v)
@@ -128,7 +130,7 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
             </span>
           )}
           <span className="crumb-bar-here" aria-current="page">
-            <FileText size={13} aria-hidden /> <span className="crumb-bar-name">{title}</span>
+            <NoteIcon note={note} size={13} aria-hidden /> <span className="crumb-bar-name">{title}</span>
           </span>
         </div>
         <button className="crumb-bar-fold" title="Hide the path" aria-label="Hide the path" aria-expanded onClick={() => setOpen(false)}>

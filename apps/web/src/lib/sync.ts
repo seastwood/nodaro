@@ -15,6 +15,7 @@ import {
   fileNoteOf,
   getNotes,
   hasPlainContent,
+  isBookNote,
   listFolders,
   noteDocName,
   noteFileIds,
@@ -112,6 +113,7 @@ const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDet
   tags: ex.tags,
   links: ex.links,
   due: extractDue(doc) as unknown[],
+  ...(isBookNote(doc) ? { book: true } : {}),
   ...(file ? { file: { name: file.name, mime: file.mime, size: file.size } } : {}),
 })
 
@@ -537,6 +539,8 @@ export class SyncManager {
         if (oldLinks.join('\u0000') !== ex.links.join('\u0000')) patch.links = ex.links
         const due = extractDue(h.doc)
         if (JSON.stringify(meta.get('due') ?? []) !== JSON.stringify(due)) patch.due = due
+        const book = isBookNote(h.doc)
+        if (Boolean(meta.get('book')) !== book) patch.book = book
         if (touched) patch.updatedAt = Date.now()
         if (meta.get('sealedMeta')) {
           patch.sealedMeta = null
@@ -596,10 +600,11 @@ export class SyncManager {
     if (h.converted) return
     // searchable on this device while it's unlocked – never written to its storage
     void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc), cards: cardTimes(h.doc), words: noteWords(h.doc) })
-    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file')) return
+    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file') && !m.get('book')) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
     if (m.get('titleColor')) patch.titleColor = null
     if (m.get('file')) patch.file = null
+    if (m.get('book')) patch.book = false
     if (!same) patch.sealedMeta = await sealMeta(key, folder, noteId, details)
     if (touched) patch.updatedAt = Date.now()
     if (h.converted) return
@@ -651,7 +656,7 @@ export class SyncManager {
     // (this device's copy not read: it's written once it is, see y-indexeddb)
     if (h.diskRead) await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
-    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, sealedMeta: null })
+    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, book: isBookNote(h.stored), sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored), cards: cardTimes(h.stored), words: noteWords(h.stored) })
   }
 

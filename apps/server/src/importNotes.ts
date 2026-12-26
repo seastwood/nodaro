@@ -8,6 +8,7 @@ import {
   extractNote,
   getContent,
   getFolders,
+  isBookNote,
   newId,
   noteDocName,
   readFolder,
@@ -213,7 +214,7 @@ export async function importNotes(
     const doc = sync.getDoc(noteDocName(id))
     if (doc) {
       const ex = extractNote(doc)
-      await sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, id, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links }))
+      await sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, id, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, ...(isBookNote(doc) ? { book: true } : {}) }))
     }
   }
 

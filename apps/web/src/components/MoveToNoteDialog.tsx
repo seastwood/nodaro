@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { FileText, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useWorkspace } from "../lib/workspace";
+import { NoteIcon } from "./NoteIcon";
 import { moveToNote, type MoveDest } from "../lib/moveToNote";
 
 /**
@@ -116,7 +117,7 @@ export function MoveToNoteDialog({
               className={`move-row${chosenId === n.id ? " chosen" : ""}`}
               onClick={() => setDest({ noteId: n.id })}
             >
-              <FileText size={16} />{" "}
+              <NoteIcon note={n} size={16} />{" "}
               <span className="move-row-name">{n.title || "Untitled"}</span>
               {n.folderId && (
                 <span className="move-row-hint">{folderName(n.folderId)}</span>

@@ -5,6 +5,7 @@ import { TintText } from '../lib/folderLook'
 import { useRecentNotes } from '../lib/recentNotes'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useWorkspace } from '../lib/workspace'
+import { NoteIcon, isBook } from './NoteIcon'
 
 /** a short window shows the first three (note-list.css) */
 const SHOWN = 5
@@ -50,6 +51,7 @@ export function RecentStrip({ noteId, onOpen }: { noteId: string | null; onOpen:
                 // middle click: in a new tab, as in the list
                 onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openInNewTab(n.id))}
               >
+                {isBook(n) && <NoteIcon note={n} size={14} className="recent-strip-book" aria-label="Book" />}
                 <span className="recent-strip-title">
                   <TintText color={n.titleColor ?? n.color}>{n.title || 'New Note'}</TintText>
                 </span>

@@ -11,7 +11,7 @@ import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { StudyMenuItem } from './StudyMenuItem'
 import { openReading, useOrderedBy, useReadingOrder } from '../lib/readOrder'
-import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette, BookOpenText, ListPlus } from 'lucide-react'
+import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette, BookOpenText, ListPlus } from 'lucide-react'
 import {
   createFolder,
   createNote,
@@ -55,6 +55,7 @@ import { openFolder } from '../lib/folderFold'
 import { loadRefs, openRefs, refsStore } from '../lib/refs'
 import { copyNoteLink } from '../lib/copyNoteLink'
 import { showToast } from '../lib/toast'
+import { NoteIcon } from './NoteIcon'
 import { useGuideHidden } from '../lib/guide'
 
 // not needed to show the notes: loaded once the app is idle (below), or when first opened
@@ -643,6 +644,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               numbers.get(n.id),
               n.title || 'New Note',
               n.pinned && 'pinned',
+              n.book && 'book',
               n.file && fileKind(n.file.name, n.file.mime),
               noteReadOnly(n, folderRuleMap).readOnly && 'read only',
               sort === 'viewed' ? viewedText(viewedAt(views, n.id), Boolean(views[n.id])) : formatDate(n.updatedAt),
@@ -674,7 +676,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
           >
             <div className="note-title" role="gridcell">
               {numbers.has(n.id) && <span className="order-number">{numbers.get(n.id)}</span>}
-              {n.pinned && <Pin size={12} className="pin" />} {n.file && <FileText size={14} className="file-mark" />}
+              {n.pinned && <Pin size={12} className="pin" />} {(n.file || n.book) && <NoteIcon note={n} size={14} className="file-mark" aria-hidden />}{' '}
               {noteReadOnly(n, folderRuleMap).readOnly && <PenOff size={12} className="pin" aria-label="Read only" />}
               {view.kind !== 'trash' && (allRefs[n.id]?.filter(liveRef).length ?? 0) > 0 && (
                 <button

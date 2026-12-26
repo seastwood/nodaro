@@ -78,6 +78,8 @@ export interface OpenMeta {
   tags: string[]
   links: string[]
   due: unknown[]
+  /** the note is a book (left out when it isn't) */
+  book?: boolean
   /** a note made from a file: that file (left out when it isn't one) */
   file?: FileDetails
 }

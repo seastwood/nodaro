@@ -94,12 +94,16 @@ again later. A locked note counts only for what it still holds readable.
 
 ## Books
 
-A book is an ordinary `file` block, recognised by its name or type (`lib/bookFile.ts`), so AI edits, exports
+A book is an ordinary `file` block, recognised by its name or type (`isBookFile` in core's `bookNote.ts`), so AI edits, exports
 and older versions of the app treat it as any other file. `reader/BookReader.tsx` shows it over the note with a
 copy of [foliate-js](https://github.com/johnfactotum/foliate-js) (`reader/foliate`, pinned). Chapters are shown in frames
 that share the app's origin, so `reader/safeBook.ts` cleans every chapter and puts it in a page of our own with a Content-Security-Policy
  (no scripts, nothing from the network). Bookmarks are in the note's document (`bookmarks`). Books are known by
 a hash of the file (`bookKey`), as attachment ids change when a note is encrypted.
+
+A note that is a book – a book file at its top, after at most a title and "by <author>" (`isBookNote`) – has `book` set in its
+workspace entry, kept in step by `lib/sync.ts` like the title; in an encrypted folder it's inside `sealedMeta`. The server marked
+older books once (`markBooks.ts`). `components/NoteIcon.tsx` shows the symbol.
 
 Ink in a book (`reader/bookInk.tsx`) is ordinary ink in the note's document, `ink:book-<highlight id>` for a passage and
 `ink:book-page-<bookKey>-<page>` for a fixed page, so devices that draw on the same one share it. `book-` keeps it out of

@@ -63,7 +63,7 @@ function withOpened(n: NoteData): NoteData {
   const have = opened.get(n.id)
   if (have && have.d === s.d) {
     const m = have.meta
-    return { ...n, title: m.title, snippet: m.snippet, tags: (m.tags ?? []).filter(isTag), links: m.links ?? [], due: (m.due ?? []) as NoteData['due'], file: m.file ?? n.file }
+    return { ...n, title: m.title, snippet: m.snippet, tags: (m.tags ?? []).filter(isTag), links: m.links ?? [], due: (m.due ?? []) as NoteData['due'], file: m.file ?? n.file, book: Boolean(m.book) }
   }
   if (!opening.has(n.id)) {
     opening.add(n.id)

@@ -218,6 +218,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a book's symbol */
+.recent-strip-book {
+  flex: none;
+  color: var(--accent-text);
+}
 .recent-strip-title {
   flex: 1;
 }

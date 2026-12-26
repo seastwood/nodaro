@@ -59,7 +59,7 @@ It's built for one person's daily notes, and anyone can run it.
 - **Books.** Import an EPUB, Kindle (MOBI, AZW3), FB2 or CBZ file and read it in the app: *Import*, or
   drop it on a folder or into a note. The book is a file in a note of its own, so it sits in your folders,
   opens beside another note, works offline and can be encrypted like the rest; the note under it is for
-  your own notes. Tap the sides (with a mouse, the edges), swipe, or use the arrow keys, Page Up/Down,
+  your own notes. A small book symbol marks it in the note list, search, recent notes, links and the path bar. Tap the sides (with a mouse, the edges), swipe, or use the arrow keys, Page Up/Down,
   space or the wheel to turn; tap the middle for the bars, which also say
   which chapter you're in and how far you are; without them only the page shows. *Aa* has light, sepia and dark pages, text size (or pinch the
   page), font, line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
