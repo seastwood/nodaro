@@ -5,10 +5,9 @@ import { getNotes, listFolders, readNote } from '@nodaro/core'
 import { api } from '../lib/api'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isFinished, submitJob, useJobs } from '../lib/jobs'
-import { useStore } from '../lib/store'
 import { encryptedFolder } from '../lib/newItem'
 import { showToast } from '../lib/toast'
-import { closeRefs, loadRefs, refsStore, saveRefs, useRefs } from '../lib/refs'
+import { closeRefs, loadRefs, saveRefs, useRefs } from '../lib/refs'
 
 /**
  * A note's references
@@ -106,13 +105,7 @@ export function ReferencesBar({ noteId, onOpen }: { noteId: string; onOpen: (id:
 }
 
 /** The References window (from the ••• menu or the list). */
-export function ReferencesHost({ onOpen }: { onOpen: (id: string, find?: string) => void }) {
-  const noteId = useStore(refsStore, (s) => s.open)
-  if (!noteId) return null
-  return <ReferencesDialog noteId={noteId} onOpen={onOpen} />
-}
-
-function ReferencesDialog({ noteId, onOpen }: { noteId: string; onOpen: (id: string, find?: string) => void }) {
+export function ReferencesDialog({ noteId, onOpen }: { noteId: string; onOpen: (id: string, find?: string) => void }) {
   useWorkspace()
   const refs = useRefs(noteId)
   const [found, setFound] = useFound(noteId, refs)

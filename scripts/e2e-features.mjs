@@ -65,6 +65,15 @@ const check = (ok, what) => {
   if (!ok) throw new Error(`check failed: ${what}`)
   console.log(`✓ ${what}`)
 }
+/** Opens a place in the side panel: by its own button, or in More when there's no room for one */
+const goTo = async (p, name) => {
+  const own = p.locator('.side-place', { hasText: name })
+  const more = p.locator('.side-place', { hasText: 'More' })
+  await own.or(more).first().waitFor()
+  if (await own.count()) return own.click()
+  await more.click()
+  await p.locator('.menu.floating button', { hasText: name }).click()
+}
 const text = async (p) => (await p.locator('.ProseMirror').first().innerText()).replace(/\n+/g, ' | ')
 
 try {
@@ -136,7 +145,7 @@ try {
   check((await p.locator('.due-chip').first().innerText()).includes('3'), 'the time shows on the date')
   const tasks = await api('GET', '/api/tasks')
   check(tasks.tasks.some((t) => t.text.startsWith('Call the dentist') && t.time === '15:00'), 'the time is saved with the to-do')
-  await p.locator('.side-place', { hasText: 'Calendar' }).click()
+  await goTo(p, 'Calendar')
   await p.waitForTimeout(800)
   await p.getByRole('tab', { name: 'List' }).click() // the Calendar opens on Month
   await p.waitForTimeout(300)

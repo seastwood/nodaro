@@ -29,7 +29,7 @@ import { NoteOpening } from './components/NoteOpening'
 import type { ImportTab, PhotoKind } from './components/WebImportDialog'
 import { AskChatHost } from './components/AskChatHost'
 import { useAskLeft } from './components/AskChatDock'
-import { ReferencesHost } from './components/References'
+import { refsStore } from './lib/refs'
 import { useFolderAccess } from './lib/folderLock'
 import { startShareInbox } from './lib/shareInbox'
 import { Toaster } from './components/Toaster'
@@ -63,7 +63,7 @@ import { board, closeBoard, openBoard } from './lib/board'
 import { closeReading, openReading, reading } from './lib/readOrder'
 import { filming, openVideo } from './lib/videos'
 import { countSettings } from './lib/wordCount'
-import { booksPage, closeBooks, showBooks } from './lib/bookShelf'
+import { booksPage, closeBooks, showBooks } from './lib/booksPage'
 import { closeStudy, openStudy, startDeckCounts, studying } from './lib/studyCount'
 import { closeImageViewer, imageViewer } from './lib/imageViewer'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
@@ -123,6 +123,7 @@ const VideoScenes = lazy(() => import('./components/VideoScenes').then((m) => ({
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
 const WordGoal = lazy(() => import('./components/WordGoal').then((m) => ({ default: m.WordGoal })))
 const BooksPage = lazy(() => import('./components/BooksPage').then((m) => ({ default: m.BooksPage })))
+const ReferencesDialog = lazy(() => import('./components/References').then((m) => ({ default: m.ReferencesDialog })))
 const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
 const ProjectView = lazy(() => import('./components/ProjectView').then((m) => ({ default: m.ProjectView })))
@@ -653,6 +654,7 @@ export function App() {
   const study = useStore(studying, (s) => s)
   const booksOpen = useStore(booksPage, (s) => s.open)
   const picture = useStore(imageViewer, (s) => s.target)
+  const refsOf = useStore(refsStore, (s) => s.open)
   // the chat beside the note: if that leaves the note too narrow, the folders (then the notes list)
   // step aside – and come back when the chat closes
   const chatOpen = useStore(askChat, (s) => Boolean(s.target || s.browsing))
@@ -1372,7 +1374,7 @@ export function App() {
       <RecordingPill shownNoteId={editorVisible && !noteLockedBy ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />
       <Suspense fallback={null}>{picture && <ImageViewer key={picture.attachmentId} target={picture} onClose={closeImageViewer} />}</Suspense>
 
-      <ReferencesHost onOpen={followLink} />
+      <Suspense fallback={null}>{refsOf && <ReferencesDialog noteId={refsOf} onOpen={followLink} />}</Suspense>
       <Suspense fallback={null}>
         {tourOpen && <Tour onClose={() => setTourOpen(false)} onSettings={() => setSettingsOpen('sync')} onGuide={() => setGuideOpen(true)} />}
         {helpOpen && <ControlsHelp onClose={() => controlsHelp.set({ open: false })} />}

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { row } from '../lib/keyboardNav'
 import { keyboardPlaced } from '../lib/keyboardGlide'
 import { LookDialog, type LookTarget } from './LookDialog'
@@ -65,7 +65,7 @@ import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
 import { moveFolderTo, moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
-import { showBooks } from '../lib/bookShelf'
+import { showBooks } from '../lib/booksPage'
 import { PINNED_KEY, SMART_KEY, TAGS_KEY, folds, isFolded, openFolder, setFolded } from '../lib/folderFold'
 import { busyNotes, type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
 import { isSyncConfigured } from '../lib/settings'
@@ -88,10 +88,11 @@ import { checkForUpdates } from '../lib/webImport'
 import { refreshShares, useShares } from '../lib/shares'
 import { aiAccessTo, refreshAiApps, useAiApps, type FolderAccess } from '../lib/aiApps'
 import type { SettingsTab } from './settingsTabs'
-import { ShareWithDialog } from './ShareWithDialog'
 import { setFolderReadOnly } from '../lib/readOnly'
 import { Wordmark } from './Wordmark'
 import { canEncrypt, folderRules } from '@nodaro/core'
+
+const ShareWithDialog = lazy(() => import('./ShareWithDialog').then((m) => ({ default: m.ShareWithDialog })))
 
 export type View =
   | { kind: 'all' }
@@ -965,7 +966,9 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
         </div>
         </SideNav>
       )}
-      {sharing && <ShareWithDialog item={{ kind: 'folder', id: sharing }} name={ws.folders.find((x) => x.id === sharing)?.name ?? 'Folder'} onClose={() => setSharing(null)} />}
+      <Suspense fallback={null}>
+        {sharing && <ShareWithDialog item={{ kind: 'folder', id: sharing }} name={ws.folders.find((x) => x.id === sharing)?.name ?? 'Folder'} onClose={() => setSharing(null)} />}
+      </Suspense>
       {pw && (
         <PasswordDialog
           folderId={pw.folderId}

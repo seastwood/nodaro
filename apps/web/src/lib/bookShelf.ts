@@ -7,13 +7,9 @@ import { Store, safeLocalGet, safeLocalSet } from './store'
  *
  * Every book in the notes you can see, from the note list (`books`, see bookNote.ts in core), with
  * how far you are in it (lib/readingPlaces.ts). Which are shown and in what order is worked out here;
- * the page is components/BooksPage.tsx. This part loads when the app starts, so it's kept light.
+ * the page is components/BooksPage.tsx. It loads with the page, not as the app starts: what the app
+ * needs then is in lib/booksPage.ts.
  */
-export const booksPage = new Store<{ open: boolean }>({ open: false })
-export const showBooks = () => booksPage.set({ open: true })
-export const closeBooks = () => {
-  if (booksPage.get().open) booksPage.set({ open: false })
-}
 
 export type ShelfState = 'reading' | 'new' | 'finished'
 export interface Shelved {

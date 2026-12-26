@@ -127,7 +127,7 @@ try {
     await until(async () => same(await count(p), '3'), 'over every note')
     await until(async () => same(await buttons(p), 'All Notes,Tasks,Chats,Workspace,Jobs,More'), 'six buttons at most, the rest under More')
     await place(p).click()
-    await until(async () => same(await p.locator('.menu.floating button').count(), 2), 'More has the Calendar and Flash cards')
+    await until(async () => same(await p.locator('.menu.floating button').count(), 3), 'More has the Calendar, Flash cards and Books')
     await shot('more')
     await p.locator('.menu.floating button', { hasText: 'Calendar' }).click()
     await until(async () => (await p.locator('.side-place.active').textContent()).includes('More'), 'More shows that you are in the Calendar')
@@ -220,7 +220,7 @@ try {
     await newFolder(p, 'Local')
     await addDeck(p, 'Old deck', 'Deck', [old('1', 'Uno'), old('2', 'Dos')])
     await until(async () => same(await count(p), '2'), 'no server: counted')
-    await until(async () => same(await buttons(p), 'All Notes,Calendar,Flash cards'), 'with room for all, there is no More')
+    await until(async () => same(await buttons(p), 'All Notes,Calendar,Flash cards,Books'), 'with room for all, there is no More')
     await p.waitForTimeout(1000)
     // as from a version that didn't count cards yet
     await p.evaluate(() => new Promise((done, no) => {
