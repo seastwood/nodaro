@@ -52,7 +52,7 @@ try {
   const noteId = () => page.evaluate(() => JSON.parse(localStorage.getItem('nodaro.nav') ?? '{}').noteId)
 
   // three tabs: two notes, and a book
-  await page.locator('.folder-row', { hasText: 'All Notes' }).click()
+  await page.locator('.side-place', { hasText: 'All Notes' }).click()
   const ids = []
   for (const title of ['First note', 'Second note']) {
     await page.waitForTimeout(500)
@@ -66,7 +66,7 @@ try {
     await page.waitForSelector('.panel-editor')
     await page.evaluate(() => localStorage.setItem('nodaro.nav', JSON.stringify({ view: { kind: 'all' }, noteId: null })))
     await page.goto(`http://127.0.0.1:${PORT}/`)
-    await page.locator('.folder-row', { hasText: 'All Notes' }).click()
+    await page.locator('.side-place', { hasText: 'All Notes' }).click()
   }
   await page.waitForTimeout(500)
   await page.keyboard.press('Control+k')

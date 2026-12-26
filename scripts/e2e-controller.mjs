@@ -264,7 +264,7 @@ try {
   await push(q, A)
   await until(async () => Boolean(await ringed(q)), 'on a phone, A shows where you are')
   await shot('8-phone', q)
-  await q.locator('.folder-row', { hasText: 'All Notes' }).click()
+  await q.locator('.side-place', { hasText: 'All Notes' }).click()
   await q.waitForTimeout(400)
   await push(q, DOWN, A)
   await until(() => q.locator('.note-main .note-content').isVisible(), 'and opens a note from the list')

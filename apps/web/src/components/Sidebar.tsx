@@ -671,15 +671,13 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
     </div>
   )
   const synced = isSyncConfigured()
-  const place = { tile: !phone }
   const allNotes = (
-    <Place {...place} icon={<Inbox size={16} />} name="All Notes" active={view.kind === 'all'} onClick={() => onView({ kind: 'all' })} title={`${liveCount} note${liveCount === 1 ? '' : 's'}`}>
+    <Place icon={<Inbox size={16} />} name="All Notes" active={view.kind === 'all'} onClick={() => onView({ kind: 'all' })} title={`${liveCount} note${liveCount === 1 ? '' : 's'}`}>
       <span className="count total">{liveCount}</span>
     </Place>
   )
   const calendar = (
     <Place
-      {...place}
       icon={<CalendarDays size={16} />}
       name="Calendar"
       active={view.kind === 'due' || Boolean(dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily)}
@@ -694,15 +692,14 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
     </Place>
   )
   const tasks = synced && (
-    <Place {...place} icon={<ListChecks size={16} />} name="Tasks" active={view.kind === 'tasks'} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
+    <Place icon={<ListChecks size={16} />} name="Tasks" active={view.kind === 'tasks'} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
       <WaitingOnYou />
     </Place>
   )
-  const flashcards = <StudyPlace {...place} />
-  const jobs = synced && <JobsPlace {...place} active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />
+  const flashcards = <StudyPlace />
+  const jobs = synced && <JobsPlace active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />
   const chats = synced && chatOn && (
     <Place
-      {...place}
       icon={<MessagesSquare size={16} />}
       name="Chats"
       active={chatsOpen}
@@ -712,20 +709,8 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
       <UnreadChats />
     </Place>
   )
-  const workspacePlace = synced && wsOn && <WorkspacePlace {...place} />
-  // phones: rows at the top of the list; wider screens: buttons that stay put above it
-  const mainPlaces = phone ? (
-    <>
-      {allNotes}
-      {calendar}
-      {unfiled}
-      {tasks}
-      {flashcards}
-      {jobs}
-      {chats}
-      {workspacePlace}
-    </>
-  ) : (
+  const workspacePlace = synced && wsOn && <WorkspacePlace />
+  const mainPlaces = (
     <>
       {allNotes}
       {calendar}
@@ -832,7 +817,6 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
         </div>
       ) : (
         <SideNav phone={phone} places={mainPlaces} listRef={folderList}>
-        {phone && mainPlaces}
         {pinnedNotes.length > 0 && (
           <>
             <SectionToggle label="Pinned" count={pinnedNotes.length} folded={isFolded(saved, PINNED_KEY)} onToggle={() => toggle(PINNED_KEY)} />
@@ -890,7 +874,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
             <FolderPlus size={16} />
           </button>
         </div>
-        {!phone && unfiled}
+        {unfiled}
         <ul
           className="tree"
           role={tree.length ? 'tree' : undefined}
@@ -967,9 +951,8 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
   )
 }
 
-/** One of the main places (All Notes, Tasks…): a button in the fixed block, or a row in a phone's list. */
+/** One of the main places (All Notes, Tasks…): a button in the block at the top. */
 function Place({
-  tile,
   icon,
   name,
   active = false,
@@ -977,7 +960,6 @@ function Place({
   title,
   children,
 }: {
-  tile: boolean
   icon: ReactNode
   name: ReactNode
   active?: boolean
@@ -986,24 +968,15 @@ function Place({
   /** its count */
   children?: ReactNode
 }) {
-  const inside = (
-    <>
+  return (
+    <button type="button" data-row="item" className={`side-place${active ? ' active' : ''}`} aria-current={active || undefined} onClick={onClick} title={title}>
       {icon} <span className="folder-name">{name}</span>
       {children}
-    </>
-  )
-  return tile ? (
-    <button type="button" data-row="item" className={`side-place${active ? ' active' : ''}`} aria-current={active || undefined} onClick={onClick} title={title}>
-      {inside}
     </button>
-  ) : (
-    <div {...row()} aria-current={active || undefined} className={`folder-row special${active ? ' active' : ''}`} onClick={onClick} title={title}>
-      {inside}
-    </div>
   )
 }
 
-/** The arrow keys among the fixed buttons, line by line; down from the last line goes on to the list. */
+/** The arrow keys among the buttons, line by line; down from the last line goes on to the list. */
 function placeKeys(e: React.KeyboardEvent<HTMLElement>) {
   const all = [...e.currentTarget.querySelectorAll<HTMLElement>('.side-place')]
   // two to a line, or one in a slim panel
@@ -1013,24 +986,28 @@ function placeKeys(e: React.KeyboardEvent<HTMLElement>) {
   const at = all.indexOf(e.target as HTMLElement)
   if (at < 0) return
   e.preventDefault()
-  const to = all[at + by] ?? (e.key === 'ArrowDown' ? e.currentTarget.parentElement?.querySelector<HTMLElement>('.folders [data-row]') : null)
+  const to = all[at + by] ?? (e.key === 'ArrowDown' ? e.currentTarget.parentElement?.querySelector<HTMLElement>('[data-row]:not(.side-place)') : null)
   to?.focus()
 }
 
-/** The folders and what's with them. Wider screens: the main places stay above it while it scrolls. */
+/** The folders and what's with them, under the main places: these stay put on wider screens, and scroll along on a phone. */
 function SideNav({ phone, places, listRef, children }: { phone: boolean; places: ReactNode; listRef: React.RefObject<HTMLElement | null>; children: ReactNode }) {
+  const block = (
+    <div className="side-places" onKeyDown={placeKeys}>
+      {places}
+    </div>
+  )
   if (phone)
     return (
       <nav className="folders" ref={listRef}>
+        {block}
         {children}
       </nav>
     )
   return (
     <nav className="side-nav">
       <div className="side-nav-in">
-        <div className="side-places" onKeyDown={placeKeys}>
-          {places}
-        </div>
+        {block}
         <div className="folders" ref={listRef as React.RefObject<HTMLDivElement | null>}>
           {children}
         </div>
@@ -1050,18 +1027,18 @@ function SectionToggle({ label, count, folded, onToggle }: { label: string; coun
 }
 
 /** "Flash cards" in the sidebar, once a note has some: how many are due. Opens a session over every deck. */
-function StudyPlace({ tile }: { tile: boolean }) {
+function StudyPlace() {
   const { decks, due } = useDueCards()
   if (!decks) return null
   return (
-    <Place tile={tile} icon={<Layers size={16} />} name="Flash cards" onClick={() => openStudy()} title={due ? `Study the ${due} card${due === 1 ? '' : 's'} due, from every note` : 'Flash cards from every note: none are due'}>
+    <Place icon={<Layers size={16} />} name="Flash cards" onClick={() => openStudy()} title={due ? `Study the ${due} card${due === 1 ? '' : 's'} due, from every note` : 'Flash cards from every note: none are due'}>
       {due > 0 && <span className="count">{due}</span>}
     </Place>
   )
 }
 
 /** "Jobs" in the sidebar: how many are running or waiting, or that one failed since you last looked. */
-function JobsPlace({ tile, active, onClick }: { tile: boolean; active: boolean; onClick: () => void }) {
+function JobsPlace({ active, onClick }: { active: boolean; onClick: () => void }) {
   const counts = useJobs((s) => s.counts)
   const lastFailed = useJobs((s) => Math.max(0, ...s.jobs.filter((j) => j.status === 'failed' && j.origin !== 'auto').map((j) => j.finishedAt ?? 0)))
   const [seen, setSeen] = useState(() => safeLocalGet<number>('nodaro.jobsSeen', 0))
@@ -1071,7 +1048,7 @@ function JobsPlace({ tile, active, onClick }: { tile: boolean; active: boolean; 
   }
   const waiting = counts.queued + counts.paused + counts.running
   return (
-    <Place tile={tile} icon={counts.running ? <Loader2 size={16} className="spin" /> : <Activity size={16} />} name="Jobs" active={active} onClick={onClick}>
+    <Place icon={counts.running ? <Loader2 size={16} className="spin" /> : <Activity size={16} />} name="Jobs" active={active} onClick={onClick}>
       {waiting > 0 ? (
         <span className="count" title={`${counts.running} running, ${counts.queued} waiting${counts.paused ? `, ${counts.paused} paused` : ''}`}>
           {waiting}
@@ -1131,7 +1108,7 @@ function ProjectWorkBadge({ w }: { w: ProjectWork }) {
 }
 
 /** "Workspace" in the sidebar: a spinner and how many while automations are running, as Jobs does. */
-function WorkspacePlace({ tile }: { tile: boolean }) {
+function WorkspacePlace() {
   const running = useRunningAutomations()
   const busy = running.length > 0
   const title = busy
@@ -1139,7 +1116,6 @@ function WorkspacePlace({ tile }: { tile: boolean }) {
     : 'Your projects: code, terminals that keep running, git and notes – with Claude connected to your notes'
   return (
     <Place
-      tile={tile}
       icon={busy ? <Loader2 size={16} className="spin" /> : <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={16} />}
       name={<TintText color={WORKSPACE_COLOR}>Workspace</TintText>}
       onClick={() => (running.length === 1 ? watchAutomation(running[0]) : openWorkspace())}

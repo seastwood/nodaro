@@ -44,7 +44,7 @@ try {
   }, [PORT, TOKEN])
   await page.goto(URL_)
   await page.waitForSelector('.sync-online', { state: 'attached' })
-  await page.locator('.folder-row', { hasText: 'All Notes' }).click()
+  await page.locator('.side-place', { hasText: 'All Notes' }).click()
   await page.waitForTimeout(400)
   await page.locator('button[aria-label="New note"]:visible').first().click()
   await page.waitForSelector('.note-content')

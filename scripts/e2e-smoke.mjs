@@ -126,7 +126,7 @@ try {
   const iphone = await device('iphone', { width: 390, height: 844 })
   const q = iphone.page
   await q.waitForSelector('.sync-online', { timeout: 10000 })
-  await q.click('.folder-row:has-text("All Notes")')
+  await q.click('.side-place:has-text("All Notes")')
   await q.waitForSelector('.note-row:has-text("Site survey")', { timeout: 10000 })
   await q.click('.note-row:has-text("Site survey")')
   await q.waitForSelector('.note-content h1:has-text("Site survey")', { timeout: 10000 })

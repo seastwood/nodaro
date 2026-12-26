@@ -47,7 +47,7 @@ try {
   }, [PORT, TOKEN])
   await page.goto(`http://127.0.0.1:${PORT}/`)
   await page.waitForSelector('.sync-online', { state: 'attached', timeout: 8000 })
-  await page.locator('.folder-row', { hasText: 'All Notes' }).click()
+  await page.locator('.side-place', { hasText: 'All Notes' }).click()
   await page.waitForTimeout(400)
   await page.locator('button[aria-label="New note"]:visible').first().click()
   await page.waitForSelector('.note-content')
@@ -264,7 +264,7 @@ try {
   }, [PORT, TOKEN])
   await other.goto(`http://127.0.0.1:${PORT}/`)
   await other.waitForSelector('.sync-online', { state: 'attached', timeout: 8000 })
-  await other.locator('.folder-row', { hasText: 'All Notes' }).click()
+  await other.locator('.side-place', { hasText: 'All Notes' }).click()
   await other.getByText('Before 0', { exact: true }).first().click()
   await other.waitForFunction(() => document.querySelector('.ProseMirror')?.textContent.includes('After 39'))
   for (const what of ['a line of text', 'a box']) {
