@@ -105,7 +105,8 @@ export const nextDays = (c: Flashcard, grade: Grade | boolean) => BOX_DAYS[nextB
  */
 export function answer(c: Flashcard, grade: Grade | boolean, now = Date.now()): Flashcard {
   const box = nextBox(c, grade)
-  if (box === 0) return { ...c, box: 0, due: undefined }
+  // due now, with a time: that tells a missed card from one never studied
+  if (box === 0) return { ...c, box: 0, due: now }
   // due at the start of that day (4 am), so a card studied in the evening isn't a day late
   const d = new Date(now + BOX_DAYS[box] * 86_400_000)
   d.setHours(4, 0, 0, 0)

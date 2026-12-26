@@ -6,6 +6,7 @@ import {
   ENCRYPTED_TITLE,
   SealedNote,
   WORKSPACE_DOC,
+  cardTimes,
   encryptedFolderOf,
   getContent,
   extractDue,
@@ -518,9 +519,11 @@ export class SyncManager {
       if (!sealed && sealedBy(h.stored)) return
       // this device's copy isn't read yet and the server has nothing: the note list knows more
       if (!h.diskRead && !sealed && !getContent(h.doc).length) return
-      const ex = extractNote(h.doc)
       const ws = this.workspace.doc
       const meta = getNotes(ws).get(noteId)
+      // an encrypted note whose text isn't here (or open) yet: the same
+      if (sealed && meta?.get('sealedMeta') && !getContent(h.doc).length) return
+      const ex = extractNote(h.doc)
       const touched = localChange
       localChange = false
       if (sealed) return void this.sealDetails(h, noteId, ex, touched).catch(() => undefined)
@@ -541,7 +544,7 @@ export class SyncManager {
         }
         updateNote(ws, noteId, patch)
       }
-      void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.doc) })
+      void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.doc), cards: cardTimes(h.doc) })
     }
     h.doc.on('update', (_u: Uint8Array, origin: unknown) => {
       // (an encrypted note's open doc only changes from here or from the sealed pieces)
@@ -591,7 +594,7 @@ export class SyncManager {
     // (converted while that was looked up: the note list has its details already)
     if (h.converted) return
     // searchable on this device while it's unlocked – never written to its storage
-    void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc) })
+    void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc), cards: cardTimes(h.doc) })
     if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file')) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
     if (m.get('titleColor')) patch.titleColor = null
@@ -648,7 +651,7 @@ export class SyncManager {
     if (h.diskRead) await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
     updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, sealedMeta: null })
-    void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored) })
+    void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored), cards: cardTimes(h.stored) })
   }
 
   /**

@@ -9,6 +9,7 @@ import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
 import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
+import { StudyMenuItem } from './StudyMenuItem'
 import { openReading, useOrderedBy, useReadingOrder } from '../lib/readOrder'
 import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, FileText, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette, BookOpenText, ListPlus } from 'lucide-react'
 import {
@@ -500,6 +501,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                         <Pencil size={16} /> {folder.kind === 'binder' ? 'Edit binder…' : 'Edit folder…'}
                       </button>
                     )}
+                    {folder && !lockedBy && <StudyMenuItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {folder && !lockedBy && <OrderMenuItems folder={folder} onDone={() => setMoreMenu(false)} />}
                     {view.kind !== 'templates' && (
                       <button onClick={() => setWebImport(true)}>
@@ -760,6 +762,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 <FolderInput size={14} /> Move to…
               </button>
               {sort === 'manual' && subfolders.length > 1 && <StepItems kind="folders" id={b.id} among={subfolders.map((x) => x.id)} onDone={() => setFolderMenu(null)} />}
+              <StudyMenuItem folderId={b.id} onDone={() => setFolderMenu(null)} />
               <OrderMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (

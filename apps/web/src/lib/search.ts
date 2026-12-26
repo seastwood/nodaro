@@ -1,6 +1,7 @@
 import MiniSearch from 'minisearch'
 import { metaDb } from './db'
 import { apiUrl, authHeaders, isSyncConfigured } from './settings'
+import { Store } from './store'
 
 /**
  * Search works offline: every note's text (typed text, handwriting
@@ -17,6 +18,18 @@ const index = new MiniSearch<{ id: string; title: string; text: string }>({
 /** note → the ids of the to-dos in it, as last seen here: where a to-do is, also offline and in encrypted notes (lib/itemJump.ts) */
 const itemsIn = new Map<string, string[]>()
 
+/** note → when each of its flash cards is due (0: new), as last seen here (lib/studyCount.ts); not there: not counted yet */
+const cardsIn = new Map<string, number[]>()
+/** goes up when any note's cards change */
+export const cardTimesStore = new Store<{ n: number }>({ n: 0 })
+export const cardTimesIn = (id: string) => cardsIn.get(id)
+function setCards(id: string, cards: number[] | undefined) {
+  const had = cardsIn.get(id)
+  if (cards) cardsIn.set(id, cards)
+  else cardsIn.delete(id)
+  if ((had ?? []).join() !== (cards ?? []).join()) cardTimesStore.set((s) => ({ n: s.n + 1 }))
+}
+
 /** The notes this device last saw this to-do in. */
 export async function localNotesWithItem(aiId: string): Promise<string[]> {
   await ready
@@ -30,7 +43,11 @@ const ready = (async () => {
   try {
     const db = await metaDb()
     const all = await db.getAll('texts')
-    for (const t of all) if (t.items?.length) itemsIn.set(t.id, t.items)
+    for (const t of all) {
+      if (t.items?.length) itemsIn.set(t.id, t.items)
+      if (t.cards) cardsIn.set(t.id, t.cards)
+    }
+    if (cardsIn.size) cardTimesStore.set({ n: 1 })
     index.addAll(all)
   } catch {
     /* IndexedDB unavailable – search falls back to the server */
@@ -38,17 +55,18 @@ const ready = (async () => {
 })()
 
 /** `memoryOnly`: an encrypted note's text – searchable while the app is open, never stored on the device. */
-export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean; items?: string[] } = {}) {
+export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean; items?: string[]; cards?: number[] } = {}) {
   await ready
   const doc = { id, title, text }
   if (index.has(id)) index.replace(doc)
   else index.add(doc)
   if (opts.items?.length) itemsIn.set(id, opts.items)
   else itemsIn.delete(id)
+  setCards(id, opts.cards)
   if (opts.memoryOnly) return (memoryOnly.add(id), forgetStored(id))
   memoryOnly.delete(id)
   try {
-    await (await metaDb()).put('texts', { ...doc, ...(opts.items?.length ? { items: opts.items } : {}) })
+    await (await metaDb()).put('texts', { ...doc, ...(opts.items?.length ? { items: opts.items } : {}), ...(opts.cards ? { cards: opts.cards } : {}) })
   } catch {
     /* ignore */
   }
@@ -62,6 +80,7 @@ export function forgetMemoryOnly() {
   for (const id of memoryOnly) {
     if (index.has(id)) index.discard(id)
     itemsIn.delete(id)
+    setCards(id, undefined)
   }
   memoryOnly.clear()
 }
@@ -80,6 +99,7 @@ export async function forgetNoteText(id: string) {
   if (!memoryOnly.has(id)) {
     if (index.has(id)) index.discard(id)
     itemsIn.delete(id)
+    setCards(id, undefined)
   }
   await forgetStored(id)
 }

@@ -522,3 +522,30 @@
     display: none;
   }
 }
+
+/* every deck's due cards in one session (components/StudyAll.tsx, over the app like .read-through) */
+.study-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line);
+  padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+}
+.study-body .fc-deck {
+  max-width: 640px;
+  margin: 0 auto;
+}
+.fc-deck button.study-from {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: -6px;
+}
+.study-from svg {
+  flex: none;
+}
+.study-from span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

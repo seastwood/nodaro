@@ -21,6 +21,7 @@
     "e2e:highlights": "node scripts/e2e-book-highlights.mjs",
     "e2e:book-study": "node scripts/e2e-book-study.mjs",
     "e2e:book-offline": "node scripts/e2e-book-offline.mjs",
+    "e2e:study": "node scripts/e2e-study.mjs",
     "e2e:canvas": "node scripts/e2e-canvas.mjs",
     "e2e:animation": "node scripts/e2e-animation.mjs",
     "e2e:controller": "node scripts/e2e-controller.mjs",

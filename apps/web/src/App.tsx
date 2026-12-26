@@ -59,8 +59,9 @@ import { newNoteFromTemplate } from './lib/templates'
 import { openToday } from './lib/daily'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
-import { board, openBoard } from './lib/board'
+import { board, closeBoard, openBoard } from './lib/board'
 import { closeReading, openReading, reading } from './lib/readOrder'
+import { closeStudy, openStudy, startDeckCounts, studying } from './lib/studyCount'
 import { closeImageViewer, imageViewer } from './lib/imageViewer'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
@@ -115,6 +116,7 @@ const Workspace = lazy(() => import('./components/workspace/Workspace').then((m)
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
+const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
 const ProjectView = lazy(() => import('./components/ProjectView').then((m) => ({ default: m.ProjectView })))
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
@@ -139,6 +141,7 @@ export function App() {
     void checkDemo()
   }, [])
   const ws = useWorkspace()
+  useEffect(() => startDeckCounts(), [])
   // whether the server has an AI of its own ("Give it to your AI"): asked here, not only by the
   // folder list – on a phone that opens straight into a note, the folder list isn't there
   useEffect(() => void refreshAiApps(), [])
@@ -303,7 +306,7 @@ export function App() {
   // widget, Siri / Shortcuts and home-screen shortcuts: new note, record, scan…
   const onLink = useRef<(a: LinkAction) => void>(() => undefined)
   onLink.current = (a) => {
-    if (a.kind === 'open') closeReading() // (a folder being read in order lies over the note)
+    if (a.kind === 'open') (closeReading(), closeStudy()) // (a folder being read in order, or flash cards, lie over the note)
     if (a.kind === 'open') return a.item ? openAt.current(a.noteId, a.item) : openFromReminder.current(a.noteId, a.find)
     if (a.kind === 'search') return showSearch(a.query)
     if (a.kind === 'chat') return openChatRef(a)
@@ -628,6 +631,7 @@ export function App() {
   }, [])
   const boardOf = useStore(board, (s) => s.target)
   const readingOf = useStore(reading, (s) => s)
+  const study = useStore(studying, (s) => s)
   const picture = useStore(imageViewer, (s) => s.target)
   // the chat beside the note: if that leaves the note too narrow, the folders (then the notes list)
   // step aside – and come back when the chat closes
@@ -955,6 +959,7 @@ export function App() {
       { id: 'unfiled', label: 'Not in a folder', section: G, run: () => a().showView({ kind: 'unfiled' }) },
       { id: 'jobs', label: 'Jobs (AI and processing)', section: G, keywords: 'queue ai running tasks progress', run: () => a().showView({ kind: 'jobs' }) },
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
+      { id: 'study', feature: 'flashcards', label: 'Study flash cards', section: G, keywords: 'due cards decks learn review spaced repetition anki', run: () => openStudy() },
       // (each project's board; only folders made a project have one)
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
       ...projects.map((f) => ({ id: `flow-${f.id}`, label: `Flow: ${f.name}`, section: G, keywords: 'nodes graph dependencies waiting blocked links after project management plan', run: () => openBoard({ folderId: f.id }, 'flow') })),
@@ -1312,6 +1317,8 @@ export function App() {
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} onClose={() => setSettingsOpen(false)} />}
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
+        {/* (after the pages it can be opened over: it lies on top, and its note over them) */}
+        {study.open && <StudyAll key={study.folderId ?? ''} folderId={study.folderId} onOpenNote={(id) => (closeReading(), closeBoard(), openNote(id))} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>
       {/* the way back from a link: centred on the whole screen, where "Back to chat" sits (above it when both show) */}

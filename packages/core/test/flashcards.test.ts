@@ -90,7 +90,7 @@ describe('study', () => {
     expect(c.box).toBe(1)
     expect(c.due! - now).toBeLessThan(BOX_DAYS[1] * 86_400_000)
     expect(c.due!).toBeGreaterThan(now)
-    expect(answer(c, false, now)).toMatchObject({ box: 0, due: undefined })
+    expect(answer(c, false, now)).toMatchObject({ box: 0, due: now })
   })
   it('rates answers Again / Hard / Good / Easy', () => {
     const now = new Date(2026, 0, 1, 20).getTime()

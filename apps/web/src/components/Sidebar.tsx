@@ -42,6 +42,7 @@ import {
   Bot,
   ListTodo,
   SquareKanban,
+  Layers,
 } from 'lucide-react'
 import {
   buildTree,
@@ -77,6 +78,8 @@ import { INSECURE, PasswordDialog, type PasswordMode } from './PasswordDialog'
 import { openBoard } from '../lib/board'
 import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
+import { StudyMenuItem } from './StudyMenuItem'
+import { openStudy, useDueCards } from '../lib/studyCount'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
 import { checkForUpdates } from '../lib/webImport'
@@ -563,6 +566,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                     Ask this folder…
                   </button>
                 )}
+                <StudyMenuItem folderId={f.id} onDone={() => setMenuFor(null)} />
                 <OrderMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 <ProjectMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 {isSyncConfigured() && !owner && (
@@ -695,6 +699,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
       <WaitingOnYou />
     </Place>
   )
+  const flashcards = <StudyPlace {...place} />
   const jobs = synced && <JobsPlace {...place} active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />
   const chats = synced && chatOn && (
     <Place
@@ -716,6 +721,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
       {calendar}
       {unfiled}
       {tasks}
+      {flashcards}
       {jobs}
       {chats}
       {workspacePlace}
@@ -725,6 +731,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
       {allNotes}
       {calendar}
       {tasks}
+      {flashcards}
       {chats}
       {workspacePlace}
       {jobs}
@@ -1040,6 +1047,17 @@ function SectionToggle({ label, count, folded, onToggle }: { label: string; coun
       <ChevronRight size={14} className={`section-chevron${folded ? '' : ' open'}`} /> {label}
       <span className="section-count">{count}</span>
     </button>
+  )
+}
+
+/** "Flash cards" in the sidebar, once a note has some: how many are due. Opens a session over every deck. */
+function StudyPlace({ tile }: { tile: boolean }) {
+  const { decks, due } = useDueCards()
+  if (!decks) return null
+  return (
+    <Place tile={tile} icon={<Layers size={16} />} name="Flash cards" onClick={() => openStudy()} title={due ? `Study the ${due} card${due === 1 ? '' : 's'} due, from every note` : 'Flash cards from every note: none are due'}>
+      {due > 0 && <span className="count">{due}</span>}
+    </Place>
   )
 }
 
