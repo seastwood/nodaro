@@ -126,3 +126,86 @@ describe('reading a controller', () => {
     expect(document.activeElement).toBe(input)
   })
 })
+
+describe('up and down in a column', () => {
+  const put = (parent: HTMLElement, name: string, b: Box) => {
+    const el = document.createElement('button')
+    el.textContent = name
+    el.getBoundingClientRect = () => ({ ...b, width: b.right - b.left, height: b.bottom - b.top }) as DOMRect
+    parent.append(el)
+    return el
+  }
+  const column = (className: string, b: Box) => {
+    const el = document.createElement('div')
+    el.className = className
+    el.getBoundingClientRect = () => ({ ...b, width: b.right - b.left, height: b.bottom - b.top }) as DOMRect
+    document.body.append(el)
+    return el
+  }
+  const on = () => document.activeElement?.textContent
+  beforeEach(() => {
+    vi.spyOn(document, 'elementFromPoint').mockImplementation(
+      (x, y) =>
+        [...document.querySelectorAll('button')].find((el) => {
+          const r = el.getBoundingClientRect()
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+        }) ?? null,
+    )
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    padFocus(null)
+    document.body.replaceChildren()
+  })
+
+  it('goes to the next item there, though one in the next column is nearer', () => {
+    const side = column('sidebar', box(0, 0, 200, 600))
+    const list = column('panel-list', box(200, 0, 300, 600))
+    const one = put(side, 'one', box(0, 0, 200))
+    put(side, 'two', box(0, 300, 200))
+    put(list, 'note', box(202, 40, 290))
+    padFocus(one)
+    doAction('down')
+    expect(on()).toBe('two')
+    doAction('down')
+    expect(on()).toBe('two')
+    doAction('up')
+    expect(on()).toBe('one')
+    doAction('right')
+    expect(on()).toBe('note')
+  })
+  it('goes on to what is straight below the column', () => {
+    const list = column('panel-list', box(0, 0, 300, 600))
+    const last = put(list, 'last', box(0, 500, 300))
+    put(document.body, 'elsewhere', box(320, 540))
+    put(document.body, 'bar', box(100, 640))
+    padFocus(last)
+    doAction('down')
+    expect(on()).toBe('bar')
+  })
+  it('goes from the workspace’s bar into its side panel, and on to the bar below', () => {
+    const all = column('ws-overlay', box(0, 0, 390, 800))
+    const top = put(all, 'top', box(10, 10))
+    const side = column('ws-side', box(0, 60, 390, 600))
+    all.append(side)
+    put(side, 'file', box(0, 100, 390))
+    put(all, 'tab', box(10, 700))
+    padFocus(top)
+    doAction('down')
+    expect(on()).toBe('file')
+    doAction('down')
+    expect(on()).toBe('tab')
+    doAction('up')
+    expect(on()).toBe('file')
+  })
+  it('stays at the end of a list beside what is being studied', () => {
+    const list = column('panel-list', box(0, 0, 300, 600))
+    const last = put(list, 'last', box(0, 500, 300))
+    const cards = column('note-main', box(300, 0, 500, 600))
+    const stop = registerPad({ el: () => cards, on: () => true })
+    padFocus(last)
+    doAction('down')
+    expect(on()).toBe('last')
+    stop()
+  })
+})

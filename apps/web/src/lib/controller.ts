@@ -222,6 +222,29 @@ function targets(layer: HTMLElement | null, from: HTMLElement | null): HTMLEleme
   })
 }
 
+/** The parts of the screen that stand side by side: up and down stay in the one you're in. */
+const COLUMNS =
+  '.sidebar, .panel-list, .note-main, .side-note, .ask-dock, .ws-side, .ws-main, .ws-overlay, .settings-nav, .settings-pane, .book-panel, .board-column, .tl-side, .tl-chart, .flow-chart, .cook-side, .cook-tiles, .rt-contents, .rt-page'
+const columnOf = (el: Element) => el.closest<HTMLElement>(COLUMNS)
+
+/** The next control that way. Up and down: in the same column; past its end, only what's straight above or below it. */
+function nextOf(from: HTMLElement, all: HTMLElement[], way: Way): HTMLElement | undefined {
+  const near = (els: HTMLElement[]): HTMLElement | undefined => els[nextBox(from.getBoundingClientRect(), els.map((el) => el.getBoundingClientRect()), way)]
+  const column = way === 'up' || way === 'down' ? columnOf(from) : null
+  if (!column) return near(all)
+  // (one can hold others: the workspace's bars are around its side panel)
+  const inside = near(all.filter((el) => column.contains(el)))
+  if (inside) return inside
+  const c = column.getBoundingClientRect()
+  return near(
+    all.filter((el) => {
+      const r = el.getBoundingClientRect()
+      const mid = (r.left + r.right) / 2
+      return !column.contains(el) && ((mid > c.left && mid < c.right) || (r.left <= c.left && r.right >= c.right))
+    }),
+  )
+}
+
 function first(layer: HTMLElement | null): HTMLElement | null {
   const all = targets(layer, null)
   if (layer) {
@@ -338,17 +361,18 @@ function move(way: Way, held: boolean, layer: HTMLElement | null, user: PadUser 
     return setAt(first(layer))
   }
   if (across && stepValue(from, by)) return
-  const all = targets(layer, from)
-  const r = from.getBoundingClientRect()
-  const next = all[nextBox(r, all.map((el) => el.getBoundingClientRect()), way)]
+  const next = nextOf(from, targets(layer, from), way)
   const scroller = scrollerOf(from)
   if (!across && scroller && canScroll(scroller, by)) {
     const box = scroller.getBoundingClientRect()
     const to = next?.getBoundingClientRect()
     // nothing more here, or it's far: read on until it comes into view
-    if (!to || !scroller.contains(next) || (by > 0 ? to.top > box.bottom + 60 : to.bottom < box.top - 60)) return scrollBy(scroller, by * 110, held)
+    if (!to || !scroller.contains(next ?? null) || (by > 0 ? to.top > box.bottom + 60 : to.bottom < box.top - 60)) return scrollBy(scroller, by * 110, held)
   }
   if (next) return setAt(next, held)
+  // the end of a column beside what's being read: stay there
+  const column = columnOf(from)
+  if (!across && column && !column.contains(user?.el() ?? null)) return
   // off the edge, towards what's being read
   if (!layer && ((user && !user.el()!.contains(from)) || (way === 'right' && app?.besideList()))) {
     from.blur()

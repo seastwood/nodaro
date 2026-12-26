@@ -150,6 +150,30 @@ try {
   await shot('4-ring-list')
   await push(p, DOWN)
   await until(async () => ((await ringed()) ?? '').includes('Bravo'), 'the D-pad moves in the list')
+  // up and down stay in the column, all the way to its ends
+  const inPart = (part) => p.evaluate((sel) => {
+    const r = document.querySelector('.pad-ring')?.getBoundingClientRect()
+    const c = document.querySelector(sel).getBoundingClientRect()
+    return Boolean(r) && r.left + r.width / 2 > c.left && r.left + r.width / 2 < c.right
+  }, part)
+  const stays = async (part, times) => {
+    for (const way of [DOWN, UP]) {
+      for (let i = 0; i < times; i++) {
+        await push(p, way)
+        if (!(await inPart(part))) throw new Error(`left ${part} at press ${i + 1} ${way === UP ? 'up' : 'down'}: ${await ringed()}`)
+      }
+    }
+    console.log(`✓ up and down stay in ${part}`)
+  }
+  await stays('.panel-list', 8)
+  await push(p, LEFT)
+  await until(() => inPart('.panel-sidebar'), 'left goes to the side panel')
+  await stays('.panel-sidebar', 22)
+  await p.evaluate(() => document.activeElement.blur())
+  await p.locator('.note-row', { hasText: 'Charlie' }).click()
+  await push(p, B)
+  await push(p, DOWN)
+  await until(async () => ((await ringed()) ?? '').includes('Bravo'), 'and back in the list')
   await push(p, X)
   await until(async () => p.locator('.menu.floating').isVisible(), 'X opens the menu of what you’re on')
   await until(async () => Boolean(await ringed()) && (await p.evaluate(() => Boolean(document.activeElement.closest('.menu')))), 'and goes into it')

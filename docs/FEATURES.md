@@ -93,7 +93,7 @@ It's built for one person's daily notes, and anyone can run it.
   deck. Cards to repeat come first, then at most 20 new ones a day (counted on each device), with a button for more. It works
   offline and without AI. Left out: locked folders until you unlock them, read-only notes, templates and Recently Deleted.
 - **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left
-  stick moves a ring from button to button, A presses, B goes back, the right stick scrolls, the
+  stick moves a ring from button to button (up and down stay in the column you're in), A presses, B goes back, the right stick scrolls, the
   shoulder buttons go to the next page, note or tab, and the triggers zoom. Flash cards and books can
   be used with it entirely. Choose other buttons in *Settings › General › Controller & keyboard*.
   Without a mouse, Tab, the arrows and Enter work in the lists and menus, F6 goes to the next part of

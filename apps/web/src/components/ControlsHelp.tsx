@@ -84,7 +84,7 @@ export function ControlsHelp({ onClose }: { onClose: () => void }) {
       <p className="hint">{pad ? `${pad.name} is connected${own?.off ? ', but turned off in Settings' : ''}.` : 'Connect one over Bluetooth or USB, then press any button. Shown here with an Xbox controller’s names.'}</p>
       <dl>
         <dt>D-pad or left stick</dt>
-        <dd>Move from button to button; in a note, scroll</dd>
+        <dd>Move from button to button (up and down stay in the column you’re in); in a note, scroll</dd>
         <dt>Right stick</dt>
         <dd>Scroll</dd>
         {PAD_ACTIONS.map((a) => (
