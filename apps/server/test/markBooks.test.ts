@@ -8,7 +8,7 @@ import { loadConfig } from '../src/config'
 import { createApp } from '../src/app'
 import { markBooks } from '../src/markBooks'
 
-it('marks the books already there, once', async () => {
+it('marks and lists the books already there, once', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-books-'))
   const app = createApp(loadConfig({ NODARO_TOKEN: 'test-token-0123456789abcdef', NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   try {
@@ -30,12 +30,14 @@ it('marks the books already there, once', async () => {
         file.setAttribute('name', 'dune.epub')
         getContent(d).insert(0, [text('heading', 'Dune'), text('paragraph', line), file])
       })
-    expect(await markBooks(app.store, app.sync)).toBe(1)
+    expect(await markBooks(app.store, app.sync)).toBe(2)
     const meta = app.sync.noteMeta()
-    expect(meta.get(book)).toMatchObject({ book: true, updatedAt: 1234 })
+    expect(meta.get(book)).toMatchObject({ book: true, updatedAt: 1234, books: [{ file: 'a1', name: 'dune.epub' }] })
     expect(meta.get(other)?.book).toBe(false)
+    expect(meta.get(other)?.books).toHaveLength(1)
     // nothing readable about an encrypted one
     expect(meta.get(sealed)?.book).toBe(false)
+    expect(meta.get(sealed)?.books).toEqual([])
     expect(await markBooks(app.store, app.sync)).toBe(0)
   } finally {
     await app.close()

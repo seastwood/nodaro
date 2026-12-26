@@ -30,7 +30,7 @@ const PAGES: Record<string, () => string> = {
       <entry><title>Elsewhere</title><link href="${away}/opds" type="application/atom+xml;profile=opds-catalog"/></entry>`),
   '/opds/new': () =>
     feed(`<link rel="next" href="/opds/new?offset=2" type="application/atom+xml"/>
-      <entry><title>The Quiet Harbour</title><id>urn:uuid:1</id><author><name>Ada Writer</name></author><author><name>Bo Second</name></author><summary>&lt;p&gt;Boats &amp;amp; tides.&lt;/p&gt;</summary>
+      <entry><title>The Quiet Harbour</title><id>urn:uuid:1</id><author><name>Ada Writer</name></author><author><name>Bo Second</name></author><summary>&lt;p&gt;Boats &amp;amp; tides.&lt;/p&gt;</summary><category scheme="x" term="Sea &amp; coast" label="Sea &amp; coast"/><category term="Storms"/>
         <link type="image/jpeg" href="/opds/cover/1" rel="http://opds-spec.org/image"/><link type="image/jpeg" href="/opds/thumb/1" rel="http://opds-spec.org/image/thumbnail"/>
         <link rel="http://opds-spec.org/acquisition" href="/opds/download/1/pdf/" length="900" title="PDF" type="application/pdf"/>
         <link rel="http://opds-spec.org/acquisition" href="/opds/download/1/mobi/" length="800" title="MOBI" type="application/x-mobipocket-ebook"/>
@@ -40,7 +40,7 @@ const PAGES: Record<string, () => string> = {
       <entry><title>To buy</title><id>4</id><link rel="http://opds-spec.org/acquisition/buy" href="/buy/4" type="application/epub+zip"/></entry>`),
   // as Calibre's own server does
   '/opds/new?offset=2': () =>
-    feed(`<link rel="next" href="/opds/new?offset=2"/><entry><title>Native</title><id>5</id><author><name>C</name></author><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">TAGS: Sea<br/>SERIES: Coast<p>One.</p><p>Two.</p></div></content>
+    feed(`<link rel="next" href="/opds/new?offset=2"/><entry><title>Native</title><id>5</id><author><name>C</name></author><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">RATING: ★★★★<br/>TAGS: Sea, Boats<br/>SERIES: Coast [2]<br/><p>One.</p><p>Two.</p></div></content>
       <link type="application/x-mobi8-ebook" href="/get/azw3/5/Library" rel="http://opds-spec.org/acquisition"/><link type="image/jpeg" href="/get/thumb/5/Library" rel="http://opds-spec.org/thumbnail"/></entry>`),
   '/opds/search/quiet%20harbour%3F': () => feed('<entry><title>Found</title><id>1</id><link rel="http://opds-spec.org/acquisition" href="/opds/download/1/epub/" type="application/epub+zip"/></entry>'),
   '/opds/pdf': () =>
@@ -166,6 +166,10 @@ describe('browsing it', () => {
       title: 'The Quiet Harbour',
       author: 'Ada Writer, Bo Second',
       summary: 'Boats & tides.',
+      genres: ['Sea & coast', 'Storms'],
+      series: '',
+      seriesNo: null,
+      rating: null,
       cover: '/opds/thumb/1',
       formats: [
         { format: 'epub', path: '/opds/download/1/epub/', size: 700 },
@@ -178,7 +182,7 @@ describe('browsing it', () => {
     expect(body.books[2]).toMatchObject({ title: 'Somewhere else', formats: [], cover: null })
     expect(body.books).toHaveLength(3)
     const native = (await call('GET', `/api/calibre/page?${at(body.next)}`)).body
-    expect(native.books[0]).toMatchObject({ title: 'Native', summary: 'TAGS: Sea SERIES: Coast One. Two.', cover: '/get/thumb/5/Library', formats: [{ format: 'azw3', path: '/get/azw3/5/Library', size: 0 }] })
+    expect(native.books[0]).toMatchObject({ title: 'Native', summary: 'RATING: ★★★★ TAGS: Sea, Boats SERIES: Coast [2] One. Two.', genres: ['Sea', 'Boats'], series: 'Coast', seriesNo: 2, rating: 4, cover: '/get/thumb/5/Library', formats: [{ format: 'azw3', path: '/get/azw3/5/Library', size: 0 }] })
     expect(native.next).toBeNull()
   })
 

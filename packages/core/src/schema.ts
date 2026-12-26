@@ -1,4 +1,5 @@
 import * as Y from 'yjs'
+import type { ShelfBook } from './bookNote'
 import type { FolderVideo } from './scene'
 import type { FolderSeal, SealedMeta } from './sealed'
 import type { FolderBook, WordCounting } from './writing'
@@ -134,6 +135,8 @@ export interface NoteData {
   words: WordCounting | null
   /** the note is a book (kept in step with the note, like title) – see bookNote.ts */
   book: boolean
+  /** the books in the note, with what's known of them (kept in step with it) – see bookNote.ts */
+  books: ShelfBook[]
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -203,6 +206,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     titleColor: (m.get('titleColor') as string | null | undefined) ?? null,
     words: (m.get('words') as WordCounting | null | undefined) ?? null,
     book: Boolean(m.get('book')),
+    books: (m.get('books') as ShelfBook[] | null | undefined) ?? [],
   }
 }
 

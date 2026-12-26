@@ -21,6 +21,12 @@ export interface CalibreBook {
   title: string
   author: string
   summary: string
+  /** (missing from a server that's older than the app) */
+  genres?: string[]
+  series?: string
+  seriesNo?: number | null
+  /** 1 to 5 stars */
+  rating?: number | null
   cover: string | null
   /** the files it comes as, the best to read first */
   formats: { format: string; path: string; size: number }[]
@@ -107,5 +113,7 @@ export async function importFromCalibre(b: CalibreBook, folderId: string | null,
   } else parts.push(new Uint8Array(await res.arrayBuffer()))
   if (!parts.some((p) => p.length)) throw new Error('Your Calibre server sent an empty file.')
   const file = new File(parts, bookFileName(b, format), { type: format === 'pdf' ? 'application/pdf' : '' })
-  return (await addFilesToFolder([file], folderId))[0]
+  const cover = () => (b.cover ? calibreCover(b.cover, AbortSignal.timeout(30_000)).catch(() => null) : Promise.resolve(null))
+  const from = { title: b.title, author: b.author, genres: b.genres ?? [], series: b.series ?? '', seriesNo: b.seriesNo ?? null, rating: b.rating ?? null, cover }
+  return (await addFilesToFolder([file], folderId, true, from))[0]
 }

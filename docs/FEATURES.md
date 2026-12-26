@@ -83,6 +83,14 @@ It's built for one person's daily notes, and anyone can run it.
   *Read aloud from here*. The iPhone and iPad app reads in silent mode too; in Safari silent mode mutes it. For AI, the book's text is kept on your server, so asking and flash cards aren't there for books in encrypted folders;
   reading aloud is, with voices that stay on the device. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
+- **The Books page.** *Books* in the side panel (under *More* when there's no room for it) shows every book in your notes
+  with its cover, and how far you are, on whichever device you read last. The ones you're reading are at the top, to go straight on.
+  Tap a cover to open the note the book is in, at the book. Sort by last read, title, author, genre, rating, how far you are or
+  date added (choose it again to turn it around); show only the ones you're reading, haven't started or have finished, or one
+  genre; search title, author, series and genre. A book's *⋯* has your stars, *Mark as finished* (a book counts as finished
+  by itself at 98%), and its series and genres. *Add* imports files or takes books from Calibre. Titles, covers and
+  genres come from the book, or from Calibre with its stars; older books get theirs while the page is open. PDFs are on it when they
+  came from Calibre, without reading progress. Books in locked folders show once you unlock them.
 - **Your Calibre library.** Enter your Calibre server's address and login once, in *Settings › Sharing & backups*
   (Calibre's own content server, or Calibre-Web), and *Import* gets a **Calibre** tab: browse by what's new, author or
   series, search, and import a book into the folder you're in. EPUB is taken when a book comes in several formats; a PDF

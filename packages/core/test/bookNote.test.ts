@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
-import { expect, it } from 'vitest'
-import { getContent, isBookNote } from '../src'
+import { describe, expect, it } from 'vitest'
+import { getContent, isBookNote, listBooks, markBook, noteFileIds, replaceFileIds, setBookDetails } from '../src'
 
 const file = (name = 'dune.epub', mime = '') => ['file', { attachmentId: 'a1', name, mime }] as const
 type Block = readonly [string, (string | Record<string, unknown>)?]
@@ -34,4 +34,52 @@ it('knows a note that is a book from one with a book in it', () => {
   expect(note(['heading', 'Dune'], file('tax.pdf'), file())).toBe(false)
   expect(note(['heading', 'Dune'], ['file', { name: 'dune.epub' }])).toBe(false)
   expect(isBookNote(new Y.Doc())).toBe(false)
+})
+
+describe('the books in a note', () => {
+  const details = { key: 'k1', title: 'Dune', author: 'Frank Herbert', genres: ['Science Fiction'], series: 'Dune', seriesNo: 1, cover: 'c1', rating: 4, added: 5 }
+  const make = (...ids: string[]) => {
+    const doc = new Y.Doc()
+    getContent(doc).insert(0, ids.map((id) => {
+      const el = new Y.XmlElement('file')
+      el.setAttribute('attachmentId', id)
+      el.setAttribute('name', id.startsWith('pdf') ? `${id}.pdf` : `${id}.epub`)
+      return el
+    }))
+    return doc
+  }
+
+  it('lists them with what’s known of them, a PDF only when it was kept as a book', () => {
+    const doc = make('a1', 'pdf1', 'pdf2')
+    expect(listBooks(doc)).toEqual([{ file: 'a1', name: 'a1.epub', mime: '' }])
+    setBookDetails(doc, 'a1', details)
+    setBookDetails(doc, 'pdf2', { ...details, key: 'k2', title: 'Map', author: '', genres: [], series: '', seriesNo: null, cover: null, rating: null, added: null })
+    expect(listBooks(doc)).toEqual([
+      { file: 'a1', name: 'a1.epub', mime: '', ...details },
+      { file: 'pdf2', name: 'pdf2.pdf', mime: '', key: 'k2', title: 'Map' },
+    ])
+  })
+  it('your stars and mark go over what it came with', () => {
+    const doc = make('a1')
+    setBookDetails(doc, 'a1', details)
+    markBook(doc, 'k1', { rating: 2, finished: true })
+    expect(listBooks(doc)[0]).toMatchObject({ rating: 2, finished: true })
+    markBook(doc, 'k1', { rating: 0, finished: null })
+    expect(listBooks(doc)[0].rating).toBeUndefined()
+    expect(listBooks(doc)[0].finished).toBeUndefined()
+  })
+  it('the same file twice in a note is one book', () => {
+    const doc = make('a1', 'a2')
+    setBookDetails(doc, 'a1', details)
+    setBookDetails(doc, 'a2', { ...details, cover: null })
+    expect(listBooks(doc).map((b) => b.file)).toEqual(['a1'])
+  })
+  it('covers are the note’s files, and the details follow when files get other ids', () => {
+    const doc = make('a1')
+    setBookDetails(doc, 'a1', details)
+    expect(noteFileIds(doc).sort()).toEqual(['a1', 'c1'])
+    replaceFileIds(doc, new Map([['a1', 'a9'], ['c1', 'c9']]))
+    expect(noteFileIds(doc).sort()).toEqual(['a9', 'c9'])
+    expect(listBooks(doc)).toMatchObject([{ file: 'a9', cover: 'c9', key: 'k1' }])
+  })
 })

@@ -1,4 +1,5 @@
 import * as Y from 'yjs'
+import { bookCovers, swapBookFiles, type ShelfBook } from './bookNote'
 import { sceneFiles, swapSceneFiles } from './scene'
 import { CONTENT_FIELD, TRANSCRIPTS_FIELD } from './schema'
 
@@ -81,6 +82,8 @@ export interface OpenMeta {
   due: unknown[]
   /** the note is a book (left out when it isn't) */
   book?: boolean
+  /** the books in it (left out when there are none) */
+  books?: ShelfBook[]
   /** a note made from a file: that file (left out when it isn't one) */
   file?: FileDetails
 }
@@ -630,11 +633,11 @@ function swapBlockFiles(el: Y.XmlElement, swap: (id: string) => string) {
   for (const [attr, keys] of Object.entries(lists ?? {})) swapInList(el, attr, keys, swap)
 }
 
-/** The attachment ids a note points at (pictures, recordings, files, 3D models' files, flash cards' pictures, every version of its scene). */
+/** The attachment ids a note points at (pictures, recordings, files, 3D models' files, flash cards' pictures, every version of its scene, its books' covers). */
 export function noteFileIds(doc: Y.Doc): string[] {
   const ids = new Set<string>()
   walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => swapBlockFiles(el, (id) => (ids.add(id), id)))
-  for (const id of sceneFiles(doc)) ids.add(id)
+  for (const id of [...sceneFiles(doc), ...bookCovers(doc)]) ids.add(id)
   return [...ids]
 }
 
@@ -658,6 +661,7 @@ export function replaceFileIds(doc: Y.Doc, swaps: ReadonlyMap<string, string>, o
   doc.transact(() => {
     walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => swapBlockFiles(el, (id) => swaps.get(id) ?? id))
     swapSceneFiles(doc, (id) => swaps.get(id) ?? id)
+    swapBookFiles(doc, (id) => swaps.get(id) ?? id)
     if (!doc.share.has(TRANSCRIPTS_FIELD)) return
     const t = doc.getMap<unknown>(TRANSCRIPTS_FIELD)
     for (const k of [...t.keys()]) {

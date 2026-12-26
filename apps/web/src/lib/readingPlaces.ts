@@ -90,3 +90,19 @@ export async function convertPlaces(ws: Y.Doc, noteId: string, folder: string | 
     if (to && readingMap(ws).get(name) === e) readingMap(ws).set(name, to)
   }
 }
+
+export const placeKey = (noteId: string, book: string) => `${noteId} ${book}`
+
+/** The latest place in every book of every note, by `placeKey`. Those in locked folders are left out. */
+export async function latestPlaces(ws: Y.Doc): Promise<Map<string, ReadingPlace>> {
+  const out = new Map<string, ReadingPlace>()
+  for (const [name, e] of [...readingMap(ws).entries()]) {
+    const noteId = name.slice(0, name.lastIndexOf(':'))
+    for (const [book, p] of Object.entries((await openEntry(noteId, e)) ?? {})) {
+      if (typeof p?.at !== 'number' || typeof p.fraction !== 'number') continue
+      const k = placeKey(noteId, book)
+      if (p.at > (out.get(k)?.at ?? 0)) out.set(k, p)
+    }
+  }
+  return out
+}

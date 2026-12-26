@@ -3,7 +3,9 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { attachmentBlob } from './attachments'
 import { attachTo, fillNewNote, placeFor } from './newItem'
 import { isMarkdownFile } from './markdownFile'
+import { setBookDetails } from '@nodaro/core'
 import { bookLabel, isBookFile } from './bookFile'
+import type { FromLibrary } from './bookDetails'
 
 /**
  * Files of any kind: kept as attachments (synced and backed up like
@@ -93,8 +95,8 @@ export async function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-/** Add files straight into a folder: each becomes an item (a note holding the file). Returns the new ids. `read`: a book opens in the reader. */
-export async function addFilesToFolder(files: File[], folderId: string | null, read = files.length === 1): Promise<string[]> {
+/** Add files straight into a folder: each becomes an item (a note holding the file). Returns the new ids. `read`: a book opens in the reader; `from`: what your Calibre library says of it (a book of any kind then, also a PDF). */
+export async function addFilesToFolder(files: File[], folderId: string | null, read = files.length === 1, from?: FromLibrary): Promise<string[]> {
   const ids: string[] = []
   for (const f of files) {
     const place = placeFor(folderId)
@@ -107,7 +109,7 @@ export async function addFilesToFolder(files: File[], folderId: string | null, r
     // a book: a note to read it in
     if (isBookFile(f.name, f.type)) {
       const { importBook } = await import('./books')
-      ids.push(await importBook(f, folderId, read))
+      ids.push(await importBook(f, folderId, read, from))
       continue
     }
     const attachmentId = await attachTo(place, f, f.name)
@@ -123,7 +125,15 @@ export async function addFilesToFolder(files: File[], folderId: string | null, r
       el.setAttribute('mime', mime)
       el.setAttribute('size', f.size as unknown as string)
     }
-    const id = await fillNewNote({ folderId, title: f.name, place, file: { name: f.name, mime, size: f.size } }, (content) => content.insert(0, [title, el, new Y.XmlElement('paragraph')]))
+    let book: Parameters<typeof setBookDetails>[2] | null = null
+    if (from && kind === 'file') {
+      const [{ detailsFor }, { bookKey }] = await Promise.all([import('./bookDetails'), import('./books')])
+      book = await detailsFor(await bookKey(f), null, place, from, Date.now())
+    }
+    const id = await fillNewNote({ folderId, title: f.name, place, file: { name: f.name, mime, size: f.size } }, (content) => {
+      content.insert(0, [title, el, new Y.XmlElement('paragraph')])
+      if (book) setBookDetails(content.doc!, attachmentId, book)
+    })
     ids.push(id)
   }
   return ids

@@ -31,6 +31,8 @@ interface Opener {
   open: (noteId: string, find?: string) => void
   /** open the book in it at this place */
   read?: (passage: Passage) => void
+  /** scroll to a file in it and flash it; false when it isn't there (yet) */
+  showFile?: (attachmentId: string) => boolean
   /** put these blocks at its end; false when nothing in it may change. `show`: scroll there */
   add?: (blocks: object[], show: boolean) => boolean
 }
@@ -64,7 +66,7 @@ export function clearItemOpener(o: Opener) {
 }
 
 /** This note is being opened at a to-do: don't put it back where it was scrolled to last time. */
-export const arrivingAtItem = (noteId: string) => pending?.noteId === noteId || landing === noteId
+export const arrivingAtItem = (noteId: string) => pending?.noteId === noteId || landing === noteId || fileFor(noteId) !== null
 
 const isLive = (noteId: string) => {
   const m = getNotes(workspaceDoc).get(noteId)
@@ -158,6 +160,24 @@ export function openPassage(noteId: string, to: Passage, from?: string, openWith
 export const passageFor = (noteId: string): Passage | null => (passage?.noteId === noteId && Date.now() - passage.at < 120_000 ? passage.to : null)
 export const passageShown = (to: Passage) => {
   if (passage?.to === to) passage = null
+}
+
+/** Open a note at a file in it (a book, from the Books page). */
+let fileJump: { noteId: string; file: string; at: number } | null = null
+export function openAtFile(noteId: string, file: string, open: (noteId: string) => void) {
+  turn++
+  const there = openers.has(noteId)
+  if (!there) fileJump = { noteId, file, at: Date.now() }
+  open(noteId)
+  // (a phone shows the note first)
+  if (there) setTimeout(() => openers.get(noteId)?.showFile?.(file), 350)
+}
+/** The file this note was opened at (until `fileShown`). */
+export const fileFor = (noteId: string): string | null => (fileJump?.noteId === noteId && Date.now() - fileJump.at < 20_000 ? fileJump.file : null)
+export const fileShown = (noteId: string) => {
+  if (fileJump?.noteId !== noteId) return
+  fileJump = null
+  landing = noteId
 }
 
 /** The note open beside this one, when there is one. */

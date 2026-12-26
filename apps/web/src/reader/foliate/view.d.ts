@@ -15,7 +15,7 @@ export interface Section {
   cfi?: string
 }
 export interface Book {
-  metadata?: { title?: unknown; author?: unknown; language?: unknown }
+  metadata?: { title?: unknown; author?: unknown; language?: unknown; subject?: unknown; belongsTo?: { series?: unknown } }
   sections: Section[]
   toc?: TocItem[] | null
   dir?: string

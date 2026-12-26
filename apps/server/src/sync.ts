@@ -17,6 +17,7 @@ import {
   speakerNamesKey,
   sealedBy,
   isCanvas,
+  bookCovers,
   sceneFiles,
 } from '@nodaro/core'
 import type { Config } from './config'
@@ -215,8 +216,8 @@ export class SyncEngine {
     forgetBookTexts(this.store, noteId, ex.attachments)
     const attTexts = this.store.attachmentTexts(ex.attachments)
     const full = extractNote(doc, attTexts)
-    // (every version of its scene is a file of this note)
-    this.store.indexNote(noteId, full.title, full.text, [...new Set([...full.attachments, ...sceneFiles(doc)])])
+    // (every version of its scene, and its books' covers, are files of this note)
+    this.store.indexNote(noteId, full.title, full.text, [...new Set([...full.attachments, ...sceneFiles(doc), ...bookCovers(doc)])])
 
     // Copy extracted attachment text into the note itself so it syncs to every
     // device and offline search can find it too.

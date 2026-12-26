@@ -56,7 +56,8 @@ import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
 import { collapse, compare } from './foliate/epubcfi.js'
 import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './bookInk'
 import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, sharedText, type MarkLook, type Quote } from './highlights'
-import { openBookFile, plain } from './openBook'
+import { infoOf, openBookFile, plain } from './openBook'
+import { recordBook } from '../lib/bookDetails'
 import { RATES, ReadAloud, canSpeak, sentenceAt, sentencesOf, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
 import { WordCursor } from './pickWords'
 import { hasText } from './words'
@@ -660,6 +661,9 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       viewRef.current = view
       setBook({ title: plain(opened.metadata?.title) || name, author: plain(opened.metadata?.author), toc: opened.toc ?? [], fixed: view.isFixedLayout, rtl: opened.dir === 'rtl', key, words: hasText(opened), lang: plain(Array.isArray(opened.metadata?.language) ? opened.metadata.language[0] : opened.metadata?.language) })
       applyLook()
+      // (for the Books page: a book from before it, or just put in this note)
+      const read = opened
+      void recordBook(noteId, attachmentId, async () => ({ key, info: await infoOf(read, name) })).catch(() => undefined)
 
       view.addEventListener('load', (e) => {
         const { doc: d, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail

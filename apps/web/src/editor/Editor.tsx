@@ -8,7 +8,8 @@ import Collaboration from '@tiptap/extension-collaboration'
 import { KindedTaskList as TaskList } from './checklistKind'
 import { AiPillMenu, AiTaskItem } from './aiTask'
 import { goToItem, itemPos } from './AiPillMenu'
-import { arrivingAtItem, clearItemOpener, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
+import { flashItem } from './itemFlash'
+import { arrivingAtItem, clearItemOpener, fileFor, fileShown, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
 import { showToast } from '../lib/toast'
 import { TableKit } from '@tiptap/extension-table'
 import { JobTag } from './jobTag'
@@ -325,7 +326,23 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         })
       return true
     }
-    const opener = { noteId, has: (aiId: string) => itemPos(editor, aiId) >= 0, show, open: (id: string, find?: string) => onFollowLinkRef.current(id, find), read, add }
+    const showFile = (file: string) => {
+      const books = booksIn(editor)
+      let at = -1
+      editor.state.doc.descendants((n, pos) => {
+        // (sealed meanwhile, it has another id: a note's only book is still that one)
+        if (at < 0 && n.type.name === 'file' && (n.attrs.attachmentId === file || (books.length === 1 && n.attrs.attachmentId === books[0].id))) at = pos
+        return at < 0
+      })
+      const dom = at < 0 ? null : editor.view.nodeDOM(at)
+      if (!(dom instanceof HTMLElement)) return false
+      setOpenBook(noteId, null)
+      holdCaretScroll()
+      flashItem(editor.view, at)
+      dom.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return true
+    }
+    const opener = { noteId, has: (aiId: string) => itemPos(editor, aiId) >= 0, show, open: (id: string, find?: string) => onFollowLinkRef.current(id, find), read, add, showFile }
     setItemOpener(opener)
     const jump = takeItemJump(noteId)
     let timer = 0
@@ -373,10 +390,20 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     }
     // (not at once: a note's editor can be made first with the note before it)
     passageTimer = window.setTimeout(() => void lookForBook(0), 50)
+    // opened at a book in it, from the Books page (the same: it may still be coming)
+    let fileTimer = 0
+    const lookForFile = (tries: number) => {
+      const file = fileFor(noteId)
+      if (!alive || !file) return
+      if (showFile(file) || tries >= 25) fileShown(noteId)
+      else fileTimer = window.setTimeout(() => lookForFile(tries + 1), 200)
+    }
+    fileTimer = window.setTimeout(() => lookForFile(0), 50)
     return () => {
       alive = false
       clearTimeout(timer)
       clearTimeout(passageTimer)
+      clearTimeout(fileTimer)
       clearItemOpener(opener)
       if (jump && !settled) returnItemJump(jump)
     }

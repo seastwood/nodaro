@@ -35,6 +35,11 @@ export interface CalibreBook {
   title: string
   author: string
   summary: string
+  genres: string[]
+  series: string
+  seriesNo: number | null
+  /** 1 to 5 stars */
+  rating: number | null
   cover: string | null
   /** the files it comes as, the best to read first */
   formats: { format: string; path: string; size: number }[]
@@ -236,6 +241,36 @@ const plainText = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
+/**
+ * Genres, series and stars: Calibre-Web lists the genres as categories; Calibre's own server writes
+ * all of it as the first lines of the description ("RATING: ★★★★", "TAGS: Sea, Boats", "SERIES: Coast [2]").
+ */
+function aboutBook(entry: Element): Pick<CalibreBook, 'genres' | 'series' | 'seriesNo' | 'rating'> {
+  const lines: string[] = ['']
+  const read = (n: Node) => {
+    if (n.nodeType !== 1) return void (lines[lines.length - 1] += n.textContent ?? '')
+    const own = /^(br|p|div|li|h\d)$/.test(nameOf(n as Element))
+    if (own) lines.push('')
+    n.childNodes.forEach(read)
+    if (own) lines.push('')
+  }
+  const content = kids(entry, 'content')[0]
+  if (content) read(content)
+  const line = (name: string) => lines.map((l) => new RegExp(`^\\s*${name}:\\s*(.+)$`, 's').exec(l)?.[1].replace(/\s+/g, ' ').trim()).find(Boolean) ?? ''
+  const tags = kids(entry, 'category')
+    .map((c) => (attr(c, 'label') || attr(c, 'term') || '').trim())
+    .filter(Boolean)
+  const [, series = '', no] = /^(.*?)(?:\s*\[([\d.]+)\])?$/.exec(line('SERIES')) ?? []
+  const stars = line('RATING')
+  const rating = (stars.match(/[★⭐]/gu) ?? []).length + (/[½⯨]/u.test(stars) ? 0.5 : 0)
+  return {
+    genres: (tags.length ? tags : line('TAGS').split(',').map((t) => t.trim()).filter(Boolean)).slice(0, 30),
+    series,
+    seriesNo: no ? Number(no) : null,
+    rating: rating ? Math.min(5, Math.max(1, Math.round(rating))) : null,
+  }
+}
+
 function bookFrom(s: CalibreSettings, entry: Element, from: string): CalibreBook | null {
   const links = kids(entry, 'link')
   // (not the ones to buy, borrow or sample)
@@ -266,6 +301,7 @@ function bookFrom(s: CalibreSettings, entry: Element, from: string): CalibreBook
       .filter(Boolean)
       .join(', '),
     summary: about.length > 600 ? `${about.slice(0, 600).trimEnd()}…` : about,
+    ...aboutBook(entry),
     cover: cover ? pathOf(s, attr(cover, 'href'), from) : null,
     formats,
     others,

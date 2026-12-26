@@ -105,6 +105,14 @@ A note that is a book – a book file at its top, after at most a title and "by 
 workspace entry, kept in step by `lib/sync.ts` like the title; in an encrypted folder it's inside `sealedMeta`. The server marked
 older books once (`markBooks.ts`). `components/NoteIcon.tsx` shows the symbol.
 
+The Books page (`components/BooksPage.tsx`, `lib/bookShelf.ts`) lists every book file in a note. What's known of a book is in the
+note's document, in the map `books` (`bookNote.ts`): `f:<attachment id>` its details, `stars:<bookKey>` and `done:<bookKey>`
+what you set. Changes to it have the origin `BOOK_DETAILS`, so they don't count as editing the note. `lib/sync.ts` copies a short
+list to the note's workspace entry (`books`; inside `sealedMeta` in an encrypted folder), and the page reads only that and
+`reading`. The covers are small JPEGs, attachments of the note, so they're in `noteFileIds` and sealed with it. `lib/bookDetails.ts` fills
+the details in on import, when the reader opens a book, and for older books one at a time while the page is open.
+`markBooks.ts` listed the books of older notes once.
+
 Ink in a book (`reader/bookInk.tsx`) is ordinary ink in the note's document, `ink:book-<highlight id>` for a passage and
 `ink:book-page-<bookKey>-<page>` for a fixed page, so devices that draw on the same one share it. `book-` keeps it out of
 the note's undo history; the reader has its own. A page's ink is a child of `<foliate-view>` with `slot="page-<n>"`:

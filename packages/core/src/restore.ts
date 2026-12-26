@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { CANVAS_FIELD } from './canvas'
+import { BOOKS_FIELD } from './bookNote'
 import { SCENE_FIELD } from './scene'
 import { BOOK_INK, CONTENT_FIELD, DRAWINGS_FIELD, TRANSCRIPTS_FIELD } from './schema'
 
@@ -10,7 +11,7 @@ const INK_PREFIX = 'ink:'
  * text, drawings' ink, drawing sizes and layers and recognised text. Done as ordinary
  * edits, so it syncs to every device and merges like any other change.
  *
- * What you marked in the note's books (bookmarks, highlights, ink) isn't part of its text and stays as
+ * What you marked in the note's books (bookmarks, highlights, ink, stars) isn't part of its text and stays as
  * it is, and so do the versions of its scene (scene.ts): you'd lose them without seeing so. A note that's empty (brought back from a backup) gets it.
  */
 export function restoreNoteContent(target: Y.Doc, source: Y.Doc) {
@@ -38,6 +39,6 @@ export function restoreNoteContent(target: Y.Doc, source: Y.Doc) {
       for (const k of [...dst.keys()]) if (!src.has(k) && !inBook(k)) dst.delete(k)
       src.forEach((v, k) => (empty || !inBook(k)) && dst.set(k, v))
     }
-    if (empty) for (const field of ['bookmarks', 'highlights', SCENE_FIELD]) if (source.share.has(field)) source.getMap(field).forEach((v, k) => target.getMap(field).set(k, v))
+    if (empty) for (const field of ['bookmarks', 'highlights', BOOKS_FIELD, SCENE_FIELD]) if (source.share.has(field)) source.getMap(field).forEach((v, k) => target.getMap(field).set(k, v))
   })
 }

@@ -3,6 +3,7 @@ import { IndexeddbPersistence, storeState } from 'y-indexeddb'
 import { dropLegacyDb, legacyDocDb } from './legacyStorage'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import {
+  BOOK_DETAILS,
   ENCRYPTED_TITLE,
   SealedNote,
   WORKSPACE_DOC,
@@ -16,6 +17,7 @@ import {
   getNotes,
   hasPlainContent,
   isBookNote,
+  listBooks,
   listFolders,
   noteDocName,
   noteFileIds,
@@ -106,6 +108,12 @@ const modeKey = (m: NoteMode) => (m.kind === 'plain' ? 'plain' : `sealed:${m.fol
 /** The ids of the to-dos in a note. */
 const itemIds = (doc: Y.Doc) => taskNodes(doc).map((t) => t.id)
 
+/** The books in a note, when it has any. */
+const booksOf = (doc: Y.Doc) => {
+  const books = listBooks(doc)
+  return books.length ? { books } : {}
+}
+
 /** What's sealed of a note in the note list (the same order every time: compared as text). */
 const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDetails | null): OpenMeta => ({
   title: ex.title,
@@ -114,6 +122,7 @@ const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDet
   links: ex.links,
   due: extractDue(doc) as unknown[],
   ...(isBookNote(doc) ? { book: true } : {}),
+  ...booksOf(doc),
   ...(file ? { file: { name: file.name, mime: file.mime, size: file.size } } : {}),
 })
 
@@ -541,6 +550,8 @@ export class SyncManager {
         if (JSON.stringify(meta.get('due') ?? []) !== JSON.stringify(due)) patch.due = due
         const book = isBookNote(h.doc)
         if (Boolean(meta.get('book')) !== book) patch.book = book
+        const books = listBooks(h.doc)
+        if (JSON.stringify(meta.get('books') ?? []) !== JSON.stringify(books)) patch.books = books
         if (touched) patch.updatedAt = Date.now()
         if (meta.get('sealedMeta')) {
           patch.sealedMeta = null
@@ -553,7 +564,7 @@ export class SyncManager {
     }
     h.doc.on('update', (_u: Uint8Array, origin: unknown) => {
       // (an encrypted note's open doc only changes from here or from the sealed pieces)
-      if (origin !== h.provider && origin !== h.idb && origin !== SEALER && !(sealed && typeof origin === 'symbol')) localChange = true
+      if (origin !== h.provider && origin !== h.idb && origin !== SEALER && origin !== BOOK_DETAILS && !(sealed && typeof origin === 'symbol')) localChange = true
       if (timer) clearTimeout(timer)
       timer = setTimeout(flush, 600)
     })
@@ -600,11 +611,12 @@ export class SyncManager {
     if (h.converted) return
     // searchable on this device while it's unlocked – never written to its storage
     void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc), cards: cardTimes(h.doc), words: noteWords(h.doc) })
-    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file') && !m.get('book')) return
+    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file') && !m.get('book') && !m.get('books')) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
     if (m.get('titleColor')) patch.titleColor = null
     if (m.get('file')) patch.file = null
     if (m.get('book')) patch.book = false
+    if (m.get('books')) patch.books = null
     if (!same) patch.sealedMeta = await sealMeta(key, folder, noteId, details)
     if (touched) patch.updatedAt = Date.now()
     if (h.converted) return
@@ -656,7 +668,7 @@ export class SyncManager {
     // (this device's copy not read: it's written once it is, see y-indexeddb)
     if (h.diskRead) await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
-    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, book: isBookNote(h.stored), sealedMeta: null })
+    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, book: isBookNote(h.stored), books: listBooks(h.stored), sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored), cards: cardTimes(h.stored), words: noteWords(h.stored) })
   }
 

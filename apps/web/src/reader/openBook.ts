@@ -1,6 +1,7 @@
 import { makeBook, type Book } from './foliate/view.js'
 import { safeBook } from './safeBook'
 import { asBookFile } from '../lib/bookFile'
+import { tidyGenres } from '../lib/bookShelf'
 
 /** Why a book can't be shown, in words for the reader. */
 export class BookError extends Error {}
@@ -60,19 +61,34 @@ export interface BookInfo {
   title: string
   author: string
   cover: Blob | null
+  genres: string[]
+  series: string
+  /** its number in the series */
+  seriesNo: number | null
 }
 
-/** Title, author and cover. */
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v ? [v] : [])
+
+/** What an open book says of itself: title, author, genres, series and cover. */
+export async function infoOf(book: Book, fileName: string): Promise<BookInfo> {
+  const title = plain(book.metadata?.title)
+  const series = list(book.metadata?.belongsTo?.series)[0] as { name?: unknown; position?: unknown } | undefined
+  const no = parseFloat(String(series?.position ?? ''))
+  return {
+    // (a comic has no details: the engine gives its file's name)
+    title: title === fileName.toLowerCase() ? '' : title,
+    author: plain(book.metadata?.author),
+    cover: (await Promise.resolve(book.getCover?.()).catch(() => null)) ?? null,
+    genres: tidyGenres(list(book.metadata?.subject).map(plain)),
+    series: plain(series?.name),
+    seriesNo: Number.isFinite(no) ? no : null,
+  }
+}
+
 export async function bookInfo(file: File): Promise<BookInfo> {
   const book = await openBookFile(file, file.name)
   try {
-    const title = plain(book.metadata?.title)
-    return {
-      // (a comic has no details: the engine gives its file's name)
-      title: title === file.name.toLowerCase() ? '' : title,
-      author: plain(book.metadata?.author),
-      cover: (await Promise.resolve(book.getCover?.()).catch(() => null)) ?? null,
-    }
+    return await infoOf(book, file.name)
   } finally {
     book.destroy?.()
   }

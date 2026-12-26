@@ -45,3 +45,125 @@ export function isBookNote(doc: Y.Doc): boolean {
   }
   return false
 }
+
+// --- the books in a note, for the Books page ------------------------------------
+
+/**
+ * What's known of the books in a note is kept in its own document, in the map `books`, so it goes
+ * where the note goes and is encrypted with it: per book file its details ("f:<attachment id>"),
+ * and per book (its key: what's in the file) your stars ("stars:<key>") and whether you marked it
+ * finished ("done:<key>"). The note list has a short copy of it (`books`, see `listBooks`).
+ *
+ * Covers are the note's files (noteFileIds in sealed.ts): they're sealed with it.
+ */
+export const BOOKS_FIELD = 'books'
+const FILE = 'f:'
+const STARS = 'stars:'
+const DONE = 'done:'
+
+/** The origin of changes to these: they don't count as editing the note. */
+export const BOOK_DETAILS = Symbol('book-details')
+
+export interface BookDetails {
+  /** the same for the same file (lib/books.ts bookKey in the app) */
+  key: string
+  title: string
+  author: string
+  genres: string[]
+  series: string
+  /** its number in the series */
+  seriesNo: number | null
+  /** a small picture (an attachment) */
+  cover: string | null
+  /** stars it came with (from Calibre), 1 to 5 */
+  rating: number | null
+  /** when it was imported */
+  added: number | null
+}
+
+/** A book in a note, as the note list has it: what isn't known is left out. */
+export type ShelfBook = { file: string; name: string; mime: string; finished?: boolean } & { [K in keyof BookDetails]?: NonNullable<BookDetails[K]> }
+
+const booksMap = (doc: Y.Doc) => doc.getMap<unknown>(BOOKS_FIELD)
+const isDetails = (v: unknown): v is BookDetails => Boolean(v) && typeof v === 'object' && typeof (v as BookDetails).key === 'string'
+
+export function getBookDetails(doc: Y.Doc, file: string): BookDetails | null {
+  const v = doc.share.has(BOOKS_FIELD) ? booksMap(doc).get(FILE + file) : null
+  return isDetails(v) ? v : null
+}
+export const setBookDetails = (doc: Y.Doc, file: string, d: BookDetails) => doc.transact(() => booksMap(doc).set(FILE + file, d), BOOK_DETAILS)
+
+/** Your stars (0: none, also not the ones it came with) and whether you finished it (null: goes by how far you are). */
+export function markBook(doc: Y.Doc, key: string, m: { rating?: number; finished?: boolean | null }) {
+  doc.transact(() => {
+    if (m.rating !== undefined) booksMap(doc).set(STARS + key, Math.min(5, Math.max(0, Math.round(m.rating))))
+    if (m.finished === null) booksMap(doc).delete(DONE + key)
+    else if (m.finished !== undefined) booksMap(doc).set(DONE + key, m.finished)
+  }, BOOK_DETAILS)
+}
+
+/** Every book in a note, wherever it is in it: the files the reader opens, and others kept as a book (a PDF from Calibre). */
+export function listBooks(doc: Y.Doc): ShelfBook[] {
+  const kept = doc.share.has(BOOKS_FIELD) ? booksMap(doc) : null
+  const out: ShelfBook[] = []
+  const seen = new Set<string>()
+  const walk = (parent: Y.XmlFragment | Y.XmlElement) => {
+    for (const el of parent.toArray()) {
+      if (!(el instanceof Y.XmlElement)) continue
+      if (el.nodeName !== 'file') {
+        walk(el)
+        continue
+      }
+      const file = String(el.getAttribute('attachmentId') ?? '')
+      const name = String(el.getAttribute('name') ?? '')
+      const mime = String(el.getAttribute('mime') ?? '')
+      const d = kept?.get(FILE + file)
+      const known = isDetails(d) ? d : null
+      // (the same book twice in a note is one book)
+      if (!file || (!known && !isBookFile(name, mime)) || seen.has(file) || (known && seen.has(known.key))) continue
+      seen.add(file)
+      const b: ShelfBook = { file, name, mime }
+      if (known) {
+        seen.add(known.key)
+        const stars = kept!.get(STARS + known.key)
+        const done = kept!.get(DONE + known.key)
+        b.key = known.key
+        if (known.title) b.title = known.title
+        if (known.author) b.author = known.author
+        if (known.genres?.length) b.genres = known.genres
+        if (known.series) b.series = known.series
+        if (known.series && typeof known.seriesNo === 'number') b.seriesNo = known.seriesNo
+        if (known.cover) b.cover = known.cover
+        const rating = typeof stars === 'number' ? stars : known.rating
+        if (rating) b.rating = rating
+        if (known.added) b.added = known.added
+        if (typeof done === 'boolean') b.finished = done
+      }
+      out.push(b)
+    }
+  }
+  walk(getContent(doc))
+  return out
+}
+
+/** The covers of a note's books. */
+export function bookCovers(doc: Y.Doc): string[] {
+  if (!doc.share.has(BOOKS_FIELD)) return []
+  const out: string[] = []
+  booksMap(doc).forEach((v, k) => k.startsWith(FILE) && isDetails(v) && v.cover && out.push(v.cover))
+  return out
+}
+
+/** Point the details at other copies of the books and their covers. */
+export function swapBookFiles(doc: Y.Doc, swap: (id: string) => string) {
+  if (!doc.share.has(BOOKS_FIELD)) return
+  const m = booksMap(doc)
+  for (const [k, v] of [...m.entries()]) {
+    if (!k.startsWith(FILE) || !isDetails(v)) continue
+    const file = swap(k.slice(FILE.length))
+    const cover = v.cover && swap(v.cover)
+    if (FILE + file === k && cover === v.cover) continue
+    if (FILE + file !== k) m.delete(k)
+    m.set(FILE + file, { ...v, cover })
+  }
+}

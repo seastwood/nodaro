@@ -1,9 +1,10 @@
 import * as Y from 'yjs'
-import { BOOK_INK, getDrawingMeta, getNotes, getStrokes, noteDocName } from '@nodaro/core'
+import { BOOK_INK, getDrawingMeta, getNotes, getStrokes, noteDocName, setBookDetails } from '@nodaro/core'
 import { asBookFile } from './bookFile'
+import { detailsFor, type FromLibrary } from './bookDetails'
 import { attachTo, fillNewNote, placeFor } from './newItem'
 import { Store, safeLocalGet, safeLocalSet } from './store'
-import { keepPlace, placesIn, readingMap } from './readingPlaces'
+import { keepPlace, latestPlaces, placesIn, readingMap } from './readingPlaces'
 import { sync } from './sync'
 
 export type { ReadingPlace } from './readingPlaces'
@@ -77,6 +78,8 @@ const sealedFolder = (noteId: string) => {
   return m.kind === 'sealed' ? m.folder : null
 }
 export const readPlaces = (noteId: string, book: string) => placesIn(ws(), noteId, book)
+/** The latest place in every book, by `placeKey(note, book)`; those of locked folders are left out. */
+export const allPlaces = () => latestPlaces(ws())
 export const savePlace = (noteId: string, book: string, p: { cfi: string; fraction: number }) => keepPlace(ws(), noteId, sealedFolder(noteId), book, p)
 
 /** Called when a place changes, here or on another device. */
@@ -178,15 +181,16 @@ export const keepMarkColor = (c: MarkColor) => safeLocalSet(MARK, c)
 
 /**
  * A book as a note: its title, who wrote it, the book, and room for your notes about it. It opens
- * in the reader the first time the note is opened (`read`).
+ * in the reader the first time the note is opened (`read`). `from`: what your Calibre library says of it.
  */
-export async function importBook(f: File, folderId: string | null, read = true): Promise<string> {
+export async function importBook(f: File, folderId: string | null, read = true, from?: FromLibrary): Promise<string> {
   const file = asBookFile(f)
   const place = placeFor(folderId)
   const { bookInfo } = await import('../reader/openBook')
   const info = await bookInfo(file).catch(() => null)
   const title = info?.title || file.name.replace(/(\.fb2)?\.[^.]+$/i, '')
   const attachmentId = await attachTo(place, file, file.name)
+  const details = await detailsFor(await bookKey(file), info, place, from, Date.now())
   const para = (s: string) => {
     const p = new Y.XmlElement('paragraph')
     if (s) p.insert(0, [new Y.XmlText(s)])
@@ -200,7 +204,10 @@ export async function importBook(f: File, folderId: string | null, read = true):
   el.setAttribute('name', file.name)
   el.setAttribute('mime', file.type)
   el.setAttribute('size', file.size as unknown as string)
-  const id = await fillNewNote({ folderId, title, place }, (content) => content.insert(0, [heading, ...(info?.author ? [para(`by ${info.author}`)] : []), el, para('')]))
+  const id = await fillNewNote({ folderId, title, place }, (content) => {
+    content.insert(0, [heading, ...(info?.author ? [para(`by ${info.author}`)] : []), el, para('')])
+    setBookDetails(content.doc!, attachmentId, { ...details, title: details.title || title })
+  })
   if (read && getNotes(sync.workspace.doc).has(id)) setOpenBook(id, attachmentId)
   return id
 }
