@@ -84,7 +84,14 @@ const addDeck = async (p, title, deck, cards) => {
   await p.waitForSelector('.fc-block')
   await p.waitForSelector(`.note-row .note-title:has-text("${title}")`)
 }
-const place = (p) => p.locator('.side-place, .folder-row.special').filter({ hasText: 'Flash cards' })
+/** Flash cards' own button, or More with it inside (its count is on it) */
+const place = (p) => p.locator('.side-place[title*="lash cards"], .side-place:has-text("Flash cards")')
+const study = async (p) => {
+  const more = (await place(p).getAttribute('aria-haspopup')) === 'menu'
+  await place(p).click()
+  if (more) await p.locator('.menu.floating button', { hasText: 'Flash cards' }).click()
+}
+const buttons = async (p) => (await p.locator('.side-place .folder-name').allTextContents()).join()
 const count = async (p) => (await place(p).locator('.count').textContent({ timeout: 300 }).catch(() => '')) || '0'
 const folderMenu = async (p, name, label) => {
   const row = p.locator('.folder-row[data-folder]', { hasText: name })
@@ -118,6 +125,13 @@ try {
     await newFolder(p, 'Physics')
     await addDeck(p, 'Forces', '', [old('1', 'Newton')])
     await until(async () => same(await count(p), '3'), 'over every note')
+    await until(async () => same(await buttons(p), 'All Notes,Tasks,Chats,Workspace,Jobs,More'), 'six buttons at most, the rest under More')
+    await place(p).click()
+    await until(async () => same(await p.locator('.menu.floating button').count(), 2), 'More has the Calendar and Flash cards')
+    await shot('more')
+    await p.locator('.menu.floating button', { hasText: 'Calendar' }).click()
+    await until(async () => (await p.locator('.side-place.active').textContent()).includes('More'), 'More shows that you are in the Calendar')
+    await p.locator('.side-place', { hasText: 'All Notes' }).click()
 
     await folderMenu(p, 'German', 'Study flash cards (2 due)')
     await until(async () => same((await p.locator('.study-all h2').textContent()).trim(), 'Flash cards: German'), 'one folder')
@@ -130,7 +144,7 @@ try {
     await p.keyboard.press('Escape')
     await until(async () => same(await p.locator('.study-all').count(), 0), 'Escape closes it')
 
-    await place(p).click()
+    await study(p)
     const seen = await studyAll(p)
     if (same(seen, ['Hund', 'Katze', 'Newton']) !== true) throw new Error(`studied ${seen}`)
     await shot('done')
@@ -150,7 +164,7 @@ try {
     await phone.reload()
     await until(async () => same(await count(phone), '20'), 'the phone has the new deck', 15000)
     await phone.context().setOffline(true)
-    await place(phone).click()
+    await study(phone)
     await phone.waitForSelector('.study-all .fc-card')
     await until(async () => phone.evaluate(() => document.querySelector('.study-body').scrollWidth <= innerWidth), 'it fits a phone')
     await shot('phone', phone)
@@ -174,7 +188,7 @@ try {
     await dialog.locator('button[type="submit"], button.primary').first().click()
     await dialog.waitFor({ state: 'detached' })
     await p.waitForTimeout(2500)
-    await place(p).click()
+    await study(p)
     await until(async () => same(await card(p), 'Hidden'), 'unlocked: its cards are there')
     await p.click('.study-all button[aria-label="Close"]')
     // a device that has the note list but not yet the note's text: unlocking there must leave its title alone
@@ -189,14 +203,14 @@ try {
     await until(async () => (await phone.locator('.note-row .note-title').first().textContent()).includes('Secrets'), 'counting an encrypted note that isn’t here yet keeps its title')
     await folderMenu(p, 'Vault', 'Lock now')
     await until(async () => same(await count(p), '0'), 'locked: not counted')
-    await place(p).click()
+    await study(p)
     await until(async () => (await p.locator('.study-all .fc-finished').textContent()).includes('Nothing is due'), 'nor studied')
     await p.click('.study-all button[aria-label="Close"]')
     await p.locator('.folder-row', { hasText: 'Vault' }).click()
     await p.locator('.dialog-backdrop input[type="password"]').fill(PASSWORD)
     await p.keyboard.press('Enter')
     await until(async () => same(await count(p), '1'), 'unlocked again: counted without opening its note', 15000)
-    await place(p).click()
+    await study(p)
     await studyAll(p)
     await p.click('.study-all button:has-text("Finish")')
     await until(async () => same(await count(p), '0'), 'and its answer is saved')
@@ -206,6 +220,7 @@ try {
     await newFolder(p, 'Local')
     await addDeck(p, 'Old deck', 'Deck', [old('1', 'Uno'), old('2', 'Dos')])
     await until(async () => same(await count(p), '2'), 'no server: counted')
+    await until(async () => same(await buttons(p), 'All Notes,Calendar,Flash cards'), 'with room for all, there is no More')
     await p.waitForTimeout(1000)
     // as from a version that didn't count cards yet
     await p.evaluate(() => new Promise((done, no) => {
@@ -220,7 +235,7 @@ try {
     }))
     await p.reload()
     await until(async () => same(await count(p), '2'), 'no server: notes from before are counted by themselves', 15000)
-    await place(p).click()
+    await study(p)
     if (same(await studyAll(p), ['Dos', 'Uno']) !== true) throw new Error('no server: other cards')
     await p.click('.study-all button:has-text("Finish")')
     await until(async () => same(await count(p), '0'), 'no server: answers saved')

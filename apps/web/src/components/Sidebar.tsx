@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { row } from '../lib/keyboardNav'
 import { keyboardPlaced } from '../lib/keyboardGlide'
 import { LookDialog, type LookTarget } from './LookDialog'
@@ -43,6 +43,7 @@ import {
   ListTodo,
   SquareKanban,
   Layers,
+  type LucideIcon,
 } from 'lucide-react'
 import {
   buildTree,
@@ -169,6 +170,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
   const wsOn = useFeature('workspace')
   const chatOn = useFeature('chat')
   const dailyOn = useFeature('daily')
+  const cards = useDueCards()
   // saved searches shown here (pin them in the search suggestions)
   const smart = useSavedSearches().filter((s) => s.pinned)
   const ws = useWorkspace()
@@ -676,27 +678,32 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
       <span className="count total">{liveCount}</span>
     </Place>
   )
-  const calendar = (
-    <Place
-      icon={<CalendarDays size={16} />}
-      name="Calendar"
-      active={view.kind === 'due' || Boolean(dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily)}
-      onClick={() => onView({ kind: 'due' })}
-      title={dailyOn ? 'Every day: what’s due, and each day’s note – today’s at the top' : 'Every day and what’s due on it'}
-    >
-      {dueOpen.length > 0 && (
-        <span className={`count${dueNow ? ' due-now' : ''}`} title={dueNow ? `${dueNow} due today or overdue` : undefined}>
-          {dueNow || dueOpen.length}
-        </span>
-      )}
-    </Place>
-  )
+  const calendar: ExtraPlace = {
+    id: 'calendar',
+    icon: CalendarDays,
+    name: 'Calendar',
+    active: view.kind === 'due' || Boolean(dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily),
+    onClick: () => onView({ kind: 'due' }),
+    title: dailyOn ? 'Every day: what’s due, and each day’s note – today’s at the top' : 'Every day and what’s due on it',
+    count: dueNow || dueOpen.length,
+    waiting: dueNow ? `${dueNow} due today or overdue` : undefined,
+    urgent: dueNow > 0,
+  }
   const tasks = synced && (
     <Place icon={<ListChecks size={16} />} name="Tasks" active={view.kind === 'tasks'} onClick={() => onView({ kind: 'tasks' })} title="Every checklist item in every note">
       <WaitingOnYou />
     </Place>
   )
-  const flashcards = <StudyPlace />
+  // once a note has some: opens a session over every deck
+  const flashcards: ExtraPlace | false = cards.decks && {
+    id: 'flashcards',
+    icon: Layers,
+    name: 'Flash cards',
+    onClick: () => openStudy(),
+    title: cards.due ? `Study the ${cards.due} card${cards.due === 1 ? '' : 's'} due, from every note` : 'Flash cards from every note: none are due',
+    count: cards.due,
+    waiting: cards.due ? `${cards.due} flash card${cards.due === 1 ? '' : 's'} to study` : undefined,
+  }
   const jobs = synced && <JobsPlace active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />
   const chats = synced && chatOn && (
     <Place
@@ -710,15 +717,24 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
     </Place>
   )
   const workspacePlace = synced && wsOn && <WorkspacePlace />
+  // At most MAX_PLACES buttons: the extras get the room the others leave (a feature that's off, no server), and
+  // what doesn't fit goes under More. A new place goes in `extras` (those to
+  // keep in sight the longest first) and, for when it fits, in `mainPlaces`.
+  const extras = [calendar, flashcards].filter((x) => x !== false)
+  const others = [allNotes, tasks, chats, workspacePlace, jobs].filter(Boolean).length
+  const fits = others + extras.length <= MAX_PLACES ? extras.length : Math.max(0, MAX_PLACES - 1 - others)
+  const inMore = extras.slice(fits)
+  const extra = (x: ExtraPlace | false) => x && !inMore.includes(x) && <ExtraButton place={x} />
   const mainPlaces = (
     <>
       {allNotes}
-      {calendar}
+      {extra(calendar)}
       {tasks}
-      {flashcards}
+      {extra(flashcards)}
       {chats}
       {workspacePlace}
       {jobs}
+      {inMore.length > 0 && <MorePlaces places={inMore} />}
     </>
   )
 
@@ -953,23 +969,38 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
 
 /** One of the main places (All Notes, Tasks…): a button in the block at the top. */
 function Place({
+  ref,
   icon,
   name,
   active = false,
+  expanded,
   onClick,
   title,
   children,
 }: {
+  ref?: React.Ref<HTMLButtonElement>
   icon: ReactNode
   name: ReactNode
   active?: boolean
+  /** it opens a menu: is that open? */
+  expanded?: boolean
   onClick: () => void
   title?: string
   /** its count */
   children?: ReactNode
 }) {
   return (
-    <button type="button" data-row="item" className={`side-place${active ? ' active' : ''}`} aria-current={active || undefined} onClick={onClick} title={title}>
+    <button
+      ref={ref}
+      type="button"
+      data-row="item"
+      className={`side-place${active ? ' active' : ''}`}
+      aria-current={active || undefined}
+      aria-haspopup={expanded === undefined ? undefined : 'menu'}
+      aria-expanded={expanded}
+      onClick={onClick}
+      title={title}
+    >
       {icon} <span className="folder-name">{name}</span>
       {children}
     </button>
@@ -1026,14 +1057,69 @@ function SectionToggle({ label, count, folded, onToggle }: { label: string; coun
   )
 }
 
-/** "Flash cards" in the sidebar, once a note has some: how many are due. Opens a session over every deck. */
-function StudyPlace() {
-  const { decks, due } = useDueCards()
-  if (!decks) return null
+/** The most buttons in the block at the top, More among them. */
+const MAX_PLACES = 6
+
+/** A place that goes under More when there's no room for its own button. */
+interface ExtraPlace {
+  id: string
+  icon: LucideIcon
+  name: string
+  active?: boolean
+  onClick: () => void
+  title: string
+  count: number
+  /** what the count says needs you now, in words: counted on More too */
+  waiting?: string
+  urgent?: boolean
+}
+
+function ExtraButton({ place: p }: { place: ExtraPlace }) {
   return (
-    <Place icon={<Layers size={16} />} name="Flash cards" onClick={() => openStudy()} title={due ? `Study the ${due} card${due === 1 ? '' : 's'} due, from every note` : 'Flash cards from every note: none are due'}>
-      {due > 0 && <span className="count">{due}</span>}
+    <Place icon={<p.icon size={16} />} name={p.name} active={p.active} onClick={p.onClick} title={p.title}>
+      {p.count > 0 && (
+        <span className={`count${p.urgent ? ' due-now' : ''}`} title={p.waiting}>
+          {p.count}
+        </span>
+      )}
     </Place>
+  )
+}
+
+/** "More": a menu with the places there's no room for, and how much in them needs you. */
+function MorePlaces({ places }: { places: ExtraPlace[] }) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  const waiting = places.filter((p) => p.waiting)
+  return (
+    <>
+      <Place
+        ref={button}
+        icon={<MoreHorizontal size={16} />}
+        name="More"
+        active={places.some((p) => p.active)}
+        expanded={open}
+        onClick={() => setOpen(!open)}
+        title={places.map((p) => p.name).join(', ')}
+      >
+        {waiting.length > 0 && (
+          <span className={`count${waiting.some((p) => p.urgent) ? ' due-now' : ''}`} title={waiting.map((p) => p.waiting).join(', ')}>
+            {waiting.reduce((n, p) => n + p.count, 0)}
+          </span>
+        )}
+      </Place>
+      {open && (
+        <Popover anchorRef={button} align="right" onClose={close}>
+          {places.map((p) => (
+            <button key={p.id} className={p.active ? 'sort-on' : undefined} aria-current={p.active || undefined} onClick={p.onClick} title={p.title}>
+              <p.icon size={14} /> {p.name}
+              {p.count > 0 && <span className="menu-hint">{p.waiting ?? p.count}</span>}
+            </button>
+          ))}
+        </Popover>
+      )}
+    </>
   )
 }
 
