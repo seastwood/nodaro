@@ -20,8 +20,18 @@ export const keyboardUp = () => arriving || keyboard.get().open
 let fingers = 0
 /** when the text selected last changed */
 let selectedAt = 0
-/** Is a finger on the screen? (iOS doesn't tell about one on a selection's handle.) */
-export const fingerDown = () => fingers > 0
+/**
+ * The finger that's down may be on a selection's handle: it came down with text selected, and hasn't moved as far as the
+ * page knows. iOS tells the page that such a finger came down, but not that it moves or is lifted: waiting for that, the
+ * app would never make room for the keyboard. So it's taken to be lifted once the selection has rested for a while.
+ * (A long press on a note's text brings up no keyboard: lib/quietSelect.ts. This is for text boxes, a double tap, and
+ * text selected with the keyboard up.)
+ */
+let onHandle = false
+let touchedAt = 0
+const HANDLE_RESTS = 1500
+/** Is a finger on the screen? (One on a selection's handle doesn't count: see above.) */
+export const fingerDown = () => fingers > 0 && !onHandle
 /** Is text selected: in the note, or in the text box being typed in? */
 function textSelected(): boolean {
   const el = document.activeElement
@@ -29,22 +39,33 @@ function textSelected(): boolean {
   return !(window.getSelection()?.isCollapsed ?? true)
 }
 /** Is text being selected: with the finger that's down (a long press, then dragged), or by a handle, as the selection has just changed? */
-export const selecting = () => (fingers > 0 || Date.now() - selectedAt < 400) && textSelected()
+export const selecting = () => {
+  const now = Date.now()
+  const busy = fingerDown() || now - selectedAt < 400 || (onHandle && now - Math.max(selectedAt, touchedAt) < HANDLE_RESTS)
+  return busy && textSelected()
+}
 /** Keeps count of the fingers on the screen, and of when the selection changes; called once, as the app starts. */
 export function watchFingers() {
-  const count = (e: Event) => void (fingers = (e as TouchEvent).touches.length)
+  const count = (e: Event) => {
+    fingers = (e as TouchEvent).touches.length
+    onHandle = false
+  }
   const ends = ['touchend', 'touchcancel'] as const
   const quietly = { capture: true, passive: true }
   window.addEventListener(
     'touchstart',
     (e) => {
       count(e)
+      onHandle = textSelected()
+      touchedAt = Date.now()
       // (when what was touched is taken out of the page meanwhile, only that itself hears of the end)
       ends.forEach((n) => e.target?.addEventListener(n, count, { once: true, passive: true }))
     },
     quietly,
   )
   ends.forEach((n) => window.addEventListener(n, count, quietly))
+  // (a finger whose moves are told isn't on a handle, and its end will be told too)
+  window.addEventListener('touchmove', () => (onHandle = false), quietly)
   document.addEventListener('selectionchange', () => (selectedAt = Date.now()))
 }
 

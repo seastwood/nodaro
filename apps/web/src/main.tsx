@@ -12,6 +12,7 @@ import { caretScrollHeld, fingerDown, keyboard, keyboardUp, selecting, setKeyboa
 import { glideWithKeyboard, keyboardPlaced, lowestAbove, rememberKeyboard, scrollerOf, scrollNeeded, sliding, visibleTop } from './lib/keyboardGlide'
 import { holdAsKeyboardGoes, pageSlid } from './lib/keyboardHold'
 import { giveUpRoom, keepPlace } from './lib/noteRoom'
+import { selectWithoutKeyboard } from './lib/quietSelect'
 import { startIcloudBackup } from './lib/icloudBackup'
 import { startSecureConnect } from './lib/secureConnect'
 import './theme.css'
@@ -32,6 +33,7 @@ startJobs()
 startIcloudBackup()
 startSecureConnect()
 watchFingers()
+selectWithoutKeyboard()
 pinToViewport()
 stopSidewaysScroll()
 glideWithKeyboard()
