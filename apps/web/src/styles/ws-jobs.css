@@ -1,4 +1,4 @@
-/* the Workspace's Jobs tab (components/workspace/JobsTab.tsx): what's waiting on you, running, up next and finished */
+/* the Workspace's Jobs tab (components/workspace/JobsTab.tsx): what's running, waiting on you, up next and finished */
 .ws-jobs {
   /* the theme's colours for text, lighter: the Workspace is dark in every theme */
   --wjob-attention: color-mix(in srgb, var(--attention) 60%, var(--ws-text));

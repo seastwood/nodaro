@@ -16,9 +16,9 @@ import { SaveLaterDialog } from './SaveLaterDialog'
 
 export type { QueueItem }
 
-const GROUPS: { state: QueueState[]; label: string; hint: string; last?: boolean }[] = [
+const GROUPS: { state: QueueState[]; label: string; hint: string; first?: boolean; last?: boolean }[] = [
+  { state: ['working'], label: 'Running', hint: 'An AI is working on these now', first: true },
   { state: ['question', 'needs'], label: 'Waiting on you', hint: 'An AI asked something, or finished and left you something to do (test it, run a command) – open it to see what' },
-  { state: ['working'], label: 'Running', hint: 'An AI is working on these now' },
   { state: ['done', 'dropped'], label: 'Finished today', hint: 'Done or dropped in the last 24 hours', last: true },
 ]
 
@@ -40,7 +40,7 @@ export function ago(at: number | null, now = Date.now()): string {
 }
 
 /**
- * The Ready-for-AI queue: every to-do handed to AI across all notes – what you hold up, what else is waiting on you, running,
+ * The Ready-for-AI queue: every to-do handed to AI across all notes – what's running, what you hold up, what else is waiting on you,
  * up next (numbered, with priorities, and put in order here: workspace/UpNext.tsx, the same list as the Workspace's
  * Jobs), what you saved for later (folded), and what finished today – with Start now. Tap one to open it in its note. With several workspace projects,
  * up next is one list for each: every project's runs have their own order.
@@ -171,6 +171,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
         </button>
       </li>
       {!groups.length && !saved.length && !queues.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
+      {groups.filter((g) => g.first).map(group)}
       {held.length + halted.length > 0 && (
         <li className="due-group ai-jobs held">
           <div className="due-group-label" title="Nothing below these can go on until you settle them. The one holding up most is first.">
@@ -179,7 +180,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           <HeldUp held={held} halted={halted} onOpen={(w) => void openItem(w.noteId, w.aiId, { open: onOpen })} />
         </li>
       )}
-      {groups.filter((g) => !g.last).map(group)}
+      {groups.filter((g) => !g.first && !g.last).map(group)}
       {queues.map((g) => (
         <li key={`next:${g.id}`} className="due-group ai-jobs">
           <div className="due-group-label" title="In the order the next runs take them: priority first, then where you put them, then oldest first. Drag one by its number to move it.">

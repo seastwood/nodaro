@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 // the notes' sync (IndexedDB) isn't needed: only which folders are unlocked
 vi.mock('../../lib/workspace', async () => {
   const { Store } = await import('../../lib/store')
-  return { unlockedFolders: new Store({ ids: new Set<string>() }) }
+  const Y = await import('yjs')
+  return { unlockedFolders: new Store({ ids: new Set<string>() }), workspaceDoc: new Y.Doc() }
 })
 // (the list marks to-dos done through it; the real one opens IndexedDB, which jsdom lacks)
 vi.mock('../../lib/sync', async () => {
@@ -15,6 +16,7 @@ const openItem = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/itemJump', () => ({ openItem }))
 import { aiQueueStore, waitingOnYou, type Queue, type QueueItem } from '../../lib/aiQueue'
 import { toasts } from '../../lib/toast'
+import { AiQueue } from '../AiQueue'
 import { JobsTab } from './JobsTab'
 
 let root: Root | null = null
@@ -107,6 +109,16 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
     expect(done.querySelector('a.job-commit')?.getAttribute('href')).toBe('https://x/commit/abc1234')
     // how long the run took
     expect(done.textContent).toContain('took 7 min')
+  })
+
+  it('lists what is running first, above what you hold up and what waits on you, as Tasks › AI does', () => {
+    const why = { kind: 'todo' as const, noteId: 'note1', aiId: 'b1', text: 'Pay for it', title: 'Prompts', note: null, again: false }
+    const busy: Queue = { ...q, items: [...q.items, item('w1', 'One', 'waiting', { why: [why] }), item('r1', 'Build it', 'working', { by: 'Claude' })] }
+    render(busy)
+    expect(texts('.ws-jobs-group h3').slice(0, 4)).toEqual(['Running now', 'Held up by you · 1', 'Waiting on you · 1', 'Up next · 4'])
+    act(() => root!.render(<AiQueue activeNoteId={null} onOpen={() => {}} />))
+    expect(texts('.due-group-label').slice(0, 3)).toEqual(['Running · 1', 'Held up by you · 1', 'Waiting on you · 1'])
+    expect(host.querySelector('.due-group .wjob-text')?.textContent).toBe('Build it')
   })
 
   it('lists what only you can settle, most held up first, with its fix', async () => {

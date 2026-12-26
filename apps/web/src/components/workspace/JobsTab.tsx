@@ -14,9 +14,9 @@ import { openItem } from '../../lib/itemJump'
 
 /**
  * Jobs: a project's AI work in one list, in order.
+ *  - Running now: the automation at work and its to-do, with its terminal.
  *  - Held up by you: what other to-dos wait for and only you can settle, with its fix (HeldUp.tsx).
  *  - Waiting on you: an AI asked something, or finished and left you something to do.
- *  - Running now: the automation at work and its to-do, with its terminal.
  *  - Up next: the to-dos Ready for AI, numbered in the order its runs take them (priority, then where you put them,
  *    then oldest first: core's compareQueue), then those waiting for other to-dos. Its priority
  *    symbol, moving them and pause points: see UpNext.tsx (Tasks › AI shows the same list).
@@ -160,6 +160,49 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
         </button>
       </div>
 
+      {(runNow || view.working.length > 0) && (
+        <section className="ws-jobs-group">
+          <h3>Running now</h3>
+          <ul role="grid" aria-label="Running now">
+            {running.map((r) => (
+              <JobRow
+                key={r.id}
+                text={r.tasks?.[0] ?? r.why ?? r.name}
+                title="Watch its terminal"
+                onOpen={() => onWatch(r.session)}
+                pill={<span className="ai-pill working">Working</span>}
+                meta={
+                  <span>
+                    {r.name} · {r.agent ?? 'Claude'} · {r.step ?? 'Working'} · since {time(r.since)}
+                  </span>
+                }
+                action={
+                  <button className="icon" aria-label="Watch it work" title="Watch it work">
+                    <Eye size={16} />
+                  </button>
+                }
+              />
+            ))}
+            {view.working
+              .filter((t) => !running.some((r) => r.refs?.includes(refOf(t))))
+              .map((t) => (
+                <JobRow
+                  key={refOf(t)}
+                  text={t.text}
+                  onOpen={() => open(t)}
+                  pill={<span className="ai-pill working">Working</span>}
+                  meta={
+                    <>
+                      {(t.by || t.note) && <span>{[t.by, t.note].filter(Boolean).join(' · ')}</span>}
+                      {where(t)}
+                    </>
+                  }
+                />
+              ))}
+          </ul>
+        </section>
+      )}
+
       {/* (a paused or stopped queue is in the bar above, with its button) */}
       {view.held.length > 0 && (
         <section className="ws-jobs-group you">
@@ -200,49 +243,6 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                 }
               />
             ))}
-          </ul>
-        </section>
-      )}
-
-      {(runNow || view.working.length > 0) && (
-        <section className="ws-jobs-group">
-          <h3>Running now</h3>
-          <ul role="grid" aria-label="Running now">
-            {running.map((r) => (
-              <JobRow
-                key={r.id}
-                text={r.tasks?.[0] ?? r.why ?? r.name}
-                title="Watch its terminal"
-                onOpen={() => onWatch(r.session)}
-                pill={<span className="ai-pill working">Working</span>}
-                meta={
-                  <span>
-                    {r.name} · {r.agent ?? 'Claude'} · {r.step ?? 'Working'} · since {time(r.since)}
-                  </span>
-                }
-                action={
-                  <button className="icon" aria-label="Watch it work" title="Watch it work">
-                    <Eye size={16} />
-                  </button>
-                }
-              />
-            ))}
-            {view.working
-              .filter((t) => !running.some((r) => r.refs?.includes(refOf(t))))
-              .map((t) => (
-                <JobRow
-                  key={refOf(t)}
-                  text={t.text}
-                  onOpen={() => open(t)}
-                  pill={<span className="ai-pill working">Working</span>}
-                  meta={
-                    <>
-                      {(t.by || t.note) && <span>{[t.by, t.note].filter(Boolean).join(' · ')}</span>}
-                      {where(t)}
-                    </>
-                  }
-                />
-              ))}
           </ul>
         </section>
       )}

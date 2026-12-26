@@ -110,7 +110,7 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
         <button className={state === 'done' ? 'on' : ''} onClick={() => setState('done')} role="tab" aria-selected={state === 'done'}>
           Done
         </button>
-        <button className={state === 'ai' ? 'on' : ''} onClick={() => setState('ai')} role="tab" aria-selected={state === 'ai'} title={forYou ? `Every to-do handed to AI – ${forYou} waiting on you` : 'Every to-do handed to AI: waiting on you, running, queued'}>
+        <button className={state === 'ai' ? 'on' : ''} onClick={() => setState('ai')} role="tab" aria-selected={state === 'ai'} title={forYou ? `Every to-do handed to AI – ${forYou} waiting on you` : 'Every to-do handed to AI: running, waiting on you, queued'}>
           AI{forYou > 0 && <span className="tab-badge">{forYou}</span>}
         </button>
       </div>

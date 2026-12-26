@@ -229,7 +229,7 @@ It's built for one person's daily notes, and anyone can run it.
   toolbar's photo button, or *Add photo or video* in its *⋯* menu. Each reply, theirs and yours, shows its day and time above it, and a
   result note says under its title when it was finished. The to-do being worked on stands out from those
   waiting: its card has a colour of its own, moving slowly down the left edge. To-dos can wait for others; *Tasks › AI*
-  and the Workspace's *Jobs* list what only you can settle under *Held up by you* (a question, a to-do no AI has, one it
+  and the Workspace's *Jobs* list what's running now first, then what only you can settle under *Held up by you* (a question, a to-do no AI has, one it
   dropped, and in *Tasks › AI* a paused or stopped queue), the one holding up most first, with its fix beside it. What you can't do
   yet (a *For you*, or a question) can be put aside with *Save for later* and a reason: it moves to a folded *Saved for
   later* list in *Tasks › AI* and *Jobs* (*Saved for later* at their top, *Show* on the message, or ⌘K goes to it) and isn't counted as waiting on you, until *Bring back*. A link to a to-do follows it: moved to another note or
