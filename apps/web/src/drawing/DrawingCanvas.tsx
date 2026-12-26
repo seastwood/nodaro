@@ -104,7 +104,7 @@ function displayColor(s: Stroke, bg: RGB | null) {
  *  - Apple Pencil always draws; once a pencil has been used, fingers scroll
  *    instead (palm rejection) unless "draw with finger" is on.
  *  - Pressure, tilt-independent width and 240 Hz coalesced pencil samples are
- *    used for smooth, natural strokes.
+ *    used, so a stroke goes through every place the pen was.
  *  - Eraser (whole stroke or pixel), lasso select / move / resize / copy /
  *    paste / convert to text, and an undo history
  *    shared with the typed text.
@@ -894,9 +894,10 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
           tool: inkTool,
           color: t.colors[inkTool],
           size: t.sizes[inkTool],
-          pts: [round1(x), round1(y), round2(e.pointerType === 'pen' ? e.pressure || 0.1 : 0.5)], // (0: it has only just touched)
+          pts: [round2(x), round2(y), round2(e.pointerType === 'pen' ? e.pressure || 0.1 : 0.5)], // (0: it has only just touched)
           t: Date.now(),
           pr: PEN_PRESSURE[settings.get().penPressure ?? 'normal'] ?? 1,
+          ...(settings.get().smoothInk ? { smooth: true } : {}),
         },
         focusTap: opening,
       }
@@ -921,7 +922,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     h.timer = setTimeout(() => {
       h.timer = null
       const g = gesture.current
-      if (!g || g.kind !== 'ink' || g.snapped || settings.get().shapeSnap === false) return
+      if (!g || g.kind !== 'ink' || g.snapped || !settings.get().shapeSnap) return
       const pts: [number, number][] = []
       for (let i = 0; i < g.stroke.pts.length; i += 3) pts.push([g.stroke.pts[i], g.stroke.pts[i + 1]])
       const shape = recognizeShape(pts)
@@ -950,9 +951,13 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
         const p = g.stroke.pts
         const lx = p[p.length - 3]
         const ly = p[p.length - 2]
-        if (Math.abs(lx - x) + Math.abs(ly - y) < 0.4) continue
+        if (Math.abs(lx - x) + Math.abs(ly - y) < 0.4) {
+          // (still at the same spot: it's as wide there as it's pressed)
+          if (ev.pointerType === 'pen') p[p.length - 1] = Math.max(p[p.length - 1], round2(ev.pressure))
+          continue
+        }
         // a pressure of 0 (the Pencil lifting) goes on as it was: 0.5 would leave a blob
-        p.push(round1(x), round1(y), round2(ev.pointerType === 'pen' ? ev.pressure || p[p.length - 1] : 0.5))
+        p.push(round2(x), round2(y), round2(ev.pointerType === 'pen' ? ev.pressure || p[p.length - 1] : 0.5))
         watchHold(x, y)
       } else if (g.kind === 'erase') {
         eraseAt(x, y)

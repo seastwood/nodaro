@@ -62,7 +62,11 @@ export interface Settings {
   drawingPaper?: DrawingPaper
   /** how much Apple Pencil pressure changes the line's width (new ink only); unset: normal */
   penPressure?: PenPressure
-  /** hold the pen still at the end of a stroke to snap it to a clean shape */
+  /** even out shakes, pressure and the ends of lines (new ink only); unset: ink is drawn exactly as written */
+  smoothInk?: boolean
+  /** a canvas draws the line on to where the Pencil is about to be, to hide the screen's delay; unset: only where it has been */
+  inkAhead?: boolean
+  /** hold the pen still at the end of a stroke to snap it to a clean shape; unset: off */
   shapeSnap?: boolean
   /** ticking a checklist item moves it below the unticked ones (unticking moves it back up) */
   sortChecked?: boolean

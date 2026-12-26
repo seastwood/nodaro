@@ -179,7 +179,7 @@ try {
   await p.waitForTimeout(1500)
 
   // a phone: one finger draws, two move and zoom
-  const f = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, { fingerDrawing: true })
+  const f = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, { fingerDrawing: true, shapeSnap: true })
   await f.getByText('All Notes').first().click()
   await f.getByText('Harbour').first().click()
   await until(async () => (await ink(f, '.canvas-picture canvas'))[0] > 400, 'another device gets it')
@@ -325,7 +325,7 @@ try {
   await frame()
   const whole = (await ink(f))[1] - none
   check(pieces.split && Math.abs(whole - pieces.n) < whole * 0.03, `a long stroke looks the same while it's drawn (${pieces.n} and ${whole} pixels)`)
-  // held still at its end, a long wobbly circle becomes a clean one, and nothing of the wobbly one stays
+  // (chosen in the settings) held still at its end, a long wobbly circle becomes a clean one, and nothing of the wobbly one stays
   await f.waitForTimeout(300)
   const beforeRound = (await ink(f))[1]
   await f.evaluate(() => {

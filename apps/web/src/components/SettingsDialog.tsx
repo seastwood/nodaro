@@ -483,8 +483,17 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
               </select>
             </label>
             <p className="hint">Applies to what you write from now on, and looks the same on every device.</p>
+            <p className="hint">Your lines are drawn exactly as you write them. These change them, if you like that better:</p>
             <label className="check">
-              <input type="checkbox" checked={s.shapeSnap !== false} onChange={(e) => settings.set({ shapeSnap: e.target.checked })} />
+              <input type="checkbox" checked={Boolean(s.smoothInk)} onChange={(e) => settings.set({ smoothInk: e.target.checked })} />
+              Smooth my lines: evens out small shakes, uneven pressure and hooks at the ends (new lines only)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={Boolean(s.inkAhead)} onChange={(e) => settings.set({ inkAhead: e.target.checked })} />
+              Draw a little ahead of the Pencil on a canvas: feels quicker, but the tip of the line may move as you turn
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={Boolean(s.shapeSnap)} onChange={(e) => settings.set({ shapeSnap: e.target.checked })} />
               Hold the pen still at the end of a line, box, circle or arrow to make it a clean shape
             </label>
             <label>

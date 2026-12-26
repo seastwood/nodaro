@@ -1,7 +1,8 @@
 import { getStroke, type StrokeOptions } from 'perfect-freehand'
 import { pixelPath } from './pixels'
 import type { Stroke, Tool } from './schema'
-import { steadyInk } from './smoothInk'
+import { exactOutline } from './exactInk'
+import { realEnds, steadyInk } from './smoothInk'
 
 /**
  * Shared ink rendering. The web canvas and the server (which rasterises
@@ -61,6 +62,8 @@ const DOT = 1.25
 const DOT_PRESSURE = 0.3
 
 export function strokeOutline(s: Stroke, override?: OutlineOptions): number[][] {
+  // (a thinning of its own: for handwriting recognition, which reads steadier ink better)
+  if (!s.smooth && override?.thinning === undefined) return exactInk(s, override)
   const style = { ...styleOf(s), ...(override ?? {}) }
   const raw: number[][] = []
   // Mouse / touch input reports a constant pressure; let perfect-freehand
@@ -116,6 +119,25 @@ export function strokeOutline(s: Stroke, override?: OutlineOptions): number[][] 
   })
 }
 
+/** Every point where it was written, as wide as it was pressed there. */
+function exactInk(s: Stroke, { size, live }: OutlineOptions = {}): number[][] {
+  const { sizeMul, thinning } = styleOf(s)
+  const wide = size ?? s.size * sizeMul
+  const pts: number[][] = []
+  let even = true
+  for (let i = 0; i < s.pts.length; i += 3) {
+    pts.push([s.pts[i], s.pts[i + 1], s.pts[i + 2]])
+    if (s.pts[i + 2] !== 0.5) even = false
+  }
+  // (a finger or a mouse presses the same everywhere, and says 0.5: as wide as a Pencil's usual line)
+  if (even || !thinning) return exactOutline(pts.map(([x, y]) => [x, y, wide * (thinning ? BASE_WIDTH : 0.5)]))
+  // (of a mere tap, often only the lightest first touch was saved)
+  if (pts.length === 1 && !live) pts[0][2] = Math.max(DOT_PRESSURE, pts[0][2])
+  const k = (s.pr ?? 0) * (PRESSURE_GAIN[s.tool as Tool] ?? 1)
+  const radius = s.pr === undefined ? (p: number) => Math.sin(((0.5 - thinning * (0.5 - p)) * Math.PI) / 2) : (p: number) => pressureWidth(p, k)
+  return exactOutline(realEnds(pts).map(([x, y, p]) => [x, y, wide * radius(p)]))
+}
+
 /** The middle of a stroke that hardly went anywhere (while it's drawn: that has only one point), else null. */
 function tapped(pts: number[][], size: number, live = false): number[] | null {
   if (pts.length === 1) return pts[0]
@@ -155,6 +177,7 @@ export function strokePath(s: Stroke, override?: OutlineOptions): string {
   if (s.tool === 'pixel') return pixelPath(s)
   const pts = strokeOutline(s, override)
   if (!pts.length) return ''
+  if (!s.smooth && override?.thinning === undefined) return `M${pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join('L')}Z`
   const avg = (a: number, b: number) => ((a + b) / 2).toFixed(2)
   let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)} Q`
   for (let i = 0; i < pts.length; i++) {

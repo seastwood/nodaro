@@ -34,7 +34,7 @@ function cards(): Card[] {
         : [
             'Touch the page with Apple Pencil to start writing – or use the pen button.',
             'Handwriting is read in the background, so search finds it. “Convert to text” turns it into typing.',
-            'Hold the pen still at the end of a line, box or circle to make it a clean shape.',
+            'Lines are drawn exactly as you write them. Settings › Pencil can smooth them, or make a clean shape when you hold the pen still.',
           ],
     },
     {

@@ -561,7 +561,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     h.timer = setTimeout(() => {
       h.timer = null
       const g = gesture.current
-      if (g?.kind !== 'ink' || g.snapped || g.shape || settings.get().shapeSnap === false) return
+      if (g?.kind !== 'ink' || g.snapped || g.shape || !settings.get().shapeSnap) return
       const pts: [number, number][] = []
       for (let i = 0; i < g.stroke.pts.length; i += 3) pts.push([g.stroke.pts[i], g.stroke.pts[i + 1]])
       const shape = recognizeShape(pts)
@@ -774,7 +774,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       size: t.sizes[pen],
       pts: [round2(x), round2(y), round2(!shape && e.pointerType === 'pen' ? e.pressure || LANDING : 0.5)],
       t: Date.now(),
-      ...(shape ? {} : { pr: PEN_PRESSURE[settings.get().penPressure ?? 'normal'] ?? 1 }),
+      ...(shape ? {} : { pr: PEN_PRESSURE[settings.get().penPressure ?? 'normal'] ?? 1, ...(settings.get().smoothInk ? { smooth: true } : {}) }),
     }
     const last = penUp.current
     const echo = e.pointerType === 'pen' && !shape && Date.now() - last.at < ECHO_MS && Math.hypot(at.px - last.x, at.py - last.y) < ECHO_NEAR
@@ -943,7 +943,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
         g.stroke.pts = shapeInBox(g.shape.kind, g.shape.a, [x, y], e.shiftKey).flatMap(([a, b]) => [round2(a), round2(b), 0.5])
       } else if (g.kind === 'ink') {
         const pts = g.stroke.pts
-        if (Math.abs(pts[pts.length - 3] - x) + Math.abs(pts[pts.length - 2] - y) < 0.4 / Math.max(1, viewRef.current.z)) continue
+        if (Math.abs(pts[pts.length - 3] - x) + Math.abs(pts[pts.length - 2] - y) < 0.4 / Math.max(1, viewRef.current.z)) {
+          // (still at the same spot: it's as wide there as it's pressed)
+          if (ev.pointerType === 'pen') pts[pts.length - 1] = Math.max(pts[pts.length - 1], round2(ev.pressure))
+          continue
+        }
         pts.push(round2(x), round2(y), round2(ev.pointerType === 'pen' ? ev.pressure || pts[pts.length - 1] : 0.5))
         watchHold(x, y)
       } else if (g.kind === 'pixels') {
@@ -973,12 +977,12 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
 
   const aheadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => void (aheadTimer.current && clearTimeout(aheadTimer.current)), [])
-  /** The screen shows a stroke a moment late: draw it on to where the pen will be by then. Never saved. */
+  /** (If chosen in the settings.) The screen shows a stroke a moment late: draw it on to where the pen will be by then. Never saved. */
   const lookAhead = (g: Extract<Gesture, { kind: 'ink' }>, e: PointerEvent) => {
     if (aheadTimer.current) clearTimeout(aheadTimer.current)
     g.ahead = undefined
     const { pts } = g.stroke
-    if (g.shape || g.snapped || e.pointerType !== 'pen' || pts.length < 12) return
+    if (!settings.get().inkAhead || g.shape || g.snapped || e.pointerType !== 'pen' || pts.length < 12) return
     const [x, y, p] = pts.slice(-3)
     const next = (e.getPredictedEvents?.() ?? []).filter((ev) => ev.timeStamp - e.timeStamp < 20).map(toPaper)
     // no further than it came with its last few points

@@ -70,7 +70,7 @@ describe('steadier ink', () => {
 
   /** how thick the line is, at most, near an end */
   const thick = (pts: number[][], from: number, to: number, live = false) => {
-    const ys = strokeOutline({ id: 's', tool: 'pen', color: '#000', size: 3, pr: 1, pts: pts.flat() }, { live }).filter(([x]) => x >= from && x <= to).map(([, y]) => y)
+    const ys = strokeOutline({ id: 's', tool: 'pen', color: '#000', size: 3, pr: 1, smooth: true, pts: pts.flat() }, { live }).filter(([x]) => x >= from && x <= to).map(([, y]) => y)
     return Math.max(...ys) - Math.min(...ys)
   }
 

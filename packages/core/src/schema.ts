@@ -245,6 +245,11 @@ export interface Stroke {
    * Unset (older ink): the original gentle response.
    */
   pr?: number
+  /**
+   * Written with "Smooth my lines" on: shakes, pressure and ends are evened out when it's drawn
+   * (`pts` stay as written). Unset: drawn exactly as written.
+   */
+  smooth?: boolean
 }
 
 export const DRAWING_WIDTH = 1000

@@ -5,7 +5,9 @@
  * The Pencil reports up to 240 points a second, each a little off, and a
  * pressure that flickers. Drawn as they are, slow strokes get small bumps
  * along the line and ticks at the ends. This evens out both when ink is drawn;
- * what is saved stays as it was written, so older ink gets steadier too.
+ * what is saved stays as it was written. Only for ink written with smoothing on
+ * (`Stroke.smooth`) and for handwriting recognition: other ink is drawn exactly
+ * as written (exactInk.ts).
  */
 
 type Pt = number[] // [x, y, pressure]
@@ -97,7 +99,7 @@ function lightEnds(out: Pt[], size: number) {
  * Ink saved before had a pressure of 0 (the pen touching down or lifting)
  * stored as 0.5: a blob at the end of a light stroke. Take the first real one's.
  */
-function realEnds(pts: Pt[]): Pt[] {
+export function realEnds(pts: Pt[]): Pt[] {
   const n = pts.length
   const out = pts.slice()
   if (n < 2) return out

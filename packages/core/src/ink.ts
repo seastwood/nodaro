@@ -116,8 +116,8 @@ export function strokeInLasso(s: Stroke, poly: number[]): boolean {
 export function translateStroke(s: Stroke, dx: number, dy: number, id: string): Stroke {
   const pts = s.pts.slice()
   for (let i = 0; i < pts.length; i += 3) {
-    pts[i] = round1(pts[i] + dx)
-    pts[i + 1] = round1(pts[i + 1] + dy)
+    pts[i] = round2(pts[i] + dx)
+    pts[i + 1] = round2(pts[i + 1] + dy)
   }
   return { ...s, id, pts }
 }
@@ -126,8 +126,8 @@ export function translateStroke(s: Stroke, dx: number, dy: number, id: string): 
 export function scaleStroke(s: Stroke, ox: number, oy: number, k: number, id: string): Stroke {
   const pts = s.pts.slice()
   for (let i = 0; i < pts.length; i += 3) {
-    pts[i] = round1(ox + (pts[i] - ox) * k)
-    pts[i + 1] = round1(oy + (pts[i + 1] - oy) * k)
+    pts[i] = round2(ox + (pts[i] - ox) * k)
+    pts[i + 1] = round2(oy + (pts[i + 1] - oy) * k)
   }
   return { ...s, id, pts, size: Math.max(0.5, Math.round(s.size * k * 10) / 10) }
 }
