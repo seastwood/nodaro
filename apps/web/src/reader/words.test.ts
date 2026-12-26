@@ -139,6 +139,25 @@ describe('reading aloud', () => {
     expect(said.map((u) => u.text)).toEqual(['One', 'Two'])
     r.stop()
   })
+  it('asks again when a voice never begins, then says so', () => {
+    vi.useFakeTimers()
+    const r = make([])
+    r.play([line('One')], 0)
+    vi.advanceTimersByTime(4100)
+    expect(said.map((u) => u.text)).toEqual(['One', 'One'])
+    expect(problems).toEqual([])
+    vi.advanceTimersByTime(4100)
+    expect(problems[0]).toMatch(/didn’t start/)
+    expect(r.state).toBe('off')
+    // one that did begin is left alone, however long it takes
+    r.play([line('Two')], 0)
+    said.at(-1)!.onstart?.()
+    vi.advanceTimersByTime(60000)
+    expect(said).toHaveLength(3)
+    expect(r.state).toBe('playing')
+    r.stop()
+    vi.useRealTimers()
+  })
   it('one book at a time', () => {
     const [a, b] = [make([]), make([])]
     a.play([line('A')], 0)

@@ -227,7 +227,7 @@ try {
   }
   if (PART !== 'computer') {
   // --- a phone
-  const phone = await open({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+  const phone = await open({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' })
   await phone.locator('text=All Notes').first().click()
   await phone.getByText('The Quiet Harbour', { exact: true }).first().click()
   await phone.locator('.file-actions button', { hasText: /Continue reading|Read/ }).first().click({ timeout: 8000 })
@@ -257,6 +257,11 @@ try {
   await phone.waitForTimeout(500)
   await snap('12-phone-aloud')
   check(await phone.evaluate(() => { const b = document.querySelector('.book-aloud'); return b.scrollWidth <= b.clientWidth }), 'and so do the reading buttons')
+  check(await phone.evaluate(() => /silent mode/.test(document.querySelector('.toast')?.textContent) && document.querySelector('.toast').getBoundingClientRect().bottom <= document.querySelector('.book-aloud').getBoundingClientRect().top), 'Safari on an iPhone says where to look when nothing is heard, above those buttons')
+  await phone.locator('.book-page').tap()
+  await phone.waitForSelector('.book-reader.bars')
+  await phone.waitForTimeout(400)
+  check(await phone.evaluate(() => document.querySelector('.toast').getBoundingClientRect().bottom <= document.querySelector('.book-aloud').getBoundingClientRect().top), 'also with the bars showing')
   await phone.click('[aria-label="Stop reading aloud"]')
   if (!(await phone.locator('.book-reader.bars').count())) await phone.locator('.book-page').tap()
   await phone.waitForTimeout(400)

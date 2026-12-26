@@ -79,7 +79,7 @@ It's built for one person's daily notes, and anyone can run it.
   chapter you're in (each source in the answer opens the book at its place), makes **flash cards** from a chapter into
   the book's note, and **reads aloud** from the page you're on with your device's voices, outlining each sentence and
   turning the pages; *Contents* has Ask and Flash cards for every chapter, and selected words have *Ask* and
-  *Read aloud from here*. For AI, the book's text is kept on your server, so asking and flash cards aren't there for books in encrypted folders;
+  *Read aloud from here*. The iPhone and iPad app reads in silent mode too; in Safari silent mode mutes it. For AI, the book's text is kept on your server, so asking and flash cards aren't there for books in encrypted folders;
   reading aloud is, with voices that stay on the device. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
 - **Your Calibre library.** Enter your Calibre server's address and login once, in *Settings › Sharing & backups*

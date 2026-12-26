@@ -116,6 +116,8 @@ only hands it out through a note the caller may read; never for encrypted folder
 encrypted, trashed or gone, or no longer has the file. `askBook.ts` answers from it with a prompt of its own; its
 sources carry a `place` (book and CFI) that opens the reader there. Reading aloud (`reader/readAloud.ts`) uses the
 browser's `speechSynthesis`, a sentence at a time; in encrypted folders only with voices on the device.
+On iOS WebKit speaks through the app's own audio session, which silent mode mutes by default; the native `SpeechAudio`
+plugin (`lib/speechAudio.ts`) makes it a playback session while a book is read.
 
 A Calibre library (`apps/server/src/calibre.ts`) is read through its OPDS catalogue. Its address and login are the
 server setting `calibre`; the app only gets the address and that a login is saved. The app asks for pages, covers and

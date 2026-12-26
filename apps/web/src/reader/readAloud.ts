@@ -1,3 +1,4 @@
+import { speechAudio } from '../lib/speechAudio'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { blocksOf, sentenceSpans } from './words'
 
@@ -173,6 +174,7 @@ export class ReadAloud {
 
   private set(s: AloudState) {
     this.state = s
+    speechAudio(s === 'playing')
     this.page.onState(s)
   }
   private hush() {
@@ -195,7 +197,8 @@ export class ReadAloud {
     this.timers.add(t)
   }
 
-  private say(waited = false) {
+  /** `waited`: for the voices to load. `again`: it was asked before, and the voice never began. */
+  private say(waited = false, again = false) {
     const busy = speechSynthesis.speaking || speechSynthesis.pending
     this.hush()
     const turn = this.turn
@@ -230,8 +233,13 @@ export class ReadAloud {
     if (busy) this.later(() => speechSynthesis.speak(u), 60)
     else speechSynthesis.speak(u)
     this.later(() => {
-      if (!started && !speechSynthesis.getVoices().length) this.fail('This device has no voices to read with. You can add them in its settings.')
-    }, 4000)
+      if (started) return
+      if (!speechSynthesis.getVoices().length) return this.fail('This device has no voices to read with. You can add them in its settings.')
+      // (stuck, or a voice that isn't all there: asking anew often helps)
+      if (!again) return this.say(waited, true)
+      this.fail('The voice didn’t start. Choose another voice, or close Nodaro and open it again.')
+      // (an online voice has to be fetched first)
+    }, voice?.localService === false ? 10000 : 4000)
   }
 
   private async nextChapter() {

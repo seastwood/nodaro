@@ -785,6 +785,13 @@
 body:has(.book-reader .book-pills .book-pill) .ask-chat-pill.ask-chat-pill {
   --pill-gap: calc(env(safe-area-inset-bottom) + 114px);
 }
+/* messages: above the reading buttons, not over them */
+body:has(.book-reader[data-aloud]) .toast {
+  bottom: calc(60px + env(safe-area-inset-bottom));
+}
+body:has(.book-reader.bars[data-aloud]) .toast {
+  bottom: calc(112px + env(safe-area-inset-bottom));
+}
 body:has(.book-reader[data-aloud] .book-pills .book-pill) .ask-chat-pill.ask-chat-pill {
   --pill-gap: calc(env(safe-area-inset-bottom) + 162px);
 }

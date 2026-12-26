@@ -87,6 +87,8 @@ class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         bridge?.registerPluginInstance(AppLinksPlugin())
         // Recordings that keep going with the screen locked (see AudioRecorderPlugin below).
         bridge?.registerPluginInstance(AudioRecorderPlugin())
+        // Reading a book aloud is heard in silent mode too (see SpeechAudioPlugin below).
+        bridge?.registerPluginInstance(SpeechAudioPlugin())
         // Face ID / Touch ID for locked folders (see BiometricPlugin below).
         bridge?.registerPluginInstance(BiometricPlugin())
         // Copying text with pictures (see NativeClipboardPlugin below).
@@ -1005,7 +1007,11 @@ public class AudioRecorderPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioRecorderDe
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
     ]
 
-    private var recorder: AVAudioRecorder?
+    /// The one recording now, if any: the app's sound is set up for it.
+    static weak var current: AVAudioRecorder?
+    private var recorder: AVAudioRecorder? {
+        didSet { Self.current = recorder }
+    }
     private var fileURL: URL?
     private var startedAt: Date?
 
@@ -1090,6 +1096,62 @@ public class AudioRecorderPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioRecorderDe
     public func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
         if self.recorder === recorder {
             notifyListeners("interrupted", data: ["successfully": flag])
+        }
+    }
+}
+
+
+// MARK: - Sound for reading aloud
+
+/// WebKit speaks (`speechSynthesis`) through the app's own audio session. As it
+/// is by default, silent mode mutes that, while the page is told it's being
+/// said. So while a book is read aloud the session is for playback, like an
+/// audiobook's.
+///
+///     SpeechAudio.begin()
+///     SpeechAudio.end()
+@objc(SpeechAudioPlugin)
+public class SpeechAudioPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "SpeechAudioPlugin"
+    public let jsName = "SpeechAudio"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "begin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "end", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var ending: DispatchWorkItem?
+
+    @objc func begin(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.ending?.cancel()
+            self.ending = nil
+            // a recording has the session (and isn't muted): changing it would cut the microphone off
+            if AudioRecorderPlugin.current?.isRecording == true { return call.resolve() }
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .spokenAudio)
+                try session.setActive(true)
+                call.resolve()
+            } catch {
+                call.reject("The sound couldn’t be set up: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func end(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.ending?.cancel()
+            // the voice is still stopping, and a session in use can't be put away
+            let work = DispatchWorkItem {
+                let session = AVAudioSession.sharedInstance()
+                // (a recording begun meanwhile has set it up for itself)
+                guard session.category == .playback else { return }
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                try? session.setCategory(.soloAmbient, mode: .default)
+            }
+            self.ending = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+            call.resolve()
         }
     }
 }

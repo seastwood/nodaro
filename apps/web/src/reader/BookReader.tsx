@@ -47,6 +47,7 @@ import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFeature } from '../lib/features'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
 import { encryptedFolder } from '../lib/newItem'
+import { silentModeMutes } from '../lib/speechAudio'
 import { useStore } from '../lib/store'
 import { sync } from '../lib/sync'
 import { showActionToast, showToast } from '../lib/toast'
@@ -60,6 +61,9 @@ import { RATES, ReadAloud, canSpeak, sentenceAt, sentencesOf, voiceFor, voicesFo
 import { WordCursor } from './pickWords'
 import { hasText } from './words'
 import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, sizeNear, type Look } from './look'
+
+/** where to look when nothing is heard: said once each time the app is opened */
+let toldOfSilence = false
 
 type PanelTab = 'contents' | 'highlights' | 'bookmarks' | 'search'
 const pct = (f: number) => `${Math.round(f * 100)}%`
@@ -1094,6 +1098,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setPanel(null)
     setBars(false)
     reader.play(list, at)
+    if (silentModeMutes() && !toldOfSilence) {
+      toldOfSilence = true
+      showToast('Hear nothing? Turn off silent mode on this device and turn up the volume.')
+    }
   }
 
   // --- selecting without a finger or a mouse (pickWords.ts) ------------------------------
