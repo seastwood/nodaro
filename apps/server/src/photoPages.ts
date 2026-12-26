@@ -1,3 +1,4 @@
+import { isoDate } from '@nodaro/core'
 import fs from 'node:fs'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -169,7 +170,7 @@ export async function notesFromPhotos(
   const md = [
     `# ${title}`,
     '',
-    `*From ${pages.length} photo${pages.length === 1 ? '' : 's'} · read ${new Date().toISOString().slice(0, 10)}${ok ? '' : ' · kept as read'}*`,
+    `*From ${pages.length} photo${pages.length === 1 ? '' : 's'} · read ${isoDate(new Date())}${ok ? '' : ' · kept as read'}*`,
     '',
     // (a title taken from the first line: that line stays in the text too)
     rest,

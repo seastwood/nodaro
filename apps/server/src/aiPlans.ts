@@ -90,7 +90,7 @@ export function planStep<T extends QueuedTask>(fresh: T[], plans: PlanRecord[], 
   return isNew.length >= 2 ? { plan: isNew, wait: [] } : none
 }
 
-/** "Plan · Wed 23 Dec 2026, 14:05" (the server's time zone) */
+/** "Plan · Wed 23 Dec 2026, 14:05" (in your time zone, once the app has said which: timeZone.ts) */
 export function planTitle(at: number): string {
   const d = new Date(at)
   const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })

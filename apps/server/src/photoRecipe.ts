@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import fs from 'node:fs'
-import { WORKSPACE_DOC, createNote, extractNote, getContent, newId, noteDocName, updateNote } from '@nodaro/core'
+import { isoDate, WORKSPACE_DOC, createNote, extractNote, getContent, newId, noteDocName, updateNote } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Ai } from './ai'
@@ -571,7 +571,7 @@ export async function recipeFromPhotos(
   const md = [
     `# ${esc(name)}`,
     '',
-    `*From ${pages.length} photo${pages.length === 1 ? '' : 's'} · read ${new Date().toISOString().slice(0, 10)}*`,
+    `*From ${pages.length} photo${pages.length === 1 ? '' : 's'} · read ${isoDate(new Date())}*`,
     '',
     recipeCard(recipe, 'rnphoto-0', esc),
     ...(notes.length ? ['', '## Notes', '', ...notes.map((n) => `- ${esc(n)}`)] : []),

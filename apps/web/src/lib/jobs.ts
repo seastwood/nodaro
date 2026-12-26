@@ -198,6 +198,9 @@ let wake: (() => void) | null = null
 /** the request waiting for changes now: dropped when the app comes back (iOS can leave it hanging forever) */
 let listening: AbortController | null = null
 
+/** the time zone the server was told since the app was opened or came back: it writes times in your notes (a plan's title) */
+let toldZone = ''
+
 /** Keep the job list up to date while the app is open. */
 export function startJobs() {
   if (running) return
@@ -223,7 +226,15 @@ export function startJobs() {
       const timer = setTimeout(() => ctl.abort(), 40_000)
       try {
         const v = jobsStore.get().loaded ? jobsStore.get().version : 0
-        apply(await call<Omit<JobsState, 'loaded' | 'error'>>('GET', v ? `/api/jobs/changes?since=${v}${document.hidden ? '&away=1' : ''}` : '/api/jobs', undefined, ctl.signal))
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+        const q = new URLSearchParams()
+        if (v) q.set('since', String(v))
+        if (v && document.hidden) q.set('away', '1')
+        const tell = Boolean(zone) && !document.hidden && zone !== toldZone
+        if (tell) q.set('tz', zone)
+        const list = await call<Omit<JobsState, 'loaded' | 'error'>>('GET', `/api/jobs${v ? '/changes' : ''}?${q}`, undefined, ctl.signal)
+        if (tell) toldZone = zone
+        apply(list)
       } catch (e) {
         // dropped on purpose (back in the app, or no answer in time): straight on with a fresh one
         if (!ctl.signal.aborted) {
@@ -239,6 +250,7 @@ export function startJobs() {
   // does the server push notifications itself?
   if (isSyncConfigured()) void call<{ kind: string }>('GET', '/api/notify').then((n) => (serverPush = n.kind !== 'off')).catch(() => {})
   const back = () => {
+    toldZone = ''
     // what changed while away – now, not after a request left over from before
     listening?.abort()
     wake?.()

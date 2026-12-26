@@ -2,6 +2,7 @@ import type http from 'node:http'
 import fs from 'node:fs'
 import * as Y from 'yjs'
 import {
+  isoDate,
   trackerLinesFor,
   AI_ATTRS,
   ASK_PREFIX,
@@ -203,7 +204,8 @@ export function viewFor(sync: SyncEngine, key: AgentKeyRow): View {
   return { key, folders, canRead, meta, liveFolders: live, rules }
 }
 
-const day = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ')
+/** "2026-12-26 10:24", in the user's time zone (timeZone.ts) */
+const day = (t: number) => `${isoDate(new Date(t))} ${new Date(t).toTimeString().slice(0, 5)}`
 
 function folderOf(v: View, n: NoteData): string {
   const f = effectiveFolderId(n, v.liveFolders)

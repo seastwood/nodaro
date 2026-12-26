@@ -8,9 +8,10 @@ import https from 'node:https'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { WebSocketServer } from 'ws'
-import { AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, readModelName, type Flashcard, isCanvas } from '@nodaro/core'
+import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, readModelName, type Flashcard, isCanvas } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
+import { setTimeZone } from './timeZone'
 import { loadVersion, snapshotNow } from './versions'
 import { askNotes, citeFinds } from './ask'
 import { EmptyDrawingError, EncryptedNoteError, SyncEngine, safeEqual } from './sync'
@@ -1575,13 +1576,16 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     return j
   }
 
-  route('GET', '/api/jobs', (req, res) => {
+  // (tz: the time zone the device is in, said by the app when it opens, comes back or travels: timeZone.ts)
+  route('GET', '/api/jobs', (req, res, _p, url) => {
+    setTimeZone(store, url.searchParams.get('tz'))
     notifier.seen(deviceName(req))
     json(res, 200, jobsPayload())
   })
 
   /** Wait (up to 25 s) for any change to the jobs, then send the list. */
   route('GET', '/api/jobs/changes', async (req, res, _p, url) => {
+    setTimeZone(store, url.searchParams.get('tz'))
     // this device is open and following its jobs: it notifies itself
     const away = url.searchParams.get('away') === '1'
     if (!away) notifier.seen(deviceName(req))
@@ -2073,7 +2077,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   /** Everything as a zip of Markdown files with their pictures, files and drawings. */
   route('GET', '/api/export', (_req, res) => {
     const { zip } = exportZip(store, sync)
-    const day = new Date().toISOString().slice(0, 10)
+    const day = isoDate(new Date())
     res.writeHead(200, {
       'Content-Type': 'application/zip',
       'Content-Length': zip.length,

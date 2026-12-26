@@ -28,6 +28,7 @@ import { Notifier } from './notify'
 import { MeaningIndex } from './semantic'
 import { Samples } from './bench'
 import { Apns } from './apns'
+import { useSavedTimeZone } from './timeZone'
 
 export interface App {
   config: Config
@@ -53,6 +54,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
     throw new Error('NODARO_TOKEN must be set to a secret of at least 16 characters (try: nodaro-server gen-token)')
   }
   const store = new Store(config.dataDir)
+  useSavedTimeZone(store)
   const ai = new Ai(new AgentRegistry(store, config), config, store)
   // the prompts you changed (Settings › Prompts)
   usePromptStore(store)

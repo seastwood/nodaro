@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@nodaro/core'
+import { isoDate, WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -1060,7 +1060,7 @@ export async function importWebPages(config: Config, store: Store, ai: Ai, sync:
   const markdowns = linkRules(pages.map((_, i) => withCard(i, convert(i, mains[i]))))
 
   // 4. the notes (in a folder of their own when there are several, with a contents note first)
-  const when = new Date().toISOString().slice(0, 10)
+  const when = isoDate(new Date())
   /** "Oct 9, 2026": for titles */
   const day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   const multi = pages.length > 1 || Boolean(prev?.follow)
