@@ -1,4 +1,4 @@
-import { getStroke } from 'perfect-freehand'
+import { getStroke, type StrokeOptions } from 'perfect-freehand'
 import { pixelPath } from './pixels'
 import type { Stroke, Tool } from './schema'
 import { steadyInk } from './smoothInk'
@@ -53,7 +53,14 @@ export function pressureWidth(p: number, k: number): number {
 // How far apart the outline's points may be: wider leaves flat sides in curves.
 const OUTLINE_SMOOTHING = 0.3
 
-export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?: number }): number[][] {
+/** `live`: it's still being drawn, so a short one is the start of a line rather than a dot. */
+export type OutlineOptions = Partial<ToolStyle> & { size?: number; live?: boolean }
+
+/** A dot is a little bigger than the line is wide, and never as faint as the lightest touch. */
+const DOT = 1.25
+const DOT_PRESSURE = 0.3
+
+export function strokeOutline(s: Stroke, override?: OutlineOptions): number[][] {
   const style = { ...styleOf(s), ...(override ?? {}) }
   const raw: number[][] = []
   // Mouse / touch input reports a constant pressure; let perfect-freehand
@@ -66,12 +73,24 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
   const size = override?.size ?? s.size * style.sizeMul
   // (by the pen's own size, so ink is read as the same shape it is shown in)
   const pts = steadyInk(raw, s.size)
-  const simulate = style.simulatePressure || (constant && s.tool !== 'highlighter')
+  // (those report 0.5; anything else that stays the same is a Pencil's, in its first moments)
+  const pen = s.pr !== undefined && s.pts[2] !== 0.5
+  const simulate = style.simulatePressure || (constant && !pen && s.tool !== 'highlighter')
+  if (s.pr !== undefined && style.thinning > 0 && override?.thinning === undefined) {
+    const k = s.pr * (PRESSURE_GAIN[s.tool as Tool] ?? 1)
+    const dot = tapped(pts, s.size, override?.live)
+    if (dot) {
+      const p = override?.live ? dot[2] : Math.max(DOT_PRESSURE, dot[2])
+      // (a mouse or finger's line starts at this width)
+      const r = size * (simulate ? Math.SQRT1_2 : pressureWidth(p, k)) * (override?.live ? 1 : DOT)
+      return circle(dot[0], dot[1], r)
+    }
+  }
   // Real pen pressure with a chosen sensitivity: map pressure to width
   // ourselves (thinning 1 hands the raw pressure to the easing function).
   if (s.pr !== undefined && !simulate && style.thinning > 0 && override?.thinning === undefined) {
     const k = s.pr * (PRESSURE_GAIN[s.tool as Tool] ?? 1)
-    return getStroke(pts, {
+    return outline(pts.length === 2 ? between(pts[0], pts[1]) : pts, {
       size,
       thinning: 1,
       easing: (p: number) => pressureWidth(p, k),
@@ -83,7 +102,7 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
       end: { cap: true },
     })
   }
-  return getStroke(pts, {
+  return outline(pts, {
     size,
     thinning: style.thinning,
     // lifts light pressure (the Pencil's first and last samples are very light)
@@ -97,8 +116,42 @@ export function strokeOutline(s: Stroke, override?: Partial<ToolStyle> & { size?
   })
 }
 
+/** The middle of a stroke that hardly went anywhere (while it's drawn: that has only one point), else null. */
+function tapped(pts: number[][], size: number, live = false): number[] | null {
+  if (pts.length === 1) return pts[0]
+  if (live) return null
+  const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])]
+  const span = (v: number[]) => v.reduce((a, b) => Math.max(a, b)) - v.reduce((a, b) => Math.min(a, b))
+  if (Math.hypot(span(xs), span(ys)) > size * 0.4) return null
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length
+  return [mean(xs), mean(ys), pts.reduce((a, p) => Math.max(a, p[2]), 0)]
+}
+
+function circle(x: number, y: number, r: number): number[][] {
+  return Array.from({ length: 16 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 8), y + r * Math.sin((i * Math.PI) / 8)])
+}
+
+/**
+ * perfect-freehand leaves out what's within 3 units of the end. Of a shorter stroke that's everything, and
+ * its start was then rounded with a circle as wide as the stroke is long: a blob, there for a moment
+ * whenever a line began. Those are worked out enlarged.
+ */
+const ROOM = 8
+function outline(pts: number[][], options: StrokeOptions & { size: number }): number[][] {
+  let long = 0
+  for (let i = 1; i < pts.length && long < ROOM; i++) long += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+  if (!long || long >= ROOM) return getStroke(pts, options)
+  const k = ROOM / long
+  return getStroke(pts.map(([x, y, p]) => [x * k, y * k, p]), { ...options, size: options.size * k }).map(([x, y]) => [x / k, y / k])
+}
+
+/** Two points as five. (perfect-freehand does this itself, but forgets the pressure: a thick start to a light line.) */
+function between(a: number[], b: number[]): number[][] {
+  return [0, 0.25, 0.5, 0.75, 1].map((t) => a.map((v, i) => v + (b[i] - v) * t))
+}
+
 /** SVG path data for a stroke outline. */
-export function strokePath(s: Stroke, override?: Partial<ToolStyle> & { size?: number }): string {
+export function strokePath(s: Stroke, override?: OutlineOptions): string {
   if (s.tool === 'pixel') return pixelPath(s)
   const pts = strokeOutline(s, override)
   if (!pts.length) return ''

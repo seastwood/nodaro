@@ -36,6 +36,7 @@ import {
   setCanvasData,
   shapeInBox,
   strokeHit,
+  strokeOpacity,
   strokeInLasso,
   translateStroke,
   unionBounds,
@@ -61,7 +62,7 @@ import { CanvasFrames } from './CanvasFrames'
 import { CanvasLayers } from './CanvasLayers'
 import { watchCanvas } from './CanvasPicture'
 import { AnyColor } from './ColorPicker'
-import { canvasPng, paintLayers, paintOnion, paintPixels, spritePng, paintStroke, paintStrokes, pixelRatio, playFrames } from './canvasPaint'
+import { LiveStroke, boxOf as inkBox, canvasPng, paintLayers, paintOnion, paintPixels, spritePng, paintStroke, paintStrokes, pixelRatio, playFrames } from './canvasPaint'
 import { inkClipboard } from './inkClipboard'
 import { InkToolbar } from './InkToolbar'
 import { PencilPalette } from './PencilPalette'
@@ -78,6 +79,10 @@ import { SIZES, inkUi, selectTool, toolState, useTools } from './toolState'
  *
  * - The Pencil and the mouse draw. Two fingers move and zoom; one finger draws until a Pencil has been
  *   used (or with "draw with finger"), and moves the canvas after that.
+ * - A finger is followed until it lifts, and iOS doesn't always say that it did: whenever no touch is left on
+ *   the screen, whatever was still being followed ends.
+ * - Ink is painted once per screen frame, a little ahead of the pen; a finished stroke is added to what's
+ *   painted instead of painting the layer again.
  * - Wheel or trackpad moves, with Ctrl or a pinch zooms; Space or the middle button drags.
  * - The layers under and over the one in use are each painted as one picture, so writing repaints
  *   little however many layers there are. While the view moves, what's painted moves along, and it's
@@ -97,7 +102,8 @@ interface View {
   y: number
 }
 type Gesture =
-  | { kind: 'ink'; stroke: Stroke; snapped?: boolean; shape?: { kind: DrawnShape; a: [number, number] } }
+  /** ahead: where the pen is about to be; echo: it came down right where the last stroke ended */
+  | { kind: 'ink'; stroke: Stroke; live: LiveStroke; ahead?: number[]; echo?: boolean; snapped?: boolean; shape?: { kind: DrawnShape; a: [number, number] } }
   /** wait: where a finger came down; nothing is erased until it moves or lifts, as it may be the start of a pinch */
   | { kind: 'erase'; wait?: { x: number; y: number }; erased?: boolean }
   /** on a layer that can't be drawn on: said when it lifts */
@@ -111,7 +117,22 @@ type Gesture =
   | { kind: 'pick' }
   /** a sprite's selection being drawn, from one pixel to another */
   | { kind: 'box'; a: Place; b: Place }
-  | { kind: 'pan'; x: number; y: number; from: View }
+  /** rest: a finger left over from a pinch */
+  | { kind: 'pan'; x: number; y: number; from: View; at: number; moved?: boolean; rest?: boolean }
+
+/** what the hand beside the pen does isn't meant, until this long after it (ms) */
+const HAND_MS = 300
+/** a touch bigger than this (screen pixels) is the side of a hand, while a pen is in use */
+const PALM = 90
+/** a finger moves the canvas from here on: less is a tap, or a hand settling */
+const SLACK = 4
+
+/** the pressure of a Pencil that has only just touched and reports none yet */
+const LANDING = 0.1
+/** a pen that touches again this soon (ms) and this near (screen pixels) has bounced: unless it goes on to draw a line, it leaves nothing */
+const ECHO_MS = 120
+const ECHO_NEAR = 12
+const ECHO_SPAN = 4
 
 const HANDLE = 14
 const ERASER = 12
@@ -141,6 +162,9 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const under = useRef<HTMLCanvasElement>(null)
   const ink = useRef<HTMLCanvasElement>(null)
   const live = useRef<HTMLCanvasElement>(null)
+  /** the earlier part of a long stroke that's being drawn */
+  const liveDone = useRef<HTMLCanvasElement>(null)
+  const liveBox = useRef<HTMLDivElement>(null)
   const over = useRef<HTMLCanvasElement>(null)
   const play = useRef<HTMLCanvasElement>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -236,25 +260,32 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const z = Math.max(0.05, Math.min((w - side * 2) / DRAWING_WIDTH, (h - top - bottom) / height))
     return { z, x: (w - DRAWING_WIDTH * z) / 2, y: top + (h - top - bottom - height * z) / 2 }
   }, [height, editable, stripOpen])
-  const setView = (v: View) => {
+  const viewFrame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(viewFrame.current), [])
+  /** `soon`: with the next screen frame (a hand moves it more often than that) */
+  const setView = (v: View, soon = false) => {
     // some of the paper always stays in sight
     const { clientWidth: w, clientHeight: h } = stage.current!
     const keep = 60
     const next = { z: v.z, x: Math.min(w - keep, Math.max(keep - DRAWING_WIDTH * v.z, v.x)), y: Math.min(h - keep, Math.max(keep - height * v.z, v.y)) }
     viewRef.current = next
-    setViewState(next)
+    cancelAnimationFrame(viewFrame.current)
+    if (soon) viewFrame.current = requestAnimationFrame(() => setViewState(viewRef.current))
+    else setViewState(next)
   }
   const fit = () => {
     moved.current = false
     setView(fitted())
   }
-  const zoomTo = (px: number, py: number, z: number, from = viewRef.current, tx = px, ty = py) => {
+  const zoomTo = (px: number, py: number, z: number, from = viewRef.current, tx = px, ty = py, soon = false) => {
     moved.current = true
     const f = fitted().z
     const nz = Math.min(Math.max(40, f), Math.max(f * 0.25, z))
     const k = nz / from.z
-    setView({ z: nz, x: tx - (px - from.x) * k, y: ty - (py - from.y) * k })
+    setView({ z: nz, x: tx - (px - from.x) * k, y: ty - (py - from.y) * k }, soon)
   }
+  const zoomNow = useRef(zoomTo)
+  zoomNow.current = zoomTo
   const zoomBy = (k: number) => zoomTo(size.w / 2, size.h / 2, viewRef.current.z * k)
   useLayoutEffect(() => {
     const el = stage.current!
@@ -273,11 +304,18 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const selectionRef = useRef(selection)
   selectionRef.current = selection
   const gesture = useRef<Gesture | null>(null)
+  /** the ink on screen isn't what it should be, and is about to be painted again */
+  const stale = useRef(false)
+  /** the stroke just drawn: it's painted already when the drawing says it changed */
+  const added = useRef<Stroke | null>(null)
   /** the selection is drawn on the live canvas while it's dragged */
   const lifted = useRef(false)
   /** the view the canvases were painted for */
   const paintedFor = useRef<View>(view)
   const cost = useRef(0)
+  const paintedAt = useRef(0)
+  /** the paper's colour, read when everything is painted: asking for it holds up the pen */
+  const paper = useRef<RGB | null>(null)
 
   /** the paper's colour, for ink that must stay readable on it; null: a background of its own, colours as chosen */
   const paperRgb = (): RGB | null => (ownBg ? null : backgroundBehind(root.current))
@@ -308,14 +346,20 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const v = paintedFor.current
     return { x: -v.x / v.z, y: -v.y / v.z, w: size.w / v.z, h: size.h / v.z }
   }
+  /** a canvas with nothing on it costs memory, and time on every frame */
+  const empty = (c: HTMLCanvasElement | null) => {
+    if (c?.width) c.width = c.height = 0
+    return null
+  }
   const paintAround = () => {
     const at = layers.indexOf(active)
-    const bg = paperRgb()
-    const a = prepare(under.current)
+    const bg = paper.current
+    const faint = onion && stripOpen && animated
+    const a = at > 0 || faint ? prepare(under.current) : empty(under.current)
     if (a) paintLayers(a, doc, drawingId, layers.slice(0, at), bg, seen(), frame)
     // (over the layers under this one, or a painted background would hide it)
-    if (a && onion && stripOpen && animated) paintOnion(a, doc, drawingId, layers, frames, frame, seen())
-    const b = prepare(over.current)
+    if (a && faint) paintOnion(a, doc, drawingId, layers, frames, frame, seen())
+    const b = at < layers.length - 1 ? prepare(over.current) : empty(over.current)
     if (b) paintLayers(b, doc, drawingId, layers.slice(at + 1), bg, seen(), frame)
   }
   const paintInk = () => {
@@ -338,14 +382,36 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
         for (const [p, color] of shiftPixels(sel.pixels, ...steps(g, grid), grid)) box(c, p, color)
       })
     }
-    paintStrokes(ctx, sel ? all.filter((s) => !sel.ids.has(s.id)) : all, paperRgb(), seen())
+    paintStrokes(ctx, sel ? all.filter((s) => !sel.ids.has(s.id)) : all, paper.current, seen())
   }
+  /** a stroke was added on top: only that one, if the rest is painted as it should be */
+  const paintAdded = (s: Stroke) => {
+    const ctx = ink.current?.getContext('2d')
+    const all = strokes.toArray()
+    // (highlighter goes under the other ink)
+    if (!ctx || !ink.current?.width || s.tool === 'highlighter' || all.at(-1) !== s || stale.current) return paintInk()
+    paintStroke(ctx, s, paper.current)
+  }
+  const liveFrame = useRef(0)
+  /** with the next screen frame: the pen reports more often than that */
+  const paintLiveSoon = () => {
+    liveFrame.current ||= requestAnimationFrame(() => paint.current.paintLive())
+  }
+  useEffect(() => () => cancelAnimationFrame(liveFrame.current), [])
   const paintLive = () => {
+    cancelAnimationFrame(liveFrame.current)
+    liveFrame.current = 0
     const ctx = prepare(live.current)
     if (!ctx) return
     const g = gesture.current
-    const bg = paperRgb()
-    if (g?.kind === 'ink') paintStroke(ctx, g.stroke, bg, true)
+    const bg = paper.current
+    if (liveBox.current) liveBox.current.style.opacity = g?.kind === 'ink' ? String(strokeOpacity(g.stroke)) : ''
+    if (g?.kind !== 'ink') empty(liveDone.current)
+    else if (!g.echo) {
+      // (made ready once: what's on it stays)
+      const done = () => (liveDone.current?.width ? liveDone.current.getContext('2d') : prepare(liveDone.current))
+      g.live.paint(ctx, done, g.stroke, bg, g.ahead)
+    }
     const sel = selectionRef.current
     const [dx, dy, k] = [g?.kind === 'move' ? g.dx : 0, g?.kind === 'move' ? g.dy : 0, g?.kind === 'scale' ? g.k : 1]
     if (sel && lifted.current && !grid) {
@@ -377,11 +443,18 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const paintAll = () => {
     const start = performance.now()
     paintedFor.current = viewRef.current
+    paper.current = paperRgb()
+    stale.current = false
     if (painted.current) painted.current.style.transform = ''
+    if (gesture.current?.kind === 'ink') {
+      empty(liveDone.current)
+      gesture.current.live.reset()
+    }
     paintAround()
     paintInk()
     paintLive()
-    cost.current = performance.now() - start
+    paintedAt.current = performance.now()
+    cost.current = paintedAt.current - start
   }
   const paintPlay = (id: string) => {
     paintedFor.current = viewRef.current
@@ -397,7 +470,8 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const from = paintedFor.current
     // (playing paints it itself)
     if (from === view || playingNow.current) return
-    if (cost.current < SLOW_MS) return paint.current.paintAll()
+    // (and now and then while it goes on moving, or the parts that come into sight stay empty)
+    if (cost.current < SLOW_MS || performance.now() - paintedAt.current > Math.max(160, cost.current * 6)) return paint.current.paintAll()
     const k = view.z / from.z
     if (painted.current) painted.current.style.transform = `translate(${view.x - from.x * k}px, ${view.y - from.y * k}px) scale(${k})`
     paint.current.paintLive()
@@ -413,8 +487,10 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     let all = false
     const later = (around: boolean) => {
       all ||= around
+      stale.current = true
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
+        stale.current = false
         if (all) paint.current.paintAll()
         else paint.current.paintInk(), paint.current.paintLive()
         all = false
@@ -422,6 +498,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     }
     const mine = layerStrokes(doc, drawingId, active.id, frame)
     const onInk = () => {
+      if (added.current && mine.get(mine.length - 1) === added.current) return
       const ids = new Set(mine.toArray().map((s) => s.id))
       const sel = selectionRef.current
       const g = getGrid(doc, drawingId)
@@ -444,8 +521,13 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   useLayoutEffect(() => paint.current.paintLive(), [selection])
 
   // --- drawing ----------------------------------------------------------------
+  /** where the stage is, measured as a hand comes down (it doesn't move under it) */
+  const stageAt = useRef({ left: 0, top: 0 })
+  const measure = () => {
+    stageAt.current = stage.current!.getBoundingClientRect()
+  }
   const local = (e: { clientX: number; clientY: number }) => {
-    const r = stage.current!.getBoundingClientRect()
+    const r = stageAt.current
     return { px: e.clientX - r.left, py: e.clientY - r.top }
   }
   const toPaper = (e: { clientX: number; clientY: number }) => {
@@ -456,7 +538,11 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   const pointers = useRef(new Map<number, { px: number; py: number }>())
   const pinch = useRef<{ dist: number; mx: number; my: number; from: View } | null>(null)
   const drawing = useRef<{ id: number; type: string } | null>(null)
-  const penUpAt = useRef(0)
+  /** how often anything came down */
+  const downs = useRef(0)
+  const penUp = useRef({ at: 0, x: 0, y: 0 })
+  /** fingers that came down just after the pen lifted: a hand resting, unless they move */
+  const resting = useRef(new Map<number, { px: number; py: number }>())
   const space = useRef(false)
   const hold = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number }>({ timer: null, x: 0, y: 0 })
   const stopHold = () => {
@@ -482,6 +568,10 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       if (!shape) return
       g.snapped = true
       g.stroke.pts = shape.points.flatMap(([a, b]) => [round2(a), round2(b), 0.5])
+      // (what was painted of the wobbly one goes)
+      g.ahead = undefined
+      g.live.reset()
+      empty(liveDone.current)
       paint.current.paintLive()
     }, 550)
   }
@@ -554,6 +644,8 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     let hit = false
     doc.transact(() => {
       for (let i = all.length - 1; i >= 0; i--) {
+        const b = inkBox(all[i])
+        if (x + r < b.x || y + r < b.y || x - r > b.x + b.w || y - r > b.y + b.h) continue
         if (whole) {
           if (!strokeHit(all[i], x, y, r)) continue
           hit = true
@@ -575,36 +667,70 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     pinch.current = { dist: Math.hypot(a.px - b.px, a.py - b.py), mx: (a.px + b.px) / 2, my: (a.py + b.py) / 2, from: viewRef.current }
   }
 
+  /** follow a pointer even over the bars; one that has gone already can't be */
+  const capture = (id: number) => {
+    try {
+      stage.current!.setPointerCapture(id)
+    } catch {
+      /* lifted in the meantime */
+    }
+  }
+  const startPan = ({ px, py }: { px: number; py: number }, rest = false) => {
+    gesture.current = { kind: 'pan', x: px, y: py, from: viewRef.current, at: Date.now(), rest }
+  }
+  /** one finger is left of a pinch: it goes on moving the canvas, and doesn't draw */
+  const panOn = () => {
+    const [last] = pointers.current
+    if (!last) return
+    drawing.current = { id: last[0], type: 'touch' }
+    startPan(last[1], true)
+  }
+  /** a finger among those that move and zoom */
+  const follow = (id: number, at: { px: number; py: number }) => {
+    pointers.current.set(id, at)
+    capture(id)
+    if (pointers.current.size === 2) cancelGesture()
+    if (pointers.current.size > 1) startPinch()
+  }
+  const fingerDraws = () => !inkUi.get().pencilSeen || Boolean(settings.get().fingerDrawing)
+
   const onPointerDown = (e: React.PointerEvent) => {
     // (menus opened from here are drawn elsewhere, but come through too)
     if (!e.currentTarget.contains(e.target as Node)) return
     hideKeyboardIfTyping()
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    measure()
+    downs.current++
     const at = local(e)
     if (e.pointerType === 'touch') {
       // a hand resting beside the Pencil
-      if (drawing.current?.type === 'pen' || Date.now() - penUpAt.current < 300 || Math.max(e.width, e.height) > 90) return
-      pointers.current.set(e.pointerId, at)
-      e.currentTarget.setPointerCapture(e.pointerId)
-      if (pointers.current.size === 2) cancelGesture()
-      if (pointers.current.size > 1) return startPinch()
+      if (drawing.current?.type === 'pen') return
+      const since = Date.now() - penUp.current.at
+      if (Math.max(e.width, e.height) > PALM && since < 1500) return
+      if (since < HAND_MS) return void resting.current.set(e.pointerId, at)
+      follow(e.pointerId, at)
+      if (pointers.current.size > 1) return
     }
     if (e.pointerType === 'pen') {
       if (!inkUi.get().pencilSeen) inkUi.set({ pencilSeen: true })
-      // it wins over a hand that got there first
+      // it wins over a hand that got there first, and what that moved goes back
+      const g = gesture.current
+      if (g?.kind === 'pan' && g.moved && Date.now() - g.at < 500 && drawing.current?.type === 'touch') setView(g.from)
       pointers.current.clear()
+      resting.current.clear()
       pinch.current = null
-      if (drawing.current && drawing.current.type !== 'pen') cancelGesture()
+      // (a pen that never said it lifted: there's only one)
+      if (drawing.current?.type === 'pen') finish(true)
+      else if (drawing.current) cancelGesture()
     }
     if (drawing.current) return
     if (e.pointerType === 'mouse' && e.button > 1) return
     e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
+    capture(e.pointerId)
     drawing.current = { id: e.pointerId, type: e.pointerType }
-    const fingerPans = e.pointerType === 'touch' && inkUi.get().pencilSeen && !settings.get().fingerDrawing
+    const fingerPans = e.pointerType === 'touch' && !fingerDraws()
     if (!editable || playing || fingerPans || space.current || e.button === 1) {
-      gesture.current = { kind: 'pan', x: at.px, y: at.py, from: viewRef.current }
-      return
+      return startPan(at)
     }
     if (inkUi.get().activeDrawing !== uiId || inkUi.get().palette) inkUi.set({ activeDrawing: uiId, palette: null })
     if (grid && (e.altKey || pixelState.get().tool === 'pick')) {
@@ -646,11 +772,13 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       tool: pen,
       color: t.colors[pen],
       size: t.sizes[pen],
-      pts: [round2(x), round2(y), round2(!shape && e.pointerType === 'pen' ? e.pressure || 0.5 : 0.5)],
+      pts: [round2(x), round2(y), round2(!shape && e.pointerType === 'pen' ? e.pressure || LANDING : 0.5)],
       t: Date.now(),
       ...(shape ? {} : { pr: PEN_PRESSURE[settings.get().penPressure ?? 'normal'] ?? 1 }),
     }
-    gesture.current = { kind: 'ink', stroke, ...(shape ? { shape: { kind: t.shape ?? 'rectangle', a: [x, y] as [number, number] } } : {}) }
+    const last = penUp.current
+    const echo = e.pointerType === 'pen' && !shape && Date.now() - last.at < ECHO_MS && Math.hypot(at.px - last.x, at.py - last.y) < ECHO_NEAR
+    gesture.current = { kind: 'ink', stroke, live: new LiveStroke(), echo, ...(shape ? { shape: { kind: t.shape ?? 'rectangle', a: [x, y] as [number, number] } } : {}) }
     paintLive()
   }
 
@@ -761,6 +889,19 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   }, [isSprite, editable, doc, drawingId])
 
   const onPointerMove = (e: React.PointerEvent) => {
+    const rested = resting.current.get(e.pointerId)
+    if (rested) {
+      // it moves: a finger after all
+      const at = local(e)
+      if (drawing.current?.type === 'pen' || Date.now() - penUp.current.at < HAND_MS || Math.hypot(at.px - rested.px, at.py - rested.py) < SLACK * 4) return
+      // (the other one of a pinch may hardly move)
+      const others = [...resting.current].filter(([id]) => id !== e.pointerId)
+      resting.current.clear()
+      follow(e.pointerId, at)
+      for (const [id, place] of others) follow(id, place)
+      if (pointers.current.size === 1 && !drawing.current) panOn()
+      return
+    }
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, local(e))
     const p = pinch.current
     if (p) {
@@ -768,14 +909,15 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       const [a, b] = [...pointers.current.values()]
       const mx = (a.px + b.px) / 2
       const my = (a.py + b.py) / 2
-      return zoomTo(p.mx, p.my, (p.from.z * Math.hypot(a.px - b.px, a.py - b.py)) / Math.max(1, p.dist), p.from, mx, my)
+      return zoomTo(p.mx, p.my, (p.from.z * Math.hypot(a.px - b.px, a.py - b.py)) / Math.max(1, p.dist), p.from, mx, my, true)
     }
     const g = gesture.current
     if (!g || e.pointerId !== drawing.current?.id) return
     if (g.kind === 'pan') {
       const { px, py } = local(e)
-      moved.current = true
-      return setView({ z: g.from.z, x: g.from.x + px - g.x, y: g.from.y + py - g.y })
+      if (!g.moved && Math.hypot(px - g.x, py - g.y) < SLACK) return
+      g.moved = moved.current = true
+      return setView({ z: g.from.z, x: g.from.x + px - g.x, y: g.from.y + py - g.y }, true)
     }
     if (g.kind === 'refused' || (g.kind === 'ink' && g.snapped)) return
     if (g.kind === 'erase' && g.wait) {
@@ -785,6 +927,16 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       g.wait = undefined
     }
     const events = e.nativeEvent.getCoalescedEvents?.() ?? []
+    if (g.kind === 'erase') {
+      // (one change, however many places it was in since the last frame)
+      doc.transact(() => {
+        for (const ev of events.length ? events : [e.nativeEvent]) {
+          const { x, y } = toPaper(ev)
+          eraseAt(x, y)
+        }
+      }, DRAW_ORIGIN)
+      return
+    }
     for (const ev of events.length ? events : [e.nativeEvent]) {
       const { x, y } = toPaper(ev)
       if (g.kind === 'ink' && g.shape) {
@@ -800,7 +952,6 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
         g.last = p
       } else if (g.kind === 'box') g.b = placeAt(x, y)
       else if (g.kind === 'fill' || g.kind === 'pick') continue
-      else if (g.kind === 'erase') eraseAt(x, y)
       else if (g.kind === 'lasso') g.poly.push(round2(x), round2(y))
       else if (g.kind === 'move') {
         g.dx = x - g.x
@@ -812,8 +963,34 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
         if (b) g.k = Math.min(20, Math.max(0.05, ((x - b.x) / Math.max(b.w, 1) + (y - b.y) / Math.max(b.h, 1)) / 2))
       }
     }
+    if (g.kind === 'ink') {
+      lookAhead(g, e.nativeEvent)
+      if (g.echo && strokeSpan(g.stroke) * viewRef.current.z > ECHO_SPAN) g.echo = false
+    }
     if (grid) paintInk()
-    paintLive()
+    paintLiveSoon()
+  }
+
+  const aheadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => void (aheadTimer.current && clearTimeout(aheadTimer.current)), [])
+  /** The screen shows a stroke a moment late: draw it on to where the pen will be by then. Never saved. */
+  const lookAhead = (g: Extract<Gesture, { kind: 'ink' }>, e: PointerEvent) => {
+    if (aheadTimer.current) clearTimeout(aheadTimer.current)
+    g.ahead = undefined
+    const { pts } = g.stroke
+    if (g.shape || g.snapped || e.pointerType !== 'pen' || pts.length < 12) return
+    const [x, y, p] = pts.slice(-3)
+    const next = (e.getPredictedEvents?.() ?? []).filter((ev) => ev.timeStamp - e.timeStamp < 20).map(toPaper)
+    // no further than it came with its last few points
+    const reach = Math.hypot(x - pts[pts.length - 12], y - pts[pts.length - 11])
+    const near = next.filter((n) => Math.hypot(n.x - x, n.y - y) <= reach)
+    if (!near.length) return
+    g.ahead = near.flatMap((n) => [n.x, n.y, p])
+    // (the pen stopped: back to where it is)
+    aheadTimer.current = setTimeout(() => {
+      g.ahead = undefined
+      if (gesture.current === g) paintLiveSoon()
+    }, 40)
   }
 
   /** Replace the selected strokes with changed ones, still selected. */
@@ -841,27 +1018,32 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
   }
 
   const onPointerUp = (e: React.PointerEvent) => {
+    resting.current.delete(e.pointerId)
     pointers.current.delete(e.pointerId)
     if (pinch.current) {
-      // the finger left over doesn't draw
-      if (pointers.current.size < 2) pinch.current = null
-      else startPinch()
+      if (pointers.current.size > 1) startPinch()
+      else {
+        pinch.current = null
+        panOn()
+      }
       return
     }
     if (e.pointerId !== drawing.current?.id) return
-    if (e.pointerType === 'pen') penUpAt.current = Date.now()
+    if (e.pointerType === 'pen') penUp.current = { at: Date.now(), x: local(e).px, y: local(e).py }
+    finish(e.type === 'pointercancel', e)
+  }
+
+  /** The hand lifted. `cut`: or the system took it away, or never said; what a Pencil wrote until then stays. */
+  const finish = (cut: boolean, e?: React.PointerEvent) => {
     stopHold()
     const g = gesture.current
+    const by = drawing.current?.type
     gesture.current = null
     drawing.current = null
     lifted.current = false
-    if (g?.kind === 'pan' && playing && e.type === 'pointerup') {
-      // a tap stops it
-      const { px, py } = local(e)
-      if (Math.hypot(px - g.x, py - g.y) < 6) setPlaying(false)
-    }
+    if (g?.kind === 'pan' && !g.moved && !g.rest && playing && !cut) setPlaying(false) // a tap stops it
     if (!g || g.kind === 'pan') return
-    if (e.type === 'pointercancel' && g.kind !== 'erase') {
+    if ((cut || !e) && g.kind !== 'erase' && !(g.kind === 'ink' && by === 'pen' && g.stroke.pts.length > 3)) {
       paintInk()
       return paintLive()
     }
@@ -870,14 +1052,20 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
       return setPanel(true)
     }
     if (grid) {
-      spriteUp(g, toPaper(e))
+      if (e) spriteUp(g, toPaper(e))
       paintInk()
       return paintLive()
     }
     if (g.kind === 'erase' && g.wait) eraseAt(g.wait.x, g.wait.y)
     if (g.kind === 'ink') {
       // (a shape tapped rather than dragged leaves nothing)
-      if (!g.shape || g.stroke.pts.length > 3) change(() => (keepLayer(doc, drawingId, active.id), strokes.push([g.stroke])))
+      // (nor does a pen that bounced as it lifted)
+      if (g.echo || (g.shape && g.stroke.pts.length <= 3)) return paintLive()
+      added.current = g.stroke
+      change(() => (keepLayer(doc, drawingId, active.id), strokes.push([g.stroke])))
+      added.current = null
+      paintAdded(g.stroke)
+      return paintLive()
     } else if (g.kind === 'lasso') select(strokes.toArray().filter((s) => strokeInLasso(s, g.poly)))
     else if (g.kind === 'move' && (g.dx || g.dy)) reshape((s, id) => translateStroke(s, g.dx, g.dy, id))
     else if (g.kind === 'scale' && Math.abs(g.k - 1) > 0.01) {
@@ -887,6 +1075,66 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     paintInk()
     paintLive()
   }
+
+  // iOS: a touch the page doesn't claim at once is held back while iOS works out what it is (a scroll, a pinch
+  // of the page, a double tap), and may be taken away halfway. And the end of one can go missing.
+  /** the pen is among the touches, as the Pencil is */
+  const penTouches = useRef(false)
+  const gone = useRef(() => {})
+  gone.current = () => {
+    if (!pointers.current.size && !resting.current.size && !pinch.current && !drawing.current) return
+    // (the mouse isn't a touch, nor is a pen everywhere: a hand lifting beside it says nothing about it)
+    if (drawing.current?.type === 'mouse' || (drawing.current?.type === 'pen' && !penTouches.current)) return
+    pointers.current.clear()
+    resting.current.clear()
+    pinch.current = null
+    if (drawing.current) finish(true)
+  }
+  useEffect(() => {
+    const el = stage.current!
+    const claim = (e: Event) => {
+      if (e.cancelable) e.preventDefault()
+    }
+    const started = (e: TouchEvent) => {
+      if ([...e.changedTouches].some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus')) penTouches.current = true
+    }
+    const ended = (e: TouchEvent) => {
+      if (e.touches.length) return
+      // (a moment for the usual way to hear of it)
+      const n = downs.current
+      setTimeout(() => n === downs.current && gone.current(), 30)
+    }
+    const away = () => document.visibilityState === 'hidden' && gone.current()
+    const active = { passive: false }
+    el.addEventListener('touchstart', claim, active)
+    el.addEventListener('touchmove', claim, active)
+    // Safari's own pinch: on a Mac's trackpad it's the only sign of one
+    const box = root.current!
+    let from: View | null = null
+    const gesture = (e: Event) => {
+      claim(e)
+      const { scale, clientX, clientY } = e as Event & { scale: number; clientX: number; clientY: number }
+      if (e.type === 'gesturestart') from = pointers.current.size || resting.current.size || drawing.current ? null : viewRef.current
+      if (e.type !== 'gesturechange' || !from) return
+      measure()
+      const { px, py } = local({ clientX, clientY })
+      zoomNow.current(px, py, from.z * scale, from, px, py, true)
+    }
+    for (const type of ['gesturestart', 'gesturechange']) box.addEventListener(type, gesture, active)
+    window.addEventListener('touchstart', started, { capture: true, passive: true })
+    window.addEventListener('touchend', ended)
+    window.addEventListener('touchcancel', ended)
+    document.addEventListener('visibilitychange', away)
+    return () => {
+      el.removeEventListener('touchstart', claim)
+      el.removeEventListener('touchmove', claim)
+      for (const type of ['gesturestart', 'gesturechange']) box.removeEventListener(type, gesture)
+      window.removeEventListener('touchstart', started, { capture: true })
+      window.removeEventListener('touchend', ended)
+      window.removeEventListener('touchcancel', ended)
+      document.removeEventListener('visibilitychange', away)
+    }
+  }, [])
 
   // --- the selection's buttons and keys ----------------------------------------
   const selected = () => strokes.toArray().filter((s) => selectionRef.current?.ids.has(s.id))
@@ -996,11 +1244,12 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     const el = stage.current!
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      measure()
       const { px, py } = local(e)
       const v = viewRef.current
-      if (e.ctrlKey || e.metaKey) return zoomTo(px, py, v.z * Math.exp(-e.deltaY * 0.01))
+      if (e.ctrlKey || e.metaKey) return zoomTo(px, py, v.z * Math.exp(-e.deltaY * 0.01), v, px, py, true)
       moved.current = true
-      setView({ z: v.z, x: v.x - (e.shiftKey ? e.deltaY : e.deltaX), y: v.y - (e.shiftKey ? 0 : e.deltaY) })
+      setView({ z: v.z, x: v.x - (e.shiftKey ? e.deltaY : e.deltaX), y: v.y - (e.shiftKey ? 0 : e.deltaY) }, true)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -1008,7 +1257,7 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
 
   // --- opening and closing ------------------------------------------------------
   useEffect(() => {
-    const all = [under.current, ink.current, live.current, over.current, play.current]
+    const all = [under.current, ink.current, live.current, liveDone.current, over.current, play.current]
     // (Safari frees a canvas's memory late otherwise)
     return () => all.forEach((c) => c && (c.width = c.height = 0))
   }, [])
@@ -1079,7 +1328,10 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
             <canvas ref={under} />
             <div style={{ opacity: draftOpacity ?? active.opacity, visibility: active.hidden ? 'hidden' : undefined }}>
               <canvas ref={ink} />
-              <canvas ref={live} />
+              <div ref={liveBox} className="canvas-live">
+                <canvas ref={liveDone} className="canvas-live-done" />
+                <canvas ref={live} />
+              </div>
             </div>
             <canvas ref={over} />
             <canvas ref={play} className="canvas-play" />
@@ -1198,6 +1450,13 @@ export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUnd
     </UndoContext.Provider>,
     document.body,
   )
+}
+
+/** how far a stroke reaches from where it began */
+const strokeSpan = ({ pts }: Stroke) => {
+  let far = 0
+  for (let i = 3; i < pts.length; i += 3) far = Math.max(far, Math.hypot(pts[i] - pts[0], pts[i + 1] - pts[1]))
+  return far
 }
 
 /** how many pixels a selection was dragged */

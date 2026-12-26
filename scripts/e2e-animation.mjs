@@ -49,7 +49,7 @@ const open = async (options, more = {}) => {
   return p
 }
 /** ink (pixels) in each of the canvas's pictures: under, in use, live, over; or in the note's */
-const ink = (p, sel = '.canvas-painted canvas') =>
+const ink = (p, sel = '.canvas-painted canvas:not(.canvas-live-done)') =>
   p.evaluate((sel) => [...document.querySelectorAll(sel)].map((c) => {
     if (!c.width) return 0
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
@@ -88,6 +88,7 @@ try {
   await until(async () => (await ink(p))[1] === 0 && (await p.locator('.canvas-thumb').count()) === 2, 'a new frame is empty')
   const faint = () => p.evaluate(() => {
     const c = document.querySelector('.canvas-painted canvas')
+    if (!c.width) return 0
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
     let n = 0
     for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++

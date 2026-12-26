@@ -49,7 +49,7 @@ const open = async (options, more = {}) => {
   return p
 }
 /** ink (pixels) in each of the canvas's pictures: under, in use, live, over; or in the note's */
-const ink = (p, sel = '.canvas-painted canvas') =>
+const ink = (p, sel = '.canvas-painted canvas:not(.canvas-live-done)') =>
   p.evaluate((sel) => [...document.querySelectorAll(sel)].map((c) => {
     if (!c.width) return 0
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
@@ -188,6 +188,130 @@ try {
   check(Math.abs((await ink(f))[1] - after) < after * 0.03, 'nor erase, with the eraser chosen')
   await f.touchscreen.tap(170, 438)
   await until(async () => (await ink(f))[1] < after * 0.8, 'a tap with it does')
+  // the finger left over from a pinch goes on moving the canvas
+  const corner = () => f.locator('.canvas-paper').evaluate((e) => e.getBoundingClientRect().x)
+  const count = (await ink(f))[1]
+  // (sent as events: the browser's tools can't lift one finger of two)
+  const finger = (type, id, x, y) =>
+    f.evaluate(([type, id, x, y]) => {
+      document.querySelector('.canvas-stage').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', clientX: x, clientY: y }))
+    }, [type, id, x, y])
+  await finger('pointerdown', 80, 150, 400)
+  await finger('pointerdown', 81, 240, 400)
+  for (let i = 1; i < 8; i++) {
+    await finger('pointermove', 80, 150 - i * 8, 400)
+    await finger('pointermove', 81, 240 + i * 8, 400)
+  }
+  await finger('pointerup', 81, 296, 400)
+  await f.waitForTimeout(100)
+  const left = await corner()
+  for (let i = 1; i < 6; i++) await finger('pointermove', 80, 94 + i * 10, 400)
+  await until(async () => Math.abs((await corner()) - left - 50) < 8, 'the finger left over moves the canvas')
+  await finger('pointerup', 80, 144, 400)
+  await f.tap('.canvas-zoom')
+  await f.waitForTimeout(200)
+  check(Math.abs((await ink(f))[1] - count) < count * 0.05, 'and erases nothing')
+
+  // the Pencil: what the system reports, sent as events
+  await f.tap('.canvas-editor [aria-label="Pen"]')
+  const pen = (type, x, y, o = {}) =>
+    f.evaluate(([type, x, y, o]) => {
+      const stage = document.querySelector('.canvas-stage')
+      stage.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 90, pointerType: 'pen', clientX: x, clientY: y, pressure: type === 'pointerup' ? 0 : 0.3, button: 0, ...o }))
+    }, [type, x, y, o])
+  const frame = () => f.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const live = async () => (await ink(f))[2]
+  await pen('pointerdown', 100, 470, { pressure: 0 })
+  await pen('pointermove', 101, 470, { pressure: 0.05 })
+  await frame()
+  const start = await live()
+  check(start > 0 && start < 60, `a stroke starts without a blob (${start} pixels)`)
+  for (let i = 2; i < 60; i++) await pen('pointermove', 100 + i * 2, 470)
+  const beforePen = (await ink(f))[1]
+  await pen('pointerup', 218, 470)
+  await until(async () => (await live()) === 0 && (await ink(f))[1] > beforePen + 100, 'the Pencil draws')
+  const drew = (await ink(f))[1]
+  await pen('pointerdown', 219, 471, { pressure: 0 })
+  await pen('pointerup', 219, 471)
+  await frame()
+  check((await ink(f))[1] === drew, 'and leaves no dot when it bounces as it lifts')
+  await f.waitForTimeout(200)
+  await pen('pointerdown', 260, 480)
+  await pen('pointerup', 260, 480)
+  await until(async () => (await ink(f))[1] > drew, 'a dot that is meant is drawn')
+  // a lift that was never reported
+  await pen('pointerdown', 100, 500)
+  for (let i = 1; i < 20; i++) await pen('pointermove', 100 + i * 4, 500)
+  await pen('pointerdown', 100, 520, { pointerId: 91 })
+  for (let i = 1; i < 20; i++) await pen('pointermove', 100 + i * 4, 520, { pointerId: 91 })
+  await pen('pointerup', 176, 520, { pointerId: 91 })
+  await f.waitForTimeout(400)
+  const was2 = (await ink(f))[1]
+  await touch('touchStart', [200, 420])
+  for (let i = 1; i < 8; i++) await touch('touchMove', [200 + i * 10, 420])
+  await touch('touchEnd')
+  await until(async () => (await ink(f))[1] > was2 + 50, 'after a lift that went missing, a finger still draws')
+  // touches that were never said to end
+  await f.evaluate(() => {
+    const stage = document.querySelector('.canvas-stage')
+    stage.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 70, pointerType: 'touch', clientX: 150, clientY: 420 }))
+  })
+  await touch('touchStart', [220, 420])
+  await touch('touchEnd')
+  await f.waitForTimeout(80)
+  const was3 = (await ink(f))[1]
+  await touch('touchStart', [200, 420])
+  for (let i = 1; i < 8; i++) await touch('touchMove', [200 - i * 10, 440])
+  await touch('touchEnd')
+  await until(async () => (await ink(f))[1] > was3 + 50, 'nor does a touch that never ended get in the way')
+  await touch('touchStart', [150, 400], [240, 400])
+  for (let i = 1; i < 8; i++) await touch('touchMove', [150 - i * 10, 400], [240 + i * 10, 400])
+  await touch('touchEnd')
+  await until(async () => parseInt(await f.locator('.canvas-zoom').innerText()) > 180, 'and two fingers still zoom')
+  await f.tap('.canvas-zoom')
+  // a long stroke is painted in pieces: it looks the same once it's done
+  await f.waitForTimeout(400)
+  const none = (await ink(f))[1]
+  await f.evaluate(() => {
+    const stage = document.querySelector('.canvas-stage')
+    const send = (type, x, y) => stage.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 92, pointerType: 'pen', clientX: x, clientY: y, pressure: 0.3 }))
+    send('pointerdown', 60, 540)
+    for (let i = 1; i < 1500; i++) send('pointermove', 60 + (i % 500 < 250 ? i % 250 : 250 - (i % 250)), 540 + i / 60)
+  })
+  await frame()
+  const pieces = await f.evaluate(() => {
+    const [a, b] = [...document.querySelectorAll('.canvas-live canvas')]
+    const c = document.createElement('canvas')
+    c.width = b.width
+    c.height = b.height
+    const g = c.getContext('2d')
+    if (a.width) g.drawImage(a, 0, 0)
+    g.drawImage(b, 0, 0)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    let n = 0
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 60) n++
+    return { n, split: a.width > 0 }
+  })
+  await pen('pointerup', 60, 565, { pointerId: 92 })
+  await frame()
+  const whole = (await ink(f))[1] - none
+  check(pieces.split && Math.abs(whole - pieces.n) < whole * 0.03, `a long stroke looks the same while it's drawn (${pieces.n} and ${whole} pixels)`)
+  // held still at its end, a long wobbly circle becomes a clean one, and nothing of the wobbly one stays
+  await f.waitForTimeout(300)
+  const beforeRound = (await ink(f))[1]
+  await f.evaluate(() => {
+    const stage = document.querySelector('.canvas-stage')
+    const send = (type, a) => stage.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 93, pointerType: 'pen', clientX: 195 + (90 + Math.sin(a * 9) * 2) * Math.cos(a), clientY: 430 + (90 + Math.sin(a * 9) * 2) * Math.sin(a), pressure: 0.3 }))
+    send('pointerdown', 0)
+    for (let i = 1; i <= 900; i++) send('pointermove', (i / 900) * Math.PI * 2)
+  })
+  await frame()
+  check(await f.evaluate(() => document.querySelector('.canvas-live-done').width > 0), 'a long circle is painted in pieces')
+  await until(async () => (await f.evaluate(() => document.querySelector('.canvas-live-done').width)) === 0 && (await live()) > 200, 'held still, it becomes a clean one')
+  const round = await live()
+  await pen('pointerup', 285, 430, { pointerId: 93 })
+  await frame()
+  check((await ink(f))[1] > beforeRound + round * 0.5, 'which stays')
   await f.tap('[aria-label="Layers"]')
   await f.waitForTimeout(200)
   await f.screenshot({ path: `${SHOTS}/canvas-6-phone-layers.png` })

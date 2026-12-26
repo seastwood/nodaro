@@ -489,7 +489,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
     const dark = isDark()
     const bg = pageBg()
     if (g?.kind === 'ink' && g.stroke.pts.length) {
-      paintStroke(ctx, g.stroke, bg, new Path2D(strokePath(g.stroke)))
+      paintStroke(ctx, g.stroke, bg, new Path2D(strokePath(g.stroke, { live: true })))
     }
     if (g?.kind === 'lasso' && g.poly.length > 2) {
       ctx.globalAlpha = 1
@@ -894,7 +894,7 @@ export function DrawingCanvas({ doc, drawingId, undoManager, editable, footer, o
           tool: inkTool,
           color: t.colors[inkTool],
           size: t.sizes[inkTool],
-          pts: [round1(x), round1(y), round2(e.pointerType === 'pen' ? e.pressure || 0.5 : 0.5)],
+          pts: [round1(x), round1(y), round2(e.pointerType === 'pen' ? e.pressure || 0.1 : 0.5)], // (0: it has only just touched)
           t: Date.now(),
           pr: PEN_PRESSURE[settings.get().penPressure ?? 'normal'] ?? 1,
         },

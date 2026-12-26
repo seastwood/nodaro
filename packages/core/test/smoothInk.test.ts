@@ -68,6 +68,34 @@ describe('steadier ink', () => {
       expect(Math.min(...out.map(([x, y]) => Math.hypot(x - cx, y - cy)))).toBeLessThan(2.5)
   })
 
+  /** how thick the line is, at most, near an end */
+  const thick = (pts: number[][], from: number, to: number, live = false) => {
+    const ys = strokeOutline({ id: 's', tool: 'pen', color: '#000', size: 3, pr: 1, pts: pts.flat() }, { live }).filter(([x]) => x >= from && x <= to).map(([, y]) => y)
+    return Math.max(...ys) - Math.min(...ys)
+  }
+
+  it('starts a light line as thin as it goes on', () => {
+    const light = Array.from({ length: 30 }, (_, i) => [i, 0, 0.05 + i / 1000])
+    const line = thick(light, 10, 20)
+    for (const n of [1, 2, 3, 5]) expect(thick(light.slice(0, n), -5, 35, true)).toBeLessThan(line * 1.25)
+  })
+
+  it('leaves no dot where the pen slips back or presses as it lifts', () => {
+    const line = Array.from({ length: 50 }, (_, i) => [i, 0, 0.3])
+    const usual = thick(line, 20, 30)
+    const slips = [...line, [48.5, 0.5, 0.2], [47.5, 1, 0.15], [46.6, 1.4, 0.05]]
+    const presses = [...line, ...Array.from({ length: 20 }, (_, i) => [49 + Math.sin(i * 2) * 0.4, Math.cos(i * 3) * 0.4, 0.3 + Math.sin(i / 6) * 0.3])]
+    expect(thick(slips, 44, 60)).toBeLessThan(usual * 1.05)
+    expect(thick(presses, 44, 60)).toBeLessThan(usual * 1.15)
+    const lands = [...slips].reverse().map(([x, y, p]) => [50 - x, y, p])
+    expect(thick(lands, -5, 6)).toBeLessThan(usual * 1.05)
+  })
+
+  it('keeps a hook that is meant', () => {
+    const j = [...Array.from({ length: 30 }, (_, i) => [0, i, 0.3]), ...Array.from({ length: 8 }, (_, i) => [-i, 29 - i, 0.3])]
+    expect(Math.min(...steadyInk(j, 3).map(([x]) => x))).toBeLessThan(-6)
+  })
+
   it('draws dots and very short strokes', () => {
     for (const pts of [[5, 5, 0.3], [5, 5, 0.3, 5.5, 5, 0.3], [5, 5, 0.3, 5, 5, 0.3, 5, 5, 0.3, 5, 5, 0.3, 5, 5, 0.2]]) {
       const out = strokeOutline({ id: 's', tool: 'pen', color: '#000', size: 3, pr: 1, pts })

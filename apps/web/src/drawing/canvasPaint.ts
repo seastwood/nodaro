@@ -18,7 +18,8 @@ function pathOf(s: Stroke) {
   if (!p) paths.set(s, (p = new Path2D(strokePath(s))))
   return p
 }
-function boxOf(s: Stroke) {
+/** where a stroke's ink is */
+export function boxOf(s: Stroke) {
   let b = boxes.get(s)
   if (!b) {
     b = strokeBounds(s)
@@ -29,12 +30,57 @@ function boxOf(s: Stroke) {
   return b
 }
 
-/** `bg`: ink too faint on it is made readable; null: colours just as chosen. `fresh`: a stroke still being drawn. */
-export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null, fresh = false) {
+const colorOn = (s: Stroke, bg: RGB | null) => (bg && s.tool !== 'highlighter' && s.tool !== 'pixel' ? readableOn(s.color, bg, 3) : s.color)
+
+/** `bg`: ink too faint on it is made readable; null: colours just as chosen. */
+export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null) {
   ctx.globalAlpha = strokeOpacity(s)
-  ctx.fillStyle = bg && s.tool !== 'highlighter' && s.tool !== 'pixel' ? readableOn(s.color, bg, 3) : s.color
-  ctx.fill(fresh ? new Path2D(strokePath(s)) : pathOf(s))
+  ctx.fillStyle = colorOn(s, bg)
+  ctx.fill(pathOf(s))
   ctx.globalAlpha = 1
+}
+
+/** Points of a long stroke painted for good while it's drawn, and how many are always painted anew. */
+const PIECE = 300
+/** how far pieces overlap: more than what the ink's smoothing looks at */
+const OVERLAP = 60
+
+/**
+ * A stroke while it's drawn. Working out a long one again for every frame gets slower and slower, so what
+ * lies further back stays on a canvas of its own (`done`, made ready when it's needed). Painted without
+ * its opacity, which the two canvases have together: where pieces overlap it isn't darker.
+ */
+export class LiveStroke {
+  private from = 0
+  /** the view changed: everything again */
+  reset() {
+    this.from = 0
+  }
+  paint(ctx: CanvasRenderingContext2D, done: () => CanvasRenderingContext2D | null, s: Stroke, bg: RGB | null, ahead: number[] = []) {
+    // (a finger's or the mouse's pressure is made up from the whole line)
+    const pieces = s.pr !== undefined && s.pts[2] !== 0.5
+    while (pieces && s.pts.length / 3 - this.from > PIECE * 2) {
+      const to = done()
+      if (!to) break
+      this.fill(to, { ...s, pts: s.pts.slice(this.back(s) * 3, (this.from + PIECE) * 3) }, bg)
+      this.from += PIECE
+    }
+    const start = this.from ? this.back(s) * 3 : 0
+    this.fill(ctx, { ...s, pts: [...s.pts.slice(start), ...ahead] }, bg)
+  }
+  private back({ pts, size }: Stroke) {
+    let i = this.from
+    let way = 0
+    while (i > 0 && (this.from - i < OVERLAP || way < size * 4)) {
+      way += Math.hypot(pts[i * 3] - pts[i * 3 - 3], pts[i * 3 + 1] - pts[i * 3 - 2])
+      i--
+    }
+    return i
+  }
+  private fill(ctx: CanvasRenderingContext2D, s: Stroke, bg: RGB | null) {
+    ctx.fillStyle = colorOn(s, bg)
+    ctx.fill(new Path2D(strokePath(s, { live: true })))
+  }
 }
 
 export function paintStrokes(ctx: CanvasRenderingContext2D, strokes: Stroke[], bg: RGB | null, view?: Rect) {

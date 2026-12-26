@@ -57,7 +57,7 @@
   transform-origin: 0 0;
   pointer-events: none;
 }
-.canvas-painted > div,
+.canvas-painted div,
 .canvas-painted canvas {
   position: absolute;
   inset: 0;

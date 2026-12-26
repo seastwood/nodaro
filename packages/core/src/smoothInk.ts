@@ -22,7 +22,7 @@ const NEAR = 60
 
 /** `size` is the pen's size: shakes much smaller than the line is wide are evened out. */
 export function steadyInk(input: Pt[], size: number): Pt[] {
-  const pts = realEnds(input)
+  const pts = trimHooks(realEnds(input), size)
   const n = pts.length
   if (n < 4) return pts
 
@@ -40,7 +40,57 @@ export function steadyInk(input: Pt[], size: number): Pt[] {
   for (let k = 1; k < ends.length; k++) smooth(pts, at, out, ends[k - 1], ends[k], reach)
   // pressure changes slowly in a real hand: evened out over a longer way
   evenPressure(pts, at, out, reach * 2)
+  if (at[n - 1] > size * LONG) lightEnds(out, size)
   return out
+}
+
+/** Only a stroke this many times longer than its line is wide has ends to tidy. */
+const LONG = 4
+
+/**
+ * The pen often slips back a little as it lands or lifts. Shorter than the line is wide, that isn't
+ * seen as a hook but as a dot at the end of the stroke: it's left out.
+ */
+function trimHooks(pts: Pt[], size: number): Pt[] {
+  let long = 0
+  for (let i = 1; i < pts.length && long <= size * LONG; i++) long += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+  if (long <= size * LONG) return pts
+  return pts.slice(hook(pts, 0, size), pts.length - hook(pts, pts.length - 1, size))
+}
+
+/** How many points at this end go back over the line. */
+function hook(pts: Pt[], end: number, size: number): number {
+  const step = end === 0 ? 1 : -1
+  // the tail that may be a hook, and which way the line was going before it
+  let way = 0
+  let tail = 0
+  let k = 0
+  while (way < size * 2) {
+    k++
+    const [p, q] = [pts[end + k * step], pts[end + (k - 1) * step]]
+    if (!p) return 0
+    way += Math.hypot(p[0] - q[0], p[1] - q[1])
+    if (way <= size) tail = k
+  }
+  const [near, far] = [pts[end + tail * step], pts[end + k * step]]
+  const [ux, uy] = [near[0] - far[0], near[1] - far[1]]
+  const len = Math.hypot(ux, uy)
+  if (!len) return 0
+  const along = (j: number) => (pts[end + j * step][0] * ux + pts[end + j * step][1] * uy) / len
+  let tip = 0
+  for (let j = 1; j <= tail; j++) if (along(j) > along(tip)) tip = j
+  return along(tip) - along(0) > size * 0.1 ? tip : 0
+}
+
+/** Pressed harder as it lands or lifts, a line ends in a dot: its ends get no thicker than it is just before them. */
+function lightEnds(out: Pt[], size: number) {
+  for (const [end, step] of [[0, 1], [out.length - 1, -1]]) {
+    // (as the crow flies: a pen resting at the end trembles a long way on one spot)
+    let k = 0
+    while (out[end + k * step] && Math.hypot(out[end + k * step][0] - out[end][0], out[end + k * step][1] - out[end][1]) < size) k++
+    const before = out[end + k * step]
+    if (before) for (let j = 0; j < k; j++) out[end + j * step][2] = Math.min(out[end + j * step][2], before[2])
+  }
 }
 
 /**
