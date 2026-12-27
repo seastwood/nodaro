@@ -12,7 +12,7 @@ import { webOf, type Project, type Projects } from './projects'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { forgetNote } from './taskGraph'
-import { sh } from './userSsh'
+import { ExecTimeout, sh } from './userSsh'
 
 /**
  * Watching a project's GitHub: new issues and failed workflow runs become to-dos
@@ -33,8 +33,12 @@ import { sh } from './userSsh'
  *
  * LOOPS: one open to-do per workflow; after two to-dos that didn't get it to pass, it asks. Runs from forks don't count.
  *
- * Nothing is written on GitHub. The one thing it does there: a run that failed without any step failing (no runner
- * was free, say), or an iOS build, is started again once before it counts.
+ * NO WASTED AI: each issue is judged once (`RepoState.issue`), each failure dealt with once (`WorkflowState.handled`).
+ * Before AI starts on a failure by itself (`autoRuns`), GitHub runs the failed jobs again, as it may have been chance.
+ * Workflows that fail on the same commit are likely one problem: AI starts on one, and the others wait for it (at most HOLD_MAX).
+ *
+ * Nothing is written on GitHub. The one thing it does there is starting failed jobs again, once: as said above, and
+ * always when no step failed (no runner was free, say) or it's an iOS build.
  */
 
 export interface WatchSettings {
@@ -87,9 +91,13 @@ const MAX_TRIES = 3
 /** to-dos filed for a workflow that still fails, before it asks */
 const MAX_FIXES = 2
 const JUDGE_TIMEOUT = 10 * 60_000
+/** what judging one issue may use, at API prices (about 0.15 is usual): an issue mustn't be able to send Claude through everything */
+const JUDGE_BUDGET = 1
 const LOG_LINES = 25
 /** a fix is committed and pushed after its to-do is done: a failure from before that counts only if nothing newer ran by then */
 const FIX_GRACE = 15 * 60_000
+/** how long another workflow's failure on the same commit waits for a to-do that AI has (it may be queued behind others) */
+const HOLD_MAX = 2 * 60 * 60_000
 const BY = 'GitHub watch'
 export const NOTE_TITLE = 'GitHub'
 
@@ -155,7 +163,7 @@ export const plainWords = (v: unknown, max: number) =>
     .trim()
 
 /** The judging session: it can read and search the project's files, and nothing else. The prompt comes on stdin. */
-export const JUDGE_COMMAND = `claude -p --model sonnet --tools 'Read,Grep,Glob' --permission-mode dontAsk --setting-sources '' --strict-mcp-config --disable-slash-commands --no-session-persistence --output-format json`
+export const JUDGE_COMMAND = `claude -p --model sonnet --tools 'Read,Grep,Glob' --permission-mode dontAsk --setting-sources '' --strict-mcp-config --disable-slash-commands --no-session-persistence --max-budget-usd ${JUDGE_BUDGET} --output-format json`
 
 export function judgePrompt(slug: string, i: Issue): string {
   // a mark the issue can't know, so it can't pretend to end early
@@ -181,14 +189,18 @@ export function judgePrompt(slug: string, i: Issue): string {
   ].join('\n')
 }
 
+/** It used all it may: trying again would only use as much again. */
+class TooMuch extends Error {}
+
 /** The verdict in Claude Code's JSON output; throws why there is none. */
 export function readVerdict(stdout: string): Verdict {
-  let said: { result?: unknown; is_error?: boolean }
+  let said: { result?: unknown; is_error?: boolean; subtype?: string }
   try {
     said = JSON.parse(stdout.slice(stdout.indexOf('{'))) as typeof said
   } catch {
     throw new Error(stdout.trim().slice(-200) || 'Claude Code said nothing')
   }
+  if (said.subtype === 'error_max_budget_usd') throw new TooMuch('it took more reading than one issue may use')
   const text = String(said.result ?? '')
   if (said.is_error) throw new Error(text.slice(0, 300) || 'Claude Code failed')
   try {
@@ -468,7 +480,7 @@ export class GithubWatch {
         }
         const tries = (this.of(p.id).tries?.[key] ?? 0) + 1
         this.patch(p.id, (x) => (x.tries = { ...x.tries, [key]: tries }))
-        if (tries < MAX_TRIES) throw new Error(`Issue #${i.number} couldn’t be looked at yet (${problem}): it’s tried again`)
+        if (tries < MAX_TRIES && !(e instanceof TooMuch || e instanceof ExecTimeout)) throw new Error(`Issue #${i.number} couldn’t be looked at yet (${problem}): it’s tried again`)
       }
       // switched off (or on afresh) while Claude was reading
       const now = seen()
@@ -526,7 +538,8 @@ export class GithubWatch {
       const newest = await this.newestRun(p, r.dir, at)
       return this.patchRepo(p.id, r.id, slug, (x) => (x.run ??= newest))
     }
-    for (const run of newestRuns(await this.runsOf(p, r.dir, at), slug)) {
+    const newest = newestRuns(await this.runsOf(p, r.dir, at), slug)
+    for (const run of newest) {
       if (this.paused()) return
       const s = seen()
       if (!s || s.run === null) return
@@ -557,8 +570,12 @@ export class GithubWatch {
         if (!todo.fixed) save({ ...flow, handled: key })
         if (!todo.fixed || Date.now() - todo.closed < FIX_GRACE) continue
       }
+      // (a question uses no AI: you're told at once)
+      if (this.of(p.id).autoRuns && filed < MAX_FIXES && this.sameCommit(s, run, newest)) continue
       const failed = await this.api<{ name: string; step: string | null }[]>(p, r.dir, `repos/${slug}/actions/runs/${run.id}/jobs?per_page=100`, '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | {name, step: ([.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name][0])}]')
-      if (run.run_attempt === 1 && run.conclusion !== 'startup_failure' && (/^iOS\b/.test(run.name) || !failed.some((j) => j.step))) {
+      // (failing again since it last passed isn't chance)
+      const chance = /^iOS\b/.test(run.name) || !failed.some((j) => j.step) || (!flow && this.of(p.id).autoRuns)
+      if (run.run_attempt === 1 && run.conclusion !== 'startup_failure' && chance) {
         const again = await this.gh(p, r.dir, `api -X POST ${sh(`repos/${slug}/actions/runs/${run.id}/rerun-failed-jobs`)}`).then(() => true, () => false)
         if (again) {
           save({ ...flow, filed, handled: key })
@@ -582,6 +599,16 @@ export class GithubWatch {
     }
   }
 
+  /** Did another workflow fail on this commit too, with AI on it now, or done a moment ago (the fix is still to be pushed and run)? */
+  private sameCommit(s: RepoState, run: Run, newest: Run[]): boolean {
+    return newest.some((o) => {
+      if (o.workflow_id === run.workflow_id || o.sha !== run.sha || o.conclusion === 'success') return false
+      const ref = s.workflows[String(o.workflow_id)]?.ref
+      const todo = ref ? this.todo(ref) : null
+      return Boolean(todo && (todo.withAi || (todo.fixed && Date.now() - todo.closed < FIX_GRACE)))
+    })
+  }
+
   private task(ref: string): { note: NoteData; t: AiTask } | null {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const note = this.ctx.sync.noteMeta().get(noteId)
@@ -591,7 +618,7 @@ export class GithubWatch {
   }
 
   /** Is its to-do still open (also when you took it back from AI)? Closed: since when, and by AI's work or by you saying no? Null: it's gone. */
-  private todo(ref: string): { open: boolean; fixed: boolean; closed: number } | null {
+  private todo(ref: string): { open: boolean; withAi: boolean; fixed: boolean; closed: number } | null {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const note = this.ctx.sync.noteMeta().get(noteId)
     const doc = note && !note.trashedAt ? this.ctx.sync.getDoc(noteDocName(noteId)) : null
@@ -599,7 +626,7 @@ export class GithubWatch {
     if (!t) return null
     const fixed = t.status === 'done'
     // (ticking it off by hand doesn't say when: now, then)
-    return { open: !t.done && t.status !== 'dropped', fixed, closed: fixed ? (t.at ?? 0) : Date.now() }
+    return { open: !t.done && t.status !== 'dropped', withAi: !t.done && (t.status === 'ready' || t.status === 'working') && Date.now() - (t.at ?? 0) < HOLD_MAX, fixed, closed: fixed ? (t.at ?? 0) : Date.now() }
   }
 
   /** The workflow passes again: a to-do about it that nobody started is finished with. */

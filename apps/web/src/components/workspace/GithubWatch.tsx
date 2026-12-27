@@ -48,7 +48,7 @@ export function GithubWatch({ project, watch, works, onChanged }: { project: str
       {box('issues', 'Watch for new issues', 'Claude checks each against the code, then asks you whether to start. Uses a little of your Claude limit per issue.')}
       {watch.issues && box('autoIssues', 'Start on valid ones from people who can push', 'without asking. Issues by anyone else always ask.')}
       {box('runs', 'Watch for failed workflow runs', 'on the main branch. Each becomes a to-do with the end of its log.')}
-      {watch.runs && box('autoRuns', 'Fix them without asking', 'after two tries that didn’t help, it asks you.')}
+      {watch.runs && box('autoRuns', 'Fix them without asking', 'GitHub runs the failed jobs again first, in case it was chance. After two tries that didn’t help, it asks you.')}
       {on && !works && <p>No automation here takes Ready for AI to-dos, so nothing starts by itself yet: add one above.</p>}
       {on && (
         <p>

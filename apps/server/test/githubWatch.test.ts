@@ -70,6 +70,8 @@ const todos = () => {
 }
 const mark = (status: 'done' | null, at = Date.now()) => app.sync.change(noteDocName(watch.view('p1').noteId!), (d) => setAiAttrs(findAiTasks(d).at(-1)!.el, { status, at }))
 const before = { at: new Date(Date.now() - 60 * 60_000).toISOString() }
+/** GitHub tried it a second time already */
+const again = { run_attempt: 2 }
 
 describe('issues', () => {
   it('does nothing until it’s switched on, and leaves old issues alone', async () => {
@@ -140,6 +142,17 @@ describe('issues', () => {
     expect(todos()[0]).toMatchObject({ status: 'question', text: 'GitHub issue #4: look at it' })
   })
 
+  it('doesn’t try again when judging one used all it may', async () => {
+    await watch.set('p1', { issues: true })
+    hub.issues.push(issue(4))
+    hub.judge = () => JSON.stringify({ subtype: 'error_max_budget_usd', is_error: true })
+    await watch.look()
+    await watch.look()
+    expect(hub.prompts).toHaveLength(1)
+    expect(todos()[0]).toMatchObject({ status: 'question', text: 'GitHub issue #4: look at it' })
+    expect(JUDGE_COMMAND).toContain('--max-budget-usd 1 ')
+  })
+
   it('spends nothing when there’s nowhere to file it, or the limit is reached', async () => {
     await watch.set('p1', { issues: true })
     hub.issues.push(issue(4))
@@ -176,7 +189,7 @@ describe('failed runs', () => {
     await watch.set('p1', { runs: true, autoRuns: true })
     await watch.look()
     expect(todos()).toEqual([])
-    hub.runs.push(run(11, 'failure'))
+    hub.runs.push(run(11, 'failure', again))
     await watch.look()
     expect(todos()[0]).toMatchObject({ status: 'ready', text: 'Fix the failed workflow “CI”' })
     const log = todos()[0].details.find((l) => l.startsWith('│'))!
@@ -200,14 +213,14 @@ describe('failed runs', () => {
     hub.runs.push(run(15, 'success'))
     await watch.look()
     expect(todos().at(-1)!.status).toBe('done')
-    hub.runs.push(run(16, 'failure'))
+    hub.runs.push(run(16, 'failure', again))
     await watch.look()
     expect(todos().at(-1)!.status).toBe('ready')
   })
 
   it('says so when the fix itself failed before its to-do was done', async () => {
     await watch.set('p1', { runs: true, autoRuns: true })
-    hub.runs.push(run(11, 'failure'))
+    hub.runs.push(run(11, 'failure', again))
     await watch.look()
     hub.runs.push(run(12, 'failure', before))
     await watch.look()
@@ -218,7 +231,7 @@ describe('failed runs', () => {
 
   it('leaves one you took back from AI to you, also after switching off and on', async () => {
     await watch.set('p1', { runs: true, autoRuns: true })
-    hub.runs.push(run(11, 'failure'))
+    hub.runs.push(run(11, 'failure', again))
     await watch.look()
     await mark(null)
     await watch.set('p1', { runs: false })
@@ -248,6 +261,68 @@ describe('failed runs', () => {
     hub.runs[1] = run(11, 'failure', { run_attempt: 2 })
     await watch.look()
     expect(todos()).toHaveLength(1)
+  })
+
+  it('has GitHub try a failure again before AI starts on it by itself', async () => {
+    await watch.set('p1', { runs: true, autoRuns: true })
+    const reruns = () => hub.commands.filter((c) => c.includes('rerun-failed-jobs')).length
+    hub.runs.push(run(11, 'failure'))
+    await watch.look()
+    await watch.look()
+    expect(reruns()).toBe(1)
+    // it was chance: nothing filed, nothing kept
+    hub.runs[1] = run(11, 'success', again)
+    await watch.look()
+    expect(todos()).toEqual([])
+    // the next push fails too before the second try is in: that isn't chance
+    hub.runs.push(run(12, 'failure'))
+    await watch.look()
+    hub.runs.push(run(13, 'failure'))
+    await watch.look()
+    expect(reruns()).toBe(2)
+    expect(todos().map((t) => t.status)).toEqual(['ready'])
+  })
+
+  it('has AI look once when a commit fails several workflows', async () => {
+    await watch.set('p1', { runs: true, autoRuns: true })
+    const other = { ...again, workflow_id: 8, name: 'Lint' }
+    hub.runs.push(run(11, 'failure', { ...again, ...before }), run(12, 'failure', { ...other, ...before }))
+    await watch.look()
+    await watch.look()
+    expect(todos().map((t) => t.text)).toEqual(['Fix the failed workflow “Lint”'])
+    // the next commit fails both too: still one problem
+    hub.runs.push(run(21, 'failure', { ...other, ...before, sha: 'next' }), run(22, 'failure', { ...again, ...before, sha: 'next' }))
+    await watch.look()
+    expect(todos()).toHaveLength(1)
+    // done: its fix gets time to run. Then what still fails counts
+    await mark('done')
+    await watch.look()
+    expect(todos()).toHaveLength(1)
+    hub.runs.push(run(23, 'success', { ...other, sha: 'fixed' }), run(24, 'failure', { ...again, sha: 'fixed' }))
+    await watch.look()
+    expect(todos().map((t) => t.text)).toEqual(['Fix the failed workflow “Lint”', 'Fix the failed workflow “CI”'])
+  })
+
+  it('doesn’t keep a failure back for long behind a to-do nobody takes', async () => {
+    await watch.set('p1', { runs: true, autoRuns: true })
+    hub.runs.push(run(11, 'failure', again), run(12, 'failure', { ...again, workflow_id: 8, name: 'Lint' }))
+    await watch.look()
+    expect(todos()).toHaveLength(1)
+    await app.sync.change(noteDocName(watch.view('p1').noteId!), (d) => setAiAttrs(findAiTasks(d)[0].el, { at: Date.now() - 3 * 60 * 60_000 }))
+    await watch.look()
+    expect(todos()).toHaveLength(2)
+  })
+
+  it('tells of each failed workflow when it asks', async () => {
+    await watch.set('p1', { runs: true })
+    hub.runs.push(run(11, 'failure'), run(12, 'failure', { workflow_id: 8, name: 'Lint' }))
+    await watch.look()
+    expect(todos().map((t) => t.status)).toEqual(['question', 'question'])
+    // also when AI is on one of them already
+    await app.sync.change(noteDocName(watch.view('p1').noteId!), (d) => setAiAttrs(findAiTasks(d)[0].el, { status: 'ready', at: Date.now() }))
+    hub.runs.push(run(13, 'failure', { workflow_id: 9, name: 'Build' }))
+    await watch.look()
+    expect(todos()).toHaveLength(3)
   })
 
   it('takes the newest run that counts', () => {
