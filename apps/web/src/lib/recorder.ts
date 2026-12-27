@@ -6,6 +6,7 @@ import { metaDb } from './db'
 import { attachTo, type SealedPlace } from './newItem'
 import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
 import { sync } from './sync'
+import { microphoneInUse } from './speechAudio'
 import { showToast } from './toast'
 import { writeMeetingNotes } from './meeting'
 
@@ -108,9 +109,11 @@ export async function startRecording(noteId: string, opts: { meeting?: boolean }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
     throw new RecordingError('This browser can’t record audio.', window.isSecureContext ? 'unsupported' : 'insecure')
   let stream: MediaStream
+  microphoneInUse(true)
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true })
   } catch (e) {
+    microphoneInUse(false)
     const err = e as Error
     throw new RecordingError(err.name === 'NotAllowedError' ? 'Microphone access was denied.' : `Microphone unavailable: ${err.message}`, err.name === 'NotAllowedError' ? 'denied' : 'other')
   }
@@ -162,6 +165,7 @@ export async function stopRecording(cutOff = false): Promise<void> {
         w.r.stop()
       })
       w.stream.getTracks().forEach((t) => t.stop())
+      microphoneInUse(false)
       void w.wake?.release().catch(() => {})
     }
     if (!blob.size) {

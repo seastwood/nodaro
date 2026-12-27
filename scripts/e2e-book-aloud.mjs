@@ -65,16 +65,28 @@ const open = async () => {
     localStorage.setItem('nodaro.tourSeen', '1')
     localStorage.setItem('nodaro.workspaceShown', JSON.stringify({ v: false }))
     localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, token }))
-    // a voice that says nothing, until told that a sentence is over
+    // a voice that says nothing, until told that a sentence is over. As strict as Safari's: it drops what's said right
+    // after a cancel, and only begins in a tap until it has spoken once
     window.said = []
     let now = null
+    let free = false
+    let cancelled = -1000
+    const speak = (u) => {
+      if (!free && !['click', 'pointerup', 'keydown'].includes(window.event?.type)) return void u.onerror?.({ error: 'not-allowed' })
+      free = true
+      if (performance.now() - cancelled < 40) return
+      now = u
+      window.said.push(u.text)
+      u.onstart?.()
+    }
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true })
     window.sayOn = () => {
       const u = now
       now = null
       u?.onend?.()
     }
     const voices = [{ name: 'Here', voiceURI: 'Here', lang: 'en-US', localService: true, default: false }]
-    Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, speak: (u) => ((now = u), window.said.push(u.text), u.onstart?.()), cancel: () => (now = null), speaking: false, pending: false, addEventListener() {}, removeEventListener() {} } })
+    Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, speak, cancel: () => ((now = null), (cancelled = performance.now())), get speaking() { return Boolean(now) }, pending: false, addEventListener() {}, removeEventListener() {} } })
     window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
   }, [PORT, TOKEN])
   await p.goto(`http://127.0.0.1:${PORT}/`)
@@ -109,11 +121,13 @@ const aloud = async (p) => {
   }
   await p.waitForSelector('.book-aloud')
   await p.waitForTimeout(350)
+  if ((await p.evaluate(() => navigator.audioSession.type)) !== 'playback') throw new Error('the sound isn’t for listening while it reads')
   return p.evaluate(() => window.said[0].replace(/\s+/g, ' '))
 }
 const stop = async (p) => {
   await p.click('[aria-label="Stop reading aloud"]')
   await p.waitForTimeout(250)
+  if ((await p.evaluate(() => navigator.audioSession.type)) !== 'auto') throw new Error('the sound isn’t as it was after reading')
 }
 /** the first words of a page, selected */
 const select = (p) => p.evaluate(() => {

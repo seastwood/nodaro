@@ -1276,7 +1276,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     setPanel(null)
     setBars(false)
     reader.play(list, at)
-    if (silentModeMutes() && !toldOfSilence) {
+    if (reader.state === 'playing' && silentModeMutes() && !toldOfSilence) {
       toldOfSilence = true
       showToast('Hear nothing? Turn off silent mode on this device and turn up the volume.')
     }

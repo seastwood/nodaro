@@ -181,6 +181,75 @@ describe('reading aloud', () => {
     r.stop()
     vi.useRealTimers()
   })
+  describe('in Safari', () => {
+    /** drops what's said right after a cancel, and refuses to begin outside a tap until it has spoken once */
+    const safari = async () => {
+      vi.resetModules()
+      const { ReadAloud: Fresh } = await import('./readAloud')
+      const v = { tap: false, free: false, cancelled: -1000, cancels: 0, heard: [] as string[] }
+      vi.stubGlobal('speechSynthesis', {
+        getVoices: () => voices,
+        speaking: false,
+        pending: false,
+        cancel: () => ((v.cancelled = performance.now()), v.cancels++),
+        speak: (u: U) => {
+          if (!v.tap && !v.free) return u.onerror?.({ error: 'not-allowed' })
+          v.free = true
+          if (performance.now() - v.cancelled < 50) return
+          v.heard.push(u.text)
+          said.push(u)
+          u.onstart?.()
+        },
+      })
+      const tap = (f: () => void) => {
+        v.tap = true
+        f()
+        v.tap = false
+      }
+      const reader = (chapters: Sentence[][]) => new Fresh({ next: async () => chapters.shift() ?? null, show: () => undefined, onState: (s) => states.push(s), onProblem: (w) => problems.push(w), local: () => false })
+      return { v, tap, reader }
+    }
+    it('the first sentence is said in the tap, with nothing cancelled before it', async () => {
+      const { v, tap, reader } = await safari()
+      const r = reader([])
+      tap(() => r.play([line('One'), line('Two')], 0))
+      expect(v.heard).toEqual(['One'])
+      await end()
+      expect(v.heard).toEqual(['One', 'Two'])
+      expect(v.cancels).toBe(0)
+      r.stop()
+      expect(v.cancels).toBe(1)
+    })
+    it('begun on a page of pictures, it still may speak once the next chapter is there', async () => {
+      const { v, tap, reader } = await safari()
+      const r = reader([[], [line('Two')]])
+      tap(() => r.play([], 0))
+      await new Promise((f) => setTimeout(f))
+      expect(v.heard).toEqual(['.', 'Two'])
+      expect(v.cancels).toBe(0)
+      expect(problems).toEqual([])
+      r.stop()
+    })
+    it('another book cut off, the next one waits a moment and is heard', async () => {
+      const { v, tap, reader } = await safari()
+      const [a, b] = [reader([]), reader([])]
+      tap(() => a.play([line('A')], 0))
+      tap(() => b.play([line('B')], 0))
+      await new Promise((f) => setTimeout(f, 90))
+      expect(v.heard).toEqual(['A', 'B'])
+      b.stop()
+    })
+    it('refused, it waits and says what to do', async () => {
+      const { v, tap, reader } = await safari()
+      const r = reader([])
+      r.play([line('One')], 0)
+      expect(states).toEqual(['playing', 'paused'])
+      expect(problems[0]).toMatch(/Tap play/)
+      tap(() => r.resume())
+      expect(v.heard).toEqual(['One'])
+      r.stop()
+    })
+  })
   it('one book at a time', () => {
     const [a, b] = [make([]), make([])]
     a.play([line('A')], 0)
@@ -197,7 +266,7 @@ describe('reading aloud', () => {
     voices = [voices[0]]
     make([], true).play([line('Secret')], 0)
     vi.advanceTimersByTime(5000)
-    expect(said).toHaveLength(0)
+    expect(said.map((u) => u.text)).not.toContain('Secret')
     expect(problems[0]).toMatch(/encrypted/)
     vi.useRealTimers()
   })

@@ -123,6 +123,14 @@ export interface AloudPage {
   local: () => boolean
 }
 
+/**
+ * Safari only lets a page speak from a tap, until it has spoken once (the iPhone and iPad app doesn't mind).
+ * `heard`: it has.
+ */
+let heard = false
+/** a word without sound, said only to get that leave: what comes after it can wait its turn */
+let silent: SpeechSynthesisUtterance | null = null
+
 /** one book at a time */
 let speaking: ReadAloud | null = null
 
@@ -135,7 +143,7 @@ export class ReadAloud {
   /** the next chapter is on its way: a pause or another speed doesn't stop that, going elsewhere does */
   private coming: object | null = null
   private timers = new Set<ReturnType<typeof setTimeout>>()
-  /** (kept: Chrome forgets to say when one ends that nothing points to) */
+  /** asked for and not over yet (kept: Chrome forgets to say when one ends that nothing points to) */
   private saying: SpeechSynthesisUtterance | null = null
   constructor(private page: AloudPage) {
     // (Chrome only looks for its voices once asked)
@@ -148,13 +156,13 @@ export class ReadAloud {
 
   /** Read from here. On an iPhone it has to come from a tap. */
   play(list: Sentence[], at: number) {
+    const other = speaking !== this && speaking?.state === 'playing'
     if (speaking && speaking !== this) speaking.stop()
     speaking = this
     this.coming = null
     this.list = list
     this.at = at
-    this.set('playing')
-    this.say()
+    this.fromTap(other)
   }
   /** Somewhere else in the book: on from there. */
   move(list: Sentence[], at: number) {
@@ -172,8 +180,7 @@ export class ReadAloud {
   }
   resume() {
     if (this.state !== 'paused') return
-    this.set('playing')
-    this.say()
+    this.fromTap()
   }
   /** a sentence back or on */
   skip(by: 1 | -1) {
@@ -206,12 +213,30 @@ export class ReadAloud {
     speechAudio(s === 'playing')
     this.page.onState(s)
   }
-  private hush() {
+  /** Say it now, in the tap. When it has to wait for something, a silent word gets the leave to speak meanwhile. */
+  private fromTap(cut = false) {
+    this.set('playing')
+    if (this.say(false, false, cut) || heard || this.state !== 'playing') return
+    const u = (silent = new SpeechSynthesisUtterance('.'))
+    u.volume = 0
+    u.onstart = () => (heard = true)
+    u.onend = u.onerror = () => {
+      if (silent === u) silent = null
+    }
+    speechSynthesis.speak(u)
+  }
+  /** Stop what's being said. True: there was something. (Safari can drop what's said after a cancel, also a needless one.) */
+  private hush(): boolean {
+    const busy = Boolean(this.saying) || (!silent && (speechSynthesis.speaking || speechSynthesis.pending))
     this.turn++
     for (const t of this.timers) clearTimeout(t)
     this.timers.clear()
     this.saying = null
-    speechSynthesis.cancel()
+    if (busy) {
+      silent = null
+      speechSynthesis.cancel()
+    }
+    return busy
   }
   private fail(why: string) {
     this.stop()
@@ -226,49 +251,61 @@ export class ReadAloud {
     this.timers.add(t)
   }
 
-  /** `waited`: for the voices to load. `again`: it was asked before, and the voice never began. */
-  private say(waited = false, again = false) {
-    const busy = speechSynthesis.speaking || speechSynthesis.pending
-    this.hush()
+  /** `waited`: for the voices to load. `again`: it was asked before, and the voice never began. `cut`: another book was just cut off. True: said at once. */
+  private say(waited = false, again = false, cut = false): boolean {
+    const busy = this.hush() || cut
     const turn = this.turn
     const s = this.list[this.at]
-    if (!s) return void this.nextChapter()
+    if (!s) {
+      void this.nextChapter()
+      return false
+    }
     this.page.show(s)
     const local = this.page.local()
     const voice = voiceFor(s.lang, local)
     // the voices can still be loading; and a voice that isn't on the device never gets this text
     if (!voice && local) {
-      if (!waited) return this.later(() => this.say(true), 1500)
-      return this.fail('This book is in an encrypted folder, so only a voice kept on this device may read it, and there’s none for its language.')
+      if (!waited) this.later(() => this.say(true), 1500)
+      else this.fail('This book is in an encrypted folder, so only a voice kept on this device may read it, and there’s none for its language.')
+      return false
     }
     const u = new SpeechSynthesisUtterance(s.text)
     if (voice) u.voice = voice
     u.lang = voice?.lang || s.lang
     u.rate = ReadAloud.rate()
     let started = false
-    u.onstart = () => (started = true)
+    u.onstart = () => (started = heard = true)
     u.onend = () => {
       if (turn !== this.turn) return
+      heard = true
+      this.saying = null
       this.at++
       this.say()
     }
     u.onerror = (e) => {
       if (turn !== this.turn) return
-      if (e.error === 'not-allowed') return this.pause()
+      this.saying = null
+      if (e.error === 'not-allowed') {
+        this.pause()
+        return this.page.onProblem('Tap play to go on reading aloud')
+      }
       this.fail(e.error === 'network' ? 'That voice needs the internet: choose another, or try again when you’re online.' : 'This device couldn’t read that aloud.')
     }
     this.saying = u
     // (said right after a cancel, some browsers drop it)
     if (busy) this.later(() => speechSynthesis.speak(u), 60)
     else speechSynthesis.speak(u)
+    // (refused on the spot)
+    if (turn !== this.turn) return true
     this.later(() => {
       if (started) return
       if (!speechSynthesis.getVoices().length) return this.fail('This device has no voices to read with. You can add them in its settings.')
       // (stuck, or a voice that isn't all there: asking anew often helps)
-      if (!again) return this.say(waited, true)
+      if (!again) return void this.say(waited, true)
       this.fail('The voice didn’t start. Choose another voice, or close Nodaro and open it again.')
       // (an online voice has to be fetched first)
     }, voice?.localService === false ? 10000 : 4000)
+    return !busy
   }
 
   private async nextChapter() {
