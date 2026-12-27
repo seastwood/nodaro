@@ -123,6 +123,11 @@ try {
   await p.waitForSelector('.book-bottom', { state: 'attached' })
   await until(async () => (await columns().catch(() => 0)) === 1, 'which it remembers')
 
+  await looks(p, ['Reading', 'scroll'])
+  await until(() => p.evaluate(() => document.querySelector('foliate-view').renderer.getAttribute('flow') === 'scrolled'), 'scrolling instead')
+  await looks(p, ['Columns', 'auto'])
+  await until(async () => (await columns()) === 2, 'the choice is there while scrolling too, and two columns go back to pages')
+
   // --- a comic, with a mouse and keys ---
   await add('panels.cbz', comic)
   await until(async () => (await laid(p)) === '1', 'a comic starts with its cover')

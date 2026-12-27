@@ -70,7 +70,7 @@ It's built for one person's daily notes, and anyone can run it.
   your own notes. A small book symbol marks it in the note list, search, recent notes, links and the path bar. Tap the sides (with a mouse, the edges), swipe, or use the arrow keys, Page Up/Down,
   space or the wheel to turn; tap the middle for the bars, which also say
   which chapter you're in and how far you are; without them only the page shows. *Aa* has light, sepia and dark pages, text size (or pinch the
-  page), font, line spacing, margins, pages or scrolling, and how a page turns (slide, flip or none). There's a table
+  page), pages or scrolling, one column or two, font, line spacing, margins, and how a page turns (slide, flip or none). There's a table
   of contents, search (⌘F) and bookmarks. Select text to **highlight** it in one of six colours, write a note
   about it, copy it, or add it as a quote to the note beside the book (or the book's own note); the quote links
   back to its place. Tap a highlight to change it (its colour is ticked; tap that colour again to remove the highlight); *Contents › Highlights* lists them all. The pen in a passage's box adds

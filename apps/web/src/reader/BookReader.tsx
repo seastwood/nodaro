@@ -2349,14 +2349,20 @@ function LookPanel({ l, fixed, onSize, rtl, onRtl }: { l: Look; fixed: boolean; 
       </div>
       {!fixed && (
         <>
+          <Choice label="Reading" value={l.flow} options={[['pages', 'Pages'], ['scroll', 'Scroll']]} onPick={(flow) => setLook({ flow })} />
+          {/* (always there, so it can be found: scrolling has one column, and picking two goes to pages) */}
+          <Choice
+            label="Columns"
+            value={l.flow === 'scroll' ? 'one' : l.columns}
+            options={[['one', 'One'], ['auto', 'Two if they fit']]}
+            onPick={(columns) => setLook(columns === 'auto' ? { columns, flow: 'pages' } : { columns })}
+          />
           <Choice label="Font" value={l.font} options={[['book', 'Book’s'], ['serif', 'Serif'], ['sans', 'Sans'], ['round', 'Round']]} onPick={(font) => setLook({ font })} />
           <Choice label="Lines" value={String(l.spacing)} options={[['1.3', 'Tight'], ['1.5', 'Normal'], ['1.8', 'Loose']]} onPick={(s) => setLook({ spacing: Number(s) })} />
           <Choice label="Margins" value={l.margin} options={[['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]} onPick={(margin) => setLook({ margin })} />
           <Choice label="Edges" value={l.justify ? 'even' : 'left'} options={[['even', 'Even'], ['left', 'Ragged']]} onPick={(v) => setLook({ justify: v === 'even' })} />
-          <Choice label="Reading" value={l.flow} options={[['pages', 'Pages'], ['scroll', 'Scroll']]} onPick={(flow) => setLook({ flow })} />
         </>
       )}
-      {!fixed && l.flow === 'pages' && <Choice label="Columns" value={l.columns} options={[['auto', 'Auto'], ['one', 'One']]} onPick={(columns) => setLook({ columns })} />}
       {fixed && (
         <>
           <Choice label="Side by side" value={l.pages} options={[['auto', 'Auto'], ['one', 'One page'], ['two', 'Two']]} onPick={(pages) => setLook({ pages })} />
