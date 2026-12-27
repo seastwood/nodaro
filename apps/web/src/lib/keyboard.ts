@@ -107,6 +107,28 @@ export function hideKeyboardIfTyping() {
   if (el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) hideKeyboard()
 }
 
+/**
+ * A finger or the Pencil tapping `el` (a drawing in a note) doesn't put the cursor in the note's text, which would
+ * open the on-screen keyboard. Listens on the element itself: the editor hears a press before React does, and leaves
+ * a prevented one alone. The click still comes, and a mouse works as before.
+ */
+export function keepKeyboardDown(el: HTMLElement, when: () => boolean = () => true) {
+  let mouse = false
+  const down = (e: PointerEvent) => void (mouse = e.pointerType === 'mouse')
+  const press = (e: MouseEvent) => {
+    const box = (e.target as Element).closest('input, textarea, select, [contenteditable="true"]')
+    // (the note's own text is editable too, but it's round the element, not in it)
+    if (mouse || !when() || (box && el.contains(box))) return
+    e.preventDefault()
+  }
+  el.addEventListener('pointerdown', down, true)
+  el.addEventListener('mousedown', press)
+  return () => {
+    el.removeEventListener('pointerdown', down, true)
+    el.removeEventListener('mousedown', press)
+  }
+}
+
 /** Would typing here bring up the on-screen keyboard? */
 export function takesTyping(el: EventTarget | null): el is HTMLElement {
   if (!(el instanceof HTMLElement) || el.inputMode === 'none') return false

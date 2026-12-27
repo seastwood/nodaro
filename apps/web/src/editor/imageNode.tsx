@@ -14,6 +14,7 @@ import { NoteContext } from '../drawing/DrawingNode'
 import { DrawingCanvas } from '../drawing/LazyDrawingCanvas'
 import { inkUi, useInkUi } from '../drawing/toolState'
 import { useUndoManager } from './undo'
+import { keepKeyboardDown } from '../lib/keyboard'
 import { openImageViewer } from '../lib/imageViewer'
 import { useFindInNode, useInkMatches, usePictureMatches, useTranscript, WordHighlights } from './findHighlights'
 import { recognizeImageWords, useDeviceOcr } from '../lib/deviceOcr'
@@ -149,6 +150,11 @@ function ImageView({ node, selected, updateAttributes, editor, getPos }: ReactNo
   // selected, a click anywhere else (or Escape) lets it go – even outside the note's text, where
   // the editor itself wouldn't move the selection (the margins, another panel)
   const wrapRef = useRef<HTMLDivElement>(null)
+  // while it's marked up, it's a drawing: tapping it leaves the keyboard down
+  useEffect(() => {
+    const el = wrapRef.current
+    return el ? keepKeyboardDown(el, () => el.classList.contains('marking-up')) : undefined
+  }, [])
   useEffect(() => {
     if (!selected || markingUp) return
     const release = () => {

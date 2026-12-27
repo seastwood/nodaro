@@ -18,7 +18,7 @@ import { convertHandwriting, drawingImageUrl, recognizeDrawingLocally } from '..
 import { preferServerOcr, useDeviceOcr } from '../lib/deviceOcr'
 import { settings } from '../lib/settings'
 import { addAttachment, fitsUpload } from '../lib/attachments'
-import { hideKeyboardIfTyping } from '../lib/keyboard'
+import { hideKeyboardIfTyping, keepKeyboardDown } from '../lib/keyboard'
 import { useFindInNode, useInkMatches } from '../editor/findHighlights'
 
 const CanvasEditor = lazy(() => import('./CanvasEditor'))
@@ -126,6 +126,10 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
   const [error, setError] = useState<string | null>(null)
   const pictureRef = useRef<HTMLButtonElement>(null)
   const [pictureMenu, setPictureMenu] = useState(false)
+  // tapping the drawing on a phone or tablet leaves the keyboard down
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const shown = Boolean(ctx && drawingId)
+  useEffect(() => (wrapRef.current ? keepKeyboardDown(wrapRef.current) : undefined), [shown])
 
   // iOS app: recognise the handwriting on the device a few seconds after the
   // writer pauses, so the drawing is searchable (synced to every device).
@@ -407,6 +411,7 @@ function DrawingView({ node, editor, deleteNode, selected, getPos }: ReactNodeVi
 
   return (
     <NodeViewWrapper
+      ref={wrapRef}
       className={`drawing-block${active ? ' active' : ''}${selected ? ' selected' : ''}`}
       contentEditable={false}
       // Pencil/mouse open the drawing at once; a finger only on a tap, so
