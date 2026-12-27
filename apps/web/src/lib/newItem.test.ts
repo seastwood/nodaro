@@ -321,8 +321,8 @@ describe('titles and copies', () => {
     })
     it('start from an encrypted template in an encrypted folder, never in a readable one', async () => {
       await unlock()
-      const from = plainNote('Secret plan {{weekday}}')
-      const t = await newNoteFromTemplate(from, vault)
+      // (saved as a template, not made from one: that would fill {{weekday}} in with today's)
+      const t = await saveAsTemplate(plainNote('Secret plan {{weekday}}', vault))
       const sealedMeta = await sealMeta(folderKey(vault)!, vault, t, { title: 'Daily note', snippet: '', tags: [], links: [], due: [] })
       updateNote(fake.ws, t, { template: true, sealedMeta })
       const open = await openDay(DAY)
