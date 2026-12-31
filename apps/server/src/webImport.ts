@@ -79,7 +79,7 @@ const PAGE_LIMIT = 300
  * Fetch, up to `max` bytes. `allowPrivate`: may it reach addresses on your own network (only when
  * the page imported is on it) – checked on every redirect too.
  */
-async function fetchWithLimit(url: string, accept: string, max: number, timeoutMs = 30_000, allowPrivate = false): Promise<{ data: Buffer; type: string; url: string }> {
+export async function fetchWithLimit(url: string, accept: string, max: number, timeoutMs = 30_000, allowPrivate = false): Promise<{ data: Buffer; type: string; url: string; charset: string }> {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), timeoutMs)
   try {
@@ -103,7 +103,8 @@ async function fetchWithLimit(url: string, accept: string, max: number, timeoutM
       if (size > max) throw new Error(`too large (over ${Math.round(max / 1048576)} MB)`)
       chunks.push(Buffer.from(c))
     }
-    return { data: Buffer.concat(chunks), type: (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase(), url }
+    const charset = /charset=["']?([\w-]+)/i.exec(res.headers.get('content-type') ?? '')?.[1] ?? ''
+    return { data: Buffer.concat(chunks), charset, type: (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase(), url }
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw new Error(`${new URL(url).host} took too long to answer`)
     // "fetch failed" says nothing: the reason is underneath
@@ -128,7 +129,7 @@ async function fetchWithLimit(url: string, accept: string, max: number, timeoutM
 }
 
 /** The character set the page says it's in (else UTF-8). */
-function decodeHtml(data: Buffer, type: string): string {
+export function decodeHtml(data: Buffer, type: string): string {
   const head = data.subarray(0, 4096).toString('latin1')
   const cs = /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1] ?? 'utf-8'
   try {
@@ -208,41 +209,51 @@ function googleDoc(doc: Document): { main: El; title: string } | null {
 }
 
 /** The element holding the page's content. */
-function findMain(doc: Document): El {
+export function findMain(doc: Document): El {
   const body = doc.body ?? doc.documentElement
   const candidates: El[] = []
   for (const sel of MAIN_SELECTORS) for (const el of doc.querySelectorAll(sel)) candidates.push(el as El)
   if (!candidates.length) return body
   const total = textLength(body) || 1
+  // (each is measured once: a page can have thousands of them)
+  const sizes = new Map(candidates.map((c) => [c, textLength(c)]))
+  const size = (c: El) => sizes.get(c)!
   // the biggest; then something more specific inside it, if that holds most of it
-  let best = candidates.reduce((a, b) => (textLength(b) > textLength(a) ? b : a))
-  if (textLength(best) < 0.2 * total && textLength(best) < 500) return body
+  let best = candidates.reduce((a, b) => (size(b) > size(a) ? b : a))
+  if (size(best) < 0.2 * total && size(best) < 500) return body
   for (;;) {
-    const inner = candidates.find((c) => c !== best && best.contains(c) && textLength(c) >= 0.6 * textLength(best))
+    const inner = candidates.find((c) => c !== best && size(c) >= 0.6 * size(best) && best.contains(c))
     if (!inner) break
     best = inner
   }
   return best
 }
 
-function removeNoise(main: El) {
+export function removeNoise(main: El) {
+  // (kept up to date as things go: measuring it again for each of thousands of comments took minutes)
+  let left = textLength(main)
+  const remove = (el: Element) => {
+    left -= textLength(el as El)
+    el.remove()
+  }
   for (const el of [...main.querySelectorAll(NOISE_TAGS)]) {
     // a form around the whole content (some CMSs): keep what's in it
-    if (el.tagName === 'FORM' && textLength(el as El) > 0.5 * textLength(main)) continue
-    el.remove()
+    if (el.tagName === 'FORM' && textLength(el as El) > 0.5 * left) continue
+    remove(el)
   }
   for (const el of [...main.querySelectorAll('[hidden], [aria-hidden="true"], [role=navigation], [role=banner], [role=contentinfo], [role=search], [role=dialog]')]) {
     // icons are often aria-hidden; pictures aren't
     if (el.tagName === 'IMG' || el.tagName === 'PICTURE' || el.querySelector('img')) continue
-    el.remove()
+    remove(el)
   }
   for (const el of [...main.querySelectorAll('[class], [id]')]) {
     if (!el.isConnected) continue
     const name = `${el.getAttribute('class') ?? ''} ${el.getAttribute('id') ?? ''}`
     if (!NOISE_NAME.test(name)) continue
     // only small things (a menu, a share bar) – never a big part of the content
-    if (textLength(el as El) > 0.4 * textLength(main) && textLength(el as El) > 400) continue
-    el.remove()
+    const size = textLength(el as El)
+    if (size > 400 && size > 0.4 * left) continue
+    remove(el)
   }
   // the page's own header (site name, menu) – not a header inside the article
   for (const el of [...main.querySelectorAll('header')]) if (el.querySelector('nav, [role=navigation]') || /site|global|top/i.test(el.getAttribute('class') ?? '')) el.remove()
@@ -271,7 +282,7 @@ const BLOCK = new Set([
 ])
 
 /** What icon pictures are called (Font Awesome, Feather, Lucide, Bootstrap, Octicons, emoji…). */
-const ICON = /(^|[\s_-])(icon|icons|fa|fas|far|fab|svg-inline--fa|feather|lucide|bi|octicon|emoji|avatar|gravatar|logo)([\s_-]|$)/i
+export const ICON = /(^|[\s_-])(icon|icons|fa|fas|far|fab|svg-inline--fa|feather|lucide|bi|octicon|emoji|avatar|gravatar|logo)([\s_-]|$)/i
 
 /**
  * An SVG from the page as a picture of its own: it may lean on the page (a
@@ -321,7 +332,7 @@ function fence(code: string): string {
   return ticks
 }
 
-function bestSrc(img: El, base: URL): string | null {
+export function bestSrc(img: El, base: URL): string | null {
   const attrs = ['data-src', 'data-lazy-src', 'data-original', 'data-srcset', 'srcset', 'src']
   let pick: string | null = null
   // the largest from a srcset; else the first plain source

@@ -1,0 +1,60 @@
+/* Settings › Sharing & backups › Newspaper */
+.newspaper form.row {
+  align-items: stretch;
+}
+.newspaper form.row input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.newspaper-feeds {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.newspaper-feeds li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.newspaper-feed {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.newspaper-feed small {
+  display: block;
+  color: var(--muted);
+}
+.newspaper-feed small.error-text {
+  color: var(--danger);
+}
+.dialog .newspaper-feeds label.check {
+  margin: 0;
+}
+.newspaper-feeds .icon {
+  margin-left: auto;
+}
+.newspaper-when {
+  align-items: center;
+}
+.newspaper-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dialog .newspaper-days button {
+  padding: 8px 10px;
+}
+.dialog .newspaper-days button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.dialog .newspaper .row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

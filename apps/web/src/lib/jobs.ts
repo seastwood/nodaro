@@ -336,7 +336,7 @@ export async function waitJob(id: string): Promise<Job> {
       if (job.status === 'done') return job
       if (job.status === 'failed') throw new Error(job.error ?? 'The job failed.')
       if (job.status === 'cancelled') throw new JobCancelled()
-      if (job.retryAt) throw new Error('Your AI server can’t be reached right now – this will be tried again automatically (see Jobs).')
+      if (job.retryAt) throw new Error(job.kind === 'newspaper' ? 'None of your feeds can be reached right now – this will be tried again automatically (see Jobs).' : 'Your AI server can’t be reached right now – this will be tried again automatically (see Jobs).')
     }
   } finally {
     setTimeout(() => awaited.delete(id), 3000)
@@ -419,7 +419,7 @@ export const navigateToNote = (id: string) => nav?.openNote(id)
 
 /** What a job made, if it's a note to open. */
 /** Jobs that make a note of their own (rather than adding to one): compiled, imported, from photos. */
-export const MAKES_A_NOTE = new Set(['compile', 'web-import', 'recipe-photos', 'photo-pages'])
+export const MAKES_A_NOTE = new Set(['compile', 'web-import', 'recipe-photos', 'photo-pages', 'newspaper'])
 
 /** The note a job made or changed (to open from the Jobs list). */
 export function productNote(j: Job): string | null {

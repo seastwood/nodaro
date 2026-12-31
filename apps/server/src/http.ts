@@ -89,6 +89,8 @@ import { aiQueue } from './aiQueue'
 import { TaskGraph, forgetNote } from './taskGraph'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
+import { FeedError } from './feeds'
+import { addFeed, addOpml, changeFeed, paperView, removeFeed, savePaper } from './newspaper'
 import { notePieces, whereMatched } from './notePieces'
 import type { Samples } from './bench'
 
@@ -2051,10 +2053,41 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', '/api/koreader', (_req, res) => json(res, 200, koreader.view()))
   route('POST', '/api/koreader', (_req, res) => json(res, 200, koreader.setUp()))
   route('DELETE', '/api/koreader', (_req, res) => json(res, 200, koreader.turnOff()))
+  route('PUT', '/api/koreader/catalog', async (req, res) => json(res, 200, koreader.setCatalog((await readJson<{ on?: unknown }>(req)).on === true)))
   route('PUT', '/api/koreader/book', async (req, res) => {
     const b = await readJson<{ id?: unknown; book?: unknown } | null>(req)
     if (typeof b?.id !== 'string' || (b.book !== null && typeof b.book !== 'string')) throw new HttpError(400, 'Which book?')
     json(res, 200, await koreader.link(b.id, b.book))
+  })
+
+  // --- your own newspaper, from news feeds (newspaper.ts)
+  const paper = (res: http.ServerResponse, status = 200, extra: Record<string, unknown> = {}) => json(res, status, { ...paperView(store, sync), ...extra })
+  route('GET', '/api/newspaper', (_req, res) => paper(res))
+  route('PUT', '/api/newspaper', async (req, res) => {
+    savePaper(store, await readJson(req))
+    paper(res)
+  })
+  route('POST', '/api/newspaper/feeds', async (req, res) => {
+    const b = await readJson<{ url?: unknown; opml?: unknown }>(req)
+    if (typeof b.opml === 'string') {
+      const r = await addOpml(store, b.opml)
+      return paper(res, 201, r)
+    }
+    if (typeof b.url !== 'string' || !b.url.trim()) throw new HttpError(400, 'Enter the address of a website or a feed.')
+    await addFeed(store, b.url)
+    paper(res, 201, { added: 1 })
+  })
+  route('PUT', '/api/newspaper/feeds/([a-z0-9]{8,64})', async (req, res, [id]) => {
+    changeFeed(store, id, await readJson(req))
+    paper(res)
+  })
+  route('DELETE', '/api/newspaper/feeds/([a-z0-9]{8,64})', (_req, res, [id]) => {
+    removeFeed(store, id)
+    paper(res)
+  })
+  route('POST', '/api/newspaper/run', (req, res) => {
+    if (!paperView(store, sync).feeds.length) throw new HttpError(400, 'Add a news feed first.')
+    json(res, 201, { job: jobs.submit({ kind: 'newspaper', title: paperView(store, sync).name, input: {}, device: deviceName(req), dedupeKey: 'newspaper' }) })
   })
 
   // --- your Calibre library (calibre.ts): Import browses it and takes books from it
@@ -2734,7 +2767,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // AI apps (MCP), with keys of their own
       if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), models: (keyId) => automations.modelsForKey(keyId), usage: (key) => automations.usageFor(key), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
       // KOReader's progress sync, with a password of its own
-      if (url.pathname.startsWith('/koreader/')) return await koreader.serve(req, res, url.pathname.slice('/koreader'.length), () => readBody(req, 64 * 1024))
+      if (url.pathname.startsWith('/koreader/')) return await koreader.serve(req, res, url.pathname.slice('/koreader'.length), () => readBody(req, 64 * 1024), url.searchParams)
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url)
       for (const [method, re, handler] of routes) {
         const m = re.exec(url.pathname)
@@ -2747,7 +2780,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       const status =
         err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError || err instanceof MachineError || err instanceof SshError
           ? err.status
-          : err instanceof AgentValidationError || err instanceof CalibreError || err instanceof KoreaderError
+          : err instanceof AgentValidationError || err instanceof CalibreError || err instanceof KoreaderError || err instanceof FeedError
             ? 400
             : err instanceof EmptyDrawingError
               ? 409

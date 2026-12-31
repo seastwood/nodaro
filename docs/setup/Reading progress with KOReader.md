@@ -14,6 +14,18 @@ Calibre isn't part of this: it hands out books, but doesn't take reading progres
 
 The e-reader has to be able to reach your server. If you use Nodaro through a VPN, that means your home Wi-Fi, with the server's address there, like `http://<server address>:8787/koreader`.
 
+## Download your books there too
+
+KOReader can also fetch the books and newspapers in your notes, so you don't have to copy files.
+
+1. In Nodaro, under *Settings › Sharing & backups › KOReader*, tick **Also download my books and newspapers there**. It shows a catalog address, like `https://notes.example.com/koreader/opds`.
+2. In KOReader's file browser, open the search menu (the magnifying glass) › **OPDS catalog**, tap the menu button at the top left, then **Add catalog**. Enter the address, and the same name and password as above.
+3. Browse, tap a book and download it. It's the same file as in your notes, so your place in it is kept in both without matching anything.
+
+For newspapers that arrive by themselves, add a second catalog with the address ending in `/papers`, and tick **Sync catalog** there. Choose a folder with **Set default sync folder** in the menu; after that, **Sync all catalogs** fetches the new ones.
+
+Books in locked or encrypted folders aren't in the catalog. Whoever has the password can download the others, so use an `https` address outside your home.
+
 ## The same book in both
 
 The book has to be in your notes too: import it from Calibre or as a file.

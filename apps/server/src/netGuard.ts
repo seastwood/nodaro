@@ -12,9 +12,20 @@ import net from 'node:net'
  * the page you're importing is on your own network itself.
  */
 
+/** The IPv4 address an IPv6 one stands for (::ffff:127.0.0.1, also written ::ffff:7f00:1; ::7f00:1; 64:ff9b::7f00:1), or null. */
+function v4Inside(ip: string): string | null {
+  if (!net.isIPv6(ip)) return null
+  // (as a web address writes it: lower case, and in hexadecimal throughout)
+  const short = new URL(`http://[${ip.replace(/%.*$/, '')}]/`).hostname.slice(1, -1)
+  const [, high, low] = /^(?:::ffff:|::|64:ff9b::)(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})$/.exec(short) ?? []
+  if (low === undefined || short === '::1') return null
+  const [a, b] = [parseInt(high ?? '0', 16), parseInt(low, 16)]
+  return [a >> 8, a & 255, b >> 8, b & 255].join('.')
+}
+
 /** An address in a private, local or reserved range (IPv4 or IPv6). */
 export function isPrivateIp(ip: string): boolean {
-  const v4 = net.isIPv4(ip) ? ip : /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1]
+  const v4 = net.isIPv4(ip) ? ip : v4Inside(ip)
   if (v4) {
     const [a, b] = v4.split('.').map(Number)
     return (

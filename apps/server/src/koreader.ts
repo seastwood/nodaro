@@ -5,6 +5,7 @@ import { BOOK_KEY_PART, WORKSPACE_DOC, bookKeyOf, encryptedFolderOf, isBookFile,
 import { EpubPlaces, comicCfi, comicPage } from './bookPlace'
 import { RateLimit, clientIp } from './demo'
 import { log } from './log'
+import { serveCatalog } from './opds'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 
@@ -17,13 +18,16 @@ import type { SyncEngine } from './sync'
  *
  *   GET /users/auth, GET /syncs/progress/<document>, PUT /syncs/progress
  *
- * - A name and password of its own, which open nothing but this. KOReader sends the password's MD5;
- *   only a hash of that is kept.
+ * - A name and password of its own, which open nothing but this (and the catalogue below). KOReader sends
+ *   the password's MD5; only a hash of that is kept.
  * - KOReader names a book by a hash of the file (or of its name). It's found among the books in your
  *   notes by that, or by title and author when KOReader sends them; otherwise you say which it is.
  * - Its place goes where the app's own places are (`reading` in the workspace, one entry per note and
  *   device), so every device follows it; and it gets the latest place of any of them.
  * - Books in encrypted folders are left out: the server can't read them.
+ *
+ * With "download books" switched on (`catalog`), the same name and password also open a catalogue of the books
+ * and newspapers in your notes at `/koreader/opds` (OPDS 1.2, which other reading apps know too; opds.ts).
  */
 
 const KEY = 'koreader'
@@ -49,6 +53,8 @@ interface Saved {
   /** SHA-256 of the MD5 that KOReader sends */
   secret: string
   docs: Record<string, Doc>
+  /** the books can be downloaded too: only once you say so */
+  catalog?: boolean
 }
 interface Place {
   cfi: string
@@ -67,6 +73,8 @@ interface Copy {
 export interface KoreaderView {
   on: boolean
   username: string
+  /** the books can be downloaded with the same name and password */
+  catalog: boolean
   /** books KOReader told about, the latest first */
   books: { id: string; title: string; author: string; device: string; percentage: number; at: number; book: string | null }[]
 }
@@ -106,6 +114,7 @@ export class Koreader {
     return {
       on: Boolean(s),
       username: NAME,
+      catalog: Boolean(s?.catalog),
       books: Object.entries(s?.docs ?? {})
         .sort(([, a], [, b]) => b.at - a.at)
         .map(([id, d]) => ({ id, title: d.title || d.filename || '', author: d.author ?? '', device: deviceName(d.device), percentage: d.percentage, at: d.at, book: this.find(copies, id, d)[0]?.key ?? null })),
@@ -117,8 +126,16 @@ export class Koreader {
     // (typed on an e-reader: no capitals, nothing that looks like something else)
     const letters = 'abcdefghjkmnpqrstuvwxyz23456789'
     const password = Array.from({ length: 12 }, () => letters[crypto.randomInt(letters.length)]).join('')
-    this.store.setSetting(KEY, { secret: sha(md5(password)).toString('hex'), docs: this.saved()?.docs ?? {} } satisfies Saved)
+    this.store.setSetting(KEY, { secret: sha(md5(password)).toString('hex'), docs: this.saved()?.docs ?? {}, catalog: this.saved()?.catalog } satisfies Saved)
     return { ...this.view(), password }
+  }
+
+  /** Let KOReader download the books in your notes, or not. */
+  setCatalog(on: boolean): KoreaderView {
+    const s = this.saved()
+    if (!s) throw new KoreaderError('Turn KOReader on first.')
+    this.store.setSetting(KEY, { ...s, catalog: on })
+    return this.view()
   }
 
   turnOff(): KoreaderView {
@@ -328,14 +345,27 @@ export class Koreader {
 
   // --- what KOReader asks ---------------------------------------------------------
 
-  /** Answer KOReader. Everything but these three questions, and everything without the password, is refused. */
-  async serve(req: http.IncomingMessage, res: http.ServerResponse, path: string, body: () => Promise<Buffer>): Promise<void> {
+  /** Answer KOReader. Everything but these three questions and the catalogue, and everything without the password, is refused. */
+  async serve(req: http.IncomingMessage, res: http.ServerResponse, path: string, body: () => Promise<Buffer>, query = new URLSearchParams()): Promise<void> {
     const reply = (status: number, b: unknown) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
       res.end(JSON.stringify(b))
     }
     const s = this.saved()
     if (!s) return reply(404, { message: 'KOReader isn’t turned on in Nodaro: Settings › Sharing & backups › KOReader.' })
+    if (path === '/opds' || path.startsWith('/opds/')) {
+      if (!s.catalog) return reply(404, { message: 'Downloading books isn’t turned on in Nodaro: Settings › Sharing & backups › KOReader.' })
+      const given = /^Basic\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
+      const [, name, pass] = /^([^:]*):(.*)$/s.exec(Buffer.from(given ?? '', 'base64').toString('utf8')) ?? []
+      const ok = crypto.timingSafeEqual(sha(md5(pass ?? '')), Buffer.from(s.secret, 'hex'))
+      if (name?.trim().toLowerCase() !== NAME || !ok) {
+        // (apps ask without a password first: that isn't a try)
+        const slow = given !== undefined && !this.wrong.allow(clientIp(req))
+        if (!slow) res.setHeader('WWW-Authenticate', 'Basic realm="Nodaro", charset="UTF-8"')
+        return reply(slow ? 429 : 401, { message: slow ? 'Too many tries: wait a minute.' : 'Enter the name and password from Nodaro’s settings.' })
+      }
+      return serveCatalog(this.store, this.sync, req, res, path.slice('/opds'.length), query)
+    }
     if (path === '/users/create') return reply(402, { message: 'Choose Login instead, with the name and password from Nodaro’s settings.' })
     const user = String(req.headers['x-auth-user'] ?? '').trim().toLowerCase()
     const right = crypto.timingSafeEqual(sha(String(req.headers['x-auth-key'] ?? '')), Buffer.from(s.secret, 'hex'))

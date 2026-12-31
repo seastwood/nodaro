@@ -1016,6 +1016,7 @@ export function App() {
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
       { id: 'study', feature: 'flashcards', label: 'Study flash cards', section: G, keywords: 'due cards decks learn review spaced repetition anki', run: () => openStudy() },
       { id: 'books', label: 'Books', section: G, keywords: 'library shelf ebooks epub kindle covers reading progress finished calibre', run: showBooks },
+      { id: 'newspaper', label: 'Newspaper…', section: G, keywords: 'news rss feeds blogs articles daily', run: () => (setSettingsAt('Newspaper'), setSettingsOpen('data')) },
       // (each project's board; only folders made a project have one)
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
       ...projects.map((f) => ({ id: `flow-${f.id}`, label: `Flow: ${f.name}`, section: G, keywords: 'nodes graph dependencies waiting blocked links after project management plan', run: () => openBoard({ folderId: f.id }, 'flow') })),
@@ -1375,7 +1376,7 @@ export function App() {
           <BooksPage
             onOpenNote={openNote}
             onImport={(tab, folderId) => setWebImport({ folderId, startOn: { tab } })}
-            onSettings={() => (closeBooks(), setSettingsOpen('data'))}
+            onSettings={(at) => (closeBooks(), setSettingsAt(at), setSettingsOpen('data'))}
           />
         )}
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} section={settingsAt} onClose={() => setSettingsOpen(false)} />}

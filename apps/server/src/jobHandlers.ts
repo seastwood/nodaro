@@ -61,6 +61,7 @@ import { markdownToNodes, type Ctx } from './importNotes'
 import { addNextMeeting, attendeeNames, meetingNotesText, nextMeetingIn } from './meetingNotes'
 import { askRefs, markEditReverted, saveTurn, setAskRefs } from './askHistory'
 import { applyEdit, blockKey, diffBlocks, findPart, revertEdit, wholeNoteAsList, type EditRecord } from './noteEdit'
+import { makePaper } from './newspaper'
 import { adoptImport, importWebPages, importsFor, refreshImport } from './webImport'
 
 /**
@@ -86,6 +87,7 @@ export const JOB_KINDS: Record<string, string> = {
   benchmark: 'Test models on your handwriting',
   meeting: 'Meeting notes',
   digest: 'Weekly digest',
+  newspaper: 'Newspaper',
   'web-import': 'Import a web page',
   'web-refresh': 'Check imported pages for updates',
   'page-tidy': 'Tidy with AI',
@@ -268,6 +270,7 @@ const FIRST_TASK: Record<string, AiTask | null> = {
   meeting: 'audio',
   digest: 'compile',
   'web-import': null,
+  newspaper: null,
   'web-refresh': null,
   'page-tidy': 'compile',
   'recipe-photos': 'images',
@@ -973,6 +976,12 @@ The request again: ${request}`
     await writeResult(sync, noteId, job.id, `# ${d.title}\n\n${d.markdown}`, 'end', null, { noteFor: d.noteFor })
     return { result: { noteId, text: preview(d.markdown) }, agent: d.agent ?? undefined }
   })
+
+  // a newspaper from your feeds (see newspaper.ts)
+  jobs.register('newspaper', async () => {
+    const r = await makePaper(store, sync)
+    return { result: { ...(r.noteId ? { noteId: r.noteId } : {}), text: r.text } }
+  }, { aside: true })
 
   // a web page (and, if asked, the guide's other pages) into notes (see webImport.ts)
   jobs.register('web-import', async (job) => {

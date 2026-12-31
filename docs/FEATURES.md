@@ -101,7 +101,14 @@ It's built for one person's daily notes, and anyone can run it.
   you stopped, and the other way round. Turn it on in *Settings › Sharing & backups › KOReader*, which gives the address,
   name and password for KOReader's own *Progress sync*. The book has to be in your notes as well. The same file is recognised by itself;
   for another copy of it, you choose once which book it is. EPUBs go to the paragraph, comics (CBZ) to the page; for Kindle files and
-  FB2 only the e-reader's progress comes to Nodaro, as a percentage. Not for PDFs, or books in encrypted folders. See the guide *Reading progress with KOReader*.
+  FB2 only the e-reader's progress comes to Nodaro, as a percentage. Not for PDFs, or books in encrypted folders. Tick *Also download my books and newspapers there*, and KOReader (or
+  another app that reads OPDS catalogs) can fetch the books in your notes too, with the same name and password; locked and encrypted folders are left out. See the guide *Reading progress with KOReader*.
+- **Your own newspaper.** Add the websites and blogs you follow in *Settings › Sharing & backups › Newspaper* (or the feeds
+  another news reader exported, as OPML), and Nodaro gathers what's new into a newspaper: a front page, then the whole articles with
+  their pictures, without the menus and adverts around them. It's a book in your notes, so you can highlight in it, have it read
+  aloud, and read it offline or on an e-reader through KOReader. Make one when you like, or have one ready at the hour and on the days you
+  choose, with your to-dos for the day on the front page if you want. It uses no AI. Old ones are put in Recently Deleted by themselves, and deleted for good a month later,
+  unless you wrote or marked something in them. Articles behind a paywall are only as long as the site gives them. See the guide *Your own newspaper*.
 - **Your Calibre library.** Enter your Calibre server's address and login once, in *Settings › Sharing & backups*
   (Calibre's own content server, or Calibre-Web), and *Import* gets a **Calibre** tab: browse by what's new, author or
   series, search, and import a book into the folder you're in. EPUB is taken when a book comes in several formats; a PDF

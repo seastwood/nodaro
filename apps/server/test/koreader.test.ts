@@ -127,7 +127,7 @@ describe('KOReader’s progress sync', () => {
     expect((await fetch(`${base}/api/koreader`)).status).toBe(401)
     password = (await api('POST', '/api/koreader')).body.password
     expect(password).toMatch(/^[a-z2-9]{12}$/)
-    expect((await api('GET', '/api/koreader')).body).toEqual({ on: true, username: 'nodaro', books: [] })
+    expect((await api('GET', '/api/koreader')).body).toEqual({ on: true, username: 'nodaro', catalog: false, books: [] })
     expect(await ko('GET', '/users/auth')).toEqual({ status: 200, body: { authorized: 'OK' } })
     expect((await ko('GET', '/users/auth', undefined, 'wrong')).status).toBe(401)
     expect((await ko('PUT', '/syncs/progress', { document: 'x' }, 'wrong')).status).toBe(401)
@@ -203,7 +203,7 @@ describe('KOReader’s progress sync', () => {
   })
 
   it('turns off', async () => {
-    expect((await api('DELETE', '/api/koreader')).body).toEqual({ on: false, username: 'nodaro', books: [] })
+    expect((await api('DELETE', '/api/koreader')).body).toEqual({ on: false, username: 'nodaro', catalog: false, books: [] })
     expect((await ko('GET', '/users/auth')).status).toBe(404)
   })
 })

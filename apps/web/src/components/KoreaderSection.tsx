@@ -18,6 +18,8 @@ interface KoreaderBook {
 interface KoreaderView {
   on: boolean
   username: string
+  /** the books can be downloaded too (not there: an older server) */
+  catalog?: boolean
   books: KoreaderBook[]
 }
 
@@ -53,6 +55,7 @@ export function KoreaderSection() {
       setBusy(false)
     }
   }
+  const catalog = apiUrl('/koreader/opds')
   const setUp = () => run(() => api('POST', '/api/koreader'))
   return (
     <>
@@ -75,6 +78,30 @@ export function KoreaderSection() {
             <input readOnly value={password || '•••••••• (made earlier)'} onFocus={(e) => e.target.select()} />
             <span className="hint">{password ? 'Shown only now: enter it in KOReader before you close this.' : 'It can’t be shown again. If you need it, make a new one and log in again in KOReader.'}</span>
           </label>
+        </>
+      )}
+      {view.on && view.catalog !== undefined && (
+        <>
+          <label className="check">
+            <input type="checkbox" checked={view.catalog} disabled={busy} onChange={(e) => void run(() => api('PUT', '/api/koreader/catalog', { on: e.target.checked }))} /> Also download my books and newspapers there
+          </label>
+          <p className="hint">Whoever has the name and password above can then download the books in your notes, but not change anything. Books in locked and encrypted folders are left out.</p>
+          {view.catalog && (
+            <>
+              <p>
+                In KOReader’s file browser, open the search menu › <b>OPDS catalog</b>, then <b>Add catalog</b> in its menu, and enter this address with the same name and password. Books you download this way keep their place in both.
+              </p>
+              <label>
+                Catalog address
+                <input readOnly value={catalog} onFocus={(e) => e.target.select()} />
+              </label>
+              <label>
+                Only newspapers
+                <input readOnly value={`${catalog}/papers`} onFocus={(e) => e.target.select()} />
+                <span className="hint">Add this one as a second catalog with <b>Sync catalog</b> ticked, and KOReader fetches the new ones when you sync.</span>
+              </label>
+            </>
+          )}
         </>
       )}
       <div className="row">

@@ -81,7 +81,7 @@ export function writeZip(files: { name: string; data: Buffer; modified?: Date }[
   let offset = 0
   for (const f of files) {
     const name = Buffer.from(f.name, 'utf8')
-    const compress = /\.(md|txt|json|csv|html?|xml|svg)$/i.test(f.name)
+    const compress = /\.(md|txt|json|csv|x?html?|xml|svg|css|opf|ncx)$/i.test(f.name)
     const body = compress ? zlib.deflateRawSync(f.data) : f.data
     const crc = crc32(f.data)
     const { time, date } = dosTime(f.modified ?? new Date())

@@ -14,6 +14,7 @@ import type net from 'node:net'
 import { resumePendingAttachments } from './attachments'
 import { scheduleBackups } from './backup'
 import { startDigestSchedule } from './digest'
+import { startPaperSchedule } from './newspaper'
 import { GUIDES_FOLDER, seedSetupGuides } from './setupGuides'
 import { log } from './log'
 import { binOldPlans } from './aiPlans'
@@ -86,6 +87,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   void markBooks(store, sync).catch((err) => log.warn(`books not marked: ${(err as Error).message}`))
   const stopBackups = opts.backups === false ? () => {} : scheduleBackups(config, store, sync)
   const stopDigest = startDigestSchedule(store, jobs)
+  const stopPaper = startPaperSchedule(store, jobs)
   // the setup guides, as notes in a "Nodaro Setup" folder (each added once)
   if (opts.guides)
     void seedSetupGuides(config, store, ai, sync)
@@ -110,6 +112,7 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
     async close() {
       stopBackups()
       stopDigest()
+      stopPaper()
       await sync.destroy()
       const closed = new Promise<void>((resolve) => server.close(() => resolve()))
       secure?.close()

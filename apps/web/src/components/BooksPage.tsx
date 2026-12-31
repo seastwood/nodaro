@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowDownUp, ArrowUp, BookCheck, BookOpen, Check, ChevronDown, FileText, FileUp, LibraryBig, Library, Loader2, MoreHorizontal, Plus, Search, Star, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, BookCheck, BookOpen, Check, ChevronDown, FileText, FileUp, LibraryBig, Library, Loader2, MoreHorizontal, Newspaper, Plus, Search, Star, Trash2, X } from 'lucide-react'
 import { effectiveFolderId, folderPaths } from '@nodaro/core'
 import { attachmentUrl } from '../lib/attachments'
 import { besides, changeBook, readOldBooks } from '../lib/bookDetails'
@@ -207,7 +207,7 @@ function Book({ book: b, where, onOpen, onRead, onChange, onRemove }: { book: Sh
  * Every book in your notes, with its cover and how far you are: a page over the app. A cover opens
  * the note the book is in, at the book; the books you're reading are at the top, to go straight on.
  */
-export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (id: string) => void; onImport: (tab: 'files' | 'calibre', folderId: string | null) => void; onSettings: () => void }) {
+export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (id: string) => void; onImport: (tab: 'files' | 'calibre', folderId: string | null) => void; onSettings: (section: string) => void }) {
   const ws = useWorkspace()
   const view = useStore(shelfView, (s) => s)
   const calibre = useStore(calibreOn, (s) => s.on)
@@ -379,10 +379,15 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
             <Library size={14} /> From your Calibre library…
           </button>
         ) : (
-          <button onClick={() => (closeMenu(), onSettings())}>
+          <button onClick={() => (closeMenu(), onSettings('Calibre library'))}>
             <Library size={14} /> Connect a Calibre library…
           </button>
         ))}
+      {server && (
+        <button onClick={() => (closeMenu(), onSettings('Newspaper'))}>
+          <Newspaper size={14} /> A newspaper from news feeds…
+        </button>
+      )}
     </Popover>
   )
   // (one menu at a time, under the button that was pressed)
