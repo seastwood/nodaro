@@ -18,7 +18,7 @@ import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
 import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, isCodexModel, type CodingAgent, type NotesConnection, NO_NOTES } from './codingAgents'
 import { changeTask, writeOutcome } from './aiTaskWrite'
-import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
+import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, tryAfterCommit, type AutoCommit, type SavedSnapshot, type Snapshot, type Waiting } from './autoCommit'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
 
 /**
@@ -1539,7 +1539,7 @@ export class Automations {
     // one after another, each on its own: a push that fails in one doesn't stop the others
     for (const r of [{ id: '', name: undefined, dir: p.dir }, ...p.repos]) {
       const was = r.id ? repos.get(r.id) : before
-      if (was) await this.commitIn(p, run, done, { dir: r.dir, before: was, mode, repo: r.name, keep: true })
+      if (was) await this.commitIn(p, run, done, { dir: r.dir, before: was, mode, repo: r.name, repoId: r.id, keep: true })
       else {
         // git couldn't be read before the run (or the main folder isn't a repository): only said when there's something uncommitted
         const now = await this.ctx.commits.snapshot(this.sshOf(p), r.dir)
@@ -1552,12 +1552,69 @@ export class Automations {
     this.ctx.commits.forget(done)
   }
 
+  /**
+   * The files that now hold the work of to-dos that aren't finished: left by a run that was cut off or asked you
+   * something, or being changed by another run going now. Their own commit takes them, so they're nothing for you to do.
+   * One that's done, dropped or gone from its note never commits: what it left isn't waiting for anything.
+   */
+  private waitingWork(p: Project, repo: string, done: string[], before: Snapshot, now: Snapshot, committed: string[]): Waiting {
+    const files = new Set<string>()
+    const keepOut = new Set<string>()
+    /** an unfinished to-do whose changes aren't known */
+    let unsure = false
+    const seen = this.openTasks(p)
+    const open = (ref: string) => !done.includes(ref) && ['ready', 'working', 'question'].includes(this.taskState(ref).status ?? '')
+    for (const map of [this.carried, this.retries])
+      for (const [ref, u] of map) {
+        const was = repo ? u?.repos.get(repo) : u?.before
+        const end = repo ? u?.endRepos.get(repo) : u?.end
+        if (!open(ref)) continue
+        if (!u || !was || !end) {
+          // (null: its second try is a run of its own, below. One of another project isn't about this folder)
+          if (u && seen.has(ref)) unsure = true
+          continue
+        }
+        const t = tryAfterCommit({ before: was, end }, before, now, committed)
+        map.set(ref, repo ? { ...u, endRepos: new Map(u.endRepos).set(repo, t.end!) } : { ...u, end: t.end })
+        for (const f of changedPaths(was, t.end!)) {
+          keepOut.add(f)
+          if (now.files.get(f) === t.end!.files.get(f)) files.add(f)
+        }
+      }
+    const autos = new Map(this.list().map((a) => [a.id, a]))
+    /** to-dos of the runs going now */
+    const runs = new Set<string>()
+    for (const [id, v] of Object.entries(this.ctx.store.getSetting<Record<string, PendingRun>>(PENDING) ?? {})) {
+      for (const t of v.tasks) runs.add(t.ref)
+      if (autos.get(id)?.projectId !== p.id || !v.tasks.some((t) => open(t.ref)) || v.tasks.some((t) => done.includes(t.ref))) continue
+      const was = loadSnapshot(repo ? v.repos?.[repo] : v.before)
+      if (was) for (const f of changedPaths(was, now)) files.add(f)
+      else unsure = true
+    }
+    // one an AI works on without a run of Nodaro's (a session in a terminal): what it changed isn't known
+    if ([...seen].some(([ref, working]) => working && !done.includes(ref) && !runs.has(ref))) unsure = true
+    return { files, keepOut: unsure ? null : new Set([...keepOut, ...files]) }
+  }
+
+  /** The to-dos the project's Claude can see that are Ready for AI, being worked on (true) or waiting for your answer. */
+  private openTasks(p: Project): Map<string, boolean> {
+    const out = new Map<string, boolean>()
+    const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
+    if (!key) return out
+    const v = viewFor(this.ctx.sync, key)
+    for (const n of v.meta.values()) {
+      const doc = v.canRead(n) ? this.ctx.sync.getDoc(noteDocName(n.id)) : null
+      if (doc) for (const t of findAiTasks(doc)) if (t.status === 'ready' || t.status === 'working' || t.status === 'question') out.set(`${n.id}:${t.id}`, t.status === 'working' && !t.stale)
+    }
+    return out
+  }
+
   /** Commit what the run changed in one repository. Never throws: what went wrong is said in the run's output and under its to-dos. */
-  private async commitIn(p: Project, run: AutomationRun, done: string[], o: { dir: string; before: Snapshot; mode: Project['commitMode']; repo?: string; keep?: boolean }) {
+  private async commitIn(p: Project, run: AutomationRun, done: string[], o: { dir: string; before: Snapshot; mode: Project['commitMode']; repo?: string; repoId?: string; keep?: boolean }) {
     const commits = this.ctx.commits!
     const inRepo = o.repo ? ` in ${o.repo}` : ''
     try {
-      const c = await commits.afterRun({ ssh: this.sshOf(p), dir: o.dir, mode: o.mode, before: o.before, done, ...(o.keep ? { keep: true } : {}) })
+      const c = await commits.afterRun({ ssh: this.sshOf(p), dir: o.dir, mode: o.mode, before: o.before, done, ...(o.keep ? { keep: true } : {}), rest: p.commitRest === true, waiting: (now, committed) => this.waitingWork(p, o.repoId ?? '', done, o.before, now, committed) })
       if (!c) return
       if ('error' in c) {
         run.output += `\n\n⚠ ${o.repo ? `${o.repo}: ` : ''}${c.error}`
@@ -1569,6 +1626,9 @@ export class Automations {
       run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
       if (c.skipped.length) run.output += `\n⚠ Left out (they look like secrets): ${c.skipped.join(', ')}.`
       if (c.named.length) run.output += `\nAlso committed, as the changes refer to them (left uncommitted from before the run): ${c.named.join(', ')}.`
+      if (c.rest && 'hash' in c.rest) run.output += `\n🔀 Other changes in the project got a commit of their own, ${c.rest.hash.slice(0, 7)}${c.rest.pushed ? ', pushed' : ', not pushed'}: ${c.rest.files.join(', ')}.`
+      else if (c.rest) run.output += `\n⚠ Other changes in the project weren’t committed: ${c.rest.problem}`
+      if (c.waiting.length) run.output += `\nLeft for the unfinished to-dos they belong to, committed when those are done: ${c.waiting.join(', ')}.`
       if (c.left.length) run.output += `\n⚠ Still not committed (changes from before the run): ${c.left.join(', ')}.`
       for (const ref of done) await commits.link(ref, o.repo ? { ...c, repo: o.repo } : c)
     } catch (e) {

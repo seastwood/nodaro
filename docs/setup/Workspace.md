@@ -62,6 +62,7 @@ When a project is split up, for example into a frontend and a backend, choose **
 - Terminals and Claude start in the main repository, and Claude may work in the others too. A terminal where Claude was already running needs a new Claude session first.
 - **Files** and **Git** get a list at the top to choose the repository you see.
 - When an Automation finishes a to-do, each repository it changed gets its own commit, linked under the to-do. One setting (**When an AI to-do is done**) covers them all.
+- Changes that were in the folder before a run aren't mixed into its commit. The half-done work of a to-do that was cut off, or that waits for your answer, goes in when that to-do is finished; Nodaro doesn't ask you about it. Other changes, such as your own, are named under a to-do once. To have Nodaro commit and push those too, in a commit of their own, turn on **Commit other changes too** in *Edit project*. It leaves out anything that may hold secrets or that an unfinished to-do touched, and commits nothing extra when the project's typecheck fails with them.
 - Taking a repository out of the project leaves its folder where it is.
 
 ## Using it

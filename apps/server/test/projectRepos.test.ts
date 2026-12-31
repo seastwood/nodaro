@@ -196,6 +196,30 @@ describe('an automation’s commits in several repositories', () => {
     expect(replyOf(item).commits).toMatchObject([{ repo: null, pushed: true }])
   })
 
+  it('says nothing about the half-done work of a to-do that isn’t finished, until that’s dropped', async () => {
+    const { a, auto, work, web, api, item, projects } = await make('halfdone')
+    const { id } = projects.get('project1').repos![0]
+    // another to-do in the same note, cut off
+    const other = item.clone() as Y.XmlElement
+    other.setAttribute('aiId', 'task02')
+    other.setAttribute('aiStatus', 'ready')
+    ;(item.parent as Y.XmlElement).push([other])
+    work.do = () => fs.writeFileSync(path.join(api.dir, 'half.txt'), 'half\n')
+    await a.run(auto.id, 'ready', [{ ref: 'note1:task02', text: 'Other' }])
+    const { carried } = a as unknown as { carried: Map<string, { endRepos: Map<string, unknown> }> }
+    expect(carried.get('note1:task02')?.endRepos.has(id)).toBe(true)
+    work.do = () => change(api.dir)
+    await a.run(auto.id, 'ready', task)
+    expect(replyOf(item).commits).toMatchObject([{ repo: 'api', pushed: true }])
+    expect(item.getAttribute('aiNeeds')).toBeFalsy()
+    other.setAttribute('aiStatus', 'dropped')
+    work.do = () => change(web.dir)
+    await a.run(auto.id, 'ready', task)
+    work.do = () => fs.writeFileSync(path.join(api.dir, 'src', 'a.txt'), 'more\n')
+    await a.run(auto.id, 'ready', task)
+    expect(item.getAttribute('aiNeeds')).toContain('half.txt')
+  })
+
   it('after a restart each is committed by its own snapshot from before the run', async () => {
     const { a, auto, work, web, api, item, settings, commits, projects, ssh } = await make('restart')
     const { id } = projects.get('project1').repos![0]

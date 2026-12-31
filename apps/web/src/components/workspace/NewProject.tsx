@@ -113,6 +113,7 @@ export function NewProject({
   const [folderId, setFolderId] = useState(editing?.folderId ?? '')
   const [alsoOn, setAlsoOn] = useState<string[]>(editing?.alsoOn ?? [])
   const [commitMode, setCommitMode] = useState<string>(editing?.commitMode ?? '')
+  const [commitRest, setCommitRest] = useState(editing?.commitRest === true)
   // the computers it isn't on: the server, and each confirmed machine
   const others = [{ id: 'server', name: 'This server', online: true as boolean | null }, ...info.machines.filter((m) => m.ready).map((m) => ({ id: m.id, name: m.name, online: m.online }))].filter((c) => c.id !== (machineId || 'server'))
   const moved = Boolean(editing) && (machineId !== (editing?.machineId ?? '') || dir.trim() !== '')
@@ -137,6 +138,7 @@ export function NewProject({
           const keep = alsoOn.filter((x) => others.some((c) => c.id === x))
           if (keep.slice().sort().join() !== (editing.alsoOn ?? []).slice().sort().join()) body.alsoOn = keep
           if (commitMode !== (editing.commitMode ?? '')) body.commitMode = commitMode || null
+          if (commitRest !== (editing.commitRest === true)) body.commitRest = commitRest
           void wapi<{ project: Project; messages: string[] }>('PATCH', `/api/projects/${editing.id}`, body)
             .then((r) => onMade(r.project, r.messages.length ? r.messages : ['Saved.']), (err: Error) => setError(err.message))
             .finally(() => setBusy(false))
@@ -224,6 +226,15 @@ export function NewProject({
             <option value="off">Don’t commit</option>
           </select>
           <small className="hint">For Automations: only the files Claude changed for that to-do go in one commit, named after the to-do and what Claude did, and linked from its ✅ line. Secrets (.env, keys, settings.local.json) never do.</small>
+        </label>
+      )}
+      {editing && (commitMode === '' || commitMode === 'main') && (
+        <label className="ws-check">
+          <input type="checkbox" checked={commitRest} onChange={(e) => setCommitRest(e.target.checked)} />
+          <span>
+            Commit other changes too
+            <small className="hint"> Changes you made yourself, or that no to-do accounts for, get a commit of their own and are pushed as well. Not files that may hold secrets, not the work of to-dos that aren’t finished, and not when the project’s typecheck fails with them. Leave it off if you keep work in the folder that isn’t ready to share.</small>
+          </span>
         </label>
       )}
       {editing && (

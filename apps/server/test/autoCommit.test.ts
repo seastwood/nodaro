@@ -5,7 +5,7 @@ import path from 'node:path'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
 import { afterAll, describe, expect, it } from 'vitest'
-import { AutoCommit, branchFor, changedPaths, cleanMessage, commitMessage, isSecret, manyMessage, modeFor, nameFiles, parseSnapshot, resumeFrom, subjectOf, summaryOf } from '../src/autoCommit'
+import { AutoCommit, branchFor, changedPaths, cleanMessage, commitMessage, isSecret, manyMessage, maybeSecret, modeFor, nameFiles, parseSnapshot, resumeFrom, subjectOf, summaryOf, tryAfterCommit } from '../src/autoCommit'
 
 /** runs commands here, like the terminal user's SSH would */
 const local = {
@@ -147,6 +147,142 @@ describe('committing what an AI to-do changed', () => {
     const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
     if (!c || 'error' in c) throw new Error(JSON.stringify(c))
     expect(c.left).toEqual(['z.ts', 'mine.txt'])
+  })
+
+  /** AutoCommit with settings that are kept */
+  const keeping = () => {
+    const kept = new Map<string, unknown>()
+    return new AutoCommit({ store: { getSetting: (k: string) => kept.get(k) ?? null, setSetting: (k: string, v: unknown) => kept.set(k, v) } as never, sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never })
+  }
+
+  it('names other changes once, and again only after they were committed', async () => {
+    const ac = keeping()
+    const { dir } = repo('once')
+    const run = async (n: number, meanwhile = () => {}) => {
+      const before = (await ac.snapshot(local, dir))!
+      fs.writeFileSync(path.join(dir, 'a.txt'), `run ${n}\n`)
+      meanwhile()
+      const c = await ac.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
+      if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+      return c
+    }
+    expect((await run(1)).say).toEqual(['mine.txt'])
+    const again = await run(2)
+    expect(again.say).toEqual([])
+    expect(again.left).toEqual(['mine.txt'])
+    fs.writeFileSync(path.join(dir, 'mine.txt'), 'you go on with it\n')
+    expect((await run(3)).say).toEqual([])
+    git(dir, 'add', 'mine.txt')
+    git(dir, 'commit', '-q', '-m', 'yours')
+    await run(4)
+    fs.writeFileSync(path.join(dir, 'mine.txt'), 'changed since\n')
+    expect((await run(5)).say).toEqual(['mine.txt'])
+  })
+
+  it('leaves the work of an unfinished to-do for its own commit, also in a file this run changed too', async () => {
+    const ac = keeping()
+    const { dir } = repo('waits')
+    const lines = (f: (i: number) => string) => Array.from({ length: 30 }, (_, i) => f(i)).join('\n') + '\n'
+    fs.writeFileSync(path.join(dir, 'z.ts'), lines((i) => `line ${i}`))
+    git(dir, 'add', 'z.ts')
+    git(dir, 'commit', '-q', '-m', 'z')
+    // a to-do that was cut off
+    const start = (await ac.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'z.ts'), lines((i) => (i === 2 ? 'cut off' : `line ${i}`)))
+    let cut = { before: start, end: await ac.snapshot(local, dir) }
+    // another one, finished
+    const before = (await ac.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'z.ts'), lines((i) => (i === 2 ? 'cut off' : i === 27 ? 'finished' : `line ${i}`)))
+    const c = await ac.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'], rest: true, waiting: (now, committed) => ((cut = tryAfterCommit(cut, before, now, committed)), { files: new Set(changedPaths(cut.before, cut.end!)), keepOut: new Set(changedPaths(cut.before, cut.end!)) }) })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c.waiting).toEqual(['z.ts'])
+    expect(c.left).toEqual([])
+    expect(git(dir, 'show', 'HEAD:z.ts')).not.toContain('cut off')
+    // the first to-do goes on: all of it is known to be its own, nothing is put aside
+    const from = resumeFrom((await ac.snapshot(local, dir))!, [cut])
+    expect(from.aside).toBeUndefined()
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'the rest of it\n')
+    const c2 = await ac.afterRun({ ssh: local, dir, mode: 'main', before: from, done: ['n1:t2'] })
+    if (!c2 || 'error' in c2) throw new Error(JSON.stringify(c2))
+    expect(c2.files.sort()).toEqual(['a.txt', 'z.ts'])
+    expect(git(dir, 'status', '--porcelain')).toBe('')
+  })
+
+  it('commits other changes on their own when asked, never secrets, and brings a to-do’s waiting commit along', async () => {
+    const ac = keeping()
+    const { dir, remote } = repo('rest')
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { typecheck: 'test ! -f broken.txt && { ! grep -q helper app.txt 2>/dev/null || test -f helper.txt; } || { echo "error: does not build"; exit 2; }' } }))
+    fs.mkdirSync(path.join(dir, 'node_modules'))
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n')
+    git(dir, 'add', 'package.json', '.gitignore')
+    git(dir, 'commit', '-q', '-m', 'pkg')
+    git(dir, 'push', '-q')
+    fs.writeFileSync(path.join(dir, 'helper.txt'), 'yours\n')
+    fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=1\n')
+    const before = (await ac.snapshot(local, dir))!
+    // it needs your helper.txt, which it didn't change
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\n')
+    const c = await ac.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'], rest: true })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c).toMatchObject({ pushed: true, problem: null, left: [], say: [], rest: { pushed: true } })
+    expect(git(remote, 'rev-parse', 'main')).toBe((c.rest as { hash: string }).hash)
+    expect(git(dir, 'rev-parse', 'HEAD~1')).toBe(c.hash)
+    expect(git(dir, 'show', '--name-only', '--format=%s', 'HEAD').split('\n').filter(Boolean)).toContain('Add changes left uncommitted in the project')
+    expect(git(dir, 'status', '--porcelain')).toBe('?? .env')
+
+    // changes the project doesn't build with: taken back, what you staged is still staged, nothing in the stash
+    fs.writeFileSync(path.join(dir, 'broken.txt'), 'half done\n')
+    git(dir, 'add', 'broken.txt')
+    const before2 = (await ac.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'fine\n')
+    const c2 = await ac.afterRun({ ssh: local, dir, mode: 'main', before: before2, done: ['n1:t2'], rest: true })
+    if (!c2 || 'error' in c2) throw new Error(JSON.stringify(c2))
+    expect(c2).toMatchObject({ pushed: true, left: ['broken.txt'], say: ['broken.txt'], rest: { problem: expect.stringContaining('does not build') } })
+    expect(git(remote, 'rev-parse', 'main')).toBe(git(dir, 'rev-parse', 'HEAD'))
+    expect(git(dir, 'status', '--porcelain').split('\n').sort()).toEqual(['?? .env', 'A  broken.txt'])
+    expect(git(dir, 'stash', 'list')).toBe('')
+  })
+
+  it('other changes: nothing that may be a to-do’s, a secret or a repository inside this one, and never takes back your commit', async () => {
+    const ac = keeping()
+    const { dir, remote } = repo('restout')
+    execFileSync('git', ['init', '-q', path.join(dir, 'inner')])
+    git(path.join(dir, 'inner'), '-c', 'user.email=o@x', '-c', 'user.name=O', 'commit', '-q', '--allow-empty', '-m', 'x')
+    fs.writeFileSync(path.join(dir, 'prod.env'), 'TOKEN=1\n')
+    fs.writeFileSync(path.join(dir, 'half.txt'), 'a to-do’s, and yours\n')
+    const before = (await ac.snapshot(local, dir))!
+    // the AI committed its own work: the other changes still go
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'by the AI\n')
+    git(dir, 'commit', '-q', '-m', 'its own', 'a.txt')
+    const c = await ac.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'], rest: true, waiting: () => ({ files: new Set<string>(), keepOut: new Set(['half.txt']) }) })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c.rest).toMatchObject({ pushed: true, files: ['mine.txt'] })
+    expect(git(dir, 'show', '--name-only', '--format=', 'HEAD')).toBe('mine.txt')
+    expect(c.say.sort()).toEqual(['half.txt', 'inner/', 'prod.env'])
+    // not known what an unfinished to-do changed: nothing extra goes
+    const unsure = async (keepOut: Set<string> | null, text: string) => {
+      fs.writeFileSync(path.join(dir, 'mine.txt'), text)
+      const b = (await ac.snapshot(local, dir))!
+      fs.writeFileSync(path.join(dir, 'a.txt'), text)
+      return ac.afterRun({ ssh: local, dir, mode: 'main', before: b, done: ['n1:t1'], rest: true, waiting: () => ({ files: new Set<string>(), keepOut }) })
+    }
+    expect(await unsure(null, 'x\n')).toMatchObject({ pushed: true, left: expect.arrayContaining(['mine.txt']) })
+    git(dir, 'commit', '-q', '-m', 'yours', 'mine.txt')
+    git(dir, 'push', '-q')
+    // you commit while the typecheck (which fails with mine.txt) is still going
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { typecheck: 'if grep -q bad mine.txt; then git commit -q --allow-empty -m meanwhile; exit 2; fi' } }))
+    fs.mkdirSync(path.join(dir, 'node_modules'))
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n')
+    git(dir, 'add', 'package.json', '.gitignore')
+    git(dir, 'commit', '-q', '-m', 'pkg')
+    git(dir, 'push', '-q')
+    const m = await unsure(new Set(['half.txt']), 'bad\n')
+    if (!m || 'error' in m) throw new Error(JSON.stringify(m))
+    expect(m.rest).toMatchObject({ pushed: false, problem: expect.stringContaining('meanwhile') })
+    expect(git(dir, 'log', '-1', '--format=%s')).toBe('meanwhile')
+    expect(git(remote, 'rev-parse', 'main')).toBe(m.hash)
+    expect(['prod.env', '.envrc', 'service-account.json', '.htpasswd', 'secrets/db.txt', 'token.txt', 'dump.sql'].filter((f) => !maybeSecret(f))).toEqual([])
+    expect(['src/token.ts', 'README.md', 'a.txt', 'package.json'].filter(maybeSecret)).toEqual([])
   })
 
   it('a second try commits what the first one left, but not what was changed in between', async () => {
@@ -337,7 +473,7 @@ describe('committing what an AI to-do changed', () => {
     expect(line.find((d) => d.attributes?.link)?.attributes?.link?.href).toBe('https://github.com/me/site/commit/abc')
     // your own file from before stays behind: said on a line of its own, after the ✅ line
     expect(c.left).toEqual(['mine.txt'])
-    expect(item.toString()).toContain('Not in the commit: mine.txt still has changes from before this run')
+    expect(item.toString()).toContain('Not in the commit: mine.txt (changed before this run)')
     expect(item.getAttribute('aiNeeds')).toContain('mine.txt')
   })
 

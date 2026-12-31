@@ -97,6 +97,8 @@ export interface Project {
   /** when an Automation finishes one of its to-dos: commit to the branch it's on and push, a branch per to-do, or nothing
    * (autoCommit.ts); undefined: the branch it's on when the project has CI, else nothing */
   commitMode?: CommitMode
+  /** also commit changes no AI to-do made, on their own, after a to-do's commit (only when that goes on the branch it's on) */
+  commitRest?: boolean
   /** how to run it, once that's been set */
   run?: RunConfig
 }
@@ -527,10 +529,11 @@ export class Projects {
    * there already, or it's cloned from the old copy's origin. Claude is connected
    * again where it now is (a new key; the old one is switched off).
    */
-  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string; alsoOn?: unknown; commitMode?: unknown }): Promise<{ project: Project; messages: string[] }> {
+  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string; alsoOn?: unknown; commitMode?: unknown; commitRest?: unknown }): Promise<{ project: Project; messages: string[] }> {
     const p = this.get(id)
     const messages: string[] = []
     if (o.alsoOn !== undefined) this.setAlsoOn(id, o.alsoOn)
+    if (o.commitRest !== undefined) this.save(this.list().map((x) => (x.id === id ? (({ commitRest: _, ...rest }) => (o.commitRest === true ? { ...rest, commitRest: true } : rest))(x) : x)))
     if (o.commitMode !== undefined) {
       if (o.commitMode !== null && !COMMIT_MODES.includes(o.commitMode as CommitMode)) throw new ProjectError(400, 'Choose: commit and push, a branch per to-do, or off.')
       this.save(this.list().map((x) => (x.id === id ? (({ commitMode: _, ...rest }) => (o.commitMode ? { ...rest, commitMode: o.commitMode as CommitMode } : rest))(x) : x)))

@@ -47,13 +47,13 @@
   flex-direction: column;
   gap: 6px;
 }
-.ws-new .ws-also-on .ws-check {
+.ws-new .ws-check {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: var(--space-2);
 }
-.ws-new .ws-also-on .ws-check small {
+.ws-new .ws-check small {
   opacity: 0.7;
 }
 .ws-new .ws-also-on .hint {

@@ -64,6 +64,8 @@ export interface Project {
   alsoOn?: string[]
   /** when an Automation finishes one of its to-dos: commit and push, a branch per to-do, or nothing; none: commit and push when it has CI */
   commitMode?: 'main' | 'branch' | 'off'
+  /** also commit changes no AI to-do made, on their own */
+  commitRest?: boolean
   /** how it's run (PreviewTab.tsx) */
   run?: RunConfig
   folderId: string | null
