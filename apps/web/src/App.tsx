@@ -597,7 +597,10 @@ export function App() {
   const [instant, setInstant] = useState(false)
   // where a screen being pulled in starts (before the finger moves it: no flash in place)
   const peekStyle = (p: Pane): React.CSSProperties | undefined =>
-    peek !== p ? undefined : depth[p] > depth[pane] ? { transform: 'translateX(100%)', zIndex: 3 } : { transform: 'translateX(-28%)', opacity: 0.7, zIndex: 1 }
+    // (never the screen that's open: it would show off to the side)
+    peek !== p || p === pane ? undefined : depth[p] > depth[pane] ? { transform: 'translateX(100%)', zIndex: 3 } : { transform: 'translateX(-28%)', opacity: 0.7, zIndex: 1 }
+  // another screen opened: nothing is being pulled in any more
+  useEffect(() => setPeek(null), [pane])
   useEffect(() => {
     if (!instant) return
     const t = setTimeout(() => setInstant(false), 60)

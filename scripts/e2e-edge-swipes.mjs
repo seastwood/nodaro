@@ -13,7 +13,7 @@ import { epub } from './e2e-book-file.mjs'
  *
  *   npm run build && npm run e2e:edge-swipes [screenshot-dir]
  *
- * PART=swipes or PART=order runs one half (with its own PORT, both can run at once).
+ * PART=swipes, PART=cut-short or PART=order runs one part (each with its own PORT, they can run at once).
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SHOTS = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-shots-'))
@@ -122,7 +122,7 @@ try {
     })
   const goes = (where, what) => until(async () => (await at()) === where, what).catch(async (e) => { throw new Error(`${e.message} – at ${await at()}`) })
 
-  if (PART !== 'order') {
+  if (!PART || PART === 'swipes') {
     await swipe('left', { far: 0.15 })
     await goes(ids[1], 'let go too soon, the tab stays')
     await swipe('left', { shot: '1-tab' })
@@ -176,7 +176,53 @@ try {
     await goes('list', 'and the left edge the notes list’s')
   }
 
-  if (PART !== 'swipes') {
+  if (!PART || PART === 'cut-short') {
+    // a swipe between screens that never gets its proper end: whatever is opened next fills the screen
+    const book = page.locator('.panel-list .note-row', { hasText: 'Harbour' }).first()
+    const fills = (what) =>
+      until(() => page.evaluate(() => {
+        const e = document.querySelector('.app > .panel-editor')
+        const r = e?.getBoundingClientRect()
+        return r && Math.abs(r.left) < 1 && Math.abs(r.width - innerWidth) < 1 && getComputedStyle(e).opacity === '1'
+      }), what).catch(async (e) => { throw new Error(`${e.message} – ${await page.evaluate(() => document.querySelector('.app > .panel-editor')?.getAttribute('style'))}`) })
+    /** the list, with the note after it half pulled in */
+    const pullNote = async () => {
+      await start([ids[2], ids[0]], ids[2])
+      await swipe('left')
+      await goes('list', 'the notes list, before a swipe that’s cut short')
+      await touch('touchStart', 300, 600)
+      for (let i = 1; i <= 6; i++) await touch('touchMove', 300 - i * 20, 600)
+      // (held a moment: not a flick)
+      await page.waitForTimeout(300)
+      await touch('touchMove', 181, 600)
+    }
+    await pullNote()
+    const two = [{ x: 180, y: 600, id: 0 }, { x: 250, y: 700, id: 1 }]
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: two })
+    await touch('touchEnd')
+    await page.waitForTimeout(500)
+    await book.tap()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: path.join(SHOTS, '5b-second-finger.png') })
+    await fills('a second finger during the swipe: the book opened next fills the screen')
+    await pullNote()
+    // (its row redrawn under the finger: the page never hears that it let go)
+    await page.evaluate(() => document.elementFromPoint(300, 600).remove())
+    await touch('touchEnd')
+    await page.waitForTimeout(500)
+    await book.tap()
+    await page.waitForTimeout(500)
+    await fills('the touched row gone during the swipe: so does this one')
+    await pullNote()
+    // (the app put away: iOS keeps the rest of the touch)
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await page.waitForTimeout(500)
+    await goes('list', 'the app put away during the swipe: back on the list')
+    await until(() => page.evaluate(() => !document.querySelector('.app > .panel-editor')), 'with nothing left half-way')
+    await touch('touchEnd')
+  }
+
+  if (!PART || PART === 'order') {
     // the tabs in another order
     const order = (p = page) => p.evaluate(() => JSON.parse(localStorage.getItem('nodaro.tabs')).ids)
     const isOrder = (want, what, p = page) => until(async () => (await order(p)).join() === want.map((i) => ids[i]).join(), what).catch(async (e) => { throw new Error(`${e.message} – ${(await order(p)).map((x) => ids.indexOf(x))}`) })

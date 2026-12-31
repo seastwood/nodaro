@@ -176,12 +176,15 @@ export function usePaneSwipe(
   ref.current = { enabled, api }
   useEffect(() => {
     const EDGE = 24
-    type Drag = { x0: number; y0: number; edge: 'left' | 'right' | null; onPanel: boolean; locked: null | { dir: 'back' | 'fwd'; to: Pane | 'link' }; last: { x: number; t: number }[] }
+    type Drag = { id: number; x0: number; y0: number; edge: 'left' | 'right' | null; onPanel: boolean; locked: null | { dir: 'back' | 'fwd'; from: Pane; to: Pane | 'link' }; last: { x: number; t: number }[] }
     let d: Drag | null = null
+    /** let go, and still sliding to its place */
+    let settling: { timer: ReturnType<typeof setTimeout>; done: () => void } | null = null
+    let stopLost = () => {}
     const W = () => innerWidth
-    const els = (to: Pane) => [document.querySelector<HTMLElement>(PANE_CLASS[ref.current.api.current()]), document.querySelector<HTMLElement>(PANE_CLASS[to])] as const
-    const paint = (dir: 'back' | 'fwd', to: Pane, p: number, animate: boolean) => {
-      const [cur, other] = els(to)
+    const screen = (p: Pane) => document.querySelector<HTMLElement>(PANE_CLASS[p])
+    const paint = (dir: 'back' | 'fwd', from: Pane, to: Pane, p: number, animate: boolean) => {
+      const [cur, other] = [screen(from), screen(to)]
       const tr = animate ? 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms' : 'none'
       for (const e of [cur, other]) if (e) e.style.transition = tr
       if (dir === 'back') {
@@ -193,11 +196,34 @@ export function usePaneSwipe(
       }
     }
     const clear = () =>
-      document.querySelectorAll<HTMLElement>('.app.narrow > .panel').forEach((e) => {
+      document.querySelectorAll<HTMLElement>('.app > .panel').forEach((e) => {
         for (const k of ['transition', 'transform', 'opacity', 'zIndex', 'boxShadow'] as const) e.style[k] = ''
       })
-    const down = (e: TouchEvent) => {
+    const settle = ({ dir, from, to }: { dir: 'back' | 'fwd'; from: Pane; to: Pane }, go: boolean) => {
+      // (something else was opened meanwhile: that stays)
+      const still = () => ref.current.api.current() === from
+      if (still()) paint(dir, from, to, go ? 1 : 0, true)
+      const done = () => {
+        settling = null
+        ref.current.api.finish(go && still() ? to : null)
+        // (once that's drawn – unless a finger moves the screens again by then)
+        requestAnimationFrame(() => requestAnimationFrame(() => !d?.locked && !settling && clear()))
+      }
+      settling = { timer: setTimeout(done, 230), done }
+    }
+    /**
+     * A swipe that never got its end (a second finger, iOS keeping the touch to itself, another screen opened):
+     * the screens go back. Left as it was, the one coming in stayed set aside, and showed off to the side once opened.
+     */
+    const drop = () => {
+      stopLost()
+      const l = d?.locked
       d = null
+      if (l && l.to !== 'link') settle({ ...l, to: l.to }, false)
+    }
+    const down = (e: TouchEvent) => {
+      if (d?.locked && [...e.touches].some((t) => t.identifier === d!.id)) return // (another finger)
+      drop()
       const t = e.touches[0]
       if (!ref.current.enabled || e.touches.length !== 1 || !t || (t as Touch & { touchType?: string }).touchType === 'stylus') return
       const el = e.target as Element
@@ -206,15 +232,27 @@ export function usePaneSwipe(
       const edge = t.clientX <= EDGE ? 'left' : t.clientX >= W() - EDGE ? 'right' : null
       const onPanel = Boolean(el.closest?.('.sidebar, .list-col')) && !el.closest?.('input, textarea, [contenteditable="true"]')
       if (!edge && !onPanel) return
-      d = { x0: t.clientX, y0: t.clientY, edge, onPanel, locked: null, last: [] }
+      d = { id: t.identifier, x0: t.clientX, y0: t.clientY, edge, onPanel, locked: null, last: [] }
+      // what was touched may be taken off the page during the swipe: from then on only it hears of the finger
+      const lost = (f: (e: TouchEvent) => void) => (e: Event) => void (!el.isConnected && f(e as TouchEvent))
+      const [onMove, onUp] = [lost(move), lost(up)]
+      el.addEventListener('touchmove', onMove, { passive: false })
+      el.addEventListener('touchend', onUp)
+      el.addEventListener('touchcancel', onUp)
+      stopLost = () => {
+        el.removeEventListener('touchmove', onMove)
+        el.removeEventListener('touchend', onUp)
+        el.removeEventListener('touchcancel', onUp)
+      }
     }
     const move = (e: TouchEvent) => {
-      const t = e.touches[0]
+      const t = d && [...e.touches].find((x) => x.identifier === d!.id)
       if (!d || !t) return
       const dx = t.clientX - d.x0
       const dy = t.clientY - d.y0
       if (!d.locked) {
-        if (fingerBusy()) return void (d = null)
+        if (settling) return // (the swipe before this one is still landing)
+        if (e.touches.length > 1 || fingerBusy()) return void (d = null)
         if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) return void (d = null) // scrolling
         if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return
         const dir = dx > 0 ? 'back' : 'fwd'
@@ -223,47 +261,58 @@ export function usePaneSwipe(
         if (dir === 'fwd' && (cur === 'note' || !(d.edge === 'right' || d.onPanel))) return void (d = null)
         if (dir === 'back' && !(d.edge === 'left' || d.onPanel)) return void (d = null)
         if (dir === 'back' && cur === 'note' && d.edge === 'left' && ref.current.api.linkBack()) {
-          d.locked = { dir, to: 'link' }
+          d.locked = { dir, from: cur, to: 'link' }
           return
         }
         const to = dir === 'back' ? ref.current.api.prev() : ref.current.api.next()
         if (!to) return void (d = null)
-        d.locked = { dir, to }
+        d.locked = { dir, from: cur, to }
         ref.current.api.begin(to)
       }
       if (e.cancelable) e.preventDefault()
-      if (d.locked.to === 'link') return
+      const { dir, from, to } = d.locked
+      if (to === 'link') return
+      if (ref.current.api.current() !== from) return drop()
       d.last = [...d.last.slice(-4), { x: t.clientX, t: performance.now() }]
       const p = Math.max(0, Math.min(1, Math.abs(dx) / W()))
-      paint(d.locked.dir, d.locked.to, (d.locked.dir === 'back') === dx > 0 ? p : 0, false)
+      paint(dir, from, to, (dir === 'back') === dx > 0 ? p : 0, false)
     }
     const up = (e: TouchEvent) => {
+      const t = d && [...e.changedTouches].find((x) => x.identifier === d!.id)
+      if (!d || !t) return
+      if (e.type === 'touchcancel') return drop()
+      stopLost()
       const drag = d
       d = null
-      if (!drag?.locked) return
-      const { dir, to } = drag.locked
+      if (!drag.locked) return
+      const { dir, from, to } = drag.locked
       if (to === 'link') return // went back along the links already
-      const t = e.changedTouches[0]
-      const dx = (t?.clientX ?? drag.x0) - drag.x0
+      const dx = t.clientX - drag.x0
       const a = drag.last[0]
       const b = drag.last[drag.last.length - 1]
       const v = a && b && b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0
       const go = Math.abs(dx) > W() * 0.35 ? (dir === 'back') === dx > 0 : dir === 'back' ? v > 0.45 : v < -0.45
-      paint(dir, to, go ? 1 : 0, true)
-      setTimeout(() => {
-        ref.current.api.finish(go ? to : null)
-        requestAnimationFrame(() => requestAnimationFrame(clear))
-      }, 230)
+      settle({ dir, from, to }, go)
     }
+    const onVis = () => document.visibilityState === 'hidden' && drop()
     window.addEventListener('touchstart', down, { passive: true })
     window.addEventListener('touchmove', move, { passive: false })
     window.addEventListener('touchend', up, { passive: true })
     window.addEventListener('touchcancel', up, { passive: true })
+    window.addEventListener('pagehide', drop)
+    document.addEventListener('visibilitychange', onVis)
     return () => {
       window.removeEventListener('touchstart', down)
       window.removeEventListener('touchmove', move)
       window.removeEventListener('touchend', up)
       window.removeEventListener('touchcancel', up)
+      window.removeEventListener('pagehide', drop)
+      document.removeEventListener('visibilitychange', onVis)
+      drop()
+      if (settling) {
+        clearTimeout(settling.timer)
+        settling.done()
+      }
     }
   }, [])
 }
