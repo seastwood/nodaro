@@ -8,8 +8,10 @@ import zlib from 'node:zlib'
 
 export interface ZipEntry {
   name: string
-  /** the file's contents (decompressed on demand) */
-  data(): Buffer
+  /** its size when decompressed, as the archive says */
+  size: number
+  /** the file's contents (decompressed on demand); throws when they're larger than `max` */
+  data(max?: number): Buffer
 }
 
 export function readZip(zip: Buffer): ZipEntry[] {
@@ -36,11 +38,12 @@ export function readZip(zip: Buffer): ZipEntry[] {
     const name = zip.toString('utf8', p + 46, p + 46 + nameLen)
     out.push({
       name,
-      data: () => {
+      size: zip.readUInt32LE(p + 24),
+      data: (max) => {
         if (zip.readUInt32LE(offset) !== 0x04034b50) return Buffer.alloc(0)
         const start = offset + 30 + zip.readUInt16LE(offset + 26) + zip.readUInt16LE(offset + 28)
         const raw = zip.subarray(start, start + compressedSize)
-        return method === 0 ? Buffer.from(raw) : method === 8 ? zlib.inflateRawSync(raw) : Buffer.alloc(0)
+        return method === 0 ? Buffer.from(raw) : method === 8 ? zlib.inflateRawSync(raw, max ? { maxOutputLength: max } : {}) : Buffer.alloc(0)
       },
     })
     p += 46 + nameLen + extraLen + commentLen

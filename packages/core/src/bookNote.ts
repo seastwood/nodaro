@@ -56,6 +56,25 @@ export function besidesBook(doc: Y.Doc): { written: boolean; marks: boolean } {
   return { written, marks }
 }
 
+// --- which book ----------------------------------------------------------------
+
+/** 53-bit hash (cyrb53): crypto.subtle isn't there on a plain http address. */
+function hash(bytes: Uint8Array, seed = 0): string {
+  let a = 0xdeadbeef ^ seed
+  let b = 0x41c6ce57 ^ seed
+  for (const c of bytes) {
+    a = Math.imul(a ^ c, 2654435761)
+    b = Math.imul(b ^ c, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
+}
+/** How much of a book's start and end its key is made from. */
+export const BOOK_KEY_PART = 64 * 1024
+/** A book's key: the same for the same file, on every device and on the server. */
+export const bookKeyOf = (size: number, head: Uint8Array, tail: Uint8Array) => `${size.toString(36)}-${hash(head)}-${hash(tail, 7)}`
+
 // --- the books in a note, for the Books page ------------------------------------
 
 /**

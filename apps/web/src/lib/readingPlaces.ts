@@ -10,6 +10,7 @@ import { safeLocalGet, safeLocalSet } from './store'
  * from readable to sealed (or back) with the note: sync.ts calls `convertPlaces` when that happens.
  */
 export interface ReadingPlace {
+  /** empty when only `fraction` is known (from KOReader, for some books: the server's koreader.ts) */
   cfi: string
   /** 0–1 */
   fraction: number

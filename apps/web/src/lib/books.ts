@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { BOOK_INK, getDrawingMeta, getNotes, getStrokes, noteDocName, setBookDetails } from '@nodaro/core'
+import { BOOK_INK, BOOK_KEY_PART, bookKeyOf, getDrawingMeta, getNotes, getStrokes, noteDocName, setBookDetails } from '@nodaro/core'
 import { asBookFile } from './bookFile'
 import { detailsFor, type FromLibrary } from './bookDetails'
 import { attachTo, fillNewNote, placeFor } from './newItem'
@@ -49,25 +49,11 @@ export const passageToShow = new Store<{ at: (Passage & { noteId: string }) | nu
 
 // --- which book ---------------------------------------------------------------
 
-/** 53-bit hash (cyrb53): crypto.subtle isn't there on a plain http address. */
-function hash(bytes: Uint8Array, seed = 0): string {
-  let a = 0xdeadbeef ^ seed
-  let b = 0x41c6ce57 ^ seed
-  for (const c of bytes) {
-    a = Math.imul(a ^ c, 2654435761)
-    b = Math.imul(b ^ c, 1597334677)
-  }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
-}
-
 /** The same for the same file, whatever its name or id: from its size, start and end. */
 export async function bookKey(file: Blob): Promise<string> {
-  const part = 64 * 1024
-  const head = new Uint8Array(await file.slice(0, part).arrayBuffer())
-  const tail = new Uint8Array(await file.slice(Math.max(0, file.size - part)).arrayBuffer())
-  return `${file.size.toString(36)}-${hash(head)}-${hash(tail, 7)}`
+  const head = new Uint8Array(await file.slice(0, BOOK_KEY_PART).arrayBuffer())
+  const tail = new Uint8Array(await file.slice(Math.max(0, file.size - BOOK_KEY_PART)).arrayBuffer())
+  return bookKeyOf(file.size, head, tail)
 }
 
 // --- where you are (lib/readingPlaces.ts) ---------------------------------------

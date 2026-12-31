@@ -93,6 +93,11 @@ It's built for one person's daily notes, and anyone can run it.
   by itself at 98%), and its series and genres. *Add* imports files or takes books from Calibre. Titles, covers and
   genres come from the book, or from Calibre with its stars; older books get theirs while the page is open. PDFs are on it when they
   came from Calibre, without reading progress. Books in locked folders show once you unlock them.
+- **Your place in KOReader too.** Read a book on a Kindle, Kobo or other e-reader with KOReader, and go on in Nodaro where
+  you stopped, and the other way round. Turn it on in *Settings › Sharing & backups › KOReader*, which gives the address,
+  name and password for KOReader's own *Progress sync*. The book has to be in your notes as well. The same file is recognised by itself;
+  for another copy of it, you choose once which book it is. EPUBs go to the paragraph, comics (CBZ) to the page; for Kindle files and
+  FB2 only the e-reader's progress comes to Nodaro, as a percentage. Not for PDFs, or books in encrypted folders. See the guide *Reading progress with KOReader*.
 - **Your Calibre library.** Enter your Calibre server's address and login once, in *Settings › Sharing & backups*
   (Calibre's own content server, or Calibre-Web), and *Import* gets a **Calibre** tab: browse by what's new, author or
   series, search, and import a book into the folder you're in. EPUB is taken when a book comes in several formats; a PDF

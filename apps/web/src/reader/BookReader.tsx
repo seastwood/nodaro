@@ -872,7 +872,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         if (!later || busy.current() || Date.now() - turnedAt.current < 60_000) return setOffer(other)
         following = going = true
         try {
-          await view.goTo(other.cfi)
+          // (from KOReader there's sometimes only how far it was)
+          await (other.cfi ? view.goTo(other.cfi) : view.goToFraction(other.fraction))
         } finally {
           following = going = false
         }
@@ -1813,7 +1814,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
             <span>
               You were at {pct(offer.fraction)} on {yours(offer.on)}
             </span>
-            <button onClick={() => (setOffer(null), void jump(offer.cfi))}>Go there</button>
+            <button onClick={() => (setOffer(null), void jump(offer.cfi || { fraction: offer.fraction }))}>Go there</button>
             <button className="icon" aria-label="Stay here" title="Stay here" onClick={() => setOffer(null)}>
               <X size={15} />
             </button>
@@ -2176,6 +2177,7 @@ export function onPage(mark: string, page: string): boolean {
 /** whether a kept place is on the page shown */
 function samePage(p: { cfi: string; fraction?: number }, page: { cfi: string; fraction?: number } | null | undefined): boolean {
   if (!page) return false
+  if (!p.cfi) return Math.abs((p.fraction ?? 0) - (page.fraction ?? 0)) < 0.003
   try {
     return onPage(collapse(p.cfi), page.cfi)
   } catch {

@@ -43,6 +43,7 @@ import type { Caller, Devices } from './devices'
 import { Shares, type PersonRow, type ShareRow } from './shares'
 import { serveShare } from './shareServer'
 import { AgentKeys, KEY_PERMISSIONS } from './agentKeys'
+import { Koreader, KoreaderError } from './koreader'
 import { DEMO_REFUSED, RateLimit, clientIp, demoAllows } from './demo'
 import { BUILD, UpdateCheck } from './updates'
 import { AutoUpdater, type UpdateMode } from './autoUpdate'
@@ -153,6 +154,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const shares = new Shares(store)
   const tasks = new Tasks(store, sync)
   const agentKeys = new AgentKeys(store)
+  const koreader = new Koreader(store, sync)
   const updates = new UpdateCheck(config.updateCheck)
   // Settings › Updates: the server installs a newer main by itself once CI is green (autoUpdate.ts, scripts/auto-update.sh)
   const autoUpdate = new AutoUpdater({
@@ -2045,6 +2047,16 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, await copyOffsite(store, path.join(config.backupDir, latest), store.blobDir))
   })
 
+  // --- reading progress with KOReader (koreader.ts): its settings; KOReader itself asks at /koreader
+  route('GET', '/api/koreader', (_req, res) => json(res, 200, koreader.view()))
+  route('POST', '/api/koreader', (_req, res) => json(res, 200, koreader.setUp()))
+  route('DELETE', '/api/koreader', (_req, res) => json(res, 200, koreader.turnOff()))
+  route('PUT', '/api/koreader/book', async (req, res) => {
+    const b = await readJson<{ id?: unknown; book?: unknown } | null>(req)
+    if (typeof b?.id !== 'string' || (b.book !== null && typeof b.book !== 'string')) throw new HttpError(400, 'Which book?')
+    json(res, 200, await koreader.link(b.id, b.book))
+  })
+
   // --- your Calibre library (calibre.ts): Import browses it and takes books from it
   const calibre = () => {
     const s = calibreSettings(store)
@@ -2721,6 +2733,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       }
       // AI apps (MCP), with keys of their own
       if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), models: (keyId) => automations.modelsForKey(keyId), usage: (key) => automations.usageFor(key), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
+      // KOReader's progress sync, with a password of its own
+      if (url.pathname.startsWith('/koreader/')) return await koreader.serve(req, res, url.pathname.slice('/koreader'.length), () => readBody(req, 64 * 1024))
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url)
       for (const [method, re, handler] of routes) {
         const m = re.exec(url.pathname)
@@ -2733,7 +2747,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       const status =
         err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError || err instanceof MachineError || err instanceof SshError
           ? err.status
-          : err instanceof AgentValidationError || err instanceof CalibreError
+          : err instanceof AgentValidationError || err instanceof CalibreError || err instanceof KoreaderError
             ? 400
             : err instanceof EmptyDrawingError
               ? 409

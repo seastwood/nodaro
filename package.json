@@ -19,6 +19,7 @@
     "e2e:books": "node scripts/e2e-books.mjs",
     "e2e:book-pages": "node scripts/e2e-book-pages.mjs",
     "e2e:calibre": "node scripts/e2e-calibre.mjs",
+    "e2e:koreader": "node scripts/e2e-koreader.mjs",
     "e2e:books-page": "node scripts/e2e-books-page.mjs",
     "e2e:highlights": "node scripts/e2e-book-highlights.mjs",
     "e2e:book-letters": "node scripts/e2e-book-letters.mjs",

@@ -139,6 +139,11 @@ books by path (`/api/calibre/…?path=`), so the server never leaves the saved a
 another. A book passes through without being stored or logged; the app makes the note (`importFromCalibre`), sealed like
 any other in an encrypted folder.
 
+KOReader's progress sync (`apps/server/src/koreader.ts`, at `/koreader`) has a name and password of its own (setting
+`koreader`: a hash of the password, and what KOReader last sent per book) that open nothing else. A book is matched by
+KOReader's hash of its file, by title and author, or by your choice. Places are translated between EPUB CFIs and
+KOReader's paths with the book itself (`bookPlace.ts`) and kept in `reading` as one more device's; `cfi` is empty when only the percentage is known.
+
 ## Search
 
 - **On device:** a MiniSearch index over each note's extracted text (typed text, transcripts,
