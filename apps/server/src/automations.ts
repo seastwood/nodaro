@@ -2512,8 +2512,9 @@ export class Automations {
     // finished: a follow-up on it later may be tried again too
     for (const t of run.tasks ?? []) if (t.status === 'done') (this.retries.delete(t.ref), this.carried.delete(t.ref))
     if ((!engine || api) && !codex && mayRetry) stronger = await this.tryStronger(a, p, run, model, before, beforeRepos)
-    // (not when the connection failed: Claude may still be at it)
-    if (!run.ok && !limited && !stronger && (ended || timedOut)) await this.release(p, run)
+    // (cut off by the limit too: held until its claim runs out, it'd look as if it was still being worked on.
+    // Not when the connection failed: Claude may still be at it)
+    if (!run.ok && !stronger && (ended || timedOut)) await this.release(p, run)
     if (stronger) run.output += `\n\n↻ ${own ? model : claudeName(model)} didn’t finish its to-do, so it’s tried once more on ${own ? stronger : claudeName(stronger)}.`
     if ((before || beforeRepos.size) && this.ctx.commits) await this.commitRun(p, run, before, beforeRepos)
     else if (noBefore) await this.cantCommit(p, run, noBefore)

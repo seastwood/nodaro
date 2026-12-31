@@ -46,11 +46,13 @@ const seen = {}
 const k = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k' : String(n || 0))
 const short = (v, n = 160) => { let s = typeof v === 'string' ? v : JSON.stringify(v); s = String(s).replace(/\\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s }
 const tool = (n) => String(n).replace(/^mcp__(nodaro|reconnotes)__/, 'nodaro: ')
-let model = 'the model', step = '', detail = '', since = Date.now(), last = Date.now(), chars = 0, liveOn = false, wrote = 0, finished = false, stopped = false, failed = false
+let model = 'the model', step = '', detail = '', since = Date.now(), last = Date.now(), chars = 0, liveOn = false, wrote = 0, finished = false, stopped = false, failed = false, refused = false
 // how long it may say nothing at all before it counts as stuck (shorter once its to-do is finished)
 const QUIET = ${quietMinutes} * 60000, QUIET_AFTER = 3 * 60000
 // a tool at work says nothing until it's done (a build, a command on another computer): that isn't stuck
 const TOOL_QUIET = 60 * 60000, busy = new Set()
+// refused by the plan's limit, or ended with an error: there's nothing to wait for, also while a tool or subagent is at work
+const QUIET_OVER = 60000
 // one that doesn't go when asked (or left something holding its output open) is made to after this long
 const KILL_AFTER = 30000
 const state = (s, d = '') => {
@@ -81,14 +83,15 @@ const stuck = () => {
   // (after its closing words too: one that then doesn't exit would hold the run)
   const done = step === 'Finished'
   const atWork = !done && (busy.size > 0 || step.startsWith('Running '))
-  const limit = atWork ? TOOL_QUIET : finished ? QUIET_AFTER : QUIET
+  const over = done ? failed : refused
+  const limit = over ? QUIET_OVER : atWork ? TOOL_QUIET : finished ? QUIET_AFTER : QUIET
   if (stopped || !pidFile || Date.now() - last < limit) return
   let pid = 0
   try { pid = Number(fs.readFileSync(pidFile, 'utf8')) } catch {}
   if (!pid) return
   stopped = true
   // (after its closing words, no ✓ or ✗: the line above is the one that says how it went)
-  say('\\n' + (done ? model + ' was done but didn’t exit, so it was stopped here.' : finished ? '✓ Its to-do is finished, but ' + model + ' then said nothing for ' + secs(last) + ', so it was stopped here.' : atWork ? '✗ A tool ran for ' + secs(last) + ' with nothing back, so the run was stopped: it seems stuck.' : '✗ ' + model + ' said nothing for ' + secs(last) + ', so it was stopped: it seems stuck. Try again, or choose a bigger model.'))
+  say('\\n' + (done ? model + ' was done but didn’t exit, so it was stopped here.' : finished ? '✓ Its to-do is finished, but ' + model + ' then said nothing for ' + secs(last) + ', so it was stopped here.' : refused ? '✗ Your Claude plan’s limit is reached, so ' + model + ' was stopped here.' : atWork ? '✗ A tool ran for ' + secs(last) + ' with nothing back, so the run was stopped: it seems stuck.' : '✗ ' + model + ' said nothing for ' + secs(last) + ', so it was stopped: it seems stuck. Try again, or choose a bigger model.'))
   if ((done ? !failed : finished) && stateFile) try { fs.writeFileSync(require('path').join(require('path').dirname(stateFile), 'done-stopped'), '1') } catch {}
   end(pid)
 }
@@ -121,6 +124,8 @@ export const FORMATTER = formatter(
       if (pid) end(pid)
     }
   } else if (m.type === 'stream_event' && m.event) {
+    // (an answer after all: it goes on)
+    refused = false
     const e = m.event
     if (e.type === 'content_block_start') {
       chars = 0
@@ -146,8 +151,11 @@ export const FORMATTER = formatter(
       if (c.type === 'tool_result' && c.is_error) say('  ✗ ' + short(Array.isArray(c.content) ? c.content.map((x) => x.text || '').join(' ') : c.content, 300))
     }
     waiting(name || 'a tool')
-  } else if (m.type === 'rate_limit_event' && m.rate_limit_info) seen.limits = m.rate_limit_info
-  else if (m.type === 'result') {
+  } else if (m.type === 'rate_limit_event' && m.rate_limit_info) {
+    const i = seen.limits = m.rate_limit_info
+    // the whole plan's limit, not one model's (a subagent may run on that one), and no paid extra usage that carries on
+    refused = i.status === 'rejected' && /^(five_hour|seven_day)$/.test(i.rateLimitType || '') && !i.isUsingOverage && !/^allowed/.test(i.overageStatus || '')
+  } else if (m.type === 'result') {
     const u = m.usage || {}
     seen.usage = { model: Object.keys(m.modelUsage || {}).join(', ') || null, turns: m.num_turns ?? null, input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : null }
     // its subagents too (what a provider charges for)

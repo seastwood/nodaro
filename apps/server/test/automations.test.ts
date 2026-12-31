@@ -775,6 +775,32 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     expect(await a.tick()).toEqual([])
   })
 
+  it('a claimed to-do whose run was cut off by the limit is Ready for AI again at once, and starts after the reset', async () => {
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    setAiAttrs(item, { id: 'aitask1', status: 'ready' })
+    const claim = () => setAiAttrs(item, { status: 'working', key: 'k1', lease: Date.now() + 1_800_000, note: null })
+    const { a, commands } = make([], [], undefined, undefined, { exec: () => (claim(), { code: 1, stdout: '→ Edit x.ts\n\n✗ You\'ve hit your 5-hour limit · resets 6pm (UTC) · out of usage credits' }) })
+    const ctx = (a as unknown as { ctx: { sync: Record<string, unknown>; projects: Record<string, unknown> } }).ctx
+    ctx.sync.getDoc = () => doc
+    ctx.sync.change = async (_n: string, fn: (d: Y.Doc) => void) => fn(doc)
+    ctx.projects.get = (id: string) => ({ id, name: 'Site', dir: '/x', keyId: 'k1' })
+    const auto = a.create({ projectId: 'p1', onReady: true })
+    a.readyItems = () => findAiTasks(doc).filter((t) => t.status === 'ready').map(() => ({ ref: 'note0001:aitask1', text: 'x' }))
+    await a.tick()
+    await settle()
+    expect(findAiTasks(doc)[0]).toMatchObject({ status: 'ready', lease: null })
+    expect(a.runs()[0].tasks![0].status).toBe('ready')
+    const until = a.limitUntil(auto)!
+    expect(a.runs()[0].limitUntil).toBe(until)
+    expect(await a.tick(until - 1000)).toEqual([])
+    expect(commands).toHaveLength(1)
+    expect(await a.tick(until)).toHaveLength(1)
+  })
+
   it('shows a to-do as being worked on from the start of its run, and Ready again if the run never claims it', async () => {
     const doc = new Y.Doc()
     const list = new Y.XmlElement('taskList')
@@ -947,29 +973,48 @@ describe('runs on your own model', () => {
   })
 
   it('stops a silent model, but not while a tool is at work', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))
-    // (its minutes as fractions of a second)
-    fs.writeFileSync(path.join(dir, 'fmt.cjs'), FORMATTER.replace('QUIET = 10 * 60000', 'QUIET = 500'))
-    const stopped = async (lines: object[]) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))
+    let n = 0
+    /** was the model stopped after these lines, and what was said? (its minutes as fractions of a second) */
+    const run = async (short: [string, string], lines: object[]) => {
+      const dir = path.join(root, String(n++))
+      fs.mkdirSync(dir)
+      expect(FORMATTER).toContain(short[0])
+      fs.writeFileSync(path.join(dir, 'fmt.cjs'), FORMATTER.replace(...short))
       const model = spawn('sleep', ['30'])
       fs.writeFileSync(path.join(dir, 'pid'), String(model.pid))
       const fmt = spawn(process.execPath, [path.join(dir, 'fmt.cjs'), path.join(dir, 'u.json'), path.join(dir, 'out'), path.join(dir, 'state'), path.join(dir, 'pid')], { stdio: ['pipe', 'ignore', 'ignore'] })
       for (const l of lines) fmt.stdin!.write(JSON.stringify(l) + '\n')
-      await new Promise((r) => setTimeout(r, 2500))
-      const was = model.signalCode !== null
+      await new Promise((r) => setTimeout(r, 4000))
+      const stopped = model.signalCode !== null
       model.kill()
       fmt.stdin!.end()
-      return was
+      return { stopped, out: fs.existsSync(path.join(dir, 'out')) ? fs.readFileSync(path.join(dir, 'out'), 'utf8') : '' }
     }
+    const QUIET: [string, string] = ['QUIET = 10 * 60000', 'QUIET = 500']
+    const TOOL: [string, string] = ['TOOL_QUIET = 60 * 60000', 'TOOL_QUIET = 500']
+    const OVER: [string, string] = ['QUIET_OVER = 60000', 'QUIET_OVER = 500']
     const call = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }
     const result = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } }
-    expect(await stopped([call])).toBe(false)
-    expect(await stopped([call, result])).toBe(true)
-    // one that never comes back is stopped too, in the end, and the run says it was the tool
-    fs.writeFileSync(path.join(dir, 'fmt.cjs'), FORMATTER.replace('TOOL_QUIET = 60 * 60000', 'TOOL_QUIET = 500'))
-    expect(await stopped([call])).toBe(true)
-    expect(fs.readFileSync(path.join(dir, 'out'), 'utf8')).toContain('✗ A tool ran for')
-    fs.rmSync(dir, { recursive: true, force: true })
+    const refused = (more = {}) => ({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1798740000, overageStatus: 'rejected', ...more } })
+    const [atWork, silent, never, limit, answered, oneModel, extra, failed] = await Promise.all([
+      run(QUIET, [call]),
+      run(QUIET, [call, result]),
+      // one that never comes back is stopped too, in the end, and the run says it was the tool
+      run(TOOL, [call]),
+      // refused by the plan's limit: not waited for, whatever is at work
+      run(OVER, [call, refused()]),
+      // …unless it answers after all, or it's one model's limit, or paid extra usage carries on
+      run(OVER, [call, refused(), { type: 'stream_event', event: { type: 'message_start' } }]),
+      run(OVER, [call, refused({ rateLimitType: 'seven_day_opus' })]),
+      run(OVER, [call, refused({ overageStatus: 'allowed' })]),
+      // ended with an error, but doesn't exit
+      run(OVER, [{ type: 'result', is_error: true, result: 'You\'ve hit your 5-hour limit' }]),
+    ])
+    expect([atWork, silent, never, limit, answered, oneModel, extra, failed].map((x) => x.stopped)).toEqual([false, true, true, true, false, false, false, true])
+    expect(never.out).toContain('✗ A tool ran for')
+    expect(limit.out).toContain('✗ Your Claude plan’s limit is reached')
+    fs.rmSync(root, { recursive: true, force: true })
   }, 20_000)
 
   it('stops a model that gave its result but doesn’t exit, by force if it must', async () => {
