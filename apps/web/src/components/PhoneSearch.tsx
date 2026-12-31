@@ -3,7 +3,10 @@ import { Folder, Search, X } from 'lucide-react'
 import { setSearchFolders, toggleSearchFolder, useSearchScope } from '../lib/searchScope'
 import { useWorkspace } from '../lib/workspace'
 import { ErrorBoundary } from './ErrorBoundary'
-import { SearchResults, SearchSuggestions } from './SearchResults'
+import { later } from '../lib/later'
+
+const SearchResults = later(() => import('./SearchResults').then((m) => m.SearchResults))
+const SearchSuggestions = later(() => import('./SearchResults').then((m) => m.SearchSuggestions))
 
 export interface PhoneSearchHandle {
   /** the cursor in the box (call it in the tap itself, or iOS won't show the keyboard) */

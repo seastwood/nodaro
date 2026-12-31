@@ -1,7 +1,8 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 import { useFeature } from '../lib/features'
-import { LookDialog, type LookTarget } from './LookDialog'
+import type { LookTarget } from './LookDialog'
+import { later } from '../lib/later'
 import { FolderGlyph, TintText, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
@@ -59,6 +60,7 @@ import { NoteIcon } from './NoteIcon'
 import { useGuideHidden } from '../lib/guide'
 
 // not needed to show the notes: loaded once the app is idle (below), or when first opened
+const LookDialog = later(() => import('./LookDialog').then((m) => m.LookDialog))
 const loadDueList = () => import('./DueList')
 const loadTasksList = () => import('./TasksList')
 const DueList = lazy(() => loadDueList().then((m) => ({ default: m.DueList })))

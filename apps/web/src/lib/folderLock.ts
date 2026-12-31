@@ -25,6 +25,9 @@ import { copiesUploaded } from './attachments'
 import { keyNeeds } from './keyNeeds'
 import { apiUrl, isSyncConfigured } from './settings'
 
+/** Why encryption can't be offered here: browsers only give pages their crypto tools over https. */
+export const INSECURE = `Encrypting needs a secure connection, and this page is open over plain http. Open Nodaro at its https address (usually https://${typeof location === 'undefined' ? '<your server>' : location.hostname}:8443) or in the iPhone/iPad app to encrypt.`
+
 /**
  * Password-protected folders
  * ==========================

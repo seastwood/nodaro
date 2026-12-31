@@ -145,12 +145,30 @@
 .format-panel button:disabled {
   opacity: 0.35;
 }
-@container (max-width: 760px) {
-  .hide-sm {
+/* the whole row of buttons takes about 1000px of note column. With less, what's used least goes
+   into the More formatting panel, so nothing is pushed out of sight behind the row's edge */
+/* (in a list there are indent and outdent too: left to the lists menu where they'd be what doesn't fit) */
+@container (min-width: 1001px) and (max-width: 1080px) {
+  .hide-tight {
+    display: none;
+  }
+}
+@container (min-width: 761px) and (max-width: 840px) {
+  .hide-tight {
+    display: none;
+  }
+}
+@container (max-width: 1000px) {
+  .hide-md {
     display: none;
   }
   .editor-toolbar .show-sm {
     display: inline-flex;
+  }
+}
+@container (max-width: 760px) {
+  .hide-sm {
+    display: none;
   }
   .tb-label {
     display: none;

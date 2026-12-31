@@ -84,6 +84,7 @@ import { ringIn, setPadApp, startController, toList } from './lib/controller'
 import { noteBesideInList } from './lib/stepNote'
 import { stepTextSize } from './lib/textSize'
 import { startMeeting } from './lib/meeting'
+import { loadLater } from './lib/later'
 
 // opened now and then: loaded the first time they are (a smaller app to start)
 /**
@@ -144,7 +145,10 @@ export function App() {
   useEffect(() => {
     // the editor, ready before the first note is opened (see loadEditor)
     const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 200))
-    idle(() => void loadEditor())
+    idle(() => {
+      void loadEditor()
+      loadLater()
+    })
     // the public demo: notes stay in this browser, with sample notes (lib/demo.ts)
     void checkDemo()
   }, [])

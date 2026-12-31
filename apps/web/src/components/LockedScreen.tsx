@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { Lock } from 'lucide-react'
 import { getFolders, readFolder } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
-import { PasswordDialog } from './PasswordDialog'
+import { later } from '../lib/later'
 import { hasBiometricPassword } from '../lib/biometric'
+
+const PasswordDialog = later(() => import('./PasswordDialog').then((m) => m.PasswordDialog))
 
 /** Shown instead of a locked folder's notes, or a note in it. */
 export function LockedScreen({ folderId, what }: { folderId: string; what: 'folder' | 'note' }) {

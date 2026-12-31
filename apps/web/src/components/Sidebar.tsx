@@ -1,11 +1,10 @@
 import { type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { row } from '../lib/keyboardNav'
 import { keyboardPlaced } from '../lib/keyboardGlide'
-import { LookDialog, type LookTarget } from './LookDialog'
+import type { LookTarget } from './LookDialog'
 import { FolderGlyph, TintIcon, TintText, WORKSPACE_COLOR, folderColor } from '../lib/folderLook'
 import { Popover } from './Popover'
 import { SortChoices } from './SortChoices'
-import { SearchResults, SearchSuggestions } from './SearchResults'
 import { ErrorBoundary } from './ErrorBoundary'
 import {
   ChevronDown,
@@ -73,10 +72,11 @@ import { openWorkspace, watchAutomation } from '../lib/terminal'
 import { useFeature } from '../lib/features'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { SHOW_AI_QUEUE, useWaitingOnYou } from '../lib/aiQueue'
-import { lockFolder, useFolderAccess } from '../lib/folderLock'
+import { INSECURE, lockFolder, useFolderAccess } from '../lib/folderLock'
 import { setSearchFolders, toggleSearchFolder, useSearchScope } from '../lib/searchScope'
 import { useSavedSearches } from '../lib/searchHistory'
-import { INSECURE, PasswordDialog, type PasswordMode } from './PasswordDialog'
+import type { PasswordMode } from './PasswordDialog'
+import { later } from '../lib/later'
 import { openBoard } from '../lib/board'
 import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
@@ -92,6 +92,10 @@ import { setFolderReadOnly } from '../lib/readOnly'
 import { Wordmark } from './Wordmark'
 import { canEncrypt, folderRules } from '@nodaro/core'
 
+const LookDialog = later(() => import('./LookDialog').then((m) => m.LookDialog))
+const PasswordDialog = later(() => import('./PasswordDialog').then((m) => m.PasswordDialog))
+const SearchResults = later(() => import('./SearchResults').then((m) => m.SearchResults))
+const SearchSuggestions = later(() => import('./SearchResults').then((m) => m.SearchSuggestions))
 const ShareWithDialog = lazy(() => import('./ShareWithDialog').then((m) => ({ default: m.ShareWithDialog })))
 
 export type View =

@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, Lock, ScanFace } from 'lucide-react'
-import { KeyStillNeeded, canResetPassword, encryptFolder, removeFolderPassword, resetFolderPassword, setFolderPassword, stopEncrypting, unlockFolder } from '../lib/folderLock'
+import { INSECURE, KeyStillNeeded, canResetPassword, encryptFolder, removeFolderPassword, resetFolderPassword, setFolderPassword, stopEncrypting, unlockFolder } from '../lib/folderLock'
 import { canEncrypt } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { biometricName, forgetBiometricPassword, hasBiometricPassword, readBiometricPassword, saveBiometricPassword } from '../lib/biometric'
-
-/** Why encryption can't be offered here: browsers only give pages their crypto tools over https. */
-export const INSECURE = `Encrypting needs a secure connection, and this page is open over plain http. Open Nodaro at its https address (usually https://${typeof location === 'undefined' ? '<your server>' : location.hostname}:8443) or in the iPhone/iPad app to encrypt.`
 
 export type PasswordMode = 'set' | 'unlock' | 'change' | 'remove' | 'encrypt' | 'decrypt' | 'reset'
 

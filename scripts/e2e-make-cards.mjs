@@ -85,7 +85,8 @@ const open = async (o) => {
 }
 let failed = null
 try {
-  const p = await open({ viewport: { width: 1400, height: 820 } })
+  // (wide enough for the Flash cards button to be in the toolbar itself)
+  const p = await open({ viewport: { width: 1600, height: 820 } })
   await p.waitForSelector('.sync-online', { timeout: 8000 })
   const shot = (name) => p.screenshot({ path: path.join(SHOTS, `${name}.png`) })
   const maker = p.locator('.make-cards')

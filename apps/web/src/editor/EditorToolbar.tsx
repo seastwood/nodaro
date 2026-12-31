@@ -326,10 +326,10 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       <button className={`tb hide-xs${state.italic ? ' on' : ''}`} onClick={() => editor.chain().focus().toggleItalic().run()} aria-label="Italic">
         <Italic size={18} />
       </button>
-      <button className={`tb hide-sm${state.underline ? ' on' : ''}`} onClick={() => editor.chain().focus().toggleUnderline().run()} aria-label="Underline">
+      <button className={`tb hide-md${state.underline ? ' on' : ''}`} onClick={() => editor.chain().focus().toggleUnderline().run()} aria-label="Underline">
         <Underline size={18} />
       </button>
-      <button className={`tb hide-sm${state.strike ? ' on' : ''}`} onClick={() => editor.chain().focus().toggleStrike().run()} aria-label="Strikethrough">
+      <button className={`tb hide-md${state.strike ? ' on' : ''}`} onClick={() => editor.chain().focus().toggleStrike().run()} aria-label="Strikethrough">
         <Strikethrough size={18} />
       </button>
       <button
@@ -343,7 +343,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       </button>
       <button
         ref={colorBtn}
-        className={`tb hide-sm${menu === 'color' ? ' on' : ''}`}
+        className={`tb hide-md${menu === 'color' ? ' on' : ''}`}
         onClick={() => setMenu(menu === 'color' ? null : 'color')}
         aria-label="Text and highlight colours"
         title="Text and highlight colours"
@@ -389,7 +389,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
           </div>
         </Popover>
       )}
-      {/* narrow: what doesn't fit is a tap away, in one panel */}
+      {/* narrower: what doesn't fit (hide-md, hide-sm, hide-xs) is a tap away, in one panel */}
       <button
         ref={formatBtn}
         className={`tb show-sm${menu === 'format' ? ' on' : ''}`}
@@ -472,10 +472,10 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       {/* in a list: indent / outdent right here (always in the lists menu too) */}
       {state.list && (
         <>
-          <button className="tb hide-xs" disabled={!state.canOutdent} onClick={() => indent(editor, -1)} aria-label="Outdent" title="Outdent (⇧Tab)">
+          <button className="tb hide-xs hide-tight" disabled={!state.canOutdent} onClick={() => indent(editor, -1)} aria-label="Outdent" title="Outdent (⇧Tab)">
             <IndentDecrease size={19} />
           </button>
-          <button className="tb hide-xs" disabled={!state.canIndent} onClick={() => indent(editor, 1)} aria-label="Indent" title="Indent (Tab)">
+          <button className="tb hide-xs hide-tight" disabled={!state.canIndent} onClick={() => indent(editor, 1)} aria-label="Indent" title="Indent (Tab)">
             <IndentIncrease size={19} />
           </button>
         </>
@@ -533,21 +533,21 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
           <ScanLine size={20} />
         </button>
       )}
-      <button className="tb hide-sm" onClick={() => cameraRef.current?.click()} aria-label="Take photo" title="Take photo">
+      <button className="tb hide-md" onClick={() => cameraRef.current?.click()} aria-label="Take photo" title="Take photo">
         <Camera size={20} />
       </button>
       {model3dOn && (
-        <button className="tb hide-sm" onClick={() => insertModel3d(editor)} aria-label="3D model" title="3D model (describe it and your AI designs it)">
+        <button className="tb hide-md" onClick={() => insertModel3d(editor)} aria-label="3D model" title="3D model (describe it and your AI designs it)">
           <Box size={20} />
         </button>
       )}
       {picturesOn && (
-        <button className="tb hide-sm" onClick={() => insertPicture(editor)} aria-label="Make a picture" title="Make a picture (describe it and an AI makes it)">
+        <button className="tb hide-md" onClick={() => insertPicture(editor)} aria-label="Make a picture" title="Make a picture (describe it and an AI makes it)">
           <Brush size={20} />
         </button>
       )}
       {flashcardsOn && (
-        <button className="tb hide-sm" onClick={() => cardsFromSelection(editor, noteId)} aria-label="Flash cards" title="Flash cards: from the selected text, or a new deck">
+        <button className="tb hide-md" onClick={() => cardsFromSelection(editor, noteId)} aria-label="Flash cards" title="Flash cards: from the selected text, or a new deck">
           <Layers size={20} />
         </button>
       )}
