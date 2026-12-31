@@ -416,3 +416,74 @@
   margin-bottom: 8px;
 }
 
+/* Bottom bar (components/BottomBarSection.tsx): the places in it, in order, then what can be added */
+.bar-places {
+  list-style: none;
+  margin: 10px 0 14px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+}
+.bar-places li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 0 6px 0 12px;
+}
+.bar-places li + li {
+  border-top: 1px solid var(--line);
+}
+.bar-places li > svg {
+  flex: none;
+  color: var(--accent-text);
+}
+.bar-place-name {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar-places .icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+}
+.bar-places .icon:disabled {
+  opacity: 0.3;
+}
+.bar-place-stays {
+  flex: none;
+  width: 38px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted);
+}
+.bar-section h4 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
+.bar-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.bar-more button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+}
+.bar-more button:disabled {
+  opacity: 0.45;
+}

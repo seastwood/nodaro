@@ -20,6 +20,10 @@ It's built for one person's daily notes, and anyone can run it.
   device) or by folder.
 - **Recent notes.** The last few notes you had open sit at the foot of the notes list (under its title
   on a phone), so you can go back and forth between them. Tap *Recent* to fold them away.
+- **Your own bottom bar.** On a phone, choose the up to five places in the bar along the bottom, and their order:
+  hold a finger on it, or go to *Settings › General › Bottom bar*. Besides Notes, Tasks, Search, Chats and the
+  Workspace there are Today, Calendar, Books, Flash cards, Jobs, any folder and your saved searches. Each phone keeps
+  its own choice.
 - **Where a note is.** A frosted glass bar over the top of the note shows its folders; the note blurs
   behind it as you scroll. Tap a folder to go there, or fold the bar away.
 - **Colours and icons.** Give a folder its own colour and icon, and a note's title a colour, from their

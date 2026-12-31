@@ -1,55 +1,54 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { FolderCode, ListChecks, MessagesSquare, NotebookText, Search } from 'lucide-react'
-import { TintIcon, WORKSPACE_COLOR } from '../lib/folderLook'
+import { SearchCheck } from 'lucide-react'
+import { daysUntil } from '@nodaro/core'
+import { FolderGlyph, TintIcon, WORKSPACE_COLOR } from '../lib/folderLook'
 import { Store, useStore } from '../lib/store'
 import { useKeyboardComing, useKeyboardOpen } from '../lib/keyboard'
 import { useUnreadChats } from '../lib/chatList'
 import { useWaitingOnYou } from '../lib/aiQueue'
 import { useRunningAutomations } from '../lib/jobs'
+import { isSyncConfigured } from '../lib/settings'
 import { navScroll } from '../lib/navScroll'
-
-export type PhoneTab = 'notes' | 'tasks' | 'search' | 'chats' | 'workspace'
+import { PLACES, placeFolder, placeSearch, usePhonePlaces, type PlaceId } from '../lib/phonePlaces'
+import { useDueCards } from '../lib/studyCount'
+import { useWorkspace } from '../lib/workspace'
 
 /**
  * Phones: the app's places in a bar along the bottom (instead of pills floating over the note).
  * It floats a little above the edge, frosted, like the tab bars of iOS apps. Scrolling down shrinks
  * it to one round button with the place you're in (a quick scroll back up brings it back) and a swipe down
- * on it shrinks it until you tap it again. It steps aside for the keyboard and for drawing.
+ * on it shrinks it until you tap it again. Which places it has is up to you (lib/phonePlaces): holding
+ * a finger on it opens that choice. It steps aside for the keyboard and for drawing.
  */
 export const phoneNav = new Store<{ min: false | 'scroll' | 'swipe' }>({ min: false })
 const shrink = (how: 'scroll' | 'swipe') => phoneNav.set({ min: how })
 const grow = () => phoneNav.set({ min: false })
 
 interface Tab {
-  id: PhoneTab
+  id: PlaceId
   label: string
   icon: ReactNode
   badge?: ReactNode
-  go: () => void
 }
 
 export function PhoneNav({
   active,
   where,
-  tasks,
-  chats,
-  workspace,
   onTab,
+  onCustomize,
 }: {
-  active: PhoneTab
+  active: PlaceId
   /** the screen showing (folders, a list, a note…): a new one shows the whole bar again */
   where: string
-  /** which places there are (Tasks, Chats and the workspace need the server) */
-  tasks: boolean
-  chats: boolean
-  workspace: boolean
-  onTab: (t: PhoneTab) => void
+  onTab: (t: PlaceId) => void
+  /** choose what's in the bar */
+  onCustomize: () => void
 }) {
   const min = useStore(phoneNav, (s) => s.min)
   const keyboardOpen = useKeyboardOpen()
   const keyboardComing = useKeyboardComing()
   const unread = useUnreadChats()
-  const forYou = useWaitingOnYou(tasks)
+  const forYou = useWaitingOnYou(isSyncConfigured())
   const running = useRunningAutomations().length > 0
   useShrinkOnScroll()
   // another screen: the bar comes back (unless it was swiped away)
@@ -57,39 +56,61 @@ export function PhoneNav({
     if (phoneNav.get().min === 'scroll') grow()
   }, [where])
 
-  const tabs: Tab[] = [
-    { id: 'notes', label: 'Notes', icon: <NotebookText size={22} strokeWidth={1.9} />, go: () => onTab('notes') },
-    ...(tasks
-      ? [{ id: 'tasks' as const, label: 'Tasks', icon: <ListChecks size={22} strokeWidth={1.9} />, badge: forYou ? <span className="phone-nav-badge you" title={`${forYou} waiting on you`}>{forYou > 9 ? '9+' : forYou}</span> : null, go: () => onTab('tasks') }]
-      : []),
-    { id: 'search', label: 'Search', icon: <Search size={22} strokeWidth={1.9} />, go: () => onTab('search') },
-    ...(chats
-      ? [{ id: 'chats' as const, label: 'Chats', icon: <MessagesSquare size={22} strokeWidth={1.9} />, badge: unread ? <span className="phone-nav-badge">{unread > 9 ? '9+' : unread}</span> : null, go: () => onTab('chats') }]
-      : []),
-    ...(workspace
-      ? [{ id: 'workspace' as const, label: 'Workspace', icon: <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={22} strokeWidth={1.9} />, badge: running ? <span className="phone-nav-dot" title="An automation is running" /> : null, go: () => onTab('workspace') }]
-      : []),
-  ]
-  const current = tabs.find((t) => t.id === active) ?? tabs[0]
+  const { places, folders, searches } = usePhonePlaces()
+  const has = (id: PlaceId) => places.includes(id)
+  const { notes } = useWorkspace()
+  const due = has('calendar') ? notes.reduce((n, x) => n + (x.trashedAt || x.template ? 0 : x.due.filter((d) => !d.done && daysUntil(d.date) <= 0).length), 0) : 0
+  const cards = useDueCards().due
+  const count = (n: number, what: string, you = '') => (n ? <span className={`phone-nav-badge${you}`} title={`${n} ${what}`}>{n > 9 ? '9+' : n}</span> : null)
+  const badge = (id: PlaceId): ReactNode => {
+    if (id === 'tasks') return count(forYou, 'waiting on you', ' you')
+    if (id === 'chats') return count(unread, 'not read yet')
+    if (id === 'calendar') return count(due, 'due today or overdue')
+    if (id === 'flashcards') return count(cards, 'to study', ' you')
+    return id === 'workspace' && running ? <span className="phone-nav-dot" title="An automation is running" /> : null
+  }
+  const tabs = places.map((id): Tab => {
+    const size = { size: 22, strokeWidth: 1.9 }
+    const folder = folders.find((f) => f.id === placeFolder(id))
+    if (folder) return { id, label: folder.name, icon: <FolderGlyph folder={folder} size={22} /> }
+    const search = searches.find((s) => s.id === placeSearch(id))
+    if (search) return { id, label: search.query, icon: <SearchCheck {...size} /> }
+    const p = PLACES.find((x) => x.id === id) ?? PLACES[0]
+    return { id, label: p.label, icon: id === 'workspace' ? <TintIcon icon={p.icon} color={WORKSPACE_COLOR} {...size} /> : <p.icon {...size} />, badge: badge(id) }
+  })
+  const current = tabs.find((t) => t.id === active) ?? tabs.find((t) => t.id === 'notes')!
 
-  // a swipe down on the bar puts it away (until it's tapped)
+  // a swipe down on the bar puts it away (until it's tapped); a finger held on it chooses what's in it
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null)
   const swiped = useRef(false)
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(hold.current), [])
   const onDown = (e: React.PointerEvent) => {
     swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId }
     swiped.current = false
+    clearTimeout(hold.current)
+    if (e.button === 0)
+      hold.current = setTimeout(() => {
+        swipe.current = null
+        swiped.current = true
+        onCustomize()
+      }, 550)
   }
   const onMove = (e: React.PointerEvent) => {
     const s = swipe.current
     if (!s || s.id !== e.pointerId) return
     const dy = e.clientY - s.y
+    if (Math.hypot(e.clientX - s.x, dy) > 10) clearTimeout(hold.current)
     if (dy > 18 && dy > Math.abs(e.clientX - s.x) * 1.5) {
       swipe.current = null
       swiped.current = true
       shrink('swipe')
     }
   }
-  const onUp = () => (swipe.current = null)
+  const onUp = () => {
+    clearTimeout(hold.current)
+    swipe.current = null
+  }
 
   return (
     <div className={`phone-nav${min ? ' min' : ''}${keyboardOpen ? ' away' : keyboardComing ? ' coming' : ''}`}>
@@ -102,6 +123,7 @@ export function PhoneNav({
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
+        onPointerLeave={onUp}
       >
         {tabs.map((t) => (
           <button
@@ -109,9 +131,9 @@ export function PhoneNav({
             className={`phone-nav-tab${t.id === current.id ? ' on' : ''}`}
             aria-current={t.id === current.id ? 'page' : undefined}
             onClick={() => {
-              // the end of a swipe isn't a tap
-              if (swiped.current) return
-              t.go()
+              // the end of a swipe (or of holding it) isn't a tap
+              if (swiped.current) return void (swiped.current = false)
+              onTab(t.id)
             }}
           >
             <span className="phone-nav-icon">

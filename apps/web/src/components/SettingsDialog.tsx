@@ -38,6 +38,7 @@ export { SETTINGS_TABS, type SettingsTab } from './settingsTabs'
 // each category's sections load when it's first opened, so Settings opens quickly
 const ControllerSection = lazy(() => import('./ControllerSection').then((m) => ({ default: m.ControllerSection })))
 const PromptsSection = lazy(() => import('./PromptsSection').then((m) => ({ default: m.PromptsSection })))
+const BottomBarSection = lazy(() => import('./BottomBarSection').then((m) => ({ default: m.BottomBarSection })))
 const FeaturesSection = lazy(() => import('./FeaturesSection').then((m) => ({ default: m.FeaturesSection })))
 const AiAgentsSection = lazy(() => import('./AiAgentsSection').then((m) => ({ default: m.AiAgentsSection })))
 const TestBenchSection = lazy(() => import('./AiHealth').then((m) => ({ default: m.TestBenchSection })))
@@ -74,7 +75,7 @@ function lastTab(): SettingsTab {
  * Settings: a page of its own, in categories – a list down the side on a wide screen, tabs along
  * the top on a phone. The category you were last in opens next time.
  */
-export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void; tab?: SettingsTab }) {
+export function SettingsDialog({ onClose, tab: initial, section }: { onClose: () => void; tab?: SettingsTab; /** the heading to open at */ section?: string }) {
   const s = useSettings((x) => x)
   const chatOn = useFeature('chat')
   const connected = Boolean(s.serverUrl && s.token)
@@ -85,7 +86,7 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
   const [query, setQuery] = useState('')
   const found = searchSettings(query)
   // a search result: its section, to scroll to once its page is showing
-  const [target, setTarget] = useState<string | null>(null)
+  const [target, setTarget] = useState<string | null>(section ?? null)
   const go = (e: SettingsEntry) => {
     setQuery('')
     setTab(e.tab)
@@ -327,6 +328,8 @@ export function SettingsDialog({ onClose, tab: initial }: { onClose: () => void;
             </section>
 
             <ControllerSection />
+
+            <BottomBarSection />
 
             <FeaturesSection />
 

@@ -88,6 +88,10 @@
   font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  /* (a finger held on it chooses what's in the bar) */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   transition:
     background-color 0.2s ease,
     color 0.2s ease,

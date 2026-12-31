@@ -1,11 +1,13 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { ArrowLeft, FolderCode, PanelLeft, X } from 'lucide-react'
-import { getNotes, hasTimeline, readNote, videoOf } from '@nodaro/core'
+import { getNotes, hasTimeline, isoDate, readNote, videoOf } from '@nodaro/core'
 import { Sidebar, type View } from './components/Sidebar'
 import { NoteList } from './components/NoteList'
 import { setJobNavigator, useRunningAutomations } from './lib/jobs'
-import { PhoneNav, type PhoneTab } from './components/PhoneNav'
+import { PhoneNav } from './components/PhoneNav'
+import { placeFolder, placeSearch, usePhonePlaces, type PlaceId } from './lib/phonePlaces'
+import { setSearchFolders, useSearchScope } from './lib/searchScope'
 import { PhoneSearch, type PhoneSearchHandle } from './components/PhoneSearch'
 import { watchAutomation } from './lib/terminal'
 import { isFeatureOn, setFeature, useFeature } from './lib/features'
@@ -175,6 +177,12 @@ export function App() {
   const [overlay, setOverlay] = useState(false)
   // open: on the category you were last in (true), or a given one
   const [settingsOpen, setSettingsOpen] = useState<boolean | SettingsTab>(false)
+  /** …and at one of its sections */
+  const [settingsAt, setSettingsAt] = useState<string>()
+  useEffect(() => {
+    if (!settingsOpen) setSettingsAt(undefined)
+  }, [settingsOpen])
+  const customizeBar = () => (setSettingsAt('Bottom bar'), setSettingsOpen('general'))
   // the terminal on the server (Settings › Advanced › Workspace, or the command list)
   const [terminalOpen, setTerminalOpen] = useState(false)
   useEffect(() => {
@@ -712,13 +720,17 @@ export function App() {
   /** a phone's chat screen, put aside ("Back to chat" brings a chat back) */
   const closeChatScreen = () => (askChat.get().browsing ? stopBrowsing() : hideAskChat())
   // phones: after the last tab comes the chat or the workspace, whichever was on screen last
-  const wsHere = synced && wsOn
+  // (without them in the bar, the swipes from the right edge don't bring them in either)
+  const { places: bar, searches } = usePhonePlaces()
+  const searchScope = useSearchScope()
+  const wsHere = synced && wsOn && bar.includes('workspace')
+  const chatHere = chatOn && (!synced || bar.includes('chats'))
   const chatComing = useStore(askChat, (s) => s.dragX !== null)
   const chatSeen = chatOnScreen && !chatComing
   useEffect(() => {
     if (narrow && (workspace === 'open' || chatSeen)) rememberPlace(workspace === 'open' ? 'workspace' : 'chat')
   }, [narrow, workspace, chatSeen])
-  const nextPlace = () => (wsHere && (!chatOn || lastPlace() === 'workspace') ? 'workspace' : chatOn ? 'chat' : null)
+  const nextPlace = () => (wsHere && (!chatHere || lastPlace() === 'workspace') ? 'workspace' : chatHere ? 'chat' : null)
   /** the workspace being pulled in: drawn, not open yet */
   const [wsPeek, setWsPeek] = useState(false)
   /** the list of chats was showing when the workspace came over it: back to that, not to a chat */
@@ -749,7 +761,7 @@ export function App() {
             setWorkspace('open')
           })
         : null
-    if (!chatOn) return null
+    if (!chatHere) return null
     const { target, hidden, browsing } = askChat.get()
     return placeTurn(
       'chat',
@@ -762,30 +774,47 @@ export function App() {
       },
     )
   })
-  /** the notes view to go back to from Tasks */
-  const notesView = useRef<View>(nav.view.kind === 'tasks' ? { kind: 'all' } : nav.view)
-  if (nav.view.kind !== 'tasks') notesView.current = nav.view
-  const phoneTab: PhoneTab =
+  /** the bar's own tab for what the list shows (Tasks, the calendar, a folder…), if it has one */
+  const tabOf = (v: View): PlaceId | null => {
+    const id: PlaceId | null = v.kind === 'tasks' || v.kind === 'jobs' ? v.kind : v.kind === 'due' ? 'calendar' : v.kind === 'folder' ? `folder:${v.folderId}` : null
+    return id && bar.includes(id) ? id : null
+  }
+  const viewTab = tabOf(nav.view)
+  /** the notes view to go back to from those */
+  const notesView = useRef<View>(viewTab ? { kind: 'all' } : nav.view)
+  if (!viewTab) notesView.current = nav.view
+  /** the saved search in the bar that the Search screen shows */
+  const searchTab = searches.find((s) => s.query === searching?.query && bar.includes(`search:${s.id}`) && [...s.folders].sort().join() === [...searchScope].sort().join())
+  /** today's note has a tab, and is on screen (or under the Search screen) */
+  const onToday = bar.includes('today') && note?.daily === isoDate(new Date()) && (pane === 'note' || searching?.from.pane === 'note')
+  const phoneTab: PlaceId =
     workspace === 'open'
       ? 'workspace'
       : chatOnScreen
         ? 'chats'
         : searchShown || (pane === 'folders' && search.trim())
-          ? 'search'
-          : nav.view.kind === 'tasks' && pane !== 'folders'
-            ? 'tasks'
-            : 'notes'
+          ? searchTab
+            ? `search:${searchTab.id}`
+            : 'search'
+          : pane === 'note' && onToday
+            ? 'today'
+            : viewTab && pane !== 'folders'
+              ? viewTab
+              : 'notes'
   const toTop = () => {
     holdCaretScroll()
     document.querySelector('.app .panel:not(.panel-exit) :is(.notes, .folders, .editor-scroll)')?.scrollTo({ top: 0, behavior: 'smooth' })
   }
-  const onPhoneTab = (t: PhoneTab) => {
+  const onPhoneTab = (t: PlaceId) => {
     // the chat covers the screen on a phone: any other tab puts it aside
     if (t !== 'chats' && chatOnScreen) closeChatScreen()
-    // from the Search screen, Notes is its Cancel: back to where you were (unless that was Tasks)
-    if (t === 'notes' && searchShown && !chatOnScreen && nav.view.kind !== 'tasks') return cancelSearch()
-    // (Chats and the workspace only cover the screen: the search is still there after them)
-    if (t === 'notes' || t === 'tasks') setSearching(null)
+    // from the Search screen, Notes is its Cancel: back to where you were (unless that was another tab's)
+    if (t === 'notes' && searchShown && !chatOnScreen && !viewTab && !onToday) return cancelSearch()
+    const folder = placeFolder(t)
+    const view: View | null = t === 'tasks' || t === 'jobs' ? { kind: t } : t === 'calendar' ? { kind: 'due' } : folder ? { kind: 'folder', folderId: folder } : null
+    const saved = searches.find((s) => s.id === placeSearch(t))
+    // (Chats, the workspace, Books and Flash cards only cover the screen: the search is still there after them)
+    if (t === 'notes' || t === 'today' || view) setSearching(null)
     if (t === 'notes') {
       if (phoneTab === 'notes' && !chatOnScreen) {
         // again: up a level (note → its list → the folders), then to the top
@@ -795,11 +824,21 @@ export function App() {
         return
       }
       if (search.trim()) setSearch('')
-      if (nav.view.kind === 'tasks') showView(notesView.current)
+      if (viewTab || onToday) showView(tabOf(notesView.current) ? { kind: 'all' } : notesView.current) // (a folder may have got its own tab since)
       else if (pane === 'folders' && search.trim()) setPane(nav.noteId ? 'note' : 'list')
-    } else if (t === 'tasks') {
-      if (phoneTab === 'tasks' && !chatOnScreen) return pane === 'note' ? setPane('list') : toTop()
-      showView({ kind: 'tasks' })
+    } else if (view) {
+      if (phoneTab === t && !chatOnScreen) return pane === 'note' ? setPane('list') : toTop()
+      showView(view)
+    } else if (t === 'today') {
+      if (phoneTab === t && !chatOnScreen) return toTop()
+      void showToday((id) => appRef.current.openNote(id)) // (it can take a moment: from where you are by then)
+    } else if (t === 'books') {
+      showBooks()
+    } else if (t === 'flashcards') {
+      openStudy()
+    } else if (saved) {
+      setSearchFolders(saved.folders)
+      openSearch(saved.query)
     } else if (t === 'search') {
       // drawn and focused in the tap itself, or iOS won't show the keyboard
       flushSync(() => openSearch())
@@ -1028,6 +1067,7 @@ export function App() {
       })),
       { id: 'terminal', feature: 'workspace', label: 'Terminal on the server', section: 'App', keywords: 'shell ssh console command line claude bash', run: () => setTerminalOpen(true) },
       { id: 'features', label: 'Turn features on or off…', section: 'App', keywords: 'hide remove simplify meetings 3d recipes workspace chat flash cards trackers menu sidebar', run: () => setSettingsOpen('general') },
+      { id: 'bottom-bar', label: 'Choose what’s in the bottom bar (phones)', section: 'App', keywords: 'customize navbar navigation tab bar toolbar places order', run: customizeBar },
       { id: 'settings', label: 'Settings', section: 'App', keywords: 'preferences server backups devices export import', run: () => setSettingsOpen(true) },
       ...SETTINGS_TABS.map((t) => ({
         id: `settings-${t.id}`,
@@ -1338,7 +1378,7 @@ export function App() {
             onSettings={() => (closeBooks(), setSettingsOpen('data'))}
           />
         )}
-        {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} section={settingsAt} onClose={() => setSettingsOpen(false)} />}
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
         {/* (after the pages it can be opened over: it lies on top, and its note over them) */}
@@ -1366,10 +1406,8 @@ export function App() {
         <PhoneNav
           active={phoneTab}
           where={`${pane}:${nav.view.kind}:${nav.noteId ?? ''}`}
-          tasks={synced}
-          chats={synced && chatOn}
-          workspace={synced && wsOn}
           onTab={onPhoneTab}
+          onCustomize={customizeBar}
         />
       )}
       <ColumnDrag enabled={!narrow} />
