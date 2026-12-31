@@ -5,6 +5,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ready } from './e2e-server.mjs'
 
 /**
  * End-to-end feature checks: the real server, a stand-in AI (an OpenAI-compatible server that
@@ -54,7 +55,9 @@ const startServer = () =>
     stdio: 'inherit',
   })
 let server = startServer()
-await new Promise((r) => setTimeout(r, 1500))
+// also when something fails before the checks' own try
+process.on('exit', () => server.kill())
+await ready(server, PORT)
 const api = (method, url, body) =>
   fetch(`http://127.0.0.1:${PORT}${url}`, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json())
 await api('POST', '/api/ai/agents', { name: 'Stand-in', kind: 'openai', baseUrl: `http://127.0.0.1:${AI_PORT}/v1`, model: 'stand-in', vision: false })
@@ -203,7 +206,7 @@ try {
   await p.locator('.sync-badge').click()
   await p.screenshot({ path: `${SHOTS}/f4-sync-offline.png` })
   server = startServer()
-  await new Promise((r) => setTimeout(r, 1500))
+  await ready(server, PORT)
   await p.locator('.sync-panel button', { hasText: 'Sync now' }).click()
   await p.waitForSelector('.sync-online', { timeout: 15000 })
   await p.waitForFunction(() => !document.querySelector('.sync-count'), null, { timeout: 15000 })

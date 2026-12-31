@@ -97,7 +97,7 @@ npm run dev:web                            # app on http://localhost:5173 (secon
 | `deploy/` | systemd unit and helper services |
 | `docs/` | Setup guides and design notes |
 
-`npm run build && npm run e2e` runs the browser tests. GitHub Actions runs every test, plus an iOS simulator build, on each push.
+`npm run build && npm run e2e` runs the browser tests. `npm run check` runs everything CI checks on a push; run it before you push. GitHub Actions runs every test, plus an iOS simulator build, on each push.
 
 ## License
 

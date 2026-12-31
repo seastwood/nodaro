@@ -192,6 +192,12 @@ export function localSteps(tasks: RunTask[], commits = false): string {
 export const COMMITS_NOTE =
   '\n\nNodaro commits and pushes what this run changes once you complete_task, and links the commit under the to-do. So don\'t write "not committed" in your summary, and don\'t ask the user to look over, commit or push files. Pass complete_task a commit_message you write yourself, in a professional tone: an imperative subject of 72 characters at most that describes the change (never the user\'s prompt or to-do wording), then a short body if useful.'
 
+/**
+ * Said along with COMMITS_NOTE to a run that may use commands. Nodaro itself only runs a typecheck before it pushes
+ * (checkAlone in autoCommit.ts), so anything else CI checks would fail after the push, for every commit that follows.
+ */
+export const CHECKS_NOTE =
+  '\n\nIf the project has automatic checks that run on a push (.github/workflows, .gitlab-ci.yml), a commit that fails them leaves the main branch broken. So before complete_task, if you changed any files, read what they run and run the same checks here (all of them, not just the unit tests: also the build, size limits and browser checks), with the project’s own command for that if it has one. Fix what your change broke, without weakening a check. If a check can’t run here or failed before your change too, say which in the summary.'
 
 /** Runs go on while Nodaro restarts for an update: its tools don't answer for those seconds. */
 export const RESTART_NOTE =
@@ -2287,7 +2293,7 @@ export class Automations {
         this.setPending(id, { ...this.pending(id)!, sent: true })
       } else if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
-      const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
+      const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + (commits && a.permission === 'all' && run.tasks?.length ? CHECKS_NOTE : '') + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined

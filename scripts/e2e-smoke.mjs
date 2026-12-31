@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ready } from './e2e-server.mjs'
 
 /**
  * End-to-end smoke test: runs the real server and two browser "devices"
@@ -24,7 +25,9 @@ const startServer = () => spawn('node', [path.join(ROOT, 'apps/server/dist/index
   stdio: 'inherit',
 })
 let server = startServer()
-await new Promise((r) => setTimeout(r, 1200))
+// also when something fails before the checks' own try
+process.on('exit', () => server.kill())
+await ready(server, PORT)
 const URL = `http://127.0.0.1:${PORT}/`
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
 const errors = []

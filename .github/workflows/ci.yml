@@ -4,6 +4,9 @@ name: CI
 # end-to-end run in a real browser, a startup-time check and the screenshot
 # check. The iOS build has its own workflow (ios.yml): it needs a macOS runner,
 # which GitHub can take a long time to hand out.
+#
+# Before pushing, run the same checks on your own machine: npm run check
+# (scripts/check.mjs; a check added here belongs there too).
 
 on:
   push:

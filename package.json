@@ -14,6 +14,7 @@
     "build": "npm run build -w @nodaro/web && npm run build -w @nodaro/server",
     "test": "npm test -w @nodaro/core && npm test -w @nodaro/server && npm test -w @nodaro/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "check": "node scripts/check.mjs",
     "e2e": "node scripts/e2e-smoke.mjs",
     "e2e:features": "node scripts/e2e-features.mjs",
     "e2e:books": "node scripts/e2e-books.mjs",

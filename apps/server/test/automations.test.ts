@@ -12,7 +12,7 @@ function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { notesConfig, ADOPTED, REVIEW_NOTE, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { notesConfig, ADOPTED, REVIEW_NOTE, Automations, CHECKS_NOTE, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import * as Y from 'yjs'
 import { findAiTasks, getContent, setAiAttrs } from '@nodaro/core'
 import { limitsFrom } from '../src/claudeLimits'
@@ -146,6 +146,20 @@ describe('automations', () => {
       setReady(['n1:t1'])
       await a.tick()
       await settle()
+      expect(commands.some((c) => c.includes(start))).toBe(says)
+    }
+  })
+
+  it('is told to run the project’s CI checks itself, when its work gets pushed and it may run commands', async () => {
+    const start = CHECKS_NOTE.trim().slice(0, 60)
+    for (const [permission, commits, says] of [['all', true, true], ['edit', true, false], ['all', false, false]] as const) {
+      const { a, commands, setReady } = make()
+      if (commits) (a as unknown as { ctx: { commits: unknown } }).ctx.commits = { snapshot: async () => null, wrote: () => {}, forget: () => {}, notCommitted: async () => {} }
+      a.create({ projectId: 'p1', onReady: true, permission })
+      setReady(['n1:t1'])
+      await a.tick()
+      await settle()
+      expect(commands.some((c) => c.includes('n1:t1'))).toBe(true)
       expect(commands.some((c) => c.includes(start))).toBe(says)
     }
   })
