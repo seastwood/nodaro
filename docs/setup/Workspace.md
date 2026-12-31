@@ -160,6 +160,23 @@ On Linux the sandbox needs user namespaces. Where those are blocked, in some con
 
 Not on Codex: **Plan first**, the Claude model chosen for a single to-do, the backup model, and waiting for a limit to reset. When your ChatGPT plan's limit is reached, the run stops and says so, and the automation waits. Tap **Run now** or **Start now** once it resets, or mark another to-do Ready for AI.
 
+## What automations used
+
+The **Auto** tab shows the tokens and money your automations used today, in the last 7 days and this month, by automation and model. Tap **This project** to see every project. Each run is counted when it ends; one that was cut off before it said what it used counts as a run without tokens. Judging new GitHub issues is listed too. Money is an estimate, and work on your Claude or ChatGPT plan isn't counted as money.
+
+Automations can look this up themselves, with the **usage** tool. It also tells them how much of your Claude plan's limits is used and what your Claude API keys cost this month, but never a key. For a report, make an automation on a timer that may use *Only your notes*, with a prompt such as "Look up what my automations used with the usage tool, and write it in a note with the totals and what stands out". An automation sees only its own project, and the month's total of the API key it runs on.
+
+## Automations on a Claude API key
+
+An automation can run on an Anthropic API key, paid per token, instead of your Claude plan:
+
+1. Add a **Claude** agent in *Settings › AI agents* and give it a **monthly spending limit**. Without one, automations can't use it.
+2. Choose it under **Which AI** in the automation, and set what **One run may cost at most** ($5 unless you change it).
+
+A run is stopped when it reaches its amount or what's left of the month, whichever is less. What it changed stays in the files. Everything else Nodaro uses that key for counts towards the same monthly limit. When the cost of a run isn't known, because it was cut off for example, all it was allowed to cost is counted. That goes for every run on a computer without Node.js, so install it there. While runs going now may still need all that's left of the month, the next one waits. Your chats and other uses of the key don't wait for them, so a month can still end a little over. Costs are estimates too: set a limit in the Anthropic Console as well if it matters.
+
+The key is handed over as described under *OpenRouter, LM Studio and vLLM*. It's kept out of the commands Claude runs, but hooks in the project's own Claude settings do get it, and a run that may do *anything* can still find it. Use it only in projects you trust.
+
 ## Claude Code on your own AI
 
 Claude Code can run on your own models instead of Anthropic's, at no cost per use. It needs an Ollama agent in *Settings › AI agents*, on Ollama 0.14 or newer, which speaks the API Claude Code uses.

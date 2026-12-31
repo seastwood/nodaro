@@ -8,6 +8,7 @@ import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import type { ListedModel } from '@nodaro/core'
 import { EngineModels } from './EngineModels'
 import { GithubWatch, type GithubWatchView } from './GithubWatch'
+import { UsageCard, tokens, type Usage } from './Usage'
 import { safeLocalGet, safeLocalSet } from '../../lib/store'
 
 /** the automations opened up to show everything (the rest show one line); folded by default */
@@ -59,6 +60,8 @@ export interface Automation {
   /** on Codex: its model and effort ('' = Codex's default) */
   codexModel?: string
   codexEffort?: Effort
+  /** on a Claude API key: what one run may cost at most (US$) */
+  runBudget?: number
   /** it starts on Ready for AI, but another of the project's automations takes the to-dos (its name): this one stands in while that one is off */
   todosGoTo?: string | null
   /** the Claude plan's limit holds it back until then (ms) */
@@ -85,6 +88,8 @@ export const MODELS: Record<ClaudeModel, string> = {
   sonnet: 'Sonnet – for smaller, clear jobs, uses less',
   haiku: 'Haiku – quick small jobs, uses least',
 }
+/** what one run on an API key may cost, unless you choose another amount (the server's RUN_BUDGET) */
+const RUN_BUDGET = 5
 const modelName = (m: ClaudeModel) => m && m[0].toUpperCase() + m.slice(1)
 export interface RunUsage {
   model: string | null
@@ -135,13 +140,15 @@ const outcome = (t: NonNullable<AutomationRun['tasks']>[number], running: boolea
               : t.status === null
                 ? 'gone from the notes'
                 : ''
-/** An AI agent of yours Claude Code can run on. kind 'openai': a provider with many models; none: Ollama. paid: on the internet */
+/** An AI agent of yours Claude Code can run on. kind 'openai': a provider with many models; 'anthropic': a Claude API key; none: Ollama. paid: on the internet */
 export interface EngineChoice {
   id: string
   name: string
   model: string
-  kind?: 'openai'
+  kind?: 'openai' | 'anthropic'
   paid?: boolean
+  /** a Claude API key's monthly limit (US$; 0: none, and then automations can't use it) */
+  limitUsd?: number
 }
 export interface AutomationList {
   automations: Automation[]
@@ -152,6 +159,8 @@ export interface AutomationList {
   /** Codex's models, to suggest (none: a server that can't run Codex yet) */
   codexModels?: string[]
   engines?: EngineChoice[]
+  /** tokens and money (none: an older server) */
+  usage?: Usage
   defaultPrompt: string
 }
 
@@ -198,7 +207,6 @@ export const ago = (t: number) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString()
 }
 
-const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 /** a run's size, short: fresh tokens in (what counts most), out, and turns */
 export const usageLine = (u: RunUsage) => `${tokens(u.input + u.cacheWrite)} in · ${tokens(u.output)} out${u.cacheRead ? ` · ${tokens(u.cacheRead)} cached` : ''}${u.turns ? ` · ${u.turns} turns` : ''}${u.model ? ` · ${u.model.replace(/^claude-/, '')}` : ''}${u.price === undefined ? '' : u.price === null ? ' · cost not known' : u.price > 0 && u.price < 0.01 ? ' · under $0.01' : ` · about $${u.price.toFixed(2)}`}`
 
@@ -323,7 +331,8 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
         <p className="ws-tree-note">Claude (or Codex), run on the server by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
         {error && <p className="ws-tree-note">❌ {error}</p>}
         {mine.some((a) => a.engine === 'codex') && codexSetup}
-        {data && (!mine.length || mine.some((a) => a.engine !== 'codex')) && <Limits project={project} limits={limits} runs={data.runs} onChecked={() => void load()} />}
+        {data && (!mine.length || mine.some((a) => a.engine !== 'codex')) && <Limits project={project} limits={limits} runs={data.usage ? [] : data.runs} onChecked={() => void load()} />}
+        {data?.usage && <UsageCard project={project} usage={data.usage} />}
         {mine.map((a) => {
           const runs = data!.runs.filter((r) => r.automationId === a.id).slice(0, 5)
           const now = runs.find((r) => r.ok === null)
@@ -350,12 +359,12 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
               )}
               {a.enabled && !a.running && a.limitUntil && a.limitUntil > Date.now() ? <p className="ws-auto-brief">⏸ Limit reached, continues {resets(a.limitUntil / 1000)}</p> : null}
               {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}: tap Run now once it resets</p> : null}
-              {a.enabled && !a.running && a.creditOut ? <p className="ws-auto-brief">⏸ Its provider was out of credit {ago(a.creditOut)}: add some, then tap Run now</p> : null}
+              {a.enabled && !a.running && a.creditOut ? <p className="ws-auto-brief">{data!.engines?.find((e) => e.id === a.engine)?.kind === 'anthropic' ? `⏸ Its API key was out of credit or at its monthly limit ${ago(a.creditOut)}: add credit or raise the limit, then tap Run now` : `⏸ Its provider was out of credit ${ago(a.creditOut)}: add some, then tap Run now`}</p> : null}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
               {open && (
               <p>
                 {whenText} · {PERMISSIONS[a.permission].label}
-                {a.engine === 'codex' ? ` · on Codex${a.codexModel ? ` (${a.codexModel})` : ''}${a.codexEffort ? ` · ${EFFORTS[a.codexEffort].split(' – ')[0].toLowerCase()} effort` : ''}` : a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}${a.engineModel ? ` (${a.engineModel})` : ''}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
+                {a.engine === 'codex' ? ` · on Codex${a.codexModel ? ` (${a.codexModel})` : ''}${a.codexEffort ? ` · ${EFFORTS[a.codexEffort].split(' – ')[0].toLowerCase()} effort` : ''}` : a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}${a.engineModel ? ` (${a.engineModel})` : ''}${data!.engines?.find((e) => e.id === a.engine)?.kind === 'anthropic' ? `${a.model ? ` (${modelName(a.model)})` : ''} · at most $${(a.runBudget ?? RUN_BUDGET).toFixed(2)} a run` : ''}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
                 {a.review && a.permission !== 'notes' ? ' · reviews before it commits' : ''}
                 {a.lowOnSpare && a.onReady && a.engine !== 'codex' ? ' · low priority on spare limit' : ''}
                 {a.running ? '' : a.lastRun ? ` · last ran ${ago(a.lastRun)}` : ''}
@@ -462,12 +471,17 @@ function Editor({
 }) {
   const [a, setA] = useState<Partial<Automation>>({ prompt: defaultPrompt, ...value })
   const [timer, setTimer] = useState(Boolean(value.everyMinutes))
+  // (as typed: a number field is empty or half a number while you type)
+  const [budget, setBudget] = useState(String(value.runBudget ?? RUN_BUDGET))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const onClaude = (a.engine ?? 'claude') === 'claude'
   const onCodex = a.engine === 'codex'
   /** a provider with many models */
   const provider = engines.find((e) => e.id === a.engine && e.kind === 'openai')
+  /** Claude on an API key of yours: Claude's own models, paid per token */
+  const apiKey = engines.find((e) => e.id === a.engine && e.kind === 'anthropic')
+  const claudeModels = onClaude || Boolean(apiKey)
   const set = (p: Partial<Automation>) => setA((x) => ({ ...x, ...p }))
   return (
     <>
@@ -476,7 +490,7 @@ function Editor({
       onSubmit={(e) => {
         e.preventDefault()
         setBusy(true)
-        const body = { ...a, everyMinutes: timer ? (a.everyMinutes ?? 60) : null }
+        const body = { ...a, everyMinutes: timer ? (a.everyMinutes ?? 60) : null, ...(apiKey ? { runBudget: Number(budget) } : {}) }
         ;(a.id ? wapi('PATCH', `/api/automations/${a.id}`, body) : wapi('POST', '/api/automations', body))
           .then(onSaved, (err: Error) => setError(err.message))
           .finally(() => setBusy(false))
@@ -509,19 +523,19 @@ function Editor({
             </span>
           </label>
         )}
-        {(a.onReady ?? true) && a.planFirst && (onClaude || (provider && (a.models?.length ?? 0) > 1)) && (
+        {(a.onReady ?? true) && a.planFirst && (claudeModels || (provider && (a.models?.length ?? 0) > 1)) && (
           <label className="ws-check">
             <input type="checkbox" checked={a.autoModel ?? false} onChange={(e) => set({ autoModel: e.target.checked })} />
             <span>
               Let {provider ? 'AI' : 'Claude'} choose the model for each to-do
               <small>
                 {' '}
-                – while planning, it picks {provider ? 'from the list below: medium or small models for small, clear to-dos and strong ones for hard ones, which saves money.' : 'Sonnet or Haiku for small, clear to-dos and Opus or Fable for hard ones, which saves your limits for the work that needs them.'} If a smaller model doesn’t finish, the to-do is tried once more on a stronger one. A to-do that isn’t planned (one on its own) uses the model below. You can always choose a model yourself in a to-do’s menu.
+                – while planning, it picks {provider ? 'from the list below: medium or small models for small, clear to-dos and strong ones for hard ones, which saves money.' : 'Sonnet or Haiku for small, clear to-dos and Opus or Fable for hard ones, which saves ' + (apiKey ? 'money.' : 'your limits for the work that needs them.')} If a smaller model doesn’t finish, the to-do is tried once more on a stronger one. A to-do that isn’t planned (one on its own) uses the model below. You can always choose a model yourself in a to-do’s menu.
               </small>
             </span>
           </label>
         )}
-        {(a.onReady ?? true) && a.planFirst && a.autoModel && onClaude && (
+        {(a.onReady ?? true) && a.planFirst && a.autoModel && claudeModels && (
           <div className="ws-may-choose" role="group" aria-label="Models Claude may choose">
             <span>It may choose:</span>
             {(Object.keys(MODELS) as ClaudeModel[]).map((m) => {
@@ -580,11 +594,11 @@ function Editor({
             </option>
           ))}
         </select>
-        {(a.engine ?? 'claude') === 'claude' && (
+        {claudeModels && (
           <select value={a.model ?? ''} onChange={(e) => set({ model: e.target.value as ClaudeModel })} aria-label="Which Claude model">
             {(Object.keys(MODELS) as ClaudeModel[]).map((m) => (
               <option key={m} value={m}>
-                {MODELS[m]}
+                {!m && apiKey ? `${apiKey.name}’s own model (${apiKey.model})` : apiKey ? MODELS[m].replace('uses your limits fastest', 'costs the most') : MODELS[m]}
               </option>
             ))}
           </select>
@@ -596,14 +610,22 @@ function Editor({
             <small>The model you choose for a single to-do (Fable, Opus, Sonnet, Haiku) is for Claude only: Codex uses this one for all of them. When your ChatGPT plan’s limit is reached, the run stops and says so, and you start it again once it resets.</small>
           </>
         )}
-        {!onClaude && !onCodex && !provider && (
+        {apiKey && !apiKey.limitUsd && <small>❗ {apiKey.name} has no monthly spending limit. Automations use an API key only within one: set it in Settings › AI agents first.</small>}
+        {!claudeModels && !onCodex && !provider && (
           <small>Your model needs to call tools: qwen3, qwen3-coder, gpt-oss and devstral can. qwen2.5-coder and gemma can’t (they only answer in words, so nothing gets done).</small>
         )}
-        {!engines.length && <small>Your own AI can run Claude Code too: add an Ollama agent (0.14 or newer), or an OpenAI-compatible one for OpenRouter, LM Studio (0.4.1 or newer) or vLLM, in Settings › AI agents.</small>}
+        {!engines.length && <small>Other AI can run Claude Code too: add a Claude API key, an Ollama agent (0.14 or newer), or an OpenAI-compatible one for OpenRouter, LM Studio (0.4.1 or newer) or vLLM, in Settings › AI agents.</small>}
       </label>
       {/* (not in the label: it has buttons of its own) */}
       {provider && <EngineModels key={provider.id} engine={provider} models={a.models ?? []} main={a.engineModel ?? ''} onChange={set} />}
-      {(onClaude || onCodex) && (
+      {apiKey && (
+        <label>
+          One run may cost at most (US$)
+          <input type="number" inputMode="decimal" min={0.1} max={1000} step="any" required value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <small>A run that reaches this is stopped, and what it changed stays in the files. Runs going at the same time share what’s left of {apiKey.limitUsd ? `the key’s monthly limit of $${apiKey.limitUsd.toFixed(2)}` : 'the key’s monthly limit'}. Costs are estimates, so a run can end slightly above it.</small>
+        </label>
+      )}
+      {(claudeModels || onCodex) && (
         <>
           <label>
             Effort
@@ -615,7 +637,7 @@ function Editor({
               ))}
             </select>
           </label>
-          {onClaude && (
+          {claudeModels && (
             <label>
               Backup model
               <select value={a.fallback ?? ''} onChange={(e) => set({ fallback: e.target.value as ClaudeModel })}>
@@ -628,17 +650,17 @@ function Editor({
                     </option>
                   ))}
               </select>
-              <small>Steps in while the model above is overloaded or unavailable. It doesn’t help when your limit is reached.</small>
+              <small>Steps in while the model above is overloaded or unavailable. It doesn’t help when {apiKey ? 'the money runs out' : 'your limit is reached'}.</small>
             </label>
           )}
         </>
       )}
-      {(onClaude || onCodex || provider) && (a.permission ?? 'edit') !== 'notes' && (
+      {(claudeModels || onCodex || provider) && (a.permission ?? 'edit') !== 'notes' && (
           <label className="ws-check">
             <input type="checkbox" checked={a.review ?? false} onChange={(e) => set({ review: e.target.checked })} />
             <span>
               Review before it commits
-              <small> – a second {onCodex ? 'Codex' : provider ? 'session' : 'Claude'} with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. {provider ? 'Costs more, and is skipped on models marked small.' : 'Uses more of your limit.'}</small>
+              <small> – a second {onCodex ? 'Codex' : provider ? 'session' : 'Claude'} with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. {provider ? 'Costs more, and is skipped on models marked small.' : apiKey ? 'Costs more.' : 'Uses more of your limit.'}</small>
             </span>
           </label>
         )}

@@ -108,10 +108,18 @@ export const LEGACY_CONFIG = `[ -d "$HOME/.config/reconnotes" ] && [ ! -L "$HOME
 export const CLAUDE_TOKEN_ENV = `${LEGACY_CONFIG}[ -s "$HOME/.config/nodaro/claude-token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \\n\\r' < "$HOME/.config/nodaro/claude-token")"; `
 export const OTHER_MACHINE = `export PATH="$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"; command -v timeout >/dev/null || { timeout() { if command -v gtimeout >/dev/null; then gtimeout "$@"; else shift; "$@"; fi; }; export -f timeout; }; ${CLAUDE_TOKEN_ENV}`
 
+/**
+ * Before each command on the server: ~/.local/bin (claude, codex) is put on the PATH rather than left to the
+ * user's dotfiles. ~/.profile adds it, but bash skips that file when there's a ~/.bash_profile (even an empty
+ * one), and ~/.bashrc stops at once in a shell nobody types in: Claude then looked uninstalled however often
+ * it was installed.
+ */
+export const SERVER_PATH = 'export PATH="$HOME/.local/bin:$HOME/bin:$PATH"; '
+
 /** The server itself, as terminal-setup left it. */
 export function serverTarget(config: Pick<Config, 'dataDir' | 'terminalUser' | 'terminalHost' | 'terminalPort'>): SshTarget {
   const p = terminalPaths(config.dataDir)
-  return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server', prefix: CLAUDE_TOKEN_ENV }
+  return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server', prefix: SERVER_PATH + CLAUDE_TOKEN_ENV }
 }
 
 /** This machine's port, on IPv4 or IPv6 (Vite on some systems listens on ::1 only). */

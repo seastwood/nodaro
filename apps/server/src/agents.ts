@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { newId } from '@nodaro/core'
+import { isoDate, newId } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { log } from './log'
@@ -107,7 +107,8 @@ export function claudeCost(model: string, u: { input_tokens?: number | null; out
 
 const SPEND_KEY = 'claude.spend'
 let spendStore: Store | null = null
-const month = () => new Date().toISOString().slice(0, 7)
+/** (in the server's time zone, as the automations' usage counts it) */
+const month = () => isoDate(new Date()).slice(0, 7)
 /** Spending per agent this month (US$). */
 export function spentThisMonth(agentId: string): number {
   const s = spendStore?.getSetting<{ month: string; byAgent: Record<string, number> }>(SPEND_KEY)

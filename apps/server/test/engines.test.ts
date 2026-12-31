@@ -56,7 +56,9 @@ describe('other providers for automations', () => {
       validateAgent({ kind: 'ollama', baseUrl: 'http://ollama:11434', model: 'qwen3:8b' }),
       validateAgent({ kind: 'anthropic', apiKey: 'k' }),
     ])
-    expect(all).toHaveLength(3)
+    expect(all).toHaveLength(4)
+    // a Claude API key: with its monthly limit (none here, so no automation may use it)
+    expect(all[3]).toMatchObject({ kind: 'anthropic', key: 'k', paid: true, limitUsd: 0 })
     expect(all[0]).toMatchObject({ kind: 'openai', baseUrl: 'https://openrouter.ai/api', key: KEY, paid: true })
     expect(all[1]).toMatchObject({ baseUrl: 'http://127.0.0.1:1234', apiUrl: 'http://host.docker.internal:1234', paid: false })
     expect(all[2].kind).toBeUndefined()

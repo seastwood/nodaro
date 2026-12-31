@@ -218,7 +218,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, checks: engineChecks, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() })
   automations.start()
   // new issues and failed workflow runs on a project's GitHub, as to-dos (githubWatch.ts)
-  const githubWatch = new GithubWatch({ store, sync, projects, notifier, ready: () => Boolean(terminal.user), held: (): boolean => autoUpdate.holding(), limitUntil: (projectId, model) => automations.limitUntil({ projectId, engine: 'claude', model }), onReady: () => void automations.tick().catch(() => {}) })
+  const githubWatch = new GithubWatch({ store, sync, projects, notifier, ready: () => Boolean(terminal.user), held: (): boolean => autoUpdate.holding(), limitUntil: (projectId, model) => automations.limitUntil({ projectId, engine: 'claude', model }), used: (projectId, u) => automations.countSession(projectId, 'Judging new GitHub issues', u), onReady: () => void automations.tick().catch(() => {}) })
   githubWatch.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
@@ -874,7 +874,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // (limits: of the computer it runs on, which may be signed in to another Claude account)
       // (codex: is it signed in there; only looked at for a project with an automation on it)
       projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
-      engines: engines().map(({ id, name, model, kind, paid }) => ({ id, name, model, ...(kind ? { kind, paid } : {}) })),
+      engines: engines().map(({ id, name, model, kind, paid, limitUsd }) => ({ id, name, model, ...(kind ? { kind, paid } : {}), ...(kind === 'anthropic' ? { limitUsd } : {}) })),
+      // tokens and money, by day, week and month (usage.ts)
+      usage: automations.usage(),
       // automations can run on Codex too: models to suggest
       codexModels: CODEX_MODELS,
       defaultPrompt: DEFAULT_PROMPT,
@@ -2692,7 +2694,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         return res.end(req.method === 'HEAD' ? undefined : tasks.ics(noteFilter(sync), linkBase(req)))
       }
       // AI apps (MCP), with keys of their own
-      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), models: (keyId) => automations.modelsForKey(keyId), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
+      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key) => projects.context(key), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref), models: (keyId) => automations.modelsForKey(keyId), usage: (key) => automations.usageFor(key), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url)
       for (const [method, re, handler] of routes) {
         const m = re.exec(url.pathname)

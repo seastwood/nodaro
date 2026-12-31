@@ -126,7 +126,7 @@ export const FORMATTER = formatter(
     seen.usage = { model: Object.keys(m.modelUsage || {}).join(', ') || null, turns: m.num_turns ?? null, input: u.input_tokens || 0, output: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : null }
     // its subagents too (what a provider charges for)
     const all = Object.values(m.modelUsage || {}), sum = (k) => all.reduce((n, x) => n + (Number(x && x[k]) || 0), 0)
-    if (all.length) seen.all = { input: sum('inputTokens'), output: sum('outputTokens'), cacheRead: sum('cacheReadInputTokens'), cacheWrite: sum('cacheCreationInputTokens') }
+    if (all.length) seen.all = { input: sum('inputTokens'), output: sum('outputTokens'), cacheRead: sum('cacheReadInputTokens'), cacheWrite: sum('cacheCreationInputTokens'), main: Object.entries(m.modelUsage).sort((a, b) => (Number(b[1] && b[1].costUSD) || 0) - (Number(a[1] && a[1].costUSD) || 0))[0][0] }
     if (m.usage) say('\\nUsed: ' + k(seen.usage.input + seen.usage.cacheWrite) + ' tokens in (+' + k(seen.usage.cacheRead) + ' from the cache), ' + k(seen.usage.output) + ' out' + (seen.usage.turns ? ', ' + seen.usage.turns + ' turns' : ''))
     say('\\n' + (m.is_error ? '✗ ' : '✓ ') + (m.result || m.subtype || ''))
     wrote = 0

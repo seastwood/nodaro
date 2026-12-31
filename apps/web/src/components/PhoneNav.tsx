@@ -6,13 +6,14 @@ import { useKeyboardComing, useKeyboardOpen } from '../lib/keyboard'
 import { useUnreadChats } from '../lib/chatList'
 import { useWaitingOnYou } from '../lib/aiQueue'
 import { useRunningAutomations } from '../lib/jobs'
+import { navScroll } from '../lib/navScroll'
 
 export type PhoneTab = 'notes' | 'tasks' | 'search' | 'chats' | 'workspace'
 
 /**
  * Phones: the app's places in a bar along the bottom (instead of pills floating over the note).
  * It floats a little above the edge, frosted, like the tab bars of iOS apps. Scrolling down shrinks
- * it to one round button with the place you're in (scrolling back up brings it back) and a swipe down
+ * it to one round button with the place you're in (a quick scroll back up brings it back) and a swipe down
  * on it shrinks it until you tap it again. It steps aside for the keyboard and for drawing.
  */
 export const phoneNav = new Store<{ min: false | 'scroll' | 'swipe' }>({ min: false })
@@ -139,29 +140,20 @@ export function PhoneNav({
 }
 
 /**
- * Scrolling down a list or a note shrinks the bar; scrolling up (or back to the top) brings it back.
- * One listener for every scrolling box in the app (scroll events don't bubble, but they can be caught).
+ * Scrolling down a list or a note shrinks the bar; a quick scroll up (or reaching the top) brings it
+ * back (lib/navScroll). One listener for every scrolling box in the app (scroll events don't bubble,
+ * but they can be caught).
  */
 function useShrinkOnScroll() {
   useEffect(() => {
-    const last = new WeakMap<Element, number>()
-    let run = 0
+    const scrolled = navScroll()
     const on = (e: Event) => {
       const el = e.target
       if (!(el instanceof Element) || !el.closest('.app') || el.closest('.dialog, .menu, .ws-overlay')) return
-      const top = el.scrollTop
-      const before = last.get(el)
-      last.set(el, top)
-      if (before === undefined) return
-      const d = top - before
-      // the same way as before: add it up; the other way: start again
-      run = Math.sign(d) === Math.sign(run) ? run + d : d
+      const act = scrolled(el, el.scrollTop, e.timeStamp)
       const state = phoneNav.get().min
-      if (top <= 4) {
-        if (state === 'scroll') grow()
-        run = 0
-      } else if (run > 28 && !state) shrink('scroll')
-      else if (run < -36 && state === 'scroll') grow()
+      if (act === 'shrink' && !state) shrink('scroll')
+      else if ((act === 'grow' || act === 'top') && state === 'scroll') grow()
     }
     document.addEventListener('scroll', on, { capture: true, passive: true })
     return () => document.removeEventListener('scroll', on, { capture: true })

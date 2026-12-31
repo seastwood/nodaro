@@ -358,3 +358,40 @@
 .ws-github .ws-check small {
   color: var(--ws-soft);
 }
+/* what the automations used (workspace/Usage.tsx) */
+.ws-usage-periods {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ws-overlay .ws-usage-periods button[aria-pressed='true'] {
+  border-color: currentColor;
+  color: var(--ws-text);
+}
+.ws-usage-sum {
+  margin: 8px 0;
+}
+.ws-usage-sum strong {
+  color: var(--ws-text);
+}
+.ws-usage ul {
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.ws-usage li {
+  padding: 4px 0;
+  border-top: 1px solid var(--ws-line);
+  overflow-wrap: anywhere;
+}
+.ws-usage li small {
+  display: block;
+}
+.ws-usage-key {
+  margin: 6px 0;
+}
+.ws-usage-key .ws-limit {
+  grid-template-columns: 1fr;
+}

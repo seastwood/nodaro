@@ -24,7 +24,7 @@ Then in **Settings › AI agents**, add an **Ollama** agent with the address `ht
 
 ## Claude
 
-Add a **Claude** agent with an Anthropic API key. Set a monthly spending limit on its card if you like.
+Add a **Claude** agent with an Anthropic API key. Set a monthly spending limit on its card if you like. Automations can run on this key too, but only when it has a limit: see [[Workspace]].
 
 ## Who does what
 

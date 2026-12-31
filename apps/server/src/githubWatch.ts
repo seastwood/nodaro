@@ -192,6 +192,27 @@ export function judgePrompt(slug: string, i: Issue): string {
 /** It used all it may: trying again would only use as much again. */
 class TooMuch extends Error {}
 
+export interface SessionUsage {
+  model: string | null
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+/** What a session used, from Claude Code's JSON answer (null: it doesn't say). */
+export function sessionUsage(stdout: string): SessionUsage | null {
+  try {
+    const by = (JSON.parse(stdout.slice(stdout.indexOf('{'))) as { modelUsage?: Record<string, Record<string, unknown>> }).modelUsage ?? {}
+    const all = Object.entries(by)
+    if (!all.length) return null
+    const num = (v: unknown) => Number(v) || 0
+    const sum = (k: string) => all.reduce((n, [, x]) => n + num(x[k]), 0)
+    return { model: all.sort((a, b) => num(b[1].costUSD) - num(a[1].costUSD))[0][0], input: sum('inputTokens'), output: sum('outputTokens'), cacheRead: sum('cacheReadInputTokens'), cacheWrite: sum('cacheCreationInputTokens') }
+  } catch {
+    return null
+  }
+}
+
 /** The verdict in Claude Code's JSON output; throws why there is none. */
 export function readVerdict(stdout: string): Verdict {
   let said: { result?: unknown; is_error?: boolean; subtype?: string }
@@ -276,6 +297,8 @@ export class GithubWatch {
       held?: () => boolean
       /** until when your Claude plan's limit holds this project's sessions back (null: it doesn't) */
       limitUntil?: (projectId: string, model: string) => number | null
+      /** what a judging session used, to count with the automations' (automations.ts countSession) */
+      used?: (projectId: string, u: SessionUsage) => void
       /** a to-do was made Ready for AI: look for work now */
       onReady?: () => void
     },
@@ -468,6 +491,8 @@ export class GithubWatch {
       let problem = ''
       try {
         const out = await this.ctx.projects.sshOf(p).exec(`cd ${sh(r.dir)} && ${JUDGE_COMMAND}`, { input: judgePrompt(slug, i), timeoutMs: JUDGE_TIMEOUT })
+        const used = sessionUsage(out.stdout)
+        if (used) this.ctx.used?.(p.id, used)
         if (!out.stdout.trim()) throw new Error(out.stderr.trim().slice(-250) || 'Claude Code said nothing')
         verdict = readVerdict(out.stdout)
       } catch (e) {

@@ -1,6 +1,10 @@
+import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { UserSsh } from '../src/userSsh'
+import { SERVER_PATH, UserSsh } from '../src/userSsh'
 
 /** A stand-in ssh2 client: each exec gives a stream that ends only when told. */
 function fakeClient() {
@@ -56,5 +60,20 @@ describe('UserSsh', () => {
     expect((await go(null, 'SIGTERM')).lost).toBeUndefined()
     expect(await go(undefined)).toEqual({ code: 1, stdout: '', stderr: '', lost: true })
     u.close()
+  })
+})
+
+describe('Claude on the server', () => {
+  it('is found even when a ~/.bash_profile keeps ~/.profile from being read', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-home-'))
+    try {
+      fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true })
+      fs.writeFileSync(path.join(home, '.local/bin/claude'), '#!/bin/sh\n', { mode: 0o755 })
+      fs.writeFileSync(path.join(home, '.bash_profile'), '')
+      const r = spawnSync('bash', ['-lc', `${SERVER_PATH}command -v claude`], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' })
+      expect(r.stdout.trim()).toBe(path.join(home, '.local/bin/claude'))
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
   })
 })

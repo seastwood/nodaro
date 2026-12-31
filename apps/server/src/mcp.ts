@@ -120,6 +120,8 @@ interface Ctx {
   agentName?: (keyId: string, ref: string) => string | null
   /** the models a project's to-dos may name, when its automation runs on another provider (automations.ts modelsForKey); null: Claude's */
   models?: (keyId: string) => ListedModel[] | null
+  /** what the automations this key may know of used, in words (automations.ts usageFor); null: none */
+  usage?: (key: AgentKeyRow) => string | null
   /** keeps the commit message an AI wrote in complete_task, for the commit of its run's changes (autoCommit.ts) */
   commitMessage?: (ref: string, message: string) => void
   /** a project's other computers (projects.ts alsoOn): which, and running a command on one */
@@ -549,6 +551,14 @@ const RUN_ON_COMPUTER = {
   },
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 }
+const USAGE = {
+  name: 'usage',
+  title: 'What automations used',
+  description:
+    'What the user’s AI automations used: tokens and money today, in the last 7 days and this month, by automation and model, how much of their Claude plan’s limits is used and when they reset, and what their Claude API keys cost against the monthly limit. Markdown tables, ready to report or put in a note. Costs no tokens to look up.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}
 const OUTPUT_CHARS = 30_000
 /** the end of a long output matters most (errors, results) */
 const tail = (s: string, max: number) => (s.length > max ? `…(${s.length - max} characters left out)\n${s.slice(-max)}` : s)
@@ -706,6 +716,7 @@ const toolsFor = async (ctx: Ctx, key: AgentKeyRow) => [
   ...(key.write && key.aiWork && (await ctx.pictures?.makers())?.length ? [MAKE_PICTURE] : []),
   ...(await homeAiTools(ctx, key)),
   ...(hasComputers(ctx, key) ? [RUN_ON_COMPUTER] : []),
+  ...(ctx.usage?.(key) ? [USAGE] : []),
 ]
 
 const ago = (t: number | null, now = Date.now()) => {
@@ -1558,6 +1569,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
   if (WRITE_TOOLS.some((t) => t.name === name)) return callWriteTool(ctx, v, key, name, args)
   if (MODEL_TOOLS.some((t) => t.name === name)) return callModelTool(ctx, v, key, name, args)
   if (name === MAKE_PICTURE.name) return callPictureTool(ctx, v, key, args)
+  if (name === USAGE.name) return [{ type: 'text', text: ctx.usage?.(key) ?? 'This app can’t see what automations used.' }]
   if (name === RUN_ON_COMPUTER.name && ctx.computers) return runOnComputer(ctx, key, args)
   const num = (x: unknown, d: number, max: number) => Math.max(0, Math.min(max, Number.isFinite(Number(x)) ? Math.floor(Number(x)) : d))
   switch (name) {

@@ -15,6 +15,7 @@ Your subscription or tokens in that app pay for the AI. Your Nodaro server only 
 - **recent_changes**: notes made or edited, and to-dos for AI that changed, since a time such as "6h" or "2d". An app picks up where it left off without listing everything again.
 
 - **list_tasks**: the to-dos handed to AI, with their state.
+- **usage**: the tokens and money your automations used, how much of your Claude plan's limits is used, and what your Claude API keys cost this month. A project's key sees only its project, and the month's total of the API keys its automations run on; a key for all notes sees every project; other keys don't get this tool. See [[Workspace]].
 
 An app whose key has **May work on tasks** ticked can also take those to-dos:
 

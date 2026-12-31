@@ -40,14 +40,15 @@ export const isOpenRouter = (url: string) => /(^|\.)openrouter\.ai$/.test(hostOf
 const apiRoot = (url: string) => trimSlash(url).replace(/\/v1$/, '')
 const outsideDocker = (url: string) => url.replace(/\/\/(host\.docker\.internal|gateway\.docker\.internal)(?=[:/]|$)/, '//127.0.0.1')
 
-/** Your AI agents an automation can run on: Ollama's, and OpenAI-compatible ones that write text. */
+/** Your AI agents an automation can run on: Ollama's, OpenAI-compatible ones that write text, and Claude API keys. */
 export function enginesOf(agents: AgentConfig[]): Engine[] {
   return agents
     .filter((a) => a.enabled && a.model)
-    .filter((a) => a.kind === 'ollama' || (a.kind === 'openai' && !maker(a) && !SPEECH_MODEL.test(a.model) && !EMBED_MODEL.test(a.model) && !/(^|\.)openai\.com$/.test(hostOf(a.baseUrl))))
+    .filter((a) => a.kind === 'ollama' || (a.kind === 'anthropic' && a.apiKey) || (a.kind === 'openai' && !maker(a) && !SPEECH_MODEL.test(a.model) && !EMBED_MODEL.test(a.model) && !/(^|\.)openai\.com$/.test(hostOf(a.baseUrl))))
     .map((a) => {
       const apiUrl = apiRoot(a.baseUrl)
       const e: Engine = { id: a.id, name: a.name, model: a.model, apiUrl, baseUrl: outsideDocker(apiUrl) }
+      if (a.kind === 'anthropic') return { ...e, kind: 'anthropic', key: a.apiKey, paid: true, limitUsd: a.monthlyLimitUsd ?? 0 }
       return a.kind === 'ollama' ? e : { ...e, kind: 'openai', key: a.apiKey, paid: isPublic(a.baseUrl) }
     })
 }
@@ -164,5 +165,5 @@ export class EngineChecks {
 /** A run's closing "✗ …" line says its provider wants money first (OpenRouter's 402, or a key at its own limit). */
 export function outOfCredit(output: string): boolean {
   const closing = [...output.matchAll(/^([✓✗]) (.*)$/gm)].at(-1)
-  return closing?.[1] === '✗' && /API Error: 402\b|\binsufficient credits?\b|requires more credits|key (?:total |daily |weekly |monthly )?limit exceeded/i.test(closing[2])
+  return closing?.[1] === '✗' && /API Error: 402\b|\bcredit balance is too low\b|\binsufficient credits?\b|requires more credits|key (?:total |daily |weekly |monthly )?limit exceeded/i.test(closing[2])
 }
