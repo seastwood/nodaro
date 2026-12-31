@@ -193,7 +193,8 @@ It's built for one person's daily notes, and anyone can run it.
   (Force, High, Normal, Low). Drag one by its number to move it; its *⋯* sets the priority or a pause before it. *Claude model…* (*Model…* on another provider) in a to-do's own menu
   picks the model an automation uses for it; on Auto, an automation that plans first can let Claude choose one per to-do. Automations can run on Codex (ChatGPT) too, on a Claude API key with a limit per run and per month, and on Ollama, OpenRouter, LM Studio or vLLM, with a short list of the models you allow. The workspace shows the tokens and money they used, and they can look that up themselves for a report. A project can also watch its GitHub: new issues are judged and filed as questions to you, failed workflow runs as to-dos. Your dated to-dos can appear in Apple or
   Google Calendar (*Settings › Calendar & weekly digest*), and a weekly digest note sums up the
-  week.
+  week. In the Calendar, *Move all to…* puts everything overdue on another day in one step (repeating to-dos stay), and
+  to-dos that end with a length (“30 min”, “1h 30m”) are added up, so you see how much a day already holds.
 - **Board.** *Use as a project* in a folder's *⋯* menu gives that folder, its subfolders and their notes a board; other
   folders don't have one. Open it with the board symbol beside the folder, or *Board…* in the *⋯* menu of the folder or one
   of its notes. It shows the to-dos as cards in *To do*, *Doing*, *Waiting* and *Done*; the button at the top right renames

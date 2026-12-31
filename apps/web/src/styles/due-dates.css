@@ -61,6 +61,24 @@ li[data-checked='true'] .due-chip button {
 .due-group-label.overdue {
   color: var(--danger);
 }
+/* beside a day's name: moving what's overdue, and how much the day holds */
+.due-move-all,
+.due-load {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.due-move-all {
+  float: right;
+  min-height: 0;
+  padding: 4px 6px;
+  margin: -4px 0;
+}
+.due-load {
+  margin-left: 6px;
+  color: var(--muted);
+}
 .due-row {
   display: flex;
   align-items: flex-start;

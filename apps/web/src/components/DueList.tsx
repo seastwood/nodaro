@@ -7,8 +7,9 @@ import { AlarmClock, CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, Not
 import { Popover } from './Popover'
 import { isoDate, occurrences, REPEAT_LABELS, type Repeat } from '@nodaro/core'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
-import { refuseIfReadOnly } from '../lib/readOnly'
-import { addDueItem, completeDue, createNote, daysUntil, formatDue, formatTime, getContent, getNotes, newId, noteDocName, readNote, setDueDate } from '@nodaro/core'
+import { readOnlyNote, refuseIfReadOnly } from '../lib/readOnly'
+import { dayLoad, minutesText } from '../lib/dayLoad'
+import { addDueItem, completeDue, createNote, daysUntil, extractDue, formatDue, formatTime, getContent, getNotes, newId, noteDocName, readNote, setDueDate } from '@nodaro/core'
 import { showToast } from '../lib/toast'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
@@ -187,6 +188,54 @@ function Snooze({ r }: { r: Row }) {
   )
 }
 
+/**
+ * Everything overdue to another day in one step. Repeating ones stay: moving one moves its whole series
+ * ("every Monday" would become every Wednesday), and ticking it already goes on to its next date.
+ */
+function MoveOverdue({ rows }: { rows: Row[] }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  const overdue = rows.filter((r) => daysUntil(r.date) < 0)
+  const late = overdue.filter((r) => !r.repeat)
+  const some = late.length < overdue.length
+  if (!late.length) return null
+  return (
+    <>
+      <button ref={btn} className="text due-move-all" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {some ? `Move ${late.length} to…` : late.length === 1 ? 'Move it to…' : `Move all ${late.length} to…`}
+      </button>
+      {open && (
+        <Popover anchorRef={btn} align="right" onClose={() => setOpen(false)}>
+          <div className="menu-label">{some ? 'Move to (repeating to-dos stay)' : 'Move what’s overdue to'}</div>
+          {soonDays().map((d) => (
+            <button
+              key={d.label}
+              onClick={() => {
+                setOpen(false)
+                void moveAllDue(late, d.date)
+              }}
+            >
+              {d.label}
+              <span className="menu-shortcut">{shortDay(d.date)}</span>
+            </button>
+          ))}
+        </Popover>
+      )}
+    </>
+  )
+}
+
+/** "2 h 15 min planned", when to-dos of that day say how long they take. */
+function DayLoad({ items }: { items: Row[] }) {
+  const load = dayLoad(items)
+  if (!load) return null
+  return (
+    <span className="due-load" title={`Added up from the to-dos that end with a length, such as “30 min”${load.unknown ? ` (${load.unknown} without one)` : ''}`}>
+      {minutesText(load.minutes)} planned
+    </span>
+  )
+}
+
 /** The list: overdue, today, tomorrow, this week, later – drag an item onto a day to move it, or snooze it. */
 function DueGroups({ rows, switcher, activeNoteId, onOpen }: { rows: Row[]; switcher: React.ReactNode; activeNoteId: string | null; onOpen: (noteId: string, find?: string) => void }) {
   const drag = useDayDrag((r, date) => void moveDue(r, date))
@@ -196,7 +245,7 @@ function DueGroups({ rows, switcher, activeNoteId, onOpen }: { rows: Row[]; swit
     return (
       <>
         {switcher}
-        <li className="empty-hint">Nothing due. Type “!friday” (or !tomorrow, !oct 12, !every monday) in a checklist item to give it a date – and a time after it (“!friday 3pm”) for a reminder then.</li>
+        <li className="empty-hint">Nothing due. Type “!friday” (or !tomorrow, !oct 12, !every monday) in a checklist item to give it a date – and a time after it (“!friday 3pm”) for a reminder then. End it with a length (“30 min”) and the Calendar adds up your day.</li>
       </>
     )
   return (
@@ -226,6 +275,8 @@ function DueGroups({ rows, switcher, activeNoteId, onOpen }: { rows: Row[]; swit
               {...(dropDate(g.label) ? { 'data-date': dropDate(g.label) } : {})}
             >
               {g.label}
+              {g.label === 'Overdue' && <MoveOverdue rows={items} />}
+              {(g.label === 'Today' || g.label === 'Tomorrow') && <DayLoad items={items} />}
             </div>
             <ul role="grid" aria-label={g.label}>
               {items.map((r) => (
@@ -345,7 +396,10 @@ function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; active
       </div>
       {overdue.length > 0 && (
         <div className="week-overdue">
-          <div className="due-group-label overdue">Overdue</div>
+          <div className="due-group-label overdue">
+            Overdue
+            <MoveOverdue rows={overdue} />
+          </div>
           <ul role="grid" aria-label="Overdue">{overdue.map((r) => item(r, r.date))}</ul>
         </div>
       )}
@@ -369,6 +423,7 @@ function DueWeek({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; active
                   </button>
                 )}
               </div>
+              <DayLoad items={here} />
               {here.length > 0 && (
                 <ul role="grid" aria-label={formatDue(d)}>
                   {here.map((r) => item(r, d))}
@@ -402,6 +457,42 @@ async function moveDue(r: Row, date: string) {
     }
   }
   if (await set(date)) showToast(`Moved to ${formatDue(date)}`, () => void set(r.date))
+}
+
+/** a note that won't open (offline, not on this device yet) doesn't hold up the others */
+const inTime = (p: Promise<unknown>, ms = 10_000) => {
+  let t: ReturnType<typeof setTimeout>
+  return Promise.race([p, new Promise((_, no) => (t = setTimeout(() => no(new Error('timeout')), ms)))]).finally(() => clearTimeout(t))
+}
+
+/** Move several to one day, with one Undo for all of them. Those in read-only notes stay. */
+async function moveAllDue(rows: Row[], date: string) {
+  const can = rows.filter((r) => !readOnlyNote(r.noteId))
+  /** each to its day, unless it was moved elsewhere meanwhile; how many moved */
+  const move = async (list: { r: Row; from: string; to: string }[]) => {
+    let moved = 0
+    const inNote = async (noteId: string) => {
+      const { handle, close } = sync.open(noteDocName(noteId))
+      try {
+        await inTime(handle.loaded)
+        const now = new Map(extractDue(handle.doc).map((d) => [d.id, d.date]))
+        for (const x of list) if (x.r.noteId === noteId && now.get(x.r.id) === x.from && setDueDate(handle.doc, x.r.id, x.to)) moved++
+      } catch {
+        /* counted as not moved */
+      } finally {
+        close()
+      }
+    }
+    await Promise.all([...new Set(list.map((x) => x.r.noteId))].map(inNote))
+    return moved
+  }
+  const moved = await move(can.map((r) => ({ r, from: r.date, to: date })))
+  const stay = rows.length - can.length
+  const missed = can.length - moved
+  const why = [stay && `${stay} in read-only notes stayed`, missed && `${missed} couldn’t be opened or had changed`].filter(Boolean).join(', ')
+  const left = why && ` (${why})`
+  if (!moved) return showToast(`Nothing was moved${left}`)
+  showToast(`Moved ${moved} to ${formatDue(date)}${left}`, () => void move(can.map((r) => ({ r, from: date, to: r.date }))))
 }
 
 /** A new to-do due on `date`, in the "To-dos" note (made the first time). */
@@ -574,6 +665,7 @@ function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; ac
   while (cells.length % 7) cells.push(null)
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
   const items = byDay.get(picked) ?? []
+  const late = rows.filter((r) => !r.repeat && r.date < today).length
   const [adding, setAdding] = useState('')
   const open = (r: Row) => onOpen(r.noteId, findTextFor(r.text))
   return (
@@ -636,8 +728,15 @@ function DueCalendar({ rows, activeNoteId, onOpen, dayNotes }: { rows: Row[]; ac
           )
         })}
       </div>
+      {late > 0 && (
+        <div className="due-group-label overdue">
+          {late} overdue
+          <MoveOverdue rows={rows} />
+        </div>
+      )}
       <div className="cal-day-label">
         {formatDue(picked)}
+        <DayLoad items={items} />
         {dayNotes && picked !== today && <DayNoteButton date={picked} has={dayNotes.has(picked)} onOpen={(id) => onOpen(id)} />}
       </div>
       <ul {...(items.length ? { role: 'grid', 'aria-label': `Due ${formatDue(picked)}` } : {})}>
