@@ -46,7 +46,8 @@ describe('places in a book', () => {
     expect((at(places.toCfi('/body/DocFragment[2]/body/div/p[1]/text().0')!.cfi) as Node).textContent).toMatch(/^First 2/)
   })
   it('goes as far as a path can be followed', () => {
-    expect(places.toCfi('/body/DocFragment[2]/body/div/section[3]/p.0')).toEqual({ cfi: 'epubcfi(/6/6!/4/4)', whole: false })
+    expect(places.toCfi('/body/DocFragment[2]/body/div/section[3]/p.0')).toEqual({ cfi: 'epubcfi(/6/6!/4/4)', whole: false, missing: true })
+    expect(places.toCfi('/body/DocFragment[2]/body/div/table/tbody/tr[1].0')).toEqual({ cfi: 'epubcfi(/6/6!/4/4/6)', whole: false })
     expect(places.toCfi('/body/DocFragment[2].0')).toEqual({ cfi: 'epubcfi(/6/6!/4)', whole: false })
     expect(places.toCfi('/body/DocFragment[9]/body/p.0')).toBeNull()
     expect(places.toCfi('12')).toBeNull()
@@ -193,6 +194,78 @@ describe('KOReader’s progress sync', () => {
     expect((await ko('GET', `/syncs/progress/${id}`)).body).toMatchObject({ device_id: 'K1', progress })
     await app.sync.change(WORKSPACE_DOC, (ws) => void ws.getMap('reading').set(`${note}:ipad`, { places: { [key]: { cfi: 'epubcfi(/6/8!/4/4/2)', fraction: 0.6, at: Date.now() + 900_000, on: 'iPad' } } }))
     expect((await ko('GET', `/syncs/progress/${id}`)).body).toMatchObject({ device_id: 'K1', progress })
+  })
+
+  describe('a copy KOReader only asked about', () => {
+    const listed = async (id: string) => (await api('GET', '/api/koreader')).body.books.find((b: { id: string }) => b.id === id)
+    const pull = async (id: string) => (await ko('GET', `/syncs/progress/${id}`)).body
+    const onIpad = (cfi = 'epubcfi(/6/8!/4/4/2)') => app.sync.change(WORKSPACE_DOC, (ws) => void ws.getMap('reading').set(`${note}:ipad`, { places: { [key]: { cfi, fraction: 0.6, at: Date.now() + 2_000_000, on: 'iPad' } } }))
+    const there = { device: 'iPad', progress: '/body/DocFragment[3]/body/div/p[1].0' }
+
+    it('is listed, and gets your place once you say which book it is', async () => {
+      await onIpad()
+      expect(await pull('calibrecopy')).toEqual({})
+      expect(await listed('calibrecopy')).toMatchObject({ percentage: null, book: null, asked: { outcome: 'unmatched' } })
+      await api('PUT', '/api/koreader/book', { id: 'calibrecopy', book: key })
+      expect(await pull('calibrecopy')).toMatchObject(there)
+      expect(await listed('calibrecopy')).toMatchObject({ book: key, asked: { outcome: 'sent' } })
+      // read on there: its place is found in the book, and is the latest
+      await push('calibrecopy', '/body/DocFragment[4]/body/div/p[2]/text()[1].0', 0.9)
+      expect(fromKindle()).toMatchObject({ fraction: 0.9 })
+      expect(await pull('calibrecopy')).toMatchObject({ device_id: 'K1' })
+      expect(await listed('calibrecopy')).toMatchObject({ asked: { outcome: 'own' } })
+    })
+    it('is found by its file name, also as Calibre names it', async () => {
+      await onIpad()
+      expect(await pull(md5('harbour.epub'))).toMatchObject(there)
+      expect(await pull(md5('The Quiet Harbour - Ada Writer.epub'))).toMatchObject(there)
+    })
+    it('doesn’t lose your place when it was opened at the start before you matched it', async () => {
+      await onIpad()
+      await push('opened', '/body/DocFragment[1]/body/div/p[1]/text().0', 0.03)
+      await api('PUT', '/api/koreader/book', { id: 'opened', book: key })
+      expect(await pull('opened')).toMatchObject(there)
+      await push('titled', '/body/DocFragment[1]/body/div/p[1]/text().0', 0.03, { metadata: { title: 'The Quiet Harbour' } })
+      expect(await pull('titled')).toMatchObject(there)
+    })
+    it('stops when KOReader went to the start for a place it doesn’t have', async () => {
+      await onIpad()
+      await pull('converted')
+      await api('PUT', '/api/koreader/book', { id: 'converted', book: key })
+      expect(await pull('converted')).toMatchObject(there)
+      const before = fromKindle()
+      expect((await push('converted', '/body/p[1].0', 0.001)).status).toBe(200)
+      expect(fromKindle()).toEqual(before)
+      expect(await pull('converted')).toEqual({})
+      expect(await listed('converted')).toMatchObject({ asked: { outcome: 'edition' } })
+      // closed there again; then tried once more for another place
+      await push('converted', '/body/p[1].0', 0.001)
+      expect(fromKindle()).toEqual(before)
+      await onIpad('epubcfi(/6/8!/4/4/4)')
+      expect(await pull('converted')).toMatchObject({ progress: '/body/DocFragment[3]/body/div/p[2].0' })
+    })
+    it('keeps your place when the e-reader sends an early one between matching and pulling', async () => {
+      await onIpad()
+      await pull('between')
+      await api('PUT', '/api/koreader/book', { id: 'between', book: key })
+      await push('between', '/body/DocFragment[1]/body.0', 0.03)
+      // (the top of a chapter doesn't tell whether it's laid out the same)
+      expect(await pull('between')).toMatchObject(there)
+      // started again on purpose, later: that counts
+      await push('between', '/body/DocFragment[1]/body/div/p[1]/text().0', 0.04)
+      expect(await pull('between')).toMatchObject({ device_id: 'K1' })
+      await push('between', '/body/DocFragment[1]/body/h1/text().0', 0.001)
+      expect(await pull('between')).toMatchObject({ device_id: 'K1', percentage: 0.001 })
+    })
+    it('doesn’t take the start for your place when an early page was the same in both', async () => {
+      await onIpad()
+      await push('early', '/body/DocFragment[1]/body/div/p[1]/text().0', 0.03)
+      await api('PUT', '/api/koreader/book', { id: 'early', book: key })
+      expect(await pull('early')).toMatchObject(there)
+      const before = fromKindle()
+      await push('early', '/body/DocFragment[1]/body/h1/text().0', 0)
+      expect(fromKindle()).toEqual(before)
+    })
   })
 
   it('refuses what isn’t progress', async () => {

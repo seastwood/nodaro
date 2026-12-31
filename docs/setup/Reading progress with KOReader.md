@@ -31,8 +31,13 @@ Books in locked or encrypted folders aren't in the catalog. Whoever has the pass
 The book has to be in your notes too: import it from Calibre or as a file.
 
 - **The same file** is recognised by itself. The surest way is to export the book from Nodaro's note and put that file on the e-reader.
-- **Another copy** often differs a little, because Calibre writes its details into a book as it sends it. Read a page or two in KOReader, then go to *Settings › Sharing & backups › KOReader* in Nodaro: the book is listed there, and you choose which one it is. Once per book.
+- **Another copy** often differs a little, because Calibre writes its details into a book as it sends it. In KOReader, tap **Pull progress from other devices now** once (it says no progress was found). Then go to *Settings › Sharing & backups › KOReader* in Nodaro: the book is listed there, and you choose which one it is. Pull again, and it goes to your place. Once per book.
+- **By file name:** with **Document matching method** set to *Filename* in the Progress sync menu, a file with the same name as in Nodaro is recognised, also when it differs inside.
 - **By title:** newer versions of KOReader have **Send document metadata** in the Progress sync menu. With that on, Nodaro finds the book by its title and author.
+
+## "No progress found for this document"
+
+*Settings › Sharing & backups › KOReader* lists each book KOReader asked about, and why nothing was sent: most often Nodaro didn't know which book it is. If the copy on the e-reader was converted, its places can differ. Then download the book from Nodaro's catalog (above) instead.
 
 ## What to expect
 

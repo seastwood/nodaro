@@ -22,6 +22,7 @@ import type { SyncEngine } from './sync'
  *   the password's MD5; only a hash of that is kept.
  * - KOReader names a book by a hash of the file (or of its name). It's found among the books in your
  *   notes by that, or by title and author when KOReader sends them; otherwise you say which it is.
+ *   Books it only asked about are remembered too (`asked`), with why they got nothing, so you can.
  * - Its place goes where the app's own places are (`reading` in the workspace, one entry per note and
  *   device), so every device follows it; and it gets the latest place of any of them.
  * - Books in encrypted folders are left out: the server can't read them.
@@ -33,6 +34,35 @@ import type { SyncEngine } from './sync'
 const KEY = 'koreader'
 const NAME = 'nodaro'
 const MAX_DOCS = 300
+const MAX_ASKED = 100
+/** how soon after getting a place KOReader's own says what came of it */
+const TRY_MS = 10 * 60_000
+
+/** What KOReader got when it asked for a book's place, or why it got none. */
+type Outcome =
+  | 'sent'
+  /** its own place is the latest */
+  | 'own'
+  /** not one of your books, as far as can be told */
+  | 'unmatched'
+  /** not opened in Nodaro yet */
+  | 'unread'
+  /** only EPUB and CBZ have places that KOReader knows */
+  | 'format'
+  /** its copy is laid out differently */
+  | 'edition'
+  /** only a percentage is known */
+  | 'percent'
+interface Asked {
+  at: number
+  outcome: Outcome
+  /** the book you said it is, for one that KOReader hasn't sent a place of */
+  book?: string
+  /** the place it got for a copy that may be laid out differently, until KOReader says where it is */
+  tried?: { at: number; place: number; fraction: number }
+  /** it went to the start of the book (`progress`) for that place */
+  failed?: { place: number; progress: string }
+}
 
 interface Doc {
   /** as KOReader sent it */
@@ -46,13 +76,15 @@ interface Doc {
   filename?: string
   /** the book you said it is ('': none of yours) */
   book?: string
-  /** all of its place was found in the book itself, so the book's places mean the same to KOReader */
+  /** its place was found in the book itself, so the book's places likely mean the same to KOReader (false: it isn't there) */
   exact?: boolean
 }
 interface Saved {
   /** SHA-256 of the MD5 that KOReader sends */
   secret: string
   docs: Record<string, Doc>
+  /** what it asked for last, per book */
+  asked?: Record<string, Asked>
   /** the books can be downloaded too: only once you say so */
   catalog?: boolean
 }
@@ -75,8 +107,8 @@ export interface KoreaderView {
   username: string
   /** the books can be downloaded with the same name and password */
   catalog: boolean
-  /** books KOReader told about, the latest first */
-  books: { id: string; title: string; author: string; device: string; percentage: number; at: number; book: string | null }[]
+  /** books KOReader told or asked about, the latest first (percentage null: only asked) */
+  books: { id: string; title: string; author: string; device: string; percentage: number | null; at: number; book: string | null; asked?: { at: number; outcome: Outcome } }[]
 }
 
 export class KoreaderError extends Error {}
@@ -84,6 +116,14 @@ export class KoreaderError extends Error {}
 const md5 = (s: string | Buffer) => crypto.createHash('md5').update(s).digest('hex')
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest()
 const words = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** The names a book's file may have on the e-reader: as it is here, or as Calibre and KOReader make them. */
+function fileNames({ name, title, author }: ShelfBook): string[] {
+  const ext = /\.\w+$/.exec(name)?.[0] ?? ''
+  if (!title || !author) return [name]
+  const both = [`${title} - ${author}${ext}`, `${author} - ${title}${ext}`]
+  return [name, ...both, ...both.map((n) => n.replace(/[\\/:*?"<>|]/g, '_'))]
+}
 
 /** the name of its entries among the app's devices */
 const deviceEntry = (d: Doc) => `koreader${sha(d.deviceId || d.device).toString('hex').slice(0, 12)}`
@@ -105,6 +145,8 @@ export class Koreader {
   ) {}
 
   private saved = () => this.store.getSetting<Saved | null>(KEY)
+  private doc = (s: Saved, id: string): Doc | undefined => (Object.hasOwn(s.docs, id) ? s.docs[id] : undefined)
+  private askedFor = (s: Saved, id: string): Asked | undefined => (s.asked && Object.hasOwn(s.asked, id) ? s.asked[id] : undefined)
 
   // --- Settings -----------------------------------------------------------
 
@@ -115,9 +157,22 @@ export class Koreader {
       on: Boolean(s),
       username: NAME,
       catalog: Boolean(s?.catalog),
-      books: Object.entries(s?.docs ?? {})
-        .sort(([, a], [, b]) => b.at - a.at)
-        .map(([id, d]) => ({ id, title: d.title || d.filename || '', author: d.author ?? '', device: deviceName(d.device), percentage: d.percentage, at: d.at, book: this.find(copies, id, d)[0]?.key ?? null })),
+      books: [...new Set([...Object.keys(s?.docs ?? {}), ...Object.keys(s?.asked ?? {})])]
+        .map((id) => {
+          const d = s && this.doc(s, id)
+          const a = s && this.askedFor(s, id)
+          return {
+            id,
+            title: d?.title || d?.filename || '',
+            author: d?.author ?? '',
+            device: deviceName(d?.device ?? ''),
+            percentage: d?.percentage ?? null,
+            at: d?.at ?? a?.at ?? 0,
+            book: this.find(copies, id, d ?? a ?? undefined)[0]?.key ?? null,
+            ...(a ? { asked: { at: a.at, outcome: a.outcome } } : {}),
+          }
+        })
+        .sort((a, b) => Math.max(b.at, b.asked?.at ?? 0) - Math.max(a.at, a.asked?.at ?? 0)),
     }
   }
 
@@ -126,7 +181,7 @@ export class Koreader {
     // (typed on an e-reader: no capitals, nothing that looks like something else)
     const letters = 'abcdefghjkmnpqrstuvwxyz23456789'
     const password = Array.from({ length: 12 }, () => letters[crypto.randomInt(letters.length)]).join('')
-    this.store.setSetting(KEY, { secret: sha(md5(password)).toString('hex'), docs: this.saved()?.docs ?? {}, catalog: this.saved()?.catalog } satisfies Saved)
+    this.store.setSetting(KEY, { secret: sha(md5(password)).toString('hex'), docs: this.saved()?.docs ?? {}, asked: this.saved()?.asked, catalog: this.saved()?.catalog } satisfies Saved)
     return { ...this.view(), password }
   }
 
@@ -146,10 +201,20 @@ export class Koreader {
   /** Say which book one is (null: none of them), and take over its place. */
   async link(id: string, book: string | null): Promise<KoreaderView> {
     const s = this.saved()
-    const d = s && Object.hasOwn(s.docs, id) ? s.docs[id] : null
-    if (!s || !d) throw new KoreaderError('KOReader hasn’t told about that book.')
+    const d = s && this.doc(s, id)
+    const a = s && this.askedFor(s, id)
+    if (!s || (!d && !a)) throw new KoreaderError('KOReader hasn’t told about that book.')
     const copies = this.copies()
     if (book !== null && !copies.some((c) => c.key === book)) throw new KoreaderError('That book isn’t in your notes any more.')
+    if (a) {
+      a.book = book ?? ''
+      delete a.tried
+      delete a.failed
+    }
+    if (!d) {
+      this.store.setSetting(KEY, s)
+      return this.view()
+    }
     // (the book it was taken for doesn't keep its place)
     const was = this.find(copies, id, d).filter((c) => c.key !== book)
     if (was.length)
@@ -163,11 +228,20 @@ export class Koreader {
           else map.delete(name)
         }
       })
+    const matched = this.find(copies, id, d).some((c) => c.key === book)
     d.book = book ?? ''
     delete d.exact
+    if (!matched) this.yieldTo(d, this.latest(copies.filter((c) => c.key === book)))
     this.store.setSetting(KEY, s)
     if (book !== null) await this.keep(id, d)
     return this.view()
+  }
+
+  /** The first place of a copy, or of one that's only now known to be this book: where it was opened isn't reading on, when you're further here. */
+  private yieldTo(d: Doc, here: Place | null): boolean {
+    if (!here?.cfi || d.percentage >= here.fraction) return false
+    d.at = Math.min(d.at, here.at - 1)
+    return true
   }
 
   // --- which book -----------------------------------------------------------
@@ -218,13 +292,14 @@ export class Koreader {
   }
 
   /** The notes with the book KOReader means; none when that isn't clear. */
-  private find(copies: Copy[], id: string, d: Doc | undefined): Copy[] {
+  private find(copies: Copy[], id: string, d: Partial<Doc> | undefined): Copy[] {
     const one = (some: Copy[]) => (new Set(some.map((c) => c.key)).size === 1 ? copies.filter((c) => c.key === some[0].key) : [])
     if (d?.book === '') return []
     if (d?.book) return copies.filter((c) => c.key === d.book)
     const same = one(copies.filter((c) => this.file(c.book.file)?.hash === id))
     if (same.length) return same
-    const named = one(copies.filter((c) => md5(c.book.name) === id))
+    const exactly = one(copies.filter((c) => md5(c.book.name) === id))
+    const named = exactly.length ? exactly : one(copies.filter((c) => fileNames(c.book).some((n) => md5(n) === id)))
     if (named.length || !d?.title) return named
     const by = new Set(words(d.author ?? '').split(' ').filter((w) => w.length > 1))
     return one(copies.filter((c) => c.book.title && words(c.book.title) === words(d.title!) && (!by.size || !c.book.author || words(c.book.author).split(' ').some((w) => by.has(w)))))
@@ -253,13 +328,14 @@ export class Koreader {
     const c = found[0]
     const sameFile = this.file(c.book.file)?.hash === id
     let cfi: string | null = null
-    let whole = true
+    // (undefined: its place doesn't tell, like the top of a chapter)
+    let exact: boolean | undefined = true
     if (this.isComic(c)) cfi = /^[1-9]\d{0,5}$/.test(d.progress) ? comicCfi(Number(d.progress)) : null
     else {
       const book = this.epub(c)
       const at = book?.toCfi(d.progress)
       cfi = at?.cfi ?? null
-      whole = Boolean(at?.whole)
+      exact = at?.whole ? true : !at || at.missing ? false : undefined
       // another file of the book (another edition?): only when the chapter is about where KOReader is
       const span = cfi && !sameFile ? book!.span(cfi) : null
       if (cfi && !sameFile && (!span || d.percentage < span[0] - 0.1 || d.percentage > span[1] + 0.1)) cfi = null
@@ -267,7 +343,7 @@ export class Koreader {
     // (saved anew: another book's place may have come in meanwhile)
     const s = this.saved()
     if (s && Object.hasOwn(s.docs, id)) {
-      s.docs[id].exact = cfi !== null && whole
+      s.docs[id].exact = cfi === null ? false : (exact ?? s.docs[id].exact)
       this.store.setSetting(KEY, s)
     }
     const place: Place = { cfi: cfi ?? '', fraction: d.percentage, at: d.at, on: deviceName(d.device) }
@@ -293,20 +369,45 @@ export class Koreader {
     return best
   }
 
-  /** What KOReader gets for a book: the latest place, when it can be told exactly. */
+  /** What KOReader gets for a book: the latest place, when it can be told. What came of it is kept for Settings. */
   private answer(id: string): Record<string, unknown> {
     const s = this.saved()
-    const d = s && Object.hasOwn(s.docs, id) ? s.docs[id] : undefined
-    const own = d ? { document: id, progress: d.progress, percentage: d.percentage, device: d.device, device_id: d.deviceId, timestamp: Math.floor(d.at / 1000) } : {}
-    const found = this.find(this.copies(), id, d)
-    const p = found.length ? this.latest(found) : null
-    if (!p?.cfi || p.at <= (d?.at ?? 0)) return own
+    if (!s) return {}
+    const d = this.doc(s, id)
+    const was = this.askedFor(s, id)
+    const { outcome, place, tried } = this.look(id, d, was)
+    const now: Asked = { at: Date.now(), outcome, book: was?.book, tried: tried ?? was?.tried, failed: was?.failed }
+    // (the ones you matched stay longest)
+    const asked = Object.entries({ ...s.asked, [id]: now }).sort(([, x], [, y]) => Number(Boolean(y.book)) - Number(Boolean(x.book)) || y.at - x.at)
+    // (a new one always gets in)
+    const kept = asked.slice(0, MAX_ASKED)
+    if (!kept.some(([k]) => k === id)) kept[kept.length - 1] = [id, now]
+    this.store.setSetting(KEY, { ...s, asked: Object.fromEntries(kept) })
+    if (place) return place
+    return d ? { document: id, progress: d.progress, percentage: d.percentage, device: d.device, device_id: d.deviceId, timestamp: Math.floor(d.at / 1000) } : {}
+  }
+
+  private look(id: string, d: Doc | undefined, asked: Asked | undefined): { outcome: Outcome; place?: Record<string, unknown>; tried?: Asked['tried'] } {
+    const found = this.find(this.copies(), id, d ?? asked)
+    if (!found.length) return { outcome: 'unmatched' }
+    const p = this.latest(found)
+    if (!p) return { outcome: d ? 'own' : 'unread' }
+    if (p.at <= (d?.at ?? 0)) return { outcome: 'own' }
     const c = found[0]
-    // (KOReader goes to the start of the book for a place it can't find: only when it's sure to be the same)
-    if (!d?.exact && this.file(c.book.file)?.hash !== id) return own
-    const progress = this.isComic(c) ? comicPage(p.cfi) : this.epub(c)?.toPath(p.cfi)
-    if (!progress) return own
-    return { document: id, progress: String(progress), percentage: Math.round(p.fraction * 10_000) / 10_000, device: p.on || 'Nodaro', device_id: 'nodaro', timestamp: Math.floor(p.at / 1000) }
+    const book = this.isComic(c) ? null : this.epub(c)
+    if (!book && !this.isComic(c)) return { outcome: 'format' }
+    if (!p.cfi) return { outcome: 'percent' }
+    // KOReader goes to the start of the book for a place it can't find. Another copy is mostly the same inside
+    // (Calibre only writes its details into it), so it's tried until KOReader's own places show that it isn't.
+    const sure = this.file(c.book.file)?.hash === id
+    if (!sure && (d?.exact === false || asked?.failed?.place === p.at)) return { outcome: 'edition' }
+    const progress = book ? book.toPath(p.cfi) : comicPage(p.cfi)
+    if (!progress) return { outcome: 'edition' }
+    return {
+      outcome: 'sent',
+      tried: sure ? undefined : { at: Date.now(), place: p.at, fraction: p.fraction },
+      place: { document: id, progress: String(progress), percentage: Math.round(p.fraction * 10_000) / 10_000, device: p.on || 'Nodaro', device_id: 'nodaro', timestamp: Math.floor(p.at / 1000) },
+    }
   }
 
   private async take(b: Record<string, unknown>): Promise<{ document: string; timestamp: number } | null> {
@@ -318,7 +419,16 @@ export class Koreader {
     if (!/^[A-Za-z0-9_]{1,64}$/.test(id) || !(percentage >= 0 && percentage <= 1) || !progress || !device) return null
     const s = this.saved()
     if (!s) return null
-    const was = Object.hasOwn(s.docs, id) ? s.docs[id] : undefined
+    const was = this.doc(s, id)
+    const asked = this.askedFor(s, id)
+    // it went to the start for a place its copy doesn't have: that isn't where you are
+    const tried = asked?.tried
+    if (asked && tried && percentage < 0.02 && tried.fraction > 0.05 && Date.now() - tried.at < TRY_MS && was?.progress !== progress) asked.failed = { place: tried.place, progress }
+    if (asked) delete asked.tried
+    if (asked?.failed?.progress === progress) {
+      this.store.setSetting(KEY, s)
+      return { document: id, timestamp: Math.floor(Date.now() / 1000) }
+    }
     const deviceId = text(b.device_id, 100)
     // closed again where it was: that isn't reading on, and must not win from a device that did
     const still = was && was.progress === progress && was.deviceId === deviceId && was.device === device
@@ -332,11 +442,15 @@ export class Koreader {
       title: text(meta.title, 300) || was?.title,
       author: text(meta.authors, 300).replace(/\n/g, ', ') || was?.author,
       filename: text(meta.filename, 300) || was?.filename,
-      book: was?.book,
+      book: was?.book ?? asked?.book,
       exact: was?.exact,
     }
     // (later than any place known, also when another device's clock is ahead)
-    if (!still) d.at = Math.max(d.at, (this.latest(this.find(this.copies(), id, d))?.at ?? 0) + 1)
+    const copies = this.copies()
+    const found = this.find(copies, id, d)
+    const here = found.length ? this.latest(found) : null
+    const first = found.length > 0 && (!was || !this.find(copies, id, was).length)
+    if (!(first && this.yieldTo(d, here)) && !still) d.at = Math.max(d.at, (here?.at ?? 0) + 1)
     const docs = Object.entries({ ...s.docs, [id]: d }).sort(([, x], [, y]) => y.at - x.at)
     this.store.setSetting(KEY, { ...s, docs: Object.fromEntries(docs.slice(0, MAX_DOCS)) })
     await this.keep(id, d)

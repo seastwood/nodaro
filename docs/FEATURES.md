@@ -100,7 +100,7 @@ It's built for one person's daily notes, and anyone can run it.
 - **Your place in KOReader too.** Read a book on a Kindle, Kobo or other e-reader with KOReader, and go on in Nodaro where
   you stopped, and the other way round. Turn it on in *Settings › Sharing & backups › KOReader*, which gives the address,
   name and password for KOReader's own *Progress sync*. The book has to be in your notes as well. The same file is recognised by itself;
-  for another copy of it, you choose once which book it is. EPUBs go to the paragraph, comics (CBZ) to the page; for Kindle files and
+  for another copy of it, you choose once which book it is (Settings lists what KOReader asked for, and why it got nothing). EPUBs go to the paragraph, comics (CBZ) to the page; for Kindle files and
   FB2 only the e-reader's progress comes to Nodaro, as a percentage. Not for PDFs, or books in encrypted folders. Tick *Also download my books and newspapers there*, and KOReader (or
   another app that reads OPDS catalogs) can fetch the books in your notes too, with the same name and password; locked and encrypted folders are left out. See the guide *Reading progress with KOReader*.
 - **Your own newspaper.** Add the websites and blogs you follow in *Settings › Sharing & backups › Newspaper* (or the feeds

@@ -69,8 +69,8 @@ export class EpubPlaces {
     return this.bodies.get(n)!
   }
 
-  /** KOReader's path as a CFI; null when its chapter isn't in this book. `whole`: all of it was there, to the paragraph. */
-  toCfi(path: string): { cfi: string; whole: boolean } | null {
+  /** KOReader's path as a CFI; null when its chapter isn't in this book. `whole`: all of it was there, to the paragraph; `missing`: it names an element that isn't. */
+  toCfi(path: string): { cfi: string; whole: boolean; missing?: boolean } | null {
     const m = /^\/body\/DocFragment(?:\[(\d+)\])?(.*)$/.exec(path)
     const n = m ? Number(m[1] ?? 1) - 1 : -1
     const c = this.chapters[n]
@@ -81,6 +81,7 @@ export class EpubPlaces {
     let steps = '/4'
     const parts = m[2].replace(/\.\d+$/, '').split('/').slice(2)
     let followed = 0
+    let missing = false
     for (const part of parts) {
       const [, name, no] = /^([^[\]]+?)(?:\[(\d+)\])?$/.exec(part) ?? []
       if (!name) break
@@ -95,12 +96,16 @@ export class EpubPlaces {
         break
       }
       const next: Element | undefined = kids(el, name.toLowerCase())[Number(no ?? 1) - 1]
-      if (!next) break
+      if (!next) {
+        // (KOReader adds elements of its own, like `autoBoxing`, and lays some out its own way)
+        missing = !OPAQUE.has(nameOf(el)) && /^[a-z][a-z0-9]*$/.test(name)
+        break
+      }
       steps += `/${([...el.children].indexOf(next) + 1) * 2}`
       followed++
       el = next
     }
-    return { cfi: `epubcfi(${c.step}!${steps})`, whole: parts.length > 0 && followed === parts.length }
+    return { cfi: `epubcfi(${c.step}!${steps})`, whole: parts.length > 0 && followed === parts.length, ...(missing ? { missing } : {}) }
   }
 
   /** A CFI (the start of it) as KOReader's path; null when its chapter isn't in this book. */

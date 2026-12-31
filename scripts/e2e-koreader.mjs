@@ -128,6 +128,16 @@ try {
   await s.scrollIntoViewIfNeeded()
   await s.locator('select').last().scrollIntoViewIfNeeded()
   await p.screenshot({ path: path.join(SHOTS, '4-books.png') })
+  await p.locator('[aria-label="Close"]:visible, [aria-label="Close settings"]:visible').first().click()
+
+  // a copy the Kindle only asked about
+  check((await ko('GET', '/syncs/progress/onlyasked')).percentage === undefined, 'an unknown copy gets nothing')
+  s = await settings()
+  const row = s.locator('label', { hasText: 'didn’t know which book it is' })
+  await row.locator('select').selectOption({ label: 'The Quiet Harbour · Ada Writer' })
+  await s.locator('text=Now pull again in KOReader').waitFor()
+  await until(async () => (await ko('GET', '/syncs/progress/onlyasked')).percentage > 0, 'Settings lists it with the reason, and once matched it gets a place')
+  await p.screenshot({ path: path.join(SHOTS, '5-asked.png') })
   check(!errors.length, `no page errors ${errors.join(' | ')}`)
   console.log('screenshots in', SHOTS)
 } catch (e) {

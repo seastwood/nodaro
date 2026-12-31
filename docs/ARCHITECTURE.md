@@ -142,7 +142,8 @@ any other in an encrypted folder.
 KOReader's progress sync (`apps/server/src/koreader.ts`, at `/koreader`) has a name and password of its own (setting
 `koreader`: a hash of the password, and what KOReader last sent per book) that open nothing else, except, once `catalog` is on, a read-only OPDS catalogue of the books in unlocked,
 unencrypted notes (`opds.ts`, at `/koreader/opds`). A book is matched by
-KOReader's hash of its file, by title and author, or by your choice. Places are translated between EPUB CFIs and
+KOReader's hash of its file or file name, by title and author, or by your choice; `asked` keeps what KOReader asked for and what came of it.
+A copy that isn't the same file gets places until KOReader's own show that it's laid out differently. Places are translated between EPUB CFIs and
 KOReader's paths with the book itself (`bookPlace.ts`) and kept in `reading` as one more device's; `cfi` is empty when only the percentage is known.
 
 The newspaper (`newspaper.ts`, job `newspaper`) reads the feeds in the setting `newspaper` (`feeds.ts`: RSS, Atom, JSON Feed),

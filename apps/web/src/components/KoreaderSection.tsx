@@ -10,10 +10,13 @@ interface KoreaderBook {
   title: string
   author: string
   device: string
-  percentage: number
+  /** null: KOReader only asked for its place */
+  percentage: number | null
   at: number
   /** the key of the book in your notes */
   book: string | null
+  /** what came of KOReader asking for its place last (not there: never asked, or an older server) */
+  asked?: { at: number; outcome: string }
 }
 interface KoreaderView {
   on: boolean
@@ -21,6 +24,18 @@ interface KoreaderView {
   /** the books can be downloaded too (not there: an older server) */
   catalog?: boolean
   books: KoreaderBook[]
+}
+
+const when = (at: number) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+/** what KOReader got when it asked for a book's place */
+const OUTCOMES: Record<string, string> = {
+  sent: 'it got your place from Nodaro.',
+  own: 'the e-reader’s own place was the latest.',
+  unmatched: 'nothing was sent, because Nodaro didn’t know which book it is. Choose it above, then pull again in KOReader.',
+  unread: 'nothing was sent, because you haven’t read this book in Nodaro yet.',
+  format: 'nothing was sent. That only works for EPUB and CBZ books.',
+  edition: 'nothing was sent, because the copy on the e-reader is laid out differently. Download the book from Nodaro’s catalog to have the same one.',
+  percent: 'nothing was sent, because only a percentage is known, not the exact place.',
 }
 
 /** Settings › Sharing & backups › KOReader: reading progress with an e-reader (the server's koreader.ts). */
@@ -119,11 +134,12 @@ export function KoreaderSection() {
           {error}
         </p>
       )}
-      {view.on && !view.books.length && <p className="hint">KOReader hasn’t sent anything yet. Books you read there show up here.</p>}
-      {view.books.length > 0 && <p className="hint">Read in KOReader. If a book here isn’t matched with one in your notes, choose it:</p>}
+      {view.on && !view.books.length && <p className="hint">KOReader hasn’t sent anything yet. Books you read there, or pull progress for, show up here.</p>}
+      {view.books.length > 0 && <p className="hint">Books from KOReader. If one here isn’t matched with one in your notes, choose it:</p>}
       {view.books.map((b) => {
         const known = mine.find((m) => m.copies.some((c) => c.key === b.book))
-        const about = `${Math.round(b.percentage * 100)}% on your ${b.device}, ${new Date(b.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+        const about = b.percentage === null ? '' : `${Math.round(b.percentage * 100)}% on your ${b.device}, ${when(b.at)}. `
+        const asked = b.asked && OUTCOMES[b.asked.outcome] && !(b.book && b.asked.outcome === 'unmatched') ? `KOReader asked for your place ${when(b.asked.at)}: ${OUTCOMES[b.asked.outcome]}` : ''
         return (
           <label key={b.id}>
             <span>
@@ -140,7 +156,7 @@ export function KoreaderSection() {
                 </option>
               ))}
             </select>
-            <span className="hint">{about}</span>
+            <span className="hint">{about + (asked || (b.asked && b.book ? 'Now pull again in KOReader to go to your place.' : ''))}</span>
           </label>
         )
       })}
