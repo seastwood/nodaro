@@ -17,6 +17,7 @@ import * as Y from 'yjs'
 import { findAiTasks, getContent, setAiAttrs } from '@nodaro/core'
 import { limitsFrom } from '../src/claudeLimits'
 import { OTHER_MACHINE } from '../src/userSsh'
+import { STARTING_NOTE } from '../src/mcp'
 import { attachRun, recentMemory } from '../src/projects'
 import { planStep, planTitle } from '../src/aiPlans'
 
@@ -752,7 +753,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     getContent(doc).insert(0, [list])
     list.insert(0, [item])
     setAiAttrs(item, { id: 'aitask1', status: 'ready', pick: null })
-    const claim = () => setAiAttrs(item, { status: 'working', key: 'k1', lease: Date.now() + 1_800_000 })
+    const claim = () => setAiAttrs(item, { status: 'working', key: 'k1', lease: Date.now() + 1_800_000, note: null })
     let stdout = '→ Edit x.ts\n\n✗ You’re out of usage credits. Switch to another model.'
     const { a, commands } = make([], [], undefined, undefined, { exec: () => (claim(), { code: 1, stdout }) })
     const ctx = (a as unknown as { ctx: { sync: Record<string, unknown>; projects: Record<string, unknown> } }).ctx
@@ -771,6 +772,30 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     expect(commands[1]).toContain('An earlier session started this to-do and didn’t finish it')
     // failed: ready again, but it doesn't start over by itself
     expect(a.readyItems('p1')).toHaveLength(1)
+    expect(await a.tick()).toEqual([])
+  })
+
+  it('shows a to-do as being worked on from the start of its run, and Ready again if the run never claims it', async () => {
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    setAiAttrs(item, { id: 'aitask1', status: 'ready', at: 1000 })
+    let during: ReturnType<typeof findAiTasks>[number] | undefined
+    const { a } = make([], [], undefined, undefined, { exec: () => ((during = findAiTasks(doc)[0]), { code: 1, stdout: '✗ gave up' }) })
+    const ctx = (a as unknown as { ctx: { sync: Record<string, unknown>; projects: Record<string, unknown> } }).ctx
+    ctx.sync.getDoc = () => doc
+    ctx.sync.change = async (_n: string, fn: (d: Y.Doc) => void) => fn(doc)
+    ctx.projects.get = (id: string) => ({ id, name: 'Site', dir: '/x', keyId: 'k1' })
+    ;(ctx as unknown as { keys: unknown }).keys = { get: () => ({ id: 'k1', name: 'Claude – Site' }) }
+    a.create({ projectId: 'p1', onReady: true })
+    a.readyItems = () => findAiTasks(doc).filter((t) => t.status === 'ready').map(() => ({ ref: 'note0001:aitask1', text: 'x' }))
+    await a.tick()
+    await settle()
+    expect(during).toMatchObject({ status: 'working', key: 'k1', note: STARTING_NOTE })
+    expect(findAiTasks(doc)[0]).toMatchObject({ status: 'ready', key: null, note: null, at: 1000 })
+    // it failed: it doesn't start over by itself
     expect(await a.tick()).toEqual([])
   })
 

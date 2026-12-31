@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote, setOrdered } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote, setOrdered, setAiAttrs } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { AgentKeys } from '../src/agentKeys'
@@ -88,6 +88,8 @@ const tool = async (key: string, name: string, args: Record<string, unknown> = {
   return r.body.result as { content: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean }
 }
 const text = (r: { content: { text?: string }[] }) => r.content.map((c) => c.text ?? '').join('\n')
+
+import { STARTING_NOTE } from '../src/mcp'
 
 describe('MCP for AI apps', () => {
   let workKey = ''
@@ -380,6 +382,26 @@ describe('tasks for AI', () => {
     expect((await tool(other, 'claim_task', { task: 'notemcptasks0001:aitask0000003' })).isError).toBeFalsy()
     expect(items().aitask0000003).toMatchObject({ aiStatus: 'working', aiBy: 'Home Ollama' })
     expect((await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitask0000003', summary: 'late' })).isError).toBe(true)
+  })
+
+  it('a to-do marked as its run started is still claimed with its whole brief', async () => {
+    await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {
+      const list = getContent(doc).toArray().find((c) => c instanceof Y.XmlElement && c.nodeName === 'taskList') as Y.XmlElement
+      list.push([todo('Held job', { id: 'aitask0000009', status: 'working' })])
+      const held = list.toArray().at(-1) as Y.XmlElement
+      // (by another key than the one claiming: a computer may hold a project's older key)
+      setAiAttrs(held, { key: 'another-key', by: 'Claude', lease: Date.now() + 60_000, note: STARTING_NOTE })
+    })
+    // not claimed yet, so nothing but claiming it works
+    expect((await tool(worker, 'update_task', { task: 'notemcptasks0001:aitask0000009', progress: 'Looking' })).isError).toBe(true)
+    const c = await tool(worker, 'claim_task', { task: 'notemcptasks0001:aitask0000009' })
+    expect(c.isError).toBeFalsy()
+    expect(text(c)).toContain('- [ ] Held job')
+    expect(items().aitask0000009).toMatchObject({ aiStatus: 'working', aiBy: 'Claude Code' })
+    expect(items().aitask0000009.aiNote).toBeUndefined()
+    // claimed: nobody else takes it now
+    expect((await tool(other, 'claim_task', { task: 'notemcptasks0001:aitask0000009' })).isError).toBe(true)
+    await tool(worker, 'complete_task', { task: 'notemcptasks0001:aitask0000009', summary: 'Done.' })
   })
 
   it('the user’s messages under a to-do reach the agent working on it, before it finishes', async () => {

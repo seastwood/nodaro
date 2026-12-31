@@ -12,7 +12,7 @@ import type { Notifier } from './notify'
 import type { Project, Projects } from './projects'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
-import { LEASE_MS, viewFor } from './mcp'
+import { LEASE_MS, STARTING_NOTE, viewFor } from './mcp'
 import { PULL, runLog } from './projects'
 import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
@@ -1201,6 +1201,9 @@ export class Automations {
     return waiting.length ? { count: waiting.length, from: this.spare(a, now, this.modelFor(a, waiting[0]))?.from ?? null } : null
   }
 
+  /** when each to-do held for a run (hold) was marked Ready: put back if the run never claims it */
+  private heldSince = new Map<string, number | null>()
+
   /** to-dos tried once more on a stronger model (tryStronger), with the project's git from before the first try (null: that second try has started) */
   private retries = new Map<string, Unfinished | null>()
 
@@ -1731,6 +1734,46 @@ export class Automations {
     return out
   }
 
+  /**
+   * A run started for a to-do: it shows as "AI working" right away, not only once the AI gets round to
+   * claim_task (some look around first; your own model may take minutes to load).
+   */
+  private async hold(p: Project, run: AutomationRun) {
+    const t = run.tasks?.[0]
+    if (!t || !p.keyId) return
+    try {
+      const key = this.ctx.keys.get(p.keyId)
+      if (!key) return
+      const { noteId, aiId } = currentRef(this.ctx.sync, t.ref)
+      const by = this.agentName(key.id, t.ref) ?? key.name
+      await changeTask(this.ctx, noteId, aiId, (x) => {
+        if (x.for || (x.status !== 'ready' && !x.stale)) return
+        this.heldSince.set(t.ref, x.at)
+        const now = Date.now()
+        setAiAttrs(x.el, { status: 'working', by, key: key.id, at: now, lease: now + LEASE_MS, note: STARTING_NOTE })
+      })
+    } catch (e) {
+      log.warn(`automations: couldn’t mark a to-do as being worked on: ${(e as Error).message}`)
+    }
+  }
+
+  /** The run is over, or isn't going to happen: those it never claimed are Ready for AI again. */
+  private async unhold(tasks: { ref: string }[] = []) {
+    for (const { ref } of tasks) {
+      const at = this.heldSince.get(ref)
+      this.heldSince.delete(ref)
+      try {
+        const { noteId, aiId } = currentRef(this.ctx.sync, ref)
+        await changeTask(this.ctx, noteId, aiId, (x) => {
+          if (x.status !== 'working' || x.note !== STARTING_NOTE) return
+          setAiAttrs(x.el, { status: 'ready', key: null, lease: null, note: null, ...(at !== undefined ? { at } : {}) })
+        })
+      } catch {
+        // the to-do is gone, or was taken back
+      }
+    }
+  }
+
   /** A run failed after claiming its to-dos: they're Ready for AI again now, not only once the claim runs out. */
   private async release(p: { keyId?: string | null }, run: AutomationRun): Promise<void> {
     if (!p.keyId) return
@@ -1942,9 +1985,12 @@ export class Automations {
     const known = new Set(this.list().map((a) => a.id))
     for (const [id, v] of Object.entries(this.ctx.store.getSetting<Record<string, PendingRun>>(PENDING) ?? {})) {
       if (known.has(id) || this.running.has(id)) continue
+      await this.unhold(v.tasks)
       this.chargeLost(v)
       this.setPending(id, null)
     }
+    // one whose agent is gone isn't looked for: its to-dos don't go on showing as worked on
+    for (const a of this.list()) if (!a.running && this.agentGone(a)) await this.unhold(this.pending(a.id)?.tasks)
     // all at once: each holds its automation (as running) from the start, so nothing starts it over meanwhile
     const looks = this.list()
       .filter((a) => !a.running && !this.agentGone(a))
@@ -2099,6 +2145,8 @@ export class Automations {
     const about = { ...(budget ? { budget } : {}), at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) }
     // kept before anything is waited for: closed during that, the next start knows its to-dos never got to start (pickUp)
     if (!opts.adoptOnly) this.setPending(id, { ...about, ...kept, before: null })
+    // (before anything slow: git over SSH, a model loading)
+    if (!opts.adoptOnly && !opts.plan && aboutTodos(a.prompt)) await this.hold(p, run)
     if (commits && !opts.adoptOnly && tasks.length) [before, beforeRepos] = await Promise.all([this.ctx.commits!.snapshot(this.sshOf(p), p.dir), this.snapshotRepos(p)])
     // tried before: what the earlier tries left in the files is part of this to-do's work, so that's compared with before them
     const firstTry = tasks.length && !opts.adoptOnly ? this.retries.get(tasks[0].ref) : undefined
@@ -2240,6 +2288,7 @@ export class Automations {
         if (opts.adoptOnly && !earlier && !adopted) return nothing()
         log.info(`automation “${a.name}” (${p.name}): lost the connection to ${where}; looking for its run until it answers`)
         const found = await this.rejoin(id, run, where, () => exec(true, adopted && earlier ? [earlier.id ?? ''] : wanted), lost)
+        if (!found && !this.stopped) await this.unhold(run.tasks)
         if (!found) return this.stopped ? run : (this.chargeLost(this.pending(id)), this.setPending(id, null), nothing())
         r = found
         if (!opts.adoptOnly && !adopted) {
@@ -2254,6 +2303,7 @@ export class Automations {
         const cost = this.chargeLost(earlier)
         if (cost) this.usageLog.add(this.usageRow(a, 'api', { ...NO_TOKENS, model: earlier?.model || null }, cost))
         // it never got to start, or is gone: its to-dos that are still ready may start a run again
+        await this.unhold(earlier?.tasks)
         for (const t of earlier?.tasks ?? []) this.seen.get(a.projectId)?.delete(t.ref)
         this.remember()
         // it ended while Nodaro was down: what it finished is committed now
@@ -2271,6 +2321,7 @@ export class Automations {
           this.ctx.onChange?.()
         }
         // what this run was started for wasn't given to the run picked up: those still ready start a run once it ends
+        if (!opts.adoptOnly) await this.unhold(run.tasks?.filter((t) => !earlier?.tasks.some((x) => x.ref === t.ref)))
         for (const t of run.tasks ?? []) this.seen.get(a.projectId)?.delete(t.ref)
         delete run.tasks
         // (nor were they gone on with: what's kept from their earlier tries still counts)
@@ -2386,6 +2437,8 @@ export class Automations {
     // (before Nodaro adds its own lines)
     let failure = failReason(run.output)
     if (run.output.length > MAX_OUTPUT) run.output = '…' + run.output.slice(-MAX_OUTPUT)
+    // (closing: the run goes on by itself, and may still claim it)
+    if (!this.stopped) await this.unhold(run.tasks)
     for (const t of run.tasks ?? []) Object.assign(t, this.taskState(t.ref))
     const mayRetry = !limited && !signedOut && !noCredits && !badKey && !broke && !spentUp
     // (a provider's small model that stopped halfway goes on on a stronger one, before its words count as the answer)

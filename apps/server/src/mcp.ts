@@ -133,6 +133,11 @@ interface Ctx {
 
 /** how long a claim holds without word from the agent */
 export const LEASE_MS = 30 * 60_000
+/**
+ * The note on a to-do an automation marked "working" as it started a run for it, which the run hasn't claimed
+ * yet (automations.ts hold). claim_task still takes such a one, with its whole brief.
+ */
+export const STARTING_NOTE = 'Starting a run for it'
 /** how much a claimed task's brief may hold (characters, about 10k tokens) */
 const BRIEF_CHARS = 40_000
 
@@ -888,7 +893,9 @@ async function changeTaskRef<T>(ctx: Ctx, v: View, ref: unknown, fn: (t: AiTask,
 }
 
 async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, args: Json): Promise<Content[] | null> {
-  const mine = (t: AiTask) => t.status === 'working' && t.key === key.id
+  // marked as a run for it started (automations.ts hold), not claimed yet: as good as Ready to the agent it's for
+  const held = (t: AiTask) => t.status === 'working' && t.note === STARTING_NOTE
+  const mine = (t: AiTask) => t.status === 'working' && t.key === key.id && !held(t)
   // meant for any AI app, or this one
   const free = (t: AiTask) => !t.for || t.for === key.id
   const now = Date.now()
@@ -907,7 +914,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         if (!doc) continue
         for (const t of findAiTasks(doc, now)) {
           const blockers = graph.blockers(`${n.id}:${t.id}`)
-          const ready = (t.status === 'ready' || t.stale) && free(t)
+          const ready = (t.status === 'ready' || t.stale || (held(t) && t.key === key.id)) && free(t)
           const ok =
             want === 'all' ||
             (want === 'open'
@@ -932,7 +939,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           blockers.length ? `waits for ${blockers.map((b) => itemName(v, b)).join('; ')}` : '',
           t.after.length && !blockers.length ? 'what it came after is done' : '',
         ].filter(Boolean)
-        return `- ${n.id}:${t.id} – ${t.checked ? '[x] ' : ''}${t.text || '(empty item)'}\n  in “${n.title || 'Untitled'}” (${folderOf(v, n)}) · ${mine(t) ? `you're working on it${t.note ? `: ${t.note}` : ''}` : taskState(t)}${extra.length ? ` · ${extra.join(' · ')}` : ''}`
+        return `- ${n.id}:${t.id} – ${t.checked ? '[x] ' : ''}${t.text || '(empty item)'}\n  in “${n.title || 'Untitled'}” (${folderOf(v, n)}) · ${mine(t) ? `you're working on it${t.note ? `: ${t.note}` : ''}` : held(t) && t.key === key.id ? 'ready' : taskState(t)}${extra.length ? ` · ${extra.join(' · ')}` : ''}`
       })
       const later = waiting ? `\n\n${waiting} more ${waiting === 1 ? 'is' : 'are'} ready but ${waiting === 1 ? 'waits' : 'wait'} for other to-dos first (status "blocked" shows them).` : ''
       if (!rows.length)
@@ -950,8 +957,8 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           setAiAttrs(t.el, { lease: now + LEASE_MS })
           return { again: takeNewMessages(t.el) }
         }
-        if (t.status === 'working' && !t.stale) throw new ToolError(`${t.by ?? 'Another agent'} is working on this task.`)
-        if (t.status !== 'ready' && !t.stale) throw new ToolError(`This task is ${taskState(t)} – only tasks marked Ready for AI can be claimed.`)
+        if (t.status === 'working' && !t.stale && !held(t)) throw new ToolError(`${t.by ?? 'Another agent'} is working on this task.`)
+        if (t.status !== 'ready' && !t.stale && !held(t)) throw new ToolError(`This task is ${taskState(t)} – only tasks marked Ready for AI can be claimed.`)
         const blockers = graph.blockers(ref)
         if (blockers.length) throw new ToolError(`This task comes after to-dos that aren’t finished: ${blockers.map((b) => itemName(v, b)).join('; ')}. Do those first, or pick another (list_tasks).`)
         setAiAttrs(t.el, { status: 'working', by: ctx.agentName?.(key.id, ref) ?? key.name, key: key.id, at: now, lease: now + LEASE_MS, note: null, seen: messagesOf(t.el).length })
@@ -1320,9 +1327,11 @@ async function callHomeAi(ctx: Ctx, yourAi: YourAi, v: View, key: AgentKeyRow, n
       const { note, aiId } = taskRef(ctx.sync, v, args.task)
       yourAi.checkApp(key.id)
       const t = await changeTask(ctx, note.id, aiId, (t) => {
+        // (marked as a run for it started, not claimed yet: still to be passed on)
+        const held = t.status === 'working' && t.note === STARTING_NOTE && t.key === key.id
         const mine = t.status === 'working' && t.key === key.id
-        const open = (t.status === 'ready' || t.stale) && (!t.for || t.for === key.id || t.for === YOUR_AI)
-        if (!mine && !open) throw new ToolError(`This task is ${taskState(t)} – only a task that is Ready for AI, or yours, can be passed on.`)
+        const open = (t.status === 'ready' || t.stale || held) && (!t.for || t.for === key.id || t.for === YOUR_AI)
+        if (!(mine && !held) && !open) throw new ToolError(`This task is ${taskState(t)} – only a task that is Ready for AI, or yours, can be passed on.`)
         setAiAttrs(t.el, { for: YOUR_AI, status: 'ready', by: null, key: key.id, lease: null, at: Date.now(), note: `Passed on by ${key.name}` })
         return { id: t.id, text: t.text }
       })
