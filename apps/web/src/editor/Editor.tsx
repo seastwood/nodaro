@@ -82,6 +82,7 @@ import { scanIntoNote, scannerAvailable } from '../lib/scanner'
 import { takeQuickAction } from '../lib/appLinks'
 
 import { printNote } from '../lib/printNote'
+import { later } from '../lib/later'
 import { setNoteReadOnly, useNoteReadOnly } from '../lib/readOnly'
 import { bookKey, openBooks, passageToShow, setOpenBook, type Passage } from '../lib/books'
 import { attachmentBlob, attachmentUrl } from '../lib/attachments'
@@ -89,6 +90,8 @@ import { isBookFile } from '../lib/bookFile'
 
 // (its own boundary below: the editor itself must never wait for it, see loadEditor in App.tsx)
 const BookReader = lazy(() => import('../reader/BookReader').then((m) => ({ default: m.BookReader })))
+
+const NoteContents = later(() => import('./NoteContents').then((m) => m.NoteContents))
 
 interface Props {
   noteId: string
@@ -116,6 +119,7 @@ interface Props {
 export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = onOpenNote, onBack, onTogglePanels, fullScreen, initialFind, onOpenTag, onShowFolder, secondary, header }: Props) {
   const undoManager = useMemo(() => createUndoManager(doc), [doc])
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [contentsOpen, setContentsOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [shareWithOpen, setShareWithOpen] = useState(false)
   const onFollowLinkRef = useRef(onFollowLink)
@@ -492,6 +496,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       run: () => setNoteReadOnly(noteId, ro, !readOnly),
     }
     const jumps = [
+      { id: 'contents', label: 'Contents of this note', section: S, keywords: 'outline headings table of contents toc sections chapters jump go to', run: () => setContentsOpen(true) },
       { id: 'to-bottom', label: 'Go to the bottom of the note', section: S, shortcut: '⌘↓', keywords: 'end last scroll down jump', run: () => jumpInUse(scrollRef.current, 'bottom') },
       { id: 'to-top', label: 'Go to the top of the note', section: S, shortcut: '⌘↑', keywords: 'start beginning first scroll up jump', run: () => jumpInUse(scrollRef.current, 'top') },
     ]
@@ -695,6 +700,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
             fullScreen={fullScreen}
             onFind={openFind}
             onLinkNote={() => openLinkPicker(null)}
+            onContents={() => setContentsOpen(true)}
             onHistory={() => setHistoryOpen(true)}
             onShareLink={isSyncConfigured() ? () => setShareOpen(true) : undefined}
             onShareWith={isSyncConfigured() ? () => setShareWithOpen(true) : undefined}
@@ -768,6 +774,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
             />
           )}
           {making && !readOnly && <MakeCards making={making} doc={doc} />}
+          {contentsOpen && <NoteContents editor={editor} noteId={noteId} onClose={() => setContentsOpen(false)} />}
           {historyOpen && <VersionHistory noteId={noteId} onClose={() => setHistoryOpen(false)} />}
           {shareOpen && <ShareDialog noteId={noteId} onClose={() => setShareOpen(false)} />}
           {shareWithOpen && <ShareWithDialog item={{ kind: 'note', id: noteId }} name={editor.state.doc.firstChild?.textContent || 'this note'} onClose={() => setShareWithOpen(false)} />}

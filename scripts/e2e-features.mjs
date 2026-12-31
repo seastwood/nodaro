@@ -196,6 +196,55 @@ try {
   await p.waitForTimeout(300)
   check(errors.length === errorsBefore, 'typing and moving very fast in a checklist gives no errors')
 
+  // ---- Contents: a long note's headings, to go to one or copy a link to it
+  await newNote()
+  await p.keyboard.type('Long manual')
+  await p.keyboard.press('Enter')
+  await p.keyboard.type('Read assembly (v2.) before you start')
+  for (const part of ['Safety', 'Tools', 'Assembly (v2.)', 'Care']) {
+    await p.keyboard.press('Enter')
+    await p.keyboard.type(`## ${part}`)
+    for (let i = 0; i < 14; i++) {
+      await p.keyboard.press('Enter')
+      await p.keyboard.type(`line ${i}`)
+    }
+  }
+  const topOf = (text) =>
+    p.evaluate((t) => {
+      const h = [...document.querySelectorAll('.note-content h2')].find((x) => x.textContent === t)
+      return h ? h.getBoundingClientRect().top - h.closest('.editor-scroll').getBoundingClientRect().top : null
+    }, text)
+  await p.locator('.editor-toolbar button[aria-label="More"]').click()
+  await p.locator('.menu button', { hasText: 'Contents…' }).click()
+  const entry = (text) => p.locator('.note-contents-go', { hasText: text })
+  await entry('Tools').waitFor()
+  check((await p.locator('.note-contents-go[aria-current]').innerText()) !== 'Safety', 'Contents marks where you are, not the start')
+  await p.screenshot({ path: `${SHOTS}/f3-contents.png` })
+  await entry('Tools').click()
+  await p.waitForTimeout(400)
+  const top = await topOf('Tools')
+  check(top !== null && top >= 30 && top < 120, `a heading in Contents scrolls to the top, clear of the path bar (${top})`)
+  check((await p.locator('.note-contents').count()) === 0, 'Contents closes')
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await p.keyboard.press('Control+k')
+  await p.keyboard.type('contents of this')
+  await p.waitForTimeout(300)
+  await p.keyboard.press('Enter')
+  await entry('Assembly').waitFor()
+  check((await p.locator('.note-contents-go[aria-current]').innerText()) === 'Tools', 'Contents from the commands marks the part being read')
+  await p.locator('.note-contents button[aria-label^="Copy link to “Assembly"]').click()
+  await p.waitForTimeout(300)
+  const copied = await p.evaluate(() => navigator.clipboard.readText())
+  check(/#note=[a-z0-9]+&find=Assembly%20%28v2%2E%29$/.test(copied), `the link's web address holds the heading (${copied})`)
+  await p.keyboard.press('Escape')
+  await newNote()
+  await p.keyboard.type('See ')
+  await p.keyboard.press('Control+v')
+  await p.locator('.note-content .note-link', { hasText: 'Assembly (v2.)' }).locator('button').click()
+  await p.waitForFunction(() => document.querySelector('.note-content h2 .find-match.current')?.textContent === 'Assembly (v2.)', null, { timeout: 8000 })
+  check(true, 'pasted in another note, the link opens the note at that heading')
+  await p.keyboard.press('Escape')
+
   // ---- the sync button counts changes made while the server is away
   server.kill()
   await p.waitForSelector('.sync-offline', { timeout: 10000 })

@@ -123,7 +123,9 @@ export const NoteLink = Node.create<NoteLinkOptions>({
     // label: the link's own words (shown instead of the note's title); find: where in the note it points;
     // item: the one to-do in it it points to (its aiId); auto: the label is that to-do's text, not words of its own (null: a link from before this was kept);
     // book, place: the passage in the book in it it points to (lib/books.ts: bookKey, and a CFI)
-    return { noteId: { default: null }, title: { default: '' }, label: { default: '' }, find: { default: '' }, item: { default: '' }, auto: { default: null }, book: { default: '' }, place: { default: '' } }
+    // (words are read as they are: without this, pasting makes a heading “2025” the number 2025)
+    const words = (name: string) => ({ default: '', parseHTML: (el: HTMLElement) => el.getAttribute(name) })
+    return { noteId: { default: null }, title: words('title'), label: words('label'), find: words('find'), item: { default: '' }, auto: { default: null }, book: { default: '' }, place: { default: '' } }
   },
 
   parseHTML() {

@@ -1,0 +1,33 @@
+/* a note's headings (editor/NoteContents.tsx) */
+.note-contents {
+  width: min(460px, 100%);
+}
+.note-contents ul {
+  list-style: none;
+  margin: 4px -10px 0;
+  padding: 0;
+}
+.note-contents li {
+  display: flex;
+  align-items: center;
+}
+.note-contents-go {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+}
+.note-contents-go:hover {
+  background: var(--hover);
+}
+.note-contents-go[aria-current] {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.note-contents li > .icon {
+  flex: none;
+  color: var(--muted);
+}

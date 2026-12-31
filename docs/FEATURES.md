@@ -286,7 +286,7 @@ It's built for one person's daily notes, and anyone can run it.
   free. See [`docs/setup/Videos from notes.md`](setup/Videos%20from%20notes.md).
 - **A key per device.** *Settings › Devices*: give each device its own key and switch a lost one
   off on its own. Setup links connect a new device in one tap.
-- **Quick and versatile.** ⌘K runs any command or opens any note. In long notes, ⋯ has *Go to
+- **Quick and versatile.** ⌘K runs any command or opens any note. *Contents…* in a note's ⋯ menu lists its headings: tap one to go there, or copy a link to it that you can paste into another note. In long notes, ⋯ has *Go to
   the bottom*, or *Back to the top* once you're there (also ⌘↓ and ⌘↑ when you aren't typing). Page Up and Page Down move a screen at a time. You can select several notes, or
   swipe a note for Move, Pin or Delete, and Undo is offered after each. Notes can have tables,
   due dates with a time for the reminder (`!friday 3pm`), repeating ones (`!every monday`) and a

@@ -29,7 +29,7 @@ export function FindBar({ editor, initial, focus = true, onClose, canReplace = t
 
   // open with the given text (e.g. from the main search) and select it for typing over
   useEffect(() => {
-    editor.commands.setFindQuery(initial)
+    editor.commands.setFindQuery(initial, !focus)
     if (focus) {
       input.current?.focus()
       input.current?.select()

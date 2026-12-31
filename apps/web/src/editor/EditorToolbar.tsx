@@ -7,6 +7,7 @@ import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
 import { openBoard, useHasTimeline, useProjectOf } from '../lib/board'
 import { canIndentAt } from './indent'
 import { jumpFrom, jumpTo } from './noteJump'
+import { headingsIn } from './headings'
 import { useContext, Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
 import { insertModel3d } from './model3d'
 import { insertPicture } from './picture'
@@ -15,7 +16,7 @@ import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban, WholeWord, Workflow } from 'lucide-react'
+import { TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban, WholeWord, Workflow } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { countingOf, getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -59,6 +60,8 @@ interface Props {
   onFind?: () => void
   /** insert a link to another note */
   onLinkNote?: () => void
+  /** show the note's headings, to go to one */
+  onContents?: () => void
   /** show earlier versions of the note */
   onHistory?: () => void
   /** share a read-only link */
@@ -99,7 +102,7 @@ const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list' | 'ai'; label: stri
 // cook mode: loaded when a recipe is cooked (Recipes can be turned off, and most notes aren't recipes)
 const CookMode = lazy(() => import('../components/CookMode').then((m) => ({ default: m.CookMode })))
 
-export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, onTogglePanels, fullScreen, onFind, onLinkNote: linkNote, onHistory, onShareLink, onShareWith, onPrint, readOnly: ro, scroller }: Props) {
+export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, onTogglePanels, fullScreen, onFind, onLinkNote: linkNote, onContents, onHistory, onShareLink, onShareWith, onPrint, readOnly: ro, scroller }: Props) {
   const note = useContext(NoteContext)
   const readOnly = Boolean(ro?.readOnly)
   // read only: nothing offered that would change the note
@@ -112,6 +115,8 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
   const [sub, setSub] = useState<string | null>(null)
   // long notes only: the way to go from where you are
   const jump = menu === 'more' && scroller?.current ? jumpFrom(scroller.current) : null
+  // (a title alone is nothing to choose from)
+  const hasContents = menu === 'more' && Boolean(onContents) && headingsIn(editor.state.doc).length > 1
   const toggleSub = (g: string) => setSub((s) => (s === g ? null : g))
   useEffect(() => setSub(null), [menu])
   // the chat open on this note (the button shows it's on, and closes it)
@@ -578,15 +583,20 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       </button>
       {menu === 'more' && (
         <Popover anchorRef={moreBtn} align="right" onClose={() => setMenu(null)}>
+            {hasContents && (
+              <button onClick={() => (setMenu(null), onContents?.())} title="This note’s headings: go to one, or copy a link to it">
+                <TableOfContents size={16} /> Contents…
+              </button>
+            )}
             {jump && (
               <>
                 <button onClick={() => (setMenu(null), scroller?.current && jumpTo(scroller.current, jump))}>
                   {jump === 'top' ? <ArrowUpToLine size={16} /> : <ArrowDownToLine size={16} />} {jump === 'top' ? 'Back to the top' : 'Go to the bottom'}{' '}
                   <span className="menu-shortcut">{jump === 'top' ? '⌘↑' : '⌘↓'}</span>
                 </button>
-                <div className="menu-sep" />
               </>
             )}
+            {(jump || hasContents) && <div className="menu-sep" />}
             {ro && (
               <>
                 <button

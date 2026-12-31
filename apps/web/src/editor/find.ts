@@ -26,11 +26,13 @@ export interface FindState {
   matches: FindMatch[]
   /** index into matches, -1 when there are none */
   current: number
+  /** opened by a link or a search result: a heading with exactly these words comes first */
+  arrived?: boolean
 }
 
 export const findKey = new PluginKey<FindState>('find')
 
-type Meta = { query?: string; current?: number }
+type Meta = { query?: string; current?: number; arrived?: boolean }
 
 export interface FindOptions {
   /** recognised text for a drawing / image / audio node, if any */
@@ -40,7 +42,8 @@ export interface FindOptions {
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     find: {
-      setFindQuery: (query: string) => ReturnType
+      /** `arrived`: from a link or a search result (FindState) */
+      setFindQuery: (query: string, arrived?: boolean) => ReturnType
       findNext: () => ReturnType
       findPrevious: () => ReturnType
       clearFind: () => ReturnType
@@ -130,6 +133,16 @@ function firstFrom(matches: FindMatch[], pos: number) {
   return matches.length ? (i < 0 ? 0 : i) : -1
 }
 
+/** Index of the match that is a whole heading ("Tools", not "get your tools ready" above it), -1 when none is. */
+function wholeHeading(doc: PMNode, matches: FindMatch[], query: string) {
+  const q = fold(query.trim()).text.trim()
+  return matches.findIndex((m) => {
+    if (m.block) return false
+    const { parent } = doc.resolve(m.from)
+    return parent.type.name === 'heading' && fold(parent.textContent).text.trim() === q
+  })
+}
+
 export const FindInNote = Extension.create<FindOptions>({
   name: 'find',
 
@@ -146,9 +159,9 @@ export const FindInNote = Extension.create<FindOptions>({
     }
     return {
       setFindQuery:
-        (query: string) =>
+        (query: string, arrived = false) =>
         ({ tr, dispatch }) => {
-          if (dispatch) dispatch(tr.setMeta(findKey, { query } satisfies Meta))
+          if (dispatch) dispatch(tr.setMeta(findKey, { query, arrived } satisfies Meta))
           return true
         },
       findNext: () => step(1),
@@ -197,13 +210,16 @@ export const FindInNote = Extension.create<FindOptions>({
             if (meta?.query !== undefined) {
               const matches = findMatches(state.doc, meta.query, transcriptOf)
               // start from the match nearest the cursor, like other editors
-              return { query: meta.query, matches, current: firstFrom(matches, state.selection.from) }
+              const heading = meta.arrived ? wholeHeading(state.doc, matches, meta.query) : -1
+              return { query: meta.query, matches, current: heading >= 0 ? heading : firstFrom(matches, state.selection.from), arrived: meta.arrived }
             }
             if (meta?.current !== undefined) return { ...prev, current: meta.current }
             if (tr.docChanged && prev.query) {
               const matches = findMatches(state.doc, prev.query, transcriptOf)
               const was = prev.matches[prev.current]
-              const current = was ? firstFrom(matches, tr.mapping.map(was.from)) : firstFrom(matches, 0)
+              // (nothing found before: the note's text may only be coming in now)
+              const heading = !was && prev.arrived ? wholeHeading(state.doc, matches, prev.query) : -1
+              const current = was ? firstFrom(matches, tr.mapping.map(was.from)) : heading >= 0 ? heading : firstFrom(matches, 0)
               return { ...prev, matches, current }
             }
             return prev

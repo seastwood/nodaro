@@ -27,6 +27,14 @@ export async function copyItemLink(noteId: string, aiId: string, label: string, 
   await copyLink(`${noteUrl(noteId)}&item=${aiId}`, html)
 }
 
+/** The same for a heading in a note: the note opens at the words in `find`. */
+export async function copyHeadingLink(noteId: string, title: string, heading: string, words: string): Promise<void> {
+  const html = `<span data-note-link="${esc(noteId)}" title="${esc(title)}" label="${esc(`${title} › ${heading}`)}" find="${esc(words)}">${esc(`${title} › ${heading}`)}</span>`
+  // (also what encodeURIComponent leaves: at the end of an address, a dot or bracket is taken for the sentence's)
+  const find = encodeURIComponent(words).replace(/[.!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+  await copyLink(`${noteUrl(noteId)}&find=${find}`, html)
+}
+
 async function copyLink(url: string, html: string): Promise<void> {
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([url], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })])
