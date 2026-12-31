@@ -46,9 +46,13 @@ const seen = {}
 const k = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k' : String(n || 0))
 const short = (v, n = 160) => { let s = typeof v === 'string' ? v : JSON.stringify(v); s = String(s).replace(/\\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s }
 const tool = (n) => String(n).replace(/^mcp__(nodaro|reconnotes)__/, 'nodaro: ')
-let model = 'the model', step = '', detail = '', since = Date.now(), last = Date.now(), chars = 0, liveOn = false, wrote = 0, finished = false, stopped = false
+let model = 'the model', step = '', detail = '', since = Date.now(), last = Date.now(), chars = 0, liveOn = false, wrote = 0, finished = false, stopped = false, failed = false
 // how long it may say nothing at all before it counts as stuck (shorter once its to-do is finished)
 const QUIET = ${quietMinutes} * 60000, QUIET_AFTER = 3 * 60000
+// a tool at work says nothing until it's done (a build, a command on another computer): that isn't stuck
+const TOOL_QUIET = 60 * 60000, busy = new Set()
+// one that doesn't go when asked (or left something holding its output open) is made to after this long
+const KILL_AFTER = 30000
 const state = (s, d = '') => {
   if (s !== step) { step = s; since = Date.now() }
   detail = d
@@ -67,16 +71,26 @@ const live = () => {
   process.stdout.write('\\r\\x1b[K\\x1b[2m' + t + '\\x1b[0m')
   liveOn = true
 }
+// asked to stop, then made to if it doesn't
+const end = (pid) => {
+  try { process.kill(pid, 'SIGTERM') } catch {}
+  setTimeout(() => { try { process.kill(pid, 'SIGKILL') } catch {}; process.stdin.destroy(); rl.close() }, KILL_AFTER).unref()
+}
 // stuck (the model stopped answering): it is stopped, so the run ends instead of waiting for its time limit
 const stuck = () => {
-  if (stopped || !pidFile || step === 'Finished' || Date.now() - last < (finished ? QUIET_AFTER : QUIET)) return
+  // (after its closing words too: one that then doesn't exit would hold the run)
+  const done = step === 'Finished'
+  const atWork = !done && (busy.size > 0 || step.startsWith('Running '))
+  const limit = atWork ? TOOL_QUIET : finished ? QUIET_AFTER : QUIET
+  if (stopped || !pidFile || Date.now() - last < limit) return
   let pid = 0
   try { pid = Number(fs.readFileSync(pidFile, 'utf8')) } catch {}
   if (!pid) return
   stopped = true
-  say('\\n' + (finished ? '✓ Its to-do is finished, but ' + model + ' then said nothing for ' + secs(last) + ', so it was stopped here.' : '✗ ' + model + ' said nothing for ' + secs(last) + ', so it was stopped: it seems stuck. Try again, or choose a bigger model.'))
-  if (finished && stateFile) try { fs.writeFileSync(require('path').join(require('path').dirname(stateFile), 'done-stopped'), '1') } catch {}
-  try { process.kill(pid, 'SIGTERM') } catch {}
+  // (after its closing words, no ✓ or ✗: the line above is the one that says how it went)
+  say('\\n' + (done ? model + ' was done but didn’t exit, so it was stopped here.' : finished ? '✓ Its to-do is finished, but ' + model + ' then said nothing for ' + secs(last) + ', so it was stopped here.' : atWork ? '✗ A tool ran for ' + secs(last) + ' with nothing back, so the run was stopped: it seems stuck.' : '✗ ' + model + ' said nothing for ' + secs(last) + ', so it was stopped: it seems stuck. Try again, or choose a bigger model.'))
+  if ((done ? !failed : finished) && stateFile) try { fs.writeFileSync(require('path').join(require('path').dirname(stateFile), 'done-stopped'), '1') } catch {}
+  end(pid)
 }
 const tick = setInterval(() => { live(); stuck(); if (stateFile && step) { wrote = 0; state(step, detail) } }, 1000)
 rl.on('line', (l) => {
@@ -102,7 +116,9 @@ export const FORMATTER = formatter(
     if (pidFile && (m.mcp_servers || []).some((x) => /^(nodaro|reconnotes)$/.test(x.name) && /^(failed|needs-auth)$/.test(x.status))) {
       failed = stopped = true
       say('${NO_NOTES}, so it was stopped before doing anything. In the Workspace, choose ⋯ › Connect Claude to its notes again, then Start now.')
-      try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGTERM') } catch {}
+      let pid = 0
+      try { pid = Number(fs.readFileSync(pidFile, 'utf8')) } catch {}
+      if (pid) end(pid)
     }
   } else if (m.type === 'stream_event' && m.event) {
     const e = m.event
@@ -120,11 +136,12 @@ export const FORMATTER = formatter(
     for (const c of (m.message && m.message.content) || []) {
       if (c.type === 'thinking' && c.thinking && c.thinking.trim()) say('💭 ' + short(c.thinking, 220))
       else if (c.type === 'text' && c.text.trim()) say('\\n' + c.text.trim())
-      else if (c.type === 'tool_use') { const i = c.input || {}; say('→ ' + tool(c.name) + ' ' + short(i.command || i.file_path || i.path || i.pattern || i.query || i.task || i)); state('Running ' + tool(c.name)) }
+      else if (c.type === 'tool_use') { busy.add(c.id); const i = c.input || {}; say('→ ' + tool(c.name) + ' ' + short(i.command || i.file_path || i.path || i.pattern || i.query || i.task || i)); state('Running ' + tool(c.name)) }
     }
   } else if (m.type === 'user') {
     let name = step.startsWith('Running ') ? step.slice(8) : ''
     for (const c of (m.message && m.message.content) || []) {
+      if (c.type === 'tool_result') busy.delete(c.tool_use_id)
       if (c.type === 'tool_result' && !c.is_error && /^nodaro: (complete_task|ask_user|drop_task)$/.test(name)) finished = true
       if (c.type === 'tool_result' && c.is_error) say('  ✗ ' + short(Array.isArray(c.content) ? c.content.map((x) => x.text || '').join(' ') : c.content, 300))
     }
@@ -138,6 +155,7 @@ export const FORMATTER = formatter(
     if (all.length) seen.all = { input: sum('inputTokens'), output: sum('outputTokens'), cacheRead: sum('cacheReadInputTokens'), cacheWrite: sum('cacheCreationInputTokens'), main: Object.entries(m.modelUsage).sort((a, b) => (Number(b[1] && b[1].costUSD) || 0) - (Number(a[1] && a[1].costUSD) || 0))[0][0] }
     if (m.usage) say('\\nUsed: ' + k(seen.usage.input + seen.usage.cacheWrite) + ' tokens in (+' + k(seen.usage.cacheRead) + ' from the cache), ' + k(seen.usage.output) + ' out' + (seen.usage.turns ? ', ' + seen.usage.turns + ' turns' : ''))
     say('\\n' + (m.is_error ? '✗ ' : '✓ ') + (m.result || m.subtype || ''))
+    failed = Boolean(m.is_error)
     wrote = 0
     state('Finished')
   }
@@ -209,11 +227,13 @@ export const CODEX_FORMATTER = formatter(
     waiting()
   } else if (m.type === 'item.started') {
     if (i.type === 'command_execution' || i.type === 'mcp_tool_call') {
+      busy.add(i.id)
       flush()
       say('→ ' + (i.type === 'mcp_tool_call' ? name + ' ' + short((i.arguments || {}).task || i.arguments || '') : '$ ' + short(String(i.command || '').replace(/^\\S*sh -l?c (['"]?)([^]*)\\1$/, '$2'))))
       state('Running ' + name)
     } else if (i.type === 'web_search') state('Searching the web')
   } else if (m.type === 'item.completed') {
+    busy.delete(i.id)
     if (i.type === 'agent_message') { flush(); seen.said = String(i.text || '').trim() }
     else if (i.type === 'reasoning') { if (i.text && i.text.trim()) say('💭 ' + short(i.text, 220)) }
     else if (i.type === 'command_execution') { if (i.status === 'failed' || i.status === 'declined') say('  ✗ ' + (i.exit_code == null ? '' : 'exit ' + i.exit_code + ' ') + short(String(i.aggregated_output || '').slice(-300), 300)); waiting(name) }
@@ -236,6 +256,7 @@ export const CODEX_FORMATTER = formatter(
   } else if (m.type === 'turn.failed') {
     flush()
     say('\\n✗ ' + ((m.error && m.error.message) || 'Codex stopped with an error'))
+    failed = true
     wrote = 0
     state('Finished')
   }

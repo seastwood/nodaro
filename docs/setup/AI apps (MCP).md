@@ -19,7 +19,7 @@ Your subscription or tokens in that app pay for the AI. Your Nodaro server only 
 
 An app whose key has **May work on tasks** ticked can also take those to-dos:
 
-- **claim_task**: takes a *Ready for AI* to-do. It shows *working* in the note at once, and no other app can take it. A claim lasts 30 minutes, and each update renews it. The app gets the to-do, the headings it sits under, the notes it links to, and your context notes for its folder.
+- **claim_task**: takes a *Ready for AI* to-do. It shows *working* in the note at once, and no other app can take it. A claim lasts 30 minutes, and each update renews it; Nodaro also keeps the claim on the to-do an automation's run was started for, for as long as that run is going and its computer is reachable. The app gets the to-do, the headings it sits under, the notes it links to, and your context notes for its folder.
 - **update_task**: a progress line under the to-do.
 - **complete_task**: ticks the to-do and writes a short summary under it. A longer result goes in its own note, *Result: …*, linked from the to-do. Result notes are kept in an **AI results** folder inside the to-do's folder, so they don't crowd your notes. It's made with the folder's first result, and the result notes written there before move into it then.
 - **drop_task**: gives the to-do up and says why.

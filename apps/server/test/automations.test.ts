@@ -940,8 +940,12 @@ describe('runs on your own model', () => {
     const result = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } }
     expect(await stopped([call])).toBe(false)
     expect(await stopped([call, result])).toBe(true)
+    // one that never comes back is stopped too, in the end, and the run says it was the tool
+    fs.writeFileSync(path.join(dir, 'fmt.cjs'), FORMATTER.replace('TOOL_QUIET = 60 * 60000', 'TOOL_QUIET = 500'))
+    expect(await stopped([call])).toBe(true)
+    expect(fs.readFileSync(path.join(dir, 'out'), 'utf8')).toContain('✗ A tool ran for')
     fs.rmSync(dir, { recursive: true, force: true })
-  }, 15_000)
+  }, 20_000)
 
   it('stops a model that gave its result but doesn’t exit, by force if it must', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))
