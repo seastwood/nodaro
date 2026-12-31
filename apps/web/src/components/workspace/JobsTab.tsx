@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Clock, Eye, Play } from 'lucide-react'
+import { Check, Clock, ListTodo, Play, SquareTerminal } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
 import { JobRow } from './JobRow'
 import { UpNext } from './UpNext'
@@ -14,7 +14,8 @@ import { openItem } from '../../lib/itemJump'
 
 /**
  * Jobs: a project's AI work in one list, in order.
- *  - Running now: the automation at work and its to-do, with its terminal.
+ *  - Running now: the automation at work. Tapping it goes to its to-do, as everywhere in this list; its terminal has a
+ *    button beside that. (A run without a to-do goes to its terminal.)
  *  - Held up by you: what other to-dos wait for and only you can settle, with its fix (HeldUp.tsx).
  *  - Waiting on you: an AI asked something, or finished and left you something to do.
  *  - Up next: the to-dos Ready for AI, numbered in the order its runs take them (priority, then where you put them,
@@ -168,18 +169,25 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
               <JobRow
                 key={r.id}
                 text={r.tasks?.[0] ?? r.why ?? r.name}
-                title="Watch its terminal"
-                onOpen={() => onWatch(r.session)}
+                title={r.refs?.[0] ? 'Go to its to-do in the note' : 'Watch its terminal'}
+                onOpen={() => (r.refs?.[0] ? openRef(r.refs[0]) : onWatch(r.session))}
                 pill={<span className="ai-pill working">Working</span>}
                 meta={
                   <span>
                     {r.name} · {r.agent ?? 'Claude'} · {r.step ?? 'Working'} · since {time(r.since)}
                   </span>
                 }
-                action={
-                  <button className="icon" aria-label="Watch it work" title="Watch it work">
-                    <Eye size={16} />
-                  </button>
+                foot={
+                  <>
+                    {r.refs?.[0] && (
+                      <button onClick={() => openRef(r.refs![0])} title="Go to its to-do in the note">
+                        <ListTodo size={14} /> Open to-do
+                      </button>
+                    )}
+                    <button onClick={() => onWatch(r.session)} title="Its terminal: watch it work">
+                      <SquareTerminal size={14} /> Terminal
+                    </button>
+                  </>
                 }
               />
             ))}

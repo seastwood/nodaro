@@ -9,7 +9,8 @@ vi.mock('./EngineModels', () => ({ EngineModels: () => null }))
 vi.mock('../../lib/store', () => ({ safeLocalGet: (_k: string, d: unknown) => d, safeLocalSet: () => {} }))
 // (the notes and jobs behind the panel need a browser's database)
 vi.mock('../../lib/workspace', () => ({ useWorkspace: () => ({ notes: [] }) }))
-vi.mock('../../lib/jobs', () => ({ navigateToNote: () => {}, useRunningAutomations: () => [] }))
+vi.mock('../../lib/itemJump', () => ({ openItem: vi.fn() }))
+vi.mock('../../lib/jobs', () => ({ useRunningAutomations: () => [] }))
 import { AutomationsPanel } from './AutomationsPanel'
 
 let root: Root
@@ -27,7 +28,7 @@ afterEach(() => act(() => root.unmount()))
 const button = (t: string) => [...host.querySelectorAll('button')].find((b) => b.textContent!.trim() === t)!
 
 it('choosing Codex in an automation offers its sign-in, which doesn’t save the form', async () => {
-  await act(async () => root.render(<AutomationsPanel project="p" onWatch={() => {}} />))
+  await act(async () => root.render(<AutomationsPanel project="p" onWatch={() => {}} onOpenNote={() => {}} />))
   await act(async () => button('Work on Ready for AI to-dos by itself').click())
   const which = [...host.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'codex'))!
   expect(host.textContent).toContain('Plan first')

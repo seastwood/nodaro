@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 const { wapi } = vi.hoisted(() => ({ wapi: vi.fn() }))
 vi.mock('../../lib/workspaceApi', () => ({ wapi }))
-vi.mock('../../lib/jobs', () => ({ navigateToNote: vi.fn() }))
 import { GithubWatch } from './GithubWatch'
 
 it('switches a watcher on, and shows why it couldn’t', async () => {
@@ -11,7 +10,7 @@ it('switches a watcher on, and shows why it couldn’t', async () => {
   const host = document.createElement('div')
   const root = createRoot(host)
   const changed = vi.fn()
-  const show = (w: object, works = true) => act(async () => root.render(<GithubWatch project="p1" watch={{ ...off, ...w }} works={works} onChanged={changed} />))
+  const show = (w: object, works = true) => act(async () => root.render(<GithubWatch project="p1" watch={{ ...off, ...w }} works={works} onChanged={changed} onOpenNote={() => {}} />))
   await show({})
   const boxes = () => [...host.querySelectorAll('input')]
   expect(boxes()).toHaveLength(2)

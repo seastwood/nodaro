@@ -14,6 +14,8 @@ vi.mock('../../lib/sync', async () => {
 })
 const openItem = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/itemJump', () => ({ openItem }))
+const running = vi.hoisted(() => ({ list: [] as object[] }))
+vi.mock('../../lib/jobs', async (real) => ({ ...(await real<object>()), useRunningAutomations: () => running.list }))
 import { aiQueueStore, waitingOnYou, type Queue, type QueueItem } from '../../lib/aiQueue'
 import { toasts } from '../../lib/toast'
 import { AiQueue } from '../AiQueue'
@@ -25,6 +27,7 @@ afterEach(() => {
   act(() => root?.unmount())
   root = null
   host?.remove()
+  running.list = []
 })
 
 const item = (aiId: string, text: string, state: QueueItem['state'], more: Partial<QueueItem> = {}): QueueItem => ({
@@ -47,12 +50,12 @@ const item = (aiId: string, text: string, state: QueueItem['state'], more: Parti
   ...more,
 })
 
-function render(q: Queue, onOpenNote = vi.fn()) {
+function render(q: Queue, onOpenNote = vi.fn(), onWatch: (session: string) => void = () => {}) {
   aiQueueStore.set({ q, key: '', error: null })
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  act(() => root!.render(<JobsTab project="p1" onWatch={() => {}} onOpenNote={onOpenNote} />))
+  act(() => root!.render(<JobsTab project="p1" onWatch={onWatch} onOpenNote={onOpenNote} />))
   return onOpenNote
 }
 const texts = (sel: string) => [...host.querySelectorAll(sel)].map((e) => e.textContent)
@@ -207,6 +210,27 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
     const open = render(q)
     act(() => group('Up next')!.querySelector<HTMLElement>('.wjob')!.click())
     expect(openItem).toHaveBeenCalledWith('note1', expect.any(String), { open })
+  })
+
+  it('goes from a running job to its to-do, or to its terminal', () => {
+    const auto = { id: 'x', name: 'Work', projectId: 'p1', projectName: 'App', session: 'auto-work', since: now }
+    running.list = [{ ...auto, tasks: ['Build it'], refs: ['note1:b7'] }, { ...auto, id: 'y', name: 'Nightly', session: 'auto-nightly', why: 'every 60 min', tasks: [], refs: [] }]
+    openItem.mockClear()
+    const watch = vi.fn()
+    const open = render(q, vi.fn(), watch)
+    const [job, timed] = group('Running now')!.querySelectorAll<HTMLElement>('.wjob')
+    const button = (r: HTMLElement, t: string) => [...r.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)
+    act(() => job.click())
+    act(() => button(job, 'Open to-do')!.click())
+    expect(openItem.mock.calls).toEqual([['note1', 'b7', { open }], ['note1', 'b7', { open }]])
+    expect(watch).not.toHaveBeenCalled()
+    act(() => button(job, 'Terminal')!.click())
+    expect(watch.mock.calls).toEqual([['auto-work']])
+    // one without a to-do has only its terminal
+    expect(button(timed, 'Open to-do')).toBeUndefined()
+    act(() => timed.click())
+    expect(watch).toHaveBeenLastCalledWith('auto-nightly')
+    expect(openItem).toHaveBeenCalledTimes(2)
   })
 
   it('pauses before a job and moves it from its ⋯ menu', async () => {

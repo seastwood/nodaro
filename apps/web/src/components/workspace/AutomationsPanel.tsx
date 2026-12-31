@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { navigateToNote, useRunningAutomations } from '../../lib/jobs'
+import { useRunningAutomations } from '../../lib/jobs'
+import { openItem } from '../../lib/itemJump'
 import { useWorkspace } from '../../lib/workspace'
 import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, SquareTerminal, Trash2, Zap } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -273,7 +274,7 @@ function Limits({ project, limits, runs, onChecked }: { project: string; limits:
   )
 }
 
-export function AutomationsPanel({ project, onWatch }: { project: string; onWatch: (session: string) => void }) {
+export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: string; onWatch: (session: string) => void; onOpenNote: (id: string) => void }) {
   const [data, setData] = useState<AutomationList | null>(null)
   const [editing, setEditing] = useState<Partial<Automation> | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -307,6 +308,12 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
       const n = ws.notes.find((x) => x.id === id)
       return n ? [[id, n.title || 'New Note'] as const] : []
     })
+  /** a to-do's text, which goes to it in its note */
+  const todoLink = (t: { ref: string; text: string }) => (
+    <button className="ws-auto-note" onClick={() => void openItem(t.ref.split(':')[0], t.ref.split(':')[1], { open: onOpenNote })} title="Go to this to-do in its note">
+      {clip(t.text) || '(empty to-do)'}
+    </button>
+  )
   const mine = data?.automations.filter((a) => a.projectId === project) ?? []
   // of the computer this project runs on (older servers: the server's)
   const own = data?.projects.find((p) => p.id === project)
@@ -372,12 +379,12 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
               )}
               {a.running && (
                 <p className="ws-auto-now">
-                  ⏳ Running now{now?.tasks?.length ? `: working on “${clip(now.tasks[0].text)}”${now.tasks.length > 1 ? ` and ${now.tasks.length - 1} more` : ''}` : now ? ` (${now.why})` : '…'}
+                  ⏳ Running now{now?.tasks?.length ? <>: working on “{todoLink(now.tasks[0])}”{now.tasks.length > 1 ? ` and ${now.tasks.length - 1} more` : ''}</> : now ? ` (${now.why})` : '…'}
                   {now?.tasks?.length
                     ? notesOf(now.tasks).map(([id, title], i) => (
                         <span key={id}>
                           {i === 0 ? ' in ' : ', '}
-                          <button className="ws-auto-note" onClick={() => navigateToNote(id)} title="Open this note">
+                          <button className="ws-auto-note" onClick={() => onOpenNote(id)} title="Open this note">
                             {title}
                           </button>
                         </span>
@@ -424,7 +431,7 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
                       </button>
                       {r.tasks?.map((t) => (
                         <small key={t.ref} className="ws-run-usage">
-                          “{clip(t.text)}” – {outcome(t, r.ok === null)}
+                          “{todoLink(t)}” – {outcome(t, r.ok === null)}
                         </small>
                       ))}
                       {r.usage && <small className="ws-run-usage">{usageLine(r.usage)}</small>}
@@ -446,7 +453,7 @@ export function AutomationsPanel({ project, onWatch }: { project: string; onWatc
             </button>
           )}
         </div>
-        {own?.github && <GithubWatch key={project} project={project} watch={own.github} works={mine.some((a) => a.enabled && a.onReady)} onChanged={() => void load()} />}
+        {own?.github && <GithubWatch key={project} project={project} watch={own.github} works={mine.some((a) => a.enabled && a.onReady)} onChanged={() => void load()} onOpenNote={onOpenNote} />}
       </div>
     </div>
   )

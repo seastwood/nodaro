@@ -5,7 +5,9 @@ const { api, wapi } = vi.hoisted(() => ({ api: vi.fn(), wapi: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api }))
 vi.mock('../../lib/workspaceApi', () => ({ wapi }))
 vi.mock('../../lib/workspace', () => ({ useWorkspace: () => ({ notes: [], folders: [] }) }))
-vi.mock('../../lib/jobs', () => ({ useRunningAutomations: () => [], navigateToNote: vi.fn() }))
+vi.mock('../../lib/jobs', () => ({ useRunningAutomations: () => [] }))
+const openItem = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/itemJump', () => ({ openItem }))
 vi.mock('./ClaudeSignIn', () => ({ ClaudeSetup: () => null }))
 vi.mock('../../lib/agents', () => ({ agentsApi: { models: vi.fn(async () => ({ error: null, models: [{ id: 'q/coder', detail: '', vision: null, tools: true, context: 128000 }, { id: 'q/chat', detail: '', vision: null, tools: false }] })) } }))
 import { AutomationsPanel } from './AutomationsPanel'
@@ -17,7 +19,7 @@ it('chooses which models Claude may pick from, always leaving one', async () => 
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} />))
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
   const button = (t: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)!
   await act(async () => host.querySelector<HTMLElement>('.ws-auto-fold')!.click())
   await act(async () => button('Edit').click())
@@ -48,7 +50,7 @@ it('makes a short list of another provider’s models, trying each first', async
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} />))
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
   const button = (t: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith(t))!
   const pick = async (el: HTMLSelectElement, v: string) =>
     act(async () => {
@@ -74,6 +76,26 @@ it('makes a short list of another provider’s models, trying each first', async
   if (process.env.MODELS_HTML) (await import('node:fs')).writeFileSync(process.env.MODELS_HTML, host.innerHTML)
   await act(async () => button('Save').click())
   expect(wapi).toHaveBeenLastCalledWith('PATCH', '/api/automations/a1', expect.objectContaining({ engine: 'or', models: [{ id: 'q/coder', size: 'strong' }] }))
+  act(() => root.unmount())
+  host.remove()
+})
+
+it('goes from a run to its to-do in the note', async () => {
+  const auto = { id: 'a1', projectId: 'p1', name: 'Work', prompt: 'x', onReady: true, everyMinutes: null, permission: 'edit', enabled: true, lastRun: null, running: true, session: 's', pull: true }
+  const run = (id: string, ok: boolean | null, ref: string, text: string) => ({ id, automationId: 'a1', at: Date.now(), ok, why: '1 to-do', output: '', tasks: [{ ref, text, status: ok ? 'done' : 'working' }] })
+  api.mockResolvedValue({ automations: [auto], runs: [run('r2', null, 'n1:t2', 'Paint it'), run('r1', true, 'n1:t1', 'Wire it')], projects: [], defaultPrompt: 'x' })
+  localStorage.clear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const open = vi.fn()
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={open} />))
+  const link = (within: string, t: string) => [...host.querySelectorAll<HTMLElement>(`${within} .ws-auto-note`)].find((b) => b.textContent === t)!
+  act(() => link('.ws-auto-now', 'Paint it').click())
+  expect(openItem).toHaveBeenLastCalledWith('n1', 't2', { open })
+  if (!host.querySelector('.ws-auto-runs')) await act(async () => host.querySelector<HTMLElement>('.ws-auto-fold')!.click())
+  act(() => link('.ws-auto-runs', 'Wire it').click())
+  expect(openItem).toHaveBeenLastCalledWith('n1', 't1', { open })
   act(() => root.unmount())
   host.remove()
 })

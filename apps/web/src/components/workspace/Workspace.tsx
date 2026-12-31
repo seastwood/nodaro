@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, Loader2, Pencil, Play, Zap, Lock, LogIn, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, ListTodo, Loader2, Pencil, Play, Zap, Lock, LogIn, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
@@ -14,6 +14,7 @@ import { NotesPanel } from './NotesPanel'
 import { PreviewTab } from './PreviewTab'
 import { AutomationsPanel } from './AutomationsPanel'
 import { JobsTab } from './JobsTab'
+import { openItem } from '../../lib/itemJump'
 import { useAiQueue, waitingOnYou } from '../../lib/aiQueue'
 import { Machines } from './Machines'
 import { type ClaudeHere } from './ClaudeSignIn'
@@ -476,6 +477,8 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   }
 
   const openNote = (id: string, find?: string) => onOpenNote(id, find)
+  /** go to a to-do in its note ("noteId:aiId") */
+  const openTodo = (ref: string) => void openItem(ref.split(':')[0], ref.split(':')[1], { open: openNote })
 
   if (!check || !usable(check)) {
     if (hidden) return null
@@ -524,6 +527,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
       <AutomationsPanel
         project={project.id}
         onWatch={openWatched}
+        onOpenNote={openNote}
       />
     ) : (
       <NotesPanel project={project} onOpenNote={openNote} onSendToClaude={toClaude} />
@@ -583,21 +587,27 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
         </span>
       )}
       {runsHere.map((r) => (
-        <button
-          key={r.id}
-          className={`ws-run-chip${slowRun(r) ? ' slow' : ''}`}
-          role="status"
-          disabled={!canWatch(r)}
-          onClick={() => openWatched(r.session)}
-          title={`${r.agent ?? 'Claude'} · ${r.step ?? 'Working'}${r.detail ? ` (${r.detail})` : ''}\n${runAbout(r)}${canWatch(r) ? '\nClick to watch its terminal' : ''}`}
-        >
-          <span className="ws-run-dot" />
-          <span className="ws-run-chip-text">
-            <b>{r.agent ?? 'Claude'}</b> · {r.step ?? 'Working'}
-            {r.stepAt ? ` · ${agoText(r.stepAt)}` : ''}
-          </span>
-          {canWatch(r) && <SquareTerminal size={13} />}
-        </button>
+        <Fragment key={r.id}>
+          <button
+            className={`ws-run-chip${slowRun(r) ? ' slow' : ''}`}
+            role="status"
+            disabled={!canWatch(r)}
+            onClick={() => openWatched(r.session)}
+            title={`${r.agent ?? 'Claude'} · ${r.step ?? 'Working'}${r.detail ? ` (${r.detail})` : ''}\n${runAbout(r)}${canWatch(r) ? '\nClick to watch its terminal' : ''}`}
+          >
+            <span className="ws-run-dot" />
+            <span className="ws-run-chip-text">
+              <b>{r.agent ?? 'Claude'}</b> · {r.step ?? 'Working'}
+              {r.stepAt ? ` · ${agoText(r.stepAt)}` : ''}
+            </span>
+            {canWatch(r) && <SquareTerminal size={13} />}
+          </button>
+          {r.refs?.[0] && (
+            <button className="icon" onClick={() => openTodo(r.refs![0])} aria-label="Go to its to-do in the note" title="Go to its to-do in the note">
+              <ListTodo size={16} />
+            </button>
+          )}
+        </Fragment>
       ))}
     </>
   )
@@ -621,6 +631,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
             {r.stepAt ? ` · ${agoText(r.stepAt)}` : ''}
             <span className="ws-run-sub">{runAbout(r)}</span>
           </span>
+          {r.refs?.[0] && <button onClick={() => openTodo(r.refs![0])} title="Go to its to-do in the note">To-do</button>}
           {canWatch(r) && <button onClick={() => openWatched(r.session)}>Terminal</button>}
         </div>
       ))}

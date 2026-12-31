@@ -5,7 +5,7 @@ const { api, wapi } = vi.hoisted(() => ({ api: vi.fn(), wapi: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api }))
 vi.mock('../../lib/workspaceApi', () => ({ wapi }))
 vi.mock('../../lib/workspace', () => ({ useWorkspace: () => ({ notes: [], folders: [] }) }))
-vi.mock('../../lib/jobs', () => ({ useRunningAutomations: () => [], navigateToNote: vi.fn() }))
+vi.mock('../../lib/jobs', () => ({ useRunningAutomations: () => [] }))
 vi.mock('./ClaudeSignIn', () => ({ ClaudeSetup: () => null }))
 vi.mock('../../lib/agents', () => ({ agentsApi: { models: vi.fn() } }))
 import { AutomationsPanel } from './AutomationsPanel'
@@ -28,7 +28,7 @@ async function show() {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} />))
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
   const button = (t: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)!
   const click = (t: string) => act(async () => button(t).click())
   return { host, click, done: () => (act(() => root.unmount()), host.remove()) }

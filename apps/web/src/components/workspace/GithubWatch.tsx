@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { RotateCw } from 'lucide-react'
-import { navigateToNote } from '../../lib/jobs'
 import { wapi } from '../../lib/workspaceApi'
 
 /** What the server watches on a project's GitHub (server: githubWatch.ts). */
@@ -17,7 +16,7 @@ export interface GithubWatchView {
 type Setting = 'issues' | 'runs' | 'autoIssues' | 'autoRuns'
 
 /** The Auto tab's GitHub box: new issues and failed workflow runs become to-dos. `works`: an automation takes the project's to-dos. */
-export function GithubWatch({ project, watch, works, onChanged }: { project: string; watch: GithubWatchView; works: boolean; onChanged: () => void }) {
+export function GithubWatch({ project, watch, works, onChanged, onOpenNote }: { project: string; watch: GithubWatchView; works: boolean; onChanged: () => void; onOpenNote: (id: string) => void }) {
   const [busy, setBusy] = useState<Setting | 'look' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const act = (what: Setting | 'look', p: Promise<unknown>) => {
@@ -54,7 +53,7 @@ export function GithubWatch({ project, watch, works, onChanged }: { project: str
         <p>
           {watch.checkedAt ? `Last looked ${new Date(watch.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. ` : ''}
           {watch.noteId && (
-            <button className="ws-auto-note" onClick={() => navigateToNote(watch.noteId!)}>
+            <button className="ws-auto-note" onClick={() => onOpenNote(watch.noteId!)}>
               Open its note
             </button>
           )}
