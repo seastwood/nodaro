@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { answer, BOX_DAYS, cardFromAnki, cardImages, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards, mergeCards, resetCards } from '../src'
+import { clozeWords, clozeCard, cardSource, answer, BOX_DAYS, cardFromAnki, cardImages, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards, mergeCards, resetCards } from '../src'
 
 const pairs = (text: string) => parseCards(text).map((c) => [c.front, c.back])
 
@@ -156,5 +156,26 @@ describe('mergeCards', () => {
     expect(read[0].by).toBe('Ollama · qwen3:8b')
     expect(resetCards([{ ...read[0], box: 3 }])[0]).toMatchObject({ by: 'Ollama · qwen3:8b' })
     expect(resetCards([{ ...read[0], box: 3 }])[0].box).toBeUndefined()
+  })
+})
+
+describe('cards with words left out', () => {
+  const at = (text: string, ...words: string[]) => new Set(clozeWords(text).flatMap((w, i) => (words.includes(w) ? [i] : [])))
+  it('has one gap for words next to each other, and keeps the punctuation round them', () => {
+    const t = 'The keeper (Ada Writer) waved, then slept.'
+    expect(clozeCard(t, at(t, '(Ada', 'Writer)', 'slept.'))).toEqual({ front: 'The keeper ([…]) waved, then […].', back: t })
+  })
+  it('keeps the lines, and needs a word', () => {
+    expect(clozeCard('one\ntwo three', at('one\ntwo three', 'two'))?.front).toBe('one\n[…] three')
+    expect(clozeCard('one two', new Set())).toBeNull()
+  })
+})
+
+describe('where a card is from', () => {
+  it('keeps a place in a book or a file, and drops anything else', () => {
+    expect(cardSource({ noteId: 'note00000001', book: 'k', cfi: 'epubcfi(/6/2)', label: ' One ', x: 1 })).toEqual({ noteId: 'note00000001', book: 'k', cfi: 'epubcfi(/6/2)', label: 'One' })
+    expect(cardSource({ noteId: 'note00000001', book: 'k', file: 'abcdefgh' })).toEqual({ noteId: 'note00000001', file: 'abcdefgh' })
+    expect(cardSource({ noteId: '../x' })).toBeUndefined()
+    expect(readCards([{ id: '1', front: 'a', back: 'b', src: 'x' }])[0].src).toBeUndefined()
   })
 })

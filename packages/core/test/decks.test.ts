@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { answerInNote, cardTimes, getContent, isNewCard, noteDecks, type Flashcard } from '../src'
+import { addCards, answerInNote, cardTimes, getContent, isNewCard, noteDecks, type Flashcard } from '../src'
 
 const DAY = 86_400_000
 const now = new Date(2026, 11, 26, 12).getTime()
@@ -47,5 +47,28 @@ describe('decks in a note', () => {
     expect(isNewCard(cards(doc, 0)[0])).toBe(false)
     expect(answerInNote(doc, 'a', { id: '1', front: 'x', back: 'y', box: 0, due: now }, 'good', now)).toBe('saved')
     expect(cards(doc, 0)[0]).toMatchObject({ front: 'x', box: 1 })
+  })
+})
+
+describe('adding cards you wrote', () => {
+  const src = { noteId: 'note00000001', find: 'The tide went out' }
+  it('makes a deck at the end, before the empty last line, and then adds to it', () => {
+    const doc = new Y.Doc()
+    getContent(doc).push([new Y.XmlElement('heading'), new Y.XmlElement('paragraph')])
+    const first = addCards(doc, null, 'Tides', [{ front: 'What went out?', back: 'The tide', src }])!
+    expect(first.added).toBe(1)
+    expect(getContent(doc).toArray().map((e) => (e as Y.XmlElement).nodeName)).toEqual(['heading', 'flashcards', 'paragraph'])
+    expect(addCards(doc, first.deckId, '', [{ front: 'What went out?', back: 'The tide' }, { front: 'a', back: 'b' }])).toMatchObject({ added: 1, skipped: 1 })
+    expect(noteDecks(doc)).toEqual([expect.objectContaining({ title: 'Tides', cards: [expect.objectContaining({ src }), expect.objectContaining({ front: 'a' })] })])
+    expect(addCards(doc, 'gone', '', [{ front: 'a', back: 'b' }])).toBeNull()
+    // nothing on it: no empty deck is left behind
+    addCards(doc, null, 'Empty', [{ front: ' ', back: '' }])
+    expect(noteDecks(doc)).toHaveLength(1)
+  })
+  it('an answer keeps where a card is from', () => {
+    const doc = new Y.Doc()
+    const { deckId } = addCards(doc, null, 'Tides', [{ front: 'x', back: 'y', src }])!
+    answerInNote(doc, deckId, noteDecks(doc)[0].cards[0], 'good', now)
+    expect(noteDecks(doc)[0].cards[0]).toMatchObject({ box: 1, src })
   })
 })

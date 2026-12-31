@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Check, CheckSquare, ImagePlus, ChevronRight, Copy, Download, FileText, FileUp, Folder, FolderInput, Layers, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Sparkles, Trash2, X } from 'lucide-react'
 import { answer, cardsToTsv, isDue, mergeCards, newId, parseCards, readCards, resetCards, writeCards, type Flashcard } from '@nodaro/core'
@@ -12,6 +13,9 @@ import { unlockedFolders, useWorkspace } from '../lib/workspace'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
 import { useDragFromHandle } from './nodeCommon'
+import { cardsLeaving, makeCards } from '../lib/cardMaker'
+import { firstWords } from '../lib/findText'
+import { openCardSource } from '../lib/itemJump'
 import { useMakers } from '../lib/makers'
 import { announce } from '../lib/announce'
 import { copyBlock } from './blockClipboard'
@@ -71,6 +75,19 @@ export function insertFlashcards(editor: Editor) {
     .run()
 }
 
+/** The selected text, for flash cards made from it (components/MakeCards.tsx); without any, a new deck. */
+export function cardsFromSelection(editor: Editor, noteId: string) {
+  const { from, to } = editor.state.selection
+  // (a link and a date in the text are blocks of their own there: their words)
+  const said = (n: PMNode) => (n.type.name === 'noteLink' ? n.attrs.label || n.attrs.title : n.type.name === 'dueDate' ? n.attrs.date : n.type.name === 'hardBreak' ? '\n' : '') || ''
+  const text = editor.state.doc.textBetween(from, to, '\n', said).trim()
+  if (!text) return insertFlashcards(editor)
+  // to find it again: words typed in one go, as a search doesn't look inside a link or a date
+  const runs = editor.state.doc.textBetween(from, to, '\n', '\n').split('\n').map(firstWords).filter(Boolean)
+  const find = runs.find((r) => r.length >= 16) ?? [...runs].sort((a, b) => b.length - a.length)[0]
+  makeCards({ noteId, text, src: { noteId, find }, title: (editor.state.doc.firstChild?.textContent.trim() || 'Flash cards').slice(0, 80) })
+}
+
 type Panel = 'study' | 'cards' | 'import' | 'ai' | null
 
 function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeViewProps) {
@@ -95,7 +112,7 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
 
   return (
     <NodeViewWrapper ref={wrapRef} className="fc-block" data-drag-handle="">
-      <div className="fc-deck">
+      <div className="fc-deck" data-deck={a.deckId}>
         <div className="fc-head">
           <Layers size={16} />
           <input className="fc-title" value={a.title} onChange={(e) => updateAttributes({ title: e.target.value })} placeholder="Flash cards" aria-label="Deck name" readOnly={!editable} />
@@ -132,7 +149,7 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
             </>
           )}
         </div>
-        {panel === 'study' && <Study cards={cards} save={editable ? save : null} done={() => setPanel(null)} />}
+        {panel === 'study' && <Study cards={cards} save={editable ? save : null} done={() => setPanel(null)} go={(src) => openCardSource(src, ctx?.noteId)} />}
         {panel === 'cards' && <CardList cards={cards} save={save} editable={editable} title={a.title} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} />}
         {panel === 'import' && editable && <Import add={add} setTitle={(t) => !a.title && t && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
         {panel === 'ai' && editable && <MakeWithAi add={add} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
@@ -286,7 +303,7 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
     if (!sel) return
     try {
       // the decks to move to are in readable notes: pictures encrypted here go along as readable copies
-      const moving = await Promise.all(picked.map(readablePics))
+      const moving = await Promise.all(cardsLeaving(picked, null).map(readablePics))
       // into the other deck first (on the server: it may be in a note that isn't open); out of this one once that worked
       const r = await api<{ added: number; skipped: number }>('POST', '/api/flashcards/add', { deck: { noteId: d.noteId, deckId: d.deckId }, cards: moving })
       const ids = new Set(moving.map((c) => c.id))

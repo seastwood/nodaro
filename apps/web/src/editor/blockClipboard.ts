@@ -1,13 +1,14 @@
 import { Extension, type Editor } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { NodeSelection } from '@tiptap/pm/state'
-import { Slice, type Node as PMNode } from '@tiptap/pm/model'
+import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import * as Y from 'yjs'
-import { getTranscripts, newId, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
+import { getTranscripts, newId, readCards, writeCards, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
 import { blocksToText } from './checklistCopy'
 import { withNoteLinks } from './noteAddresses'
 import { showToast } from '../lib/toast'
+import { cardsLeaving } from '../lib/cardMaker'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { attachmentBlob } from '../lib/attachments'
 
@@ -290,7 +291,7 @@ function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
       if (n.type === 'dueDate' && n.attrs.id) n.attrs = { ...n.attrs, id: newId() }
       // a picture still to be made: one of its own, not the job of the one it was copied from
       if (n.type === 'picture') n.attrs = { ...n.attrs, pictureId: newId(), status: '', job: '', error: '' }
-      if (n.type === 'flashcards' && n.attrs.deckId) n.attrs = { ...n.attrs, deckId: newId() }
+      if (n.type === 'flashcards' && n.attrs.deckId) n.attrs = { ...n.attrs, deckId: newId(), cards: writeCards(cardsLeaving(readCards(n.attrs.cards), (view.dom as HTMLElement).dataset.noteId ?? null)) }
     }
     ;(n.content as (typeof n)[] | undefined)?.forEach(remap)
   }
@@ -341,6 +342,28 @@ async function copyBlockIn(view: EditorView, pos: number | undefined, doc: Y.Doc
   return true
 }
 
+/** What's pasted or dropped, however it was copied: a deck out of an encrypted note leaves behind where its cards are from. */
+function decksLeaving(slice: Slice, to: string | null): Slice {
+  let changed = false
+  const walk = (f: Fragment): Fragment => {
+    const out: PMNode[] = []
+    f.forEach((n) => {
+      if (n.type.name === 'flashcards') {
+        const cards = readCards(n.attrs.cards)
+        const kept = cardsLeaving(cards, to)
+        if (kept.some((c, i) => c !== cards[i])) {
+          changed = true
+          return void out.push(n.type.create({ ...n.attrs, cards: writeCards(kept) }))
+        }
+      }
+      out.push(n.content.size ? n.copy(walk(n.content)) : n)
+    })
+    return Fragment.from(out)
+  }
+  const content = walk(slice.content)
+  return changed ? new Slice(content, slice.openStart, slice.openEnd) : slice
+}
+
 export const BlockClipboard = Extension.create<{ doc: Y.Doc | null }>({
   name: 'blockClipboard',
   addOptions() {
@@ -367,6 +390,7 @@ export const BlockClipboard = Extension.create<{ doc: Y.Doc | null }>({
     return [
       new Plugin({
         props: {
+          transformPasted: (slice, view) => decksLeaving(slice, (view.dom as HTMLElement).dataset.noteId ?? null),
           handleDOMEvents: {
             copy: (view, e) => copy(view, e, false),
             cut: (view, e) => copy(view, e, true),

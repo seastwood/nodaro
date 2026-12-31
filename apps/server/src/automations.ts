@@ -12,11 +12,11 @@ import type { Notifier } from './notify'
 import type { Project, Projects } from './projects'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
-import { viewFor } from './mcp'
+import { LEASE_MS, viewFor } from './mcp'
 import { PULL, runLog } from './projects'
 import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
-import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, isCodexModel, type CodingAgent, type NotesConnection } from './codingAgents'
+import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, isCodexModel, type CodingAgent, type NotesConnection, NO_NOTES } from './codingAgents'
 import { changeTask, writeOutcome } from './aiTaskWrite'
 import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, type AutoCommit, type SavedSnapshot, type Snapshot } from './autoCommit'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
@@ -415,7 +415,12 @@ const REJOIN_WAITS = [2_000, 5_000, 10_000, 20_000, 40_000, 60_000]
 const REJOIN_FOR = 24 * 60 * 60_000
 const MAX_RUNS = 60
 const MAX_OUTPUT = 12_000
-const RUN_TIMEOUT = 30 * 60_000
+/**
+ * A backstop only: a run takes as long as its work does (a big to-do takes hours), and cutting it off wastes what it
+ * did. One that's stuck is stopped by its formatter (see codingAgents.ts) when it says nothing; this is for when
+ * that can't (no node there).
+ */
+const RUN_TIMEOUT = 24 * 60 * 60_000
 const MIN_EVERY = 5
 /** models on an automation's list, at most */
 const MAX_MODELS = 12
@@ -476,7 +481,7 @@ const NO_COMMANDS = "--disallowedTools 'mcp__nodaro__run_on_computer' 'mcp__reco
 const NO_SEARCH = "'WebSearch'"
 
 /** The claude command for a prompt and what it may do without asking (headless: anything not allowed is refused). */
-export function claudeCommand(prompt: string, permission: Permission, engine: Engine | null = null, model = '', more: { effort?: Effort; fallback?: ClaudeModel; dirs?: string[]; budget?: number } = {}): string {
+export function claudeCommand(prompt: string, permission: Permission, engine: Engine | null = null, model = '', more: { effort?: Effort; fallback?: ClaudeModel; dirs?: string[]; budget?: number; ownNotes?: boolean } = {}): string {
   const may =
     permission === 'all'
       ? '--dangerously-skip-permissions'
@@ -486,13 +491,24 @@ export function claudeCommand(prompt: string, permission: Permission, engine: En
   const own = engine?.kind === 'openai'
   // the project's other repositories (last: it takes every word up to the next option)
   const limits = own ? (permission === 'all' ? `${may} --disallowedTools ${NO_SEARCH}` : `${may} ${NO_SEARCH}`) : may
-  const flags = more.dirs?.length ? `${limits} --add-dir ${more.dirs.map(sh).join(' ')}` : limits
+  const dirs = more.dirs?.length ? `${limits} --add-dir ${more.dirs.map(sh).join(' ')}` : limits
+  // the run's own way to its notes (notesConfig), ahead of whatever Claude Code has saved for the folder
+  const flags = more.ownNotes ? `${dirs} --mcp-config "$d/mcp.json"` : dirs
   if (engine && engine.kind !== 'anthropic') return `${engineEnv(engine)}claude --model ${sh(engine.model)} ${own && more.effort ? `--effort ${sh(more.effort)} ` : ''}-p ${sh(prompt)} ${flags}`
   const fallback = more.fallback && more.fallback !== model ? `--fallback-model ${sh(more.fallback)} ` : ''
   // (Claude on an API key: the same command, with a limit on what it costs)
   const env = engine ? engineEnv(engine) : ''
   const name = engine ? engine.model : model
   return `${env}claude ${name ? `--model ${sh(name)} ` : ''}${more.budget ? `--max-budget-usd ${more.budget.toFixed(2)} ` : ''}${more.effort ? `--effort ${sh(more.effort)} ` : ''}${fallback}-p ${sh(prompt)} ${flags}`
+}
+
+/**
+ * The notes' connection for one run, written into its folder from the project's key file. Claude Code's saved setting
+ * can hold a key that was since replaced, and a run with that one can't claim or finish anything.
+ */
+export function notesConfig(notes: NotesConnection): string {
+  const json = JSON.stringify({ mcpServers: { nodaro: { type: 'http', url: notes.url, headers: { Authorization: 'Bearer %s' } } } })
+  return `(umask 077; printf ${sh(json)} "$(cat ${notes.keyFile} 2>/dev/null)" > "$d/mcp.json")`
 }
 
 /** The terminal tab an automation runs in (its tmux session's label in the project). */
@@ -545,7 +561,9 @@ export function runScript(o: { dir: string; command: string; session: string; pu
     `st ${sh(`Starting ${agent.title}`)}`,
     'if command -v node >/dev/null 2>&1; then',
     // (in the background with its pid kept, so the formatter can stop it when the model is stuck)
-    `  { ${o.command} ${agent.stream} <${agent.stdin} 2>&1 & echo $! > "$d/pid"; wait $!; } | node "$d/fmt.js" "$d/usage.json" "$d/out" "$d/state" "$d/pid"; code=\${PIPESTATUS[0]}`,
+    `  { ${o.command} ${agent.stream} <${agent.stdin} 2>&1 & echo $! > "$d/pid"; wait $!; } | node "$d/fmt.cjs" "$d/usage.json" "$d/out" "$d/state" "$d/pid"; codes=("\${PIPESTATUS[@]}"); code=\${codes[0]}`,
+    // the formatter itself failing is said too: without it nothing shows what Claude does, or notices it's stuck
+    `  [ "\${codes[1]}" = 0 ] || echo ${sh('⚠ Nodaro couldn’t follow this run’s steps, so its record is incomplete: check its to-do.')} | tee -a "$d/out"`,
     // stopped after its to-do was finished: that's a success
     `  [ -f "$d/done-stopped" ] && code=0`,
     'else',
@@ -573,7 +591,7 @@ export function runScript(o: { dir: string; command: string; session: string; pu
       : ['mine() { false; }']),
     'last=',
     `printf '%s' ${sh(inner)} > "$d/run.sh"`,
-    `printf '%s' ${sh(agent.formatter)} > "$d/fmt.js"`,
+    `printf '%s' ${sh(agent.formatter)} > "$d/fmt.cjs"`,
     // A run still going from before the server restarted (the server forgot it, Claude didn't stop): it's picked up and
     // followed to its end, never killed and started over. With adoptOnly, nothing new is started when there's none.
     'if command -v tmux >/dev/null 2>&1; then',
@@ -1252,6 +1270,7 @@ export class Automations {
   async tick(now = Date.now(), again = false): Promise<string[]> {
     const started: string[] = []
     if (!this.ctx.ready()) return started
+    await this.keepClaims(now)
     // the restart could catch them starting: they start once the server is back (the to-dos stay Ready for AI)
     if (this.closing || this.ctx.held?.()) return started
     if (again) {
@@ -1661,6 +1680,55 @@ export class Automations {
     this.retries.set(t.ref, { before, repos, end: null, endRepos: new Map() })
     t.status = 'ready'
     return next
+  }
+
+  /**
+   * A claim lasts 30 minutes unless renewed, and a run can take much longer without calling update_task: while it
+   * goes, its claim is kept, so nobody else takes the to-do. (Not while its computer is out of reach.) A run started
+   * for no to-do in particular (a timed one) picks its own: those claimed with the project's key since it started.
+   */
+  private async keepClaims(now: number) {
+    for (const [id, run] of this.running) {
+      if (this.rejoining.has(id)) continue
+      let refs: string[] = run.tasks?.map((t) => t.ref) ?? []
+      try {
+        if (!refs.length) refs = this.claimedSince(this.get(id).projectId, run.at)
+      } catch (e) {
+        log.warn(`automations: couldn’t look for a run’s to-dos: ${(e as Error).message}`)
+      }
+      for (const ref of refs) {
+        try {
+          const a = this.get(id)
+          const p = this.ctx.projects.get(a.projectId)
+          const live = this.liveTask(ref)
+          if (!p.keyId || live?.status !== 'working' || live.key !== p.keyId || (live.lease ?? 0) > now + LEASE_MS / 2) continue
+          const { noteId, aiId } = currentRef(this.ctx.sync, ref)
+          await changeTask(this.ctx, noteId, aiId, (x) => {
+            if (x.status !== 'working' || x.key !== p.keyId) return false
+            setAiAttrs(x.el, { lease: now + LEASE_MS })
+            return true
+          })
+        } catch (e) {
+          log.warn(`automations: couldn’t keep a to-do’s claim: ${(e as Error).message}`)
+        }
+      }
+    }
+  }
+
+  /** The to-dos claimed with the project's key since then, whose claim still holds. */
+  private claimedSince(projectId: string, since: number): string[] {
+    const p = this.ctx.projects.get(projectId)
+    const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
+    if (!key) return []
+    const v = viewFor(this.ctx.sync, key)
+    const out: string[] = []
+    for (const n of v.meta.values()) {
+      if (!v.canRead(n)) continue
+      const doc = this.ctx.sync.getDoc(noteDocName(n.id))
+      if (!doc) continue
+      for (const t of findAiTasks(doc)) if (t.status === 'working' && !t.stale && t.key === key.id && (t.at ?? 0) >= since) out.push(`${n.id}:${t.id}`)
+    }
+    return out
   }
 
   /** A run failed after claiming its to-dos: they're Ready for AI again now, not only once the claim runs out. */
@@ -2114,12 +2182,14 @@ export class Automations {
       const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
+      const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined
+      const prepare = [api ? KEY_AWAY : '', ownWay ? notesConfig(ownWay) : ''].filter(Boolean).join('\n')
       const script = (adoptOnly: boolean, wanted: string[]) =>
         runScript({
           dir: p.dir,
           ...(notes
             ? { agent, prepare: codexPrepare(say, notes), command: codexCommand(a.permission, notes, { model: a.codexModel, effort: a.codexEffort, dirs }) }
-            : { command: claudeCommand(say, a.permission, engine, model, { effort: own ? SIZE_EFFORT[this.sizeOf(a, model)] : a.effort, fallback: a.fallback, dirs, ...(api ? { budget } : {}) }), ...(api ? { prepare: KEY_AWAY } : {}) }),
+            : { command: claudeCommand(say, a.permission, engine, model, { effort: own ? SIZE_EFFORT[this.sizeOf(a, model)] : a.effort, fallback: a.fallback, dirs, ...(api ? { budget } : {}), ownNotes: Boolean(ownWay) }), ...(prepare ? { prepare } : {}) }),
           session,
           pull: a.pull,
           repos: p.repos?.map((r) => r.dir),
@@ -2367,6 +2437,12 @@ export class Automations {
     // (signed out, offline): the project's other ready to-dos don't each start a run that fails the same way; "Start
     // now" starts them again, and so does a run that succeeds
     let more = 0
+    // it ended as if all was well, but never took its to-do: that's a failure, or the to-do would just sit there unseen
+    if (run.ok && !limited && !stronger && !moved && run.tasks?.length && run.tasks.every((t) => t.status === 'ready')) {
+      run.ok = false
+      failure = 'the last run ended without taking its to-do'
+      run.output += '\n\n✗ This run ended without taking its to-do, so it’s still Ready for AI. Tap Start now to try it again.'
+    }
     if (a.onReady) {
       try {
         const ready = this.startable(a, this.readyItems(a.projectId))
@@ -2380,6 +2456,8 @@ export class Automations {
           const stop = signedOut || noCredits || Boolean(codexFull) || badKey || broke || !worked || failed >= STOP_AFTER
           const held = [...(was?.held ?? [])]
           for (const t of run.tasks ?? []) seen.add(t.ref)
+          // the notes were out of reach: these go again, first in line, once a run succeeds
+          if (run.output.includes(NO_NOTES)) held.push(...(run.tasks ?? []).filter((t) => t.status === 'ready' && !held.includes(t.ref)).map((t) => t.ref))
           if (stop)
             for (const t of ready) {
               if (seen.has(t.ref)) continue

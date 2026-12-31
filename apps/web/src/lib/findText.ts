@@ -11,6 +11,12 @@ export function findTextFor(text: string): string {
     .replace(/[*_`#>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+  return firstWords(plain)
+}
+
+/** The first words of plain text (at most 48 characters, whole words where it can). */
+export function firstWords(text: string): string {
+  const plain = text.replace(/\s+/g, ' ').trim()
   let out = ''
   for (const w of plain.split(' ')) {
     if (`${out} ${w}`.trim().length > 48) break

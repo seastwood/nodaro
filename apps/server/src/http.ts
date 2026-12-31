@@ -8,7 +8,7 @@ import https from 'node:https'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { WebSocketServer } from 'ws'
-import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, readModelName, type Flashcard, isCanvas } from '@nodaro/core'
+import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { setTimeZone } from './timeZone'
@@ -1331,6 +1331,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const size = passages.reduce((n, p) => n + p.text.length, 0)
     const each = Math.ceil(Math.max(5, Math.min(30, Math.round(size / 1500))) / parts.length)
     const deckTitle = chapterDeckTitle(text, chapter)
+    // studying a card can go back to where the part it's from begins
+    const starts: (string | undefined)[] = []
+    let at = 0
+    for (const part of parts) {
+      starts.push(passages[at]?.cfi || undefined)
+      for (let left = part.length; left > 0 && at < passages.length; at++) left -= passages[at].text.length + 2
+    }
+    const label = (chapter !== null && text.chapters[chapter]?.label) || text.title
     let jobId = ''
     jobs
       .run(
@@ -1346,7 +1354,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
             if (parts.length > 1) reportProgress(`Reading part ${i + 1} of ${parts.length}…`)
             try {
               const r = await ai.makeFlashcards({ source, count: each, avoid: [...avoid, ...cards.map((c) => c.front)], agentId: b.agentId, book: text.title || 'Untitled' })
-              cards.push(...r.cards)
+              const src = starts[i] ? { noteId, book, cfi: starts[i], label } : { noteId, label }
+              cards.push(...r.cards.map((c) => ({ ...c, src })))
               made = r
             } catch (e) {
               // one part that fails (or has nothing to ask about) doesn't lose the others' cards
@@ -1372,9 +1381,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   /**
    * Flash cards from your AI (web: editor/flashcards.tsx): about a topic, from a note, or from a
    * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
+   * Or from `text` selected in a note, a book or a file (web: components/MakeCards.tsx), with `src`: where
+   * that is. Those go in `deck`, or in the deck called `newDeck` at the end of the note `noteId`.
    */
   route('POST', '/api/ai/flashcards', async (req, res) => {
-    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string }; agentId?: string; book?: { key?: unknown; chapter?: unknown } }>(req)
+    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string }; agentId?: string; book?: { key?: unknown; chapter?: unknown }; text?: unknown; src?: unknown; newDeck?: unknown }>(req)
     if (b.book) return json(res, 202, { jobId: bookCards(req, b) })
     const topic = String(b.topic ?? '').trim().slice(0, 500)
     const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
@@ -1383,6 +1394,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     let source = ''
     let from = ''
     const readNotes: string[] = []
+    const selected = typeof b.text === 'string' ? b.text.trim().slice(0, 60_000) : null
+    if (selected !== null && (!selected || !b.noteId)) throw new HttpError(400, 'Select the text to make cards from.')
     const add = (id: string) => {
       const doc = sync.getDoc(noteDocName(id))
       if (!doc) return
@@ -1394,7 +1407,16 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       if (!/^[a-z0-9]{8,64}$/.test(b.noteId) || !meta.has(b.noteId)) throw new HttpError(404, 'note not found')
       // (a note in a locked folder: only once it's unlocked on that device, as for a folder)
       if (!unlockedFilter(sync, unlocked)(b.noteId)) throw new HttpError(403, 'That note is in a locked folder: unlock it first.')
-      add(b.noteId)
+      if (selected === null) add(b.noteId)
+      else {
+        // (an encrypted note's text never goes to an AI, whatever an app sends)
+        const ws = sync.getDoc(WORKSPACE_DOC)
+        const m = meta.get(b.noteId)!
+        const folders = ws ? listFolders(ws) : []
+        if (encryptedFolderOf(m, folders)) throw new HttpError(403, 'That note is in an encrypted folder, so your AI can’t read it.')
+        if (noteReadOnly(m, folderRules(folders)).readOnly) throw new HttpError(409, 'That note is read only, so the cards couldn’t go in it.')
+        source = selected
+      }
       from = meta.get(b.noteId)?.title || 'Untitled'
     } else if (b.folderId) {
       if (!/^[a-z0-9]{8,64}$/.test(b.folderId)) throw new HttpError(400, 'bad folder')
@@ -1423,6 +1445,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         : null
     // its name, if it has none (as the app did): the topic, folder or other note's name; not this note's own
     const deckTitle = b.folderId ? from : b.noteId ? (b.noteId !== deck?.noteId ? from : undefined) : topic
+    const newDeck = selected !== null && !deck ? String(b.newDeck ?? '').trim().slice(0, 80) || from : ''
+    // where each card is from, when that's one note (not a folder's)
+    const src = selected !== null ? cardSource(b.src) : b.noteId ? cardSource({ noteId: b.noteId }) : undefined
     // what the deck has now (it may have more than the app knew of): the AI is told, so it makes different cards
     if (deck) avoid = [...new Set([...(deckCards(sync, deck)?.map((c) => c.front) ?? []), ...avoid])]
     let jobId = ''
@@ -1438,8 +1463,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       async () => {
         const r = await ai.makeFlashcards({ topic, source: source.trim(), count, avoid, agentId })
         // a question the deck already asks isn't added again, even worded a little differently
-        const put = deck ? await addToDeck(sync, deck, r.cards, { title: deckTitle, sameFront: true }) : null
-        return { ...r, added: put?.added ?? null, skipped: put?.skipped ?? 0 }
+        const cards = src ? r.cards.map((c) => ({ ...c, src })) : r.cards
+        const put = deck ? await addToDeck(sync, deck, cards, { title: deckTitle, sameFront: true }) : newDeck ? await addDeck(sync, b.noteId!, newDeck, cards) : null
+        return { ...r, cards, added: put?.added ?? null, skipped: put?.skipped ?? 0 }
       },
       // the cards are kept with the job too: the app adds them itself when `added` is null (no deck, or it was deleted)
       (r) => ({ result: { count: r.cards.length, cards: r.cards, added: r.added, skipped: r.skipped, by: r.by }, agent: r.agent }),

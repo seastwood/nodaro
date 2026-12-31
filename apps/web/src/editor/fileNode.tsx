@@ -2,13 +2,15 @@
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { useContext, useEffect, useState } from 'react'
-import { BookOpen, Eye, FileText, Share } from 'lucide-react'
+import { BookOpen, Eye, FileText, Layers, Share } from 'lucide-react'
 import { getNotes, readNote } from '@nodaro/core'
 import * as Y from 'yjs'
 import { isMarkdownFile, noteFromMarkdown } from '../lib/markdownNotes'
 import { navigateToNote } from '../lib/jobs'
 import { workspaceDoc } from '../lib/workspace'
 import { attachmentBlob } from '../lib/attachments'
+import { makeCards } from '../lib/cardMaker'
+import { useFeature } from '../lib/features'
 import { isBookFile } from '../lib/bookFile'
 import { onPlaces, readPlaces, setOpenBook } from '../lib/books'
 import { folderKeys } from '../lib/folderKeys'
@@ -67,6 +69,7 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
   const ctx = useContext(NoteContext)
   const { url, missing } = useAttachmentUrl(node.attrs.attachmentId)
   const text = useAttachmentText(node.attrs.attachmentId)
+  const cardsOn = useFeature('flashcards')
   const [error, setError] = useState<string | null>(null)
   const name = (node.attrs.name as string) || 'Attachment'
   const mime = (node.attrs.mime as string) || ''
@@ -129,6 +132,14 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
           {!isBook && (
             <button {...tap(run(() => openFile(node.attrs.attachmentId, name, mime)))} title="Open">
               <Eye size={16} /> Open
+            </button>
+          )}
+          {!isBook && cardsOn && ctx && editor.isEditable && text?.trim() && (
+            <button
+              {...tap(() => makeCards({ noteId: ctx.noteId, text, src: { noteId: ctx.noteId, file: node.attrs.attachmentId, label: name }, title: name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Flash cards', choose: true }))}
+              title="Make flash cards from this file’s text"
+            >
+              <Layers size={16} /> Flash cards
             </button>
           )}
           <button {...tap(run(() => shareFile(node.attrs.attachmentId, name)))} title="Share or save a copy" aria-label="Share or save">

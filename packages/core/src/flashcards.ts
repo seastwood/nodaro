@@ -14,7 +14,23 @@ import { newId } from './ids'
  *
  * A side may have pictures (attachment ids, like an image block's), e.g. from
  * an Anki package (server: ankiImport.ts) or added in the card list.
+ *
+ * A card made from something you read remembers where (`src`): studying it can go back there.
  */
+
+/** Where a card was made from: a note, a passage in a book in it, or a file in it. */
+export interface CardSource {
+  noteId: string
+  /** the first words of the text it's from, to find it in the note */
+  find?: string
+  /** the book, and the place in it (an EPUB CFI) */
+  book?: string
+  cfi?: string
+  /** a file in the note, e.g. a PDF (its attachment id) */
+  file?: string
+  /** what it's called: a chapter, a file's name */
+  label?: string
+}
 
 export interface Flashcard {
   id: string
@@ -29,6 +45,27 @@ export interface Flashcard {
   /** pictures on the front and back (attachment ids) */
   frontImgs?: string[]
   backImgs?: string[]
+  src?: CardSource
+}
+
+/** A card's source from anything stored or sent; undefined when it names no note. */
+export function cardSource(v: unknown): CardSource | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const o = v as Record<string, unknown>
+  if (typeof o.noteId !== 'string' || !/^[a-z0-9]{8,64}$/.test(o.noteId)) return undefined
+  const str = (x: unknown, max: number) => (typeof x === 'string' && x.trim() && x.length <= max ? x.trim() : undefined)
+  const src: CardSource = { noteId: o.noteId }
+  const book = str(o.book, 100)
+  const cfi = str(o.cfi, 1000)
+  if (book && cfi) Object.assign(src, { book, cfi })
+  else {
+    const file = str(o.file, 64)
+    if (file) src.file = file
+  }
+  const find = str(o.find, 200)
+  if (find) src.find = find
+  if (typeof o.label === 'string' && o.label.trim()) src.label = o.label.trim().slice(0, 120)
+  return src
 }
 
 /** How well an answer went (Again: missed it). */
@@ -77,6 +114,8 @@ export function readCards(json: unknown): Flashcard[] {
     if (typeof o.box === 'number' && o.box > 0) card.box = Math.min(BOX_DAYS.length - 1, Math.floor(o.box))
     if (typeof o.due === 'number' && o.due > 0) card.due = o.due
     if (typeof o.by === 'string' && o.by) card.by = o.by.slice(0, 120)
+    const src = cardSource(o.src)
+    if (src) card.src = src
     out.push(card)
   }
   return out.slice(0, MAX_CARDS)
@@ -160,6 +199,8 @@ export function mergeCards(
       if (m.due) card.due = m.due
     }
     if (m.by) card.by = String(m.by).slice(0, 120)
+    const src = cardSource(m.src)
+    if (src) card.src = src
     ids.add(card.id)
     fresh.push(card)
   }
@@ -399,6 +440,37 @@ export function parseCards(text: string): Flashcard[] {
 export function cardsToTsv(cards: Flashcard[]): string {
   const cell = (s: string) => (/[\t\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
   return '#separator:tab\n#html:false\n' + cards.map((c) => `${cell(c.front)}\t${cell(c.back)}`).join('\n') + '\n'
+}
+
+/** The words of a text and what's between them, to choose the ones a card asks for (joined again, they're the text). */
+export const clozeWords = (text: string): string[] => text.split(/(\s+)/).filter(Boolean)
+
+/**
+ * A card that asks for the words left out of a text (`hidden`: their places in clozeWords): the front has
+ * […] for them, one for words next to each other, and the back is the whole text, as with Anki's cloze cards.
+ */
+export function clozeCard(text: string, hidden: ReadonlySet<number>): { front: string; back: string } | null {
+  const words = clozeWords(text.trim())
+  const isGap = (i: number) => hidden.has(i) && Boolean(words[i]?.trim())
+  let front = ''
+  let any = false
+  for (let i = 0; i < words.length; i++) {
+    if (!isGap(i)) {
+      front += words[i]
+      continue
+    }
+    any = true
+    let end = i
+    // (the space between two of them goes too)
+    while (isGap(end + 2) && !words[end + 1].trim()) end += 2
+    // punctuation around them stays, so the sentence still reads as one
+    const said = words.slice(i, end + 1).join('')
+    const before = /^[("“‘'[]*/.exec(said)![0]
+    const after = /[)"”’'\],.;:!?…]*$/.exec(said.slice(before.length))![0]
+    front += `${before}[…]${after}`
+    i = end
+  }
+  return any ? { front, back: text.trim() } : null
 }
 
 /** Cards from an AI's answer: JSON (an array, or {cards: […]}) or, failing that, any form parseCards reads. */

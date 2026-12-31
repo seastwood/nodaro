@@ -216,7 +216,7 @@ try {
   await until(async () => (await said()).length === paused + 1, 'and goes on, from the page turned to')
   await until(outlined, 'which it stays on')
   await p.selectOption('.book-aloud [aria-label="Speed"]', '1.5')
-  check((await said()).length === paused + 2, 'another speed starts the sentence again')
+  await until(async () => (await said()).length === paused + 2, 'another speed starts the sentence again')
   await on(80)
   await until(async () => (await said()).includes('Chapter 3'), 'it goes on into the next chapter')
   await until(outlined, 'outlined there too')

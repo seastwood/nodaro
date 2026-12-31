@@ -1,3 +1,4 @@
+import { readCards, writeCards } from './flashcards'
 import * as Y from 'yjs'
 import { bookCovers, swapBookFiles, type ShelfBook } from './bookNote'
 import { sceneFiles, swapSceneFiles } from './scene'
@@ -659,7 +660,14 @@ function walkElements(node: Y.XmlFragment | Y.XmlElement, fn: (el: Y.XmlElement)
 export function replaceFileIds(doc: Y.Doc, swaps: ReadonlyMap<string, string>, origin?: unknown) {
   if (!swaps.size) return
   doc.transact(() => {
-    walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => swapBlockFiles(el, (id) => swaps.get(id) ?? id))
+    walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => {
+      swapBlockFiles(el, (id) => swaps.get(id) ?? id)
+      if (el.nodeName !== 'flashcards') return
+      // the file a card was made from (not one of the deck's own: noteFileIds leaves it out)
+      const cards = readCards(el.getAttribute('cards') as unknown)
+      if (!cards.some((c) => c.src?.file && swaps.has(c.src.file))) return
+      el.setAttribute('cards', writeCards(cards.map((c) => (c.src?.file ? { ...c, src: { ...c.src, file: swaps.get(c.src.file) ?? c.src.file } } : c))))
+    })
     swapSceneFiles(doc, (id) => swaps.get(id) ?? id)
     swapBookFiles(doc, (id) => swaps.get(id) ?? id)
     if (!doc.share.has(TRANSCRIPTS_FIELD)) return

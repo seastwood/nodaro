@@ -81,7 +81,7 @@ It's built for one person's daily notes, and anyone can run it.
   and one that's behind offers to go on from where you were. The sparkles button **asks AI** about the book or the
   chapter you're in (each source in the answer opens the book at its place), makes **flash cards** from a chapter into
   the book's note, and **reads aloud** from the page you're on with your device's voices, outlining each sentence and
-  turning the pages; *Contents* has Ask and Flash cards for every chapter, and selected words have *Ask* and
+  turning the pages; *Contents* has Ask and Flash cards for every chapter, and selected words have *Ask*, *Cards* and
   *Read aloud from here*. The iPhone and iPad app reads in silent mode too; in Safari silent mode can mute it. For AI, the book's text is kept on your server, so asking and flash cards aren't there for books in encrypted folders;
   reading aloud is, with voices that stay on the device. Scripts in a book never run, and
   copy-protected (DRM) books can't be opened.
@@ -101,7 +101,10 @@ It's built for one person's daily notes, and anyone can run it.
   the ones that are due. *Flash cards* in the side panel, once you have a deck, shows how many are due and studies them from
   **every note in one go**; *Study flash cards* in a folder's *⋯* menu does it for that folder. Each answer is saved in the card's own
   deck. Cards to repeat come first, then at most 20 new ones a day (counted on each device), with a button for more. It works
-  offline and without AI. Left out: locked folders until you unlock them, read-only notes, templates and Recently Deleted.
+  offline and without AI. **Cards from what you're reading:** select text in a note and press *Flash cards* (in the toolbar, or
+  *More formatting* on a phone), choose *Cards* for selected words in a book, or *Flash cards* on a file whose text has been read, like
+  a PDF, and select the part. Write the card, hide words in the text, or have your AI make some from just that text. While you
+  study, *Where it's from* goes back to that text, page of the book or file. Left out of a session: locked folders until you unlock them, read-only notes, templates and Recently Deleted.
 - **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left
   stick moves a ring from button to button (up and down stay in the column you're in), A presses, B goes back, the right stick scrolls, the
   shoulder buttons go to the next page, note or tab, and the triggers zoom. Flash cards and books can

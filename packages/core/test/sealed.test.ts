@@ -309,3 +309,16 @@ describe('the file a note was made from', () => {
     expect(fileNoteOf(new Y.Doc())).toBeNull()
   })
 })
+
+describe('flash cards made from a file in the note', () => {
+  it('still name it once it has another id, without the deck counting as having it', async () => {
+    const { noteFileIds, replaceFileIds } = await import('../src')
+    const doc = new Y.Doc()
+    const deck = new Y.XmlElement('flashcards')
+    deck.setAttribute('cards', JSON.stringify([{ id: '1', front: 'a', back: 'b', src: { noteId: 'note00000001', file: 'oldfile00001' } }]))
+    getContent(doc).insert(0, [deck])
+    expect(noteFileIds(doc)).toEqual([])
+    replaceFileIds(doc, new Map([['oldfile00001', 'newfile00001']]))
+    expect(JSON.parse(String(deck.getAttribute('cards')))[0].src.file).toBe('newfile00001')
+  })
+})

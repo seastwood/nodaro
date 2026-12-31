@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
-import { answer, isDue, readCards, writeCards, type Flashcard, type Grade } from './flashcards'
+import { answer, isDue, mergeCards, readCards, writeCards, type Flashcard, type Grade } from './flashcards'
+import { newId } from './ids'
 import { getContent } from './schema'
 
 /**
@@ -53,4 +54,38 @@ export function answerInNote(doc: Y.Doc, deckId: string, shown: Flashcard, grade
     return 'saved'
   }
   return 'gone'
+}
+
+/** A new deck at the end of a note, before an empty last line, which stays there to write on. Returns its id. */
+export function appendDeck(doc: Y.Doc, title: string, cards: Flashcard[]): string {
+  const root = getContent(doc)
+  const deck = new Y.XmlElement('flashcards')
+  const deckId = newId()
+  deck.setAttribute('deckId', deckId)
+  deck.setAttribute('title', title)
+  deck.setAttribute('cards', writeCards(cards))
+  const last = root.length ? root.get(root.length - 1) : null
+  const blank = last instanceof Y.XmlElement && last.nodeName === 'paragraph' && !last.toArray().some((c) => !(c instanceof Y.XmlText) || c.length)
+  if (blank) root.insert(root.length - 1, [deck])
+  else root.insert(root.length, [deck, new Y.XmlElement('paragraph')])
+  return deckId
+}
+
+/**
+ * Add cards you wrote to a deck in this note, or to a new one at its end (`deckId` null). Ones the deck has
+ * already are left out. Null when that deck isn't there any more.
+ */
+export function addCards(doc: Y.Doc, deckId: string | null, title: string, more: Partial<Flashcard>[]): { deckId: string; added: number; skipped: number } | null {
+  if (deckId === null) {
+    const r = mergeCards([], more)
+    if (!r.added) return { deckId: '', added: 0, skipped: r.skipped }
+    let id = ''
+    doc.transact(() => (id = appendDeck(doc, title, r.cards)))
+    return { deckId: id, added: r.added, skipped: r.skipped }
+  }
+  const el = deckElements(doc).find((e) => idOf(e) === deckId)
+  if (!el) return null
+  const r = mergeCards(cardsOf(el), more)
+  if (r.added) doc.transact(() => el.setAttribute('cards', writeCards(r.cards)))
+  return { deckId, added: r.added, skipped: r.skipped }
 }

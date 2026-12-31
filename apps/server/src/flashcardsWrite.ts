@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent, newId, noteDocName, readCards, writeCards, mergeCards, type Flashcard } from '@nodaro/core'
+import { appendDeck, getContent, noteDocName, readCards, writeCards, mergeCards, type Flashcard } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -91,17 +91,6 @@ export async function addDeck(sync: SyncEngine, noteId: string, title: string, c
   if (had) return addToDeck(sync, { noteId, deckId: had.deckId }, cards, { sameFront: true })
   const { cards: all, added, skipped } = mergeCards([], cards, { sameFront: true })
   if (!added) return { added, skipped }
-  await sync.change(name, (d) => {
-    const root = getContent(d)
-    const deck = new Y.XmlElement('flashcards')
-    deck.setAttribute('deckId', newId())
-    deck.setAttribute('title', title)
-    deck.setAttribute('cards', writeCards(all))
-    // before an empty last line, which stays there to write on
-    const last = root.length ? root.get(root.length - 1) : null
-    const blank = last instanceof Y.XmlElement && last.nodeName === 'paragraph' && !last.toArray().some((c) => !(c instanceof Y.XmlText) || c.length)
-    if (blank) root.insert(root.length - 1, [deck])
-    else root.insert(root.length, [deck, new Y.XmlElement('paragraph')])
-  })
+  await sync.change(name, (d) => void appendDeck(d, title, all))
   return { added, skipped }
 }

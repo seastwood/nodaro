@@ -594,6 +594,9 @@
   flex-shrink: 0;
 }
 @media (max-width: 440px) {
+  .book-does {
+    flex-wrap: wrap;
+  }
   .book-does button {
     gap: 5px;
     padding: 0 5px;

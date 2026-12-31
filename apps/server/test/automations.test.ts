@@ -12,7 +12,7 @@ function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ADOPTED, REVIEW_NOTE, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { notesConfig, ADOPTED, REVIEW_NOTE, Automations, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import * as Y from 'yjs'
 import { findAiTasks, getContent, setAiAttrs } from '@nodaro/core'
 import { limitsFrom } from '../src/claudeLimits'
@@ -833,6 +833,72 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     fs.rmSync(home, { recursive: true, force: true })
   })
 
+  it('keeps the claim on its to-do while a long run goes', async () => {
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    setAiAttrs(item, { id: 'aitask1', status: 'ready' })
+    let finish!: () => void
+    const gate = new Promise<void>((r) => (finish = r))
+    const { a } = make([], [], gate)
+    const ctx = (a as unknown as { ctx: { sync: Record<string, unknown>; projects: Record<string, unknown> } }).ctx
+    ctx.sync.getDoc = () => doc
+    ctx.sync.change = async (_n: string, fn: (d: Y.Doc) => void) => fn(doc)
+    ctx.projects.get = (id: string) => ({ id, name: 'Site', dir: '/x', keyId: 'k1' })
+    a.create({ projectId: 'p1', onReady: true })
+    a.readyItems = () => findAiTasks(doc).filter((t) => t.status === 'ready').map(() => ({ ref: 'note0001:aitask1', text: 'x' }))
+    await a.tick()
+    await settle()
+    setAiAttrs(item, { status: 'working', key: 'k1', lease: Date.now() + 1_800_000 })
+    const later = Date.now() + 2 * 3_600_000
+    await a.tick(later)
+    expect(findAiTasks(doc)[0]).toMatchObject({ status: 'working', lease: later + 1_800_000 })
+    finish()
+    await settle()
+  })
+
+  it('keeps the claim a timed run made itself, but not one from before it', async () => {
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const mine = new Y.XmlElement('taskItem')
+    const older = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [mine, older])
+    let finish!: () => void
+    const gate = new Promise<void>((r) => (finish = r))
+    const { a } = make([], [], gate)
+    const ctx = (a as unknown as { ctx: { sync: Record<string, unknown>; projects: Record<string, unknown>; keys: Record<string, unknown> } }).ctx
+    ctx.sync.getDoc = (name: string) => (name.includes('note0001') ? doc : null)
+    ctx.sync.noteMeta = () => new Map([['note0001', { id: 'note0001' }]])
+    ctx.sync.change = async (_n: string, fn: (d: Y.Doc) => void) => fn(doc)
+    ctx.keys.get = () => ({ id: 'k1', all: true, folders: [] })
+    ctx.projects.get = (id: string) => ({ id, name: 'Site', dir: '/x', keyId: 'k1' })
+    const made = a.create({ projectId: 'p1', everyMinutes: 60 })
+    void a.run(made.id, 'run by hand', [])
+    await settle()
+    const lease = Date.now() + 1_800_000
+    setAiAttrs(mine, { id: 'aitask1', status: 'working', key: 'k1', at: Date.now(), lease })
+    setAiAttrs(older, { id: 'aitask2', status: 'working', key: 'k1', at: Date.now() - 3_600_000, lease })
+    const later = lease - 60_000
+    await a.tick(later)
+    expect(findAiTasks(doc).map((t) => t.lease)).toEqual([later + 1_800_000, lease])
+    finish()
+    await settle()
+  })
+
+  it('counts a run that never took its to-do as failed, not done', async () => {
+    const { a } = make([], [], undefined, undefined, { exec: (async () => ({ code: 0, stdout: '✓ done', stderr: '' })) as never })
+    const made = a.create({ projectId: 'p1', onReady: true })
+    a.readyItems = () => [{ ref: 'note0001:aitask1', text: 'x' }] as never
+    ;(a as unknown as { taskState: () => object }).taskState = () => ({ status: 'ready' })
+    await a.tick()
+    await settle()
+    const trouble = (a as unknown as { trouble: Map<string, { failed: number; reason: string }> }).trouble.get('p1')
+    expect(trouble).toMatchObject({ failed: 1, reason: 'the last run ended without taking its to-do' })
+  })
+
   it('names the terminal tab each automation runs in', () => {
     expect(sessionLabel('Work on Ready for AI to-dos!')).toBe('auto-work-on-ready-for-ai-to-dos')
   })
@@ -852,6 +918,69 @@ describe('runs on your own model', () => {
     expect(r.stdout).toContain('💭 Call list_tasks.')
     expect(fs.readFileSync(path.join(dir, 'out'), 'utf8')).toBe('Claude Code 2 · qwen3:8b\n💭 Call list_tasks.\n→ nodaro: list_tasks {}\n')
     expect(fs.readFileSync(path.join(dir, 'state'), 'utf8')).toMatch(/^(Waiting for qwen3:8b|Thinking|Running nodaro: list_tasks)/)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('stops a silent model, but not while a tool is at work', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))
+    // (its minutes as fractions of a second)
+    fs.writeFileSync(path.join(dir, 'fmt.cjs'), FORMATTER.replace('QUIET = 10 * 60000', 'QUIET = 500'))
+    const stopped = async (lines: object[]) => {
+      const model = spawn('sleep', ['30'])
+      fs.writeFileSync(path.join(dir, 'pid'), String(model.pid))
+      const fmt = spawn(process.execPath, [path.join(dir, 'fmt.cjs'), path.join(dir, 'u.json'), path.join(dir, 'out'), path.join(dir, 'state'), path.join(dir, 'pid')], { stdio: ['pipe', 'ignore', 'ignore'] })
+      for (const l of lines) fmt.stdin!.write(JSON.stringify(l) + '\n')
+      await new Promise((r) => setTimeout(r, 2500))
+      const was = model.signalCode !== null
+      model.kill()
+      fmt.stdin!.end()
+      return was
+    }
+    const call = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }
+    const result = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } }
+    expect(await stopped([call])).toBe(false)
+    expect(await stopped([call, result])).toBe(true)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 15_000)
+
+  it('stops a model that gave its result but doesn’t exit, by force if it must', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))
+    fs.writeFileSync(path.join(dir, 'fmt.cjs'), FORMATTER.replace('QUIET = 10 * 60000', 'QUIET = 500').replace('KILL_AFTER = 30000', 'KILL_AFTER = 500'))
+    // deaf to being asked
+    const model = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => {}, 30000)'])
+    const gone = new Promise((r) => model.on('exit', (_c, signal) => r(signal)))
+    fs.writeFileSync(path.join(dir, 'pid'), String(model.pid))
+    await new Promise((r) => setTimeout(r, 500))
+    // its output is left open, as by something it started
+    const fmt = spawn(process.execPath, [path.join(dir, 'fmt.cjs'), path.join(dir, 'u.json'), path.join(dir, 'out'), path.join(dir, 'state'), path.join(dir, 'pid')], { stdio: ['pipe', 'ignore', 'ignore'] })
+    const over = new Promise((r) => fmt.on('exit', r))
+    fmt.stdin!.write(JSON.stringify({ type: 'result', result: 'All done' }) + '\n')
+    expect(await gone).toBe('SIGKILL')
+    await over
+    expect(fs.existsSync(path.join(dir, 'done-stopped'))).toBe(true)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 15_000)
+
+  it('stops a run that can’t connect to its notes, and says why', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))
+    fs.writeFileSync(path.join(dir, 'fmt.cjs'), FORMATTER)
+    const model = spawn('sleep', ['30'])
+    fs.writeFileSync(path.join(dir, 'pid'), String(model.pid))
+    const fmt = spawn(process.execPath, [path.join(dir, 'fmt.cjs'), path.join(dir, 'u.json'), path.join(dir, 'out'), path.join(dir, 'state'), path.join(dir, 'pid')], { stdio: ['pipe', 'ignore', 'ignore'] })
+    fmt.stdin!.write(JSON.stringify({ type: 'system', subtype: 'init', mcp_servers: [{ name: 'nodaro', status: 'failed' }] }) + '\n')
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(model.signalCode).toBe('SIGTERM')
+    expect(fs.readFileSync(path.join(dir, 'out'), 'utf8')).toContain('✗ Claude couldn’t connect')
+    fmt.stdin!.end()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('gives a run its notes from the project’s key file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-mcp-'))
+    fs.writeFileSync(path.join(dir, 'key'), 'rna_abc\n')
+    spawnSync('bash', ['-c', `d=${dir}; ${notesConfig({ url: 'http://x/mcp', keyFile: `${dir}/key` })}`])
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'mcp.json'), 'utf8')).mcpServers.nodaro).toEqual({ type: 'http', url: 'http://x/mcp', headers: { Authorization: 'Bearer rna_abc' } })
+    expect(claudeCommand('hi', 'all', null, '', { ownNotes: true })).toContain('--mcp-config "$d/mcp.json"')
     fs.rmSync(dir, { recursive: true, force: true })
   })
 

@@ -87,6 +87,9 @@ ${events}})
 rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usage || seen.limits)) fs.writeFileSync(usageFile, JSON.stringify(seen)) })
 `
 
+/** How a run that couldn't connect to its notes ends (FORMATTER): that's not its to-do's fault (see Automations.run). */
+export const NO_NOTES = '✗ Claude couldn’t connect to your Nodaro notes'
+
 /** Claude Code's stream-json, with --include-partial-messages. */
 export const FORMATTER = formatter(
   10,
@@ -95,6 +98,12 @@ export const FORMATTER = formatter(
     if (m.model) model = m.model
     say('Claude Code ' + (m.claude_code_version || '') + (m.model ? ' · ' + m.model : ''))
     waiting()
+    // without its notes a run can't claim or finish its to-do: better to stop than to work unseen
+    if (pidFile && (m.mcp_servers || []).some((x) => /^(nodaro|reconnotes)$/.test(x.name) && /^(failed|needs-auth)$/.test(x.status))) {
+      failed = stopped = true
+      say('${NO_NOTES}, so it was stopped before doing anything. In the Workspace, choose ⋯ › Connect Claude to its notes again, then Start now.')
+      try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGTERM') } catch {}
+    }
   } else if (m.type === 'stream_event' && m.event) {
     const e = m.event
     if (e.type === 'content_block_start') {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, FileText, Layers, Loader2, Plus, X } from 'lucide-react'
 import type { Flashcard } from '@nodaro/core'
 import { Study } from '../editor/flashcardStudy'
+import { openCardSource } from '../lib/itemJump'
 import { useFolderAccess } from '../lib/folderLock'
 import { topLayer } from '../lib/layers'
 import { NEW_A_DAY, closeStudy, studyNotes } from '../lib/studyCount'
@@ -21,7 +22,7 @@ interface Round {
 }
 
 /** The due flash cards of every note (or one folder's), one session over the app. Each answer goes into the card's own deck. */
-export function StudyAll({ folderId, onOpenNote }: { folderId: string | null; onOpenNote: (id: string) => void }) {
+export function StudyAll({ folderId, onOpenNote }: { folderId: string | null; onOpenNote: (id: string, find?: string) => void }) {
   const ws = useWorkspace()
   const access = useFolderAccess()
   const folder = folderId ? ws.folders.find((f) => f.id === folderId && !f.trashedAt) : null
@@ -103,6 +104,7 @@ export function StudyAll({ folderId, onOpenNote }: { folderId: string | null; on
                 if (c) saveAnswer(c, a.card, a.grade).catch((e: Error) => showToast(`That answer wasn’t saved in “${title(c.noteId)}”: ${e.message}`))
               }}
               done={closeStudy}
+              go={(src) => (closeStudy(), openCardSource(src, undefined, onOpenNote))}
               session={{
                 from: (id) => {
                   const c = byKey.get(id)

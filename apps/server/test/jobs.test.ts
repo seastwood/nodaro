@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createNote, getContent, getNotes, getStrokes, getTranscripts, noteDocName, readNote } from '@nodaro/core'
+import { updateFolder, createFolder, updateNote, WORKSPACE_DOC, createNote, getContent, getNotes, getStrokes, getTranscripts, noteDocName, readNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import type { Job } from '../src/jobs'
@@ -314,6 +314,29 @@ describe('flash cards from your AI', () => {
     const old = await api('POST', '/api/ai/flashcards', { topic: 'shopping', count: 3 })
     expect(old.status).toBe(200)
     expect(old.body.cards).toHaveLength(1)
+  })
+
+  it('makes them from selected text only, in a new deck at the end of its note, each with its place', async () => {
+    const ID = 'notejobspart00000001'
+    await app.sync.change(WORKSPACE_DOC, (ws) => createNote(ws, { id: ID, title: 'Harbour' }))
+    await app.sync.change(noteDocName(ID), (doc) => getContent(doc).insert(0, [new Y.XmlElement('heading')]))
+    const src = { noteId: ID, find: 'Buy milk' }
+    const ask = (more: object) => api('POST', '/api/ai/flashcards', { noteId: ID, count: 3, background: true, text: 'Buy milk', src, newDeck: 'Harbour', ...more })
+    const job = await waitFor((await ask({})).body.jobId)
+    expect(job).toMatchObject({ status: 'done', result: { added: 1 } })
+    const deck = getContent(app.sync.getDoc(noteDocName(ID))!).get(1) as Y.XmlElement
+    expect(deck.getAttribute('title')).toBe('Harbour')
+    expect(JSON.parse(String(deck.getAttribute('cards')))).toMatchObject([{ back: 'Milk', src }])
+    expect((await ask({ text: '  ' })).status).toBe(400)
+    let f = ''
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      updateNote(ws, ID, { readOnly: true })
+      f = createFolder(ws, { name: 'Private' })
+      updateFolder(ws, f, { lock: { salt: '00', hash: '00', iter: 1, seal: { key: 'x' } } as never })
+    })
+    expect((await ask({})).status).toBe(409)
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, ID, { readOnly: false, folderId: f }))
+    expect((await ask({ unlocked: [f] })).status).toBe(403)
   })
 
   it('puts the cards in the deck itself (it may be in another note, or not open any more), and the job links to that note', async () => {

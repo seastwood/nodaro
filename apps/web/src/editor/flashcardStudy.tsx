@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, Check, Layers, Loader2, RotateCcw, Shuffle, X } from 'lucide-react'
-import { answer, GRADES, isDue, nextDays, shuffled, type Flashcard, type Grade } from '@nodaro/core'
+import { ArrowLeftRight, Check, FileText, Layers, Loader2, RotateCcw, Shuffle, X } from 'lucide-react'
+import { answer, GRADES, isDue, nextDays, shuffled, type CardSource, type Flashcard, type Grade } from '@nodaro/core'
 import { attachmentUrl } from '../lib/attachments'
 import { topLayer } from '../lib/layers'
 import { announce } from '../lib/announce'
@@ -18,10 +18,13 @@ export function Study({
   save,
   done,
   session,
+  go,
 }: {
   cards: Flashcard[]
   save: ((c: Flashcard[], answer: { card: Flashcard; grade: Grade }) => void) | null
   done: () => void
+  /** go to where a card was made from */
+  go?: (src: CardSource) => void
   session?: { /** where a card is from */ from: (cardId: string) => ReactNode; /** the buttons once done */ finished: ReactNode }
 }) {
   const pick = (all: boolean) => shuffled(cards.filter((c) => all || isDue(c)).map((c) => c.id))
@@ -242,6 +245,11 @@ export function Study({
             {reverse ? 'Show question' : 'Show answer'}
           </button>
         </div>
+      )}
+      {flipped && go && card.src && (card.src.find || card.src.file || card.src.cfi) && (
+        <button className="fc-icon study-from study-src" title="Open the place this card was made from" {...tap(() => go(card.src!))}>
+          <FileText size={14} /> <span>Where it’s from{card.src.label ? `: ${card.src.label}` : ''}</span>
+        </button>
       )}
     </div>
   )

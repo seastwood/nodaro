@@ -1,4 +1,4 @@
-import { getNotes, readNote } from '@nodaro/core'
+import { getNotes, readNote, type CardSource } from '@nodaro/core'
 import { api } from './api'
 import type { Passage } from './books'
 import { hideKeyboardIfTyping, keyboardUp } from './keyboard'
@@ -32,7 +32,7 @@ interface Opener {
   /** open the book in it at this place */
   read?: (passage: Passage) => void
   /** scroll to a file in it and flash it; false when it isn't there (yet) */
-  showFile?: (attachmentId: string) => boolean
+  showFile?: (attachmentId: string, exact?: boolean) => boolean
   /** put these blocks at its end; false when nothing in it may change. `show`: scroll there */
   add?: (blocks: object[], show: boolean) => boolean
 }
@@ -111,13 +111,13 @@ export async function openItem(noteId: string, aiId: string, o: OpenItemOptions 
   open?.(at)
 }
 
-/** Follow a web address into your own Nodaro (appLinks.ts: ownNoteLink) from inside a note; `from`: the note it's in. */
-export function openNoteAddress(to: { noteId: string; find?: string; item?: string }, from?: string): void {
+/** Follow a web address into your own Nodaro (appLinks.ts: ownNoteLink) from inside a note; `from`: the note it's in. `openWith`: how to open the note, when it isn't from one. */
+export function openNoteAddress(to: { noteId: string; find?: string; item?: string }, from?: string, openWith?: (noteId: string, find?: string) => void): void {
   if (to.item) return void openItem(to.noteId, to.item, { from })
   turn++
   if (keyboardUp()) hideKeyboardIfTyping()
   if (!isLive(to.noteId)) return showToast('Couldn’t find that note: it may have been deleted')
-  const open = (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
+  const open = openWith ?? (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
   open?.(to.noteId, to.find)
 }
 
@@ -162,18 +162,31 @@ export const passageShown = (to: Passage) => {
   if (passage?.to === to) passage = null
 }
 
-/** Open a note at a file in it (a book, from the Books page). */
-let fileJump: { noteId: string; file: string; at: number } | null = null
-export function openAtFile(noteId: string, file: string, open: (noteId: string) => void) {
+/** Open a note at a file in it (a book, from the Books page). `exact`: only that file; else a note's only book will do. */
+let fileJump: { noteId: string; file: string; exact: boolean; at: number } | null = null
+export function openAtFile(noteId: string, file: string, open: (noteId: string) => void, exact = false) {
   turn++
   const there = openers.has(noteId)
-  if (!there) fileJump = { noteId, file, at: Date.now() }
+  if (!there) fileJump = { noteId, file, exact, at: Date.now() }
   open(noteId)
   // (a phone shows the note first)
-  if (there) setTimeout(() => openers.get(noteId)?.showFile?.(file), 350)
+  if (there)
+    setTimeout(() => {
+      if (openers.get(noteId)?.showFile?.(file, exact) === false) showToast(NO_FILE)
+    }, 350)
+}
+
+/** Where a flash card was made from: its place in the book, its file, or its words in the note. */
+export function openCardSource(src: CardSource, from?: string, openWith?: (noteId: string, find?: string) => void) {
+  if (src.book && src.cfi) return openPassage(src.noteId, { book: src.book, cfi: src.cfi }, from, openWith)
+  if (!src.file) return openNoteAddress({ noteId: src.noteId, find: src.find }, from, openWith)
+  if (!isLive(src.noteId)) return showToast('The note with that file was deleted')
+  const open = openWith ?? (from ? openers.get(from) : undefined)?.open ?? [...openers.values()].at(-1)?.open
+  if (open) openAtFile(src.noteId, src.file, (id) => open(id), true)
 }
 /** The file this note was opened at (until `fileShown`). */
-export const fileFor = (noteId: string): string | null => (fileJump?.noteId === noteId && Date.now() - fileJump.at < 20_000 ? fileJump.file : null)
+export const fileFor = (noteId: string): { file: string; exact: boolean } | null => (fileJump?.noteId === noteId && Date.now() - fileJump.at < 20_000 ? fileJump : null)
+export const NO_FILE = 'That file isn’t in this note any more'
 export const fileShown = (noteId: string) => {
   if (fileJump?.noteId !== noteId) return
   fileJump = null

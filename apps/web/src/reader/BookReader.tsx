@@ -4,6 +4,7 @@ import type * as Y from 'yjs'
 import { BOOKS_FIELD, BOOK_INK, getNotes, markBook, newId, noteDocName, readNote, readsRightToLeft } from '@nodaro/core'
 import { announce } from '../lib/announce'
 import { api } from '../lib/api'
+import { makeCards as makeCardsFrom } from '../lib/cardMaker'
 import { askAboutBook, type BookRef } from '../lib/askChat'
 import { keptBlob } from '../lib/attachments'
 import { reopenMetaDb } from '../lib/db'
@@ -1502,6 +1503,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const q = words?.replace(/\s+/g, ' ').replace(/[“”]/g, '"').trim() ?? ''
     askAboutBook(noteId, noteOf(noteId)?.title || book.title, refOf(chapter), q ? `Explain this passage: “${q.length > 600 ? `${q.slice(0, 600).replace(/\s+\S*$/, '')}…` : q}”` : undefined)
   }
+  /** cards from the selected words, or the highlight that was tapped: in a deck in this book's note */
+  const cardsFromPassage = () => {
+    if (!picked || !key) return showToast('Select some text in the book first')
+    if (readOnly) return showToast('This note is read only, so cards can’t go in it')
+    const label = picked.chapter || book?.title || name
+    makeCardsFrom({ noteId, text: picked.text, src: { noteId, book: key, cfi: picked.cfi, label }, title: [picked.chapter, book?.title || name].filter(Boolean).join(' – ').slice(0, 80) })
+    letGo()
+  }
   const [making, setMaking] = useState<number | null>(null)
   const makeCards = async (chapter: { id: number; label: string } | null) => {
     if (!key || !book) return
@@ -1551,10 +1560,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     else showToast('Select some text in the book first: the drawing goes with it')
   }
   const toggleAloud = () => (aloud === 'playing' ? reader.pause() : aloud === 'paused' ? reader.resume() : readAloud())
-  const commandRef = useRef({ toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cards: () => {}, stop: () => {} })
+  const commandRef = useRef({ toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cardsFromPassage, cards: () => {}, stop: () => {} })
   commandRef.current = { toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')),
     askHere,
     toggleAloud,
+    cardsFromPassage,
     askChapter: () => (chapterHere ? ask(chapterHere) : ask()),
     cards: () => void makeCards(chapterHere),
     stop: () => reader.stop(),
@@ -1580,7 +1590,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       { id: 'book-ask', label: 'Ask about this book, or the selected text', section: S, keywords: 'ai question chat explain', run: () => commandRef.current.askHere() },
       { id: 'book-ask-chapter', label: 'Ask about this chapter', section: S, keywords: 'ai question chat summary summarise', run: () => commandRef.current.askChapter() },
       ] : []),
-      ...(cardsOn ? [{ id: 'book-cards', label: 'Flash cards from this chapter', section: S, keywords: 'ai study deck learn', run: () => commandRef.current.cards() }] : []),
+      ...(cardsOn ? [{ id: 'book-cards', label: 'Flash cards from this chapter', section: S, keywords: 'ai study deck learn', run: () => commandRef.current.cards() }, { id: 'book-cards-passage', label: 'Flash cards from the selected text', section: S, keywords: 'study deck learn cloze anki', run: () => commandRef.current.cardsFromPassage() }] : []),
       { id: 'book-aloud', label: 'Read aloud, or pause', section: S, keywords: 'speak voice listen audio play', run: () => commandRef.current.toggleAloud() },
       { id: 'book-aloud-stop', label: 'Stop reading aloud', section: S, keywords: 'speak voice audio', run: () => commandRef.current.stop() },
       { id: 'book-close', label: 'Close the book', section: S, keywords: 'back to the note', run: () => commandRef.current.onClose() },
@@ -1860,6 +1870,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           onDraw={readOnly ? undefined : drawAbout}
           ink={open && passageOpen && (drawingOf(doc, open) || activeInk === passageOpen) ? <PassageInk key={l.page} doc={doc} drawingId={passageOpen} editable={!readOnly} /> : null}
           onAsk={book?.words && !noAi && chatOn ? () => ask(undefined, picked.text) : undefined}
+          onCards={cardsOn && !readOnly ? cardsFromPassage : undefined}
           onAloud={canRead ? readAloud : undefined}
           onCopy={() => void copyPassage()}
           onAdd={addPassage}
@@ -2028,6 +2039,7 @@ function PassageBox({
   onDraw,
   ink,
   onAsk,
+  onCards,
   onAloud,
   onCopy,
   onAdd,
@@ -2051,6 +2063,7 @@ function PassageBox({
   ink: ReactNode
   /** none: your AI can't read this book (an encrypted folder) */
   onAsk?: () => void
+  onCards?: () => void
   onAloud?: () => void
   onCopy: () => void
   onAdd: () => void
@@ -2130,6 +2143,11 @@ function PassageBox({
         {!mark && !readOnly && (
           <button type="button" onClick={onWrite} title="Highlight it and write a note about it">
             <StickyNote size={16} /> Note
+          </button>
+        )}
+        {onCards && (
+          <button type="button" onClick={() => (keep(), onCards())} title="Make flash cards from it, with a link back to its place">
+            <Layers size={16} /> Cards
           </button>
         )}
         <button type="button" onClick={onCopy} title="Copy the text, with a link back to its place">

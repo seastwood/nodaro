@@ -1338,7 +1338,7 @@ export function App() {
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
         {/* (after the pages it can be opened over: it lies on top, and its note over them) */}
-        {study.open && <StudyAll key={study.folderId ?? ''} folderId={study.folderId} onOpenNote={(id) => (closeReading(), closeBoard(), openNote(id))} />}
+        {study.open && <StudyAll key={study.folderId ?? ''} folderId={study.folderId} onOpenNote={(id, find) => (closeReading(), closeBoard(), openNote(id, find))} />}
         {counting && <WordGoal key={counting.id} of={counting} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>

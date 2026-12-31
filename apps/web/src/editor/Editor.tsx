@@ -1,5 +1,5 @@
 import { errorText, warmUpAi } from '../lib/jobs'
-import { useWorkspace } from '../lib/workspace'
+import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { colorValue, shownEnds } from '../lib/folderLook'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
@@ -9,7 +9,7 @@ import { KindedTaskList as TaskList } from './checklistKind'
 import { AiPillMenu, AiTaskItem } from './aiTask'
 import { goToItem, itemPos } from './AiPillMenu'
 import { flashItem } from './itemFlash'
-import { arrivingAtItem, clearItemOpener, fileFor, fileShown, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
+import { NO_FILE, arrivingAtItem, clearItemOpener, fileFor, fileShown, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
 import { showToast } from '../lib/toast'
 import { TableKit } from '@tiptap/extension-table'
 import { JobTag } from './jobTag'
@@ -25,7 +25,7 @@ import { ColorMarks } from './colors'
 import { BlockClipboard } from './blockClipboard'
 import { CatchUpSelection, KeepPlace } from './keepPlace'
 import type * as Y from 'yjs'
-import { CONTENT_FIELD, getDrawingMeta, getTranscripts, newId, setCanvasData, setGrid, DEFAULT_GRID } from '@nodaro/core'
+import { getNotes, CONTENT_FIELD, getDrawingMeta, getTranscripts, newId, setCanvasData, setGrid, DEFAULT_GRID } from '@nodaro/core'
 import { DrawingNode, NoteContext } from '../drawing/DrawingNode'
 import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette, PencilToolsButton } from '../drawing/PencilPalette'
@@ -34,7 +34,7 @@ import { AudioNode, FileNode, ImageNode, insertFiles } from './nodes'
 import { RememberPlace } from './lastPlace'
 import { Model3dNode, insertModel3d } from './model3d'
 import { PictureNode, insertPicture } from './picture'
-import { FlashcardsNode, insertFlashcards } from './flashcards'
+import { FlashcardsNode, cardsFromSelection, insertFlashcards } from './flashcards'
 import { TrackerNode, insertTracker } from './tracker'
 import { VideoNode } from './video'
 import { UndoContext } from './undo'
@@ -61,6 +61,8 @@ import { MeetingSetup } from './MeetingSetup'
 import { DailyAgenda } from './DailyAgenda'
 import { useStore } from '../lib/store'
 import { meetingSetup } from '../lib/meeting'
+import { cardMaker, closeCardMaker } from '../lib/cardMaker'
+import { MakeCards } from '../components/MakeCards'
 import { notePart } from '../lib/askChat'
 import { SuggestTitleBar, suggestAfterPaste, suggestTitle } from './SuggestTitle'
 import { ListenButtons } from './listenButtons'
@@ -326,12 +328,12 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         })
       return true
     }
-    const showFile = (file: string) => {
+    const showFile = (file: string, exact = false) => {
       const books = booksIn(editor)
       let at = -1
       editor.state.doc.descendants((n, pos) => {
         // (sealed meanwhile, it has another id: a note's only book is still that one)
-        if (at < 0 && n.type.name === 'file' && (n.attrs.attachmentId === file || (books.length === 1 && n.attrs.attachmentId === books[0].id))) at = pos
+        if (at < 0 && n.type.name === 'file' && (n.attrs.attachmentId === file || (!exact && books.length === 1 && n.attrs.attachmentId === books[0].id))) at = pos
         return at < 0
       })
       const dom = at < 0 ? null : editor.view.nodeDOM(at)
@@ -393,9 +395,11 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     // opened at a book in it, from the Books page (the same: it may still be coming)
     let fileTimer = 0
     const lookForFile = (tries: number) => {
-      const file = fileFor(noteId)
-      if (!alive || !file) return
-      if (showFile(file) || tries >= 25) fileShown(noteId)
+      const to = fileFor(noteId)
+      if (!alive || !to) return
+      const shown = showFile(to.file, to.exact)
+      if (!shown && tries >= 25) showToast(NO_FILE)
+      if (shown || tries >= 25) fileShown(noteId)
       else fileTimer = window.setTimeout(() => lookForFile(tries + 1), 200)
     }
     fileTimer = window.setTimeout(() => lookForFile(0), 50)
@@ -516,6 +520,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       // (the server can't read an encrypted note, or put a picture in it)
       ...(encrypted ? [] : [{ id: 'make-picture', feature: 'pictures' as const, label: 'Make a picture with AI', section: S, keywords: 'image generate draw illustration gemini nano banana openai', run: () => insertPicture(editor) }]),
       { id: 'flashcards', feature: 'flashcards' as const, label: 'Add flash cards', section: S, keywords: 'deck study quiz anki quizlet learn memorize revise', run: () => insertFlashcards(editor) },
+      { id: 'cards-from-text', feature: 'flashcards' as const, label: 'Make flash cards from the selected text', section: S, keywords: 'deck study anki cloze learn ai highlight selection', run: () => (editor.state.selection.empty ? showToast('Select some text in the note first') : cardsFromSelection(editor, noteId)) },
       { id: 'tracker', feature: 'trackers' as const, label: 'Add tracker', section: S, keywords: 'track log workout gym sets reps weight exercise habit sleep reading progress graph chart stats', run: () => insertTracker(editor) },
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
       { id: 'link', label: 'Link to a note or to-do', section: S, keywords: '[[ reference another', run: () => openLinkPicker(null) },
@@ -654,6 +659,15 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     if (node?.type.name === 'drawing') inkUi.set({ activeDrawing: node.attrs.drawingId })
   }
 
+  // flash cards being made from this note's text, or a book or file in it
+  const making = useStore(cardMaker, (s) => (s.making?.noteId === noteId ? s.making : null))
+  useEffect(
+    () => () => {
+      if (cardMaker.get().making?.noteId === noteId) closeCardMaker()
+    },
+    [noteId],
+  )
+
   const isEmpty = useEditorState({ editor, selector: (s) => s.editor?.isEmpty ?? true })
   // a new meeting: its setup first (who's there, the agenda), then it records
   const settingUp = useStore(meetingSetup, (m) => m.noteId === noteId)
@@ -753,6 +767,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
               }}
             />
           )}
+          {making && !readOnly && <MakeCards making={making} doc={doc} />}
           {historyOpen && <VersionHistory noteId={noteId} onClose={() => setHistoryOpen(false)} />}
           {shareOpen && <ShareDialog noteId={noteId} onClose={() => setShareOpen(false)} />}
           {shareWithOpen && <ShareWithDialog item={{ kind: 'note', id: noteId }} name={editor.state.doc.firstChild?.textContent || 'this note'} onClose={() => setShareWithOpen(false)} />}

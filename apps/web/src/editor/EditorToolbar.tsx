@@ -10,7 +10,7 @@ import { jumpFrom, jumpTo } from './noteJump'
 import { useContext, Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
 import { insertModel3d } from './model3d'
 import { insertPicture } from './picture'
-import { insertFlashcards } from './flashcards'
+import { cardsFromSelection } from './flashcards'
 import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
@@ -420,7 +420,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Camera', icon: Camera, run: () => cameraRef.current?.click() },
               ...(model3dOn ? [{ label: '3D model', icon: Box, run: () => insertModel3d(editor) }] : []),
               ...(picturesOn ? [{ label: 'Make picture', icon: Brush, run: () => insertPicture(editor) }] : []),
-              ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => insertFlashcards(editor) }] : []),
+              ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => cardsFromSelection(editor, noteId) }] : []),
               ...(trackersOn ? [{ label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) }] : []),
             ].map((b: { label: string; icon: typeof Box; on?: boolean; disabled?: boolean; run: () => void }) => (
               <button
@@ -544,6 +544,11 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       {picturesOn && (
         <button className="tb hide-sm" onClick={() => insertPicture(editor)} aria-label="Make a picture" title="Make a picture (describe it and an AI makes it)">
           <Brush size={20} />
+        </button>
+      )}
+      {flashcardsOn && (
+        <button className="tb hide-sm" onClick={() => cardsFromSelection(editor, noteId)} aria-label="Flash cards" title="Flash cards: from the selected text, or a new deck">
+          <Layers size={20} />
         </button>
       )}
       <AudioRecorder editor={editor} noteId={noteId} onError={setError} />
