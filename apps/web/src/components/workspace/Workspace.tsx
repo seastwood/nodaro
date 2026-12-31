@@ -685,6 +685,12 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
             </button>
             {menu === 'project' && (
               <div className="ws-menu" onClick={() => setMenu(null)}>
+                {/* not over a project's form being filled in: it would close it */}
+                {!newOpen && (
+                  <button onClick={() => (setMachinesOpen(false), setShowSetup(false), openPreview())}>
+                    <Play size={15} /> Run and preview
+                  </button>
+                )}
                 <button onClick={() => void wapi<{ messages: string[] }>('POST', `/api/projects/${project.id}/claude`).then((r) => setNotice(r.messages), (e: Error) => setNotice([`❌ ${e.message}`]))}>
                   <Bot size={15} /> Connect Claude to its notes again
                 </button>
@@ -856,6 +862,9 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                   </div>
                 )}
               </div>
+              <button className="ws-tab-preview" onClick={openPreview} aria-label="Run and preview" title="Run the project and see it beside its code">
+                <Play size={13} /> Preview
+              </button>
             </div>
             <div className={`ws-tab-body${split ? ' split' : ''}`} ref={bodyRef} style={split ? grid.style : undefined}>
               {!tabs.length && (

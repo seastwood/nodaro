@@ -436,6 +436,7 @@ function RunForm({ project, machines, run, onCancel, onSaved }: { project: Proje
     >
       <h3>Run {project.name}</h3>
       <p className="hint">See the project beside its code: a website, a browser game, or plain HTML files. It opens at an address apart from Nodaro’s, so what you try out can’t reach your notes.</p>
+      <p className="hint">A game or app with a window of its own (made with Godot, Unity or Electron, say) can’t be shown here: make a web version of it to see it, or open it on your computer.</p>
       {found && found.suggestions.length > 0 && (
         <div className="ws-preview-picks" role="group" aria-label="Suggestions">
           {found.suggestions.map((s) => (

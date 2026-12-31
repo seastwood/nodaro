@@ -138,7 +138,7 @@ try {
   await p.keyboard.press('Enter')
 
   // the command is suggested from package.json
-  await p.click('.ws-start button:has-text("Run and preview")')
+  await p.click('.ws-tab-preview')
   await until(async () => (await p.inputValue('.ws-new input[placeholder="npm run dev"]')) === 'npm run dev', 'package.json’s script is suggested')
   await until(async () => (await p.inputValue('.ws-new input[inputmode=numeric]')) === String(DEV), 'with its port')
   await shot('preview-form')
@@ -192,7 +192,10 @@ try {
   await until(() => p.locator('.ws-preview-bar button:has-text("Run")').isVisible(), 'it stops')
   await until(() => fetch(`http://localhost:${DEV}/`).then(() => false, () => true), 'and nothing is left on its port')
   await p.setViewportSize({ width: 390, height: 780 })
-  await p.click('.ws-nav button:has-text("Tabs")')
+  await p.click('.ws-nav button:has-text("Files")')
+  await p.click('.ws-top button[aria-label="Project menu"]')
+  await p.click('.ws-top .ws-menu button:has-text("Run and preview")')
+  await until(() => p.locator('.ws-preview-bar').isVisible(), 'on a phone, the project’s menu leads to it from any section')
   await p.click('.ws-preview-bar button:has-text("Run")')
   await until(async () => (await frame.locator('h1').textContent()) === 'Dev page', 'on a phone it runs and shows too', 20_000)
   await shot('preview-on-a-phone')

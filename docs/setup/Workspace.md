@@ -81,7 +81,7 @@ When a project is split up, for example into a frontend and a backend, choose **
 
 ## Run and preview
 
-See a website, a browser game or plain HTML files beside their code. Choose **+ › Run and preview**.
+See a website, a browser game or plain HTML files beside their code. Open a project and tap **▶ Preview** at the right end of the tab bar (on a phone: the project's **⋯ › Run and preview**, from any section). It's in the **+** menu too.
 
 1. **How it's run.** Nodaro looks in the folder and suggests a command, from `package.json`, a Makefile and so on. Check it and its port, then **Save**. Leave the port empty to use the one the command's output names. A folder with an `index.html` needs no command: choose *Plain HTML files*.
 2. **Run.** The page shows as soon as something answers on the port. Live reload works. The project goes on running when you close Nodaro, or when Nodaro updates, until you tap **Stop**, which ends everything the command started.
@@ -90,6 +90,8 @@ See a website, a browser game or plain HTML files beside their code. Choose **+ 
 **Where it runs.** On the project's own computer, or on another one from ⋯ › *Computers*. Another computer runs the copy of the project that's already there, in the folder you give. Nodaro doesn't copy work across: commit and push it, then tap **Pull first**.
 
 **It can't reach your notes.** What you're trying out opens at an address of its own, with its own sign-in: port **8791** of your server. That port has no notes, no API and no sync, and it opens only from your unlocked workspace. Locking the workspace closes it. A command still runs as your user on that computer, as in a terminal.
+
+**Games and apps with a window of their own** (Godot, Unity, Electron, phone apps) can't be shown in the preview: it shows web pages. If the game engine can make a web version, export that and preview its folder as *Plain HTML files*. Export it from Godot with *Thread Support* off, and from Unity with compression off (or *Decompression Fallback* on), or it won't load. Nodaro doesn't build store versions with a button. Claude can run an engine's or toolchain's build commands in a terminal, on a computer that has it installed; an iPhone build needs a Mac.
 
 - **Through a domain:** if you open Nodaro as `https://notes.example.com`, give previews a name of their own, such as `preview.example.com`, that leads to port 8791. Pass WebSockets on too, and set `X-Forwarded-Proto: https`. The Preview tab asks for the address when it can't reach the preview.
 - **A firewall:** allow the port, on your own network only: `sudo ufw allow from 192.168.1.0/24 to any port 8791 proto tcp`.

@@ -486,6 +486,12 @@
   border: none;
   padding: 6px 10px;
 }
+/* always in the same place, at the end of the tab bar, however many tabs there are */
+.ws-overlay .ws-tab-preview {
+  flex: 0 0 auto;
+  margin: 0 0 3px auto;
+  padding: 3px 10px;
+}
 .ws-tab-body {
   flex: 1;
   min-height: 0;
