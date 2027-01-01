@@ -408,6 +408,16 @@ export class SealedNote {
     if (getSealed(this.stored).length > 1) await this.compactNow()
   }
 
+  /**
+   * Everything the stored note has now is read into the open note. False if it isn't: a piece couldn't be
+   * opened, readable content wasn't taken in, or the note was closed meanwhile.
+   */
+  async caughtUp(): Promise<boolean> {
+    await this.ready
+    await this.read()
+    return !this.destroyed && !this.unreadable.size && (!hasPlainContent(this.stored) || this.allowTake())
+  }
+
   /** Pieces this device couldn't open (sealed under another key, or damaged). */
   get unreadableCount() {
     return this.unreadable.size

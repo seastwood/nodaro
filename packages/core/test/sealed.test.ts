@@ -57,6 +57,24 @@ describe('encrypted folders', () => {
     expect(await openMeta(back!, 'other', sealed)).toBeNull()
   })
 
+  it('knows whether all that is stored was read', async () => {
+    const key = await newFolderKey()
+    const first = device(new Y.Doc(), key)
+    write(first.open, 'secret')
+    await first.s.ready
+    await first.s.flush()
+    // empty here until the pieces arrive; then read by the time it says so
+    const late = device(new Y.Doc(), key)
+    expect(await late.s.caughtUp()).toBe(true)
+    Y.applyUpdate(late.s.stored, Y.encodeStateAsUpdate(first.s.stored))
+    expect(await late.s.caughtUp()).toBe(true)
+    expect(text(late.open)).toContain('secret')
+    // a piece that can't be opened, or a closed note: not known
+    expect(await device(first.s.stored, await newFolderKey()).s.caughtUp()).toBe(false)
+    await late.s.destroy()
+    expect(await late.s.caughtUp()).toBe(false)
+  })
+
   it('syncs edits between devices as sealed pieces only', async () => {
     const key = await newFolderKey()
     const sa = new Y.Doc()

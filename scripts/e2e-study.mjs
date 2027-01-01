@@ -1,4 +1,6 @@
 import { chromium } from 'playwright'
+import * as Y from 'yjs'
+import { HocuspocusProvider } from '@hocuspocus/provider'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -40,8 +42,9 @@ const DAY = 86_400_000
 const old = (id, front) => ({ id, front, back: `${front} back`, box: 2, due: Date.now() - DAY })
 const fresh = (id, front) => ({ id, front, back: `${front} back` })
 
-const start = async (viewport, { sync = true, ...extra } = {}) => {
+const start = async (viewport, { sync = true, prepare, ...extra } = {}) => {
   const ctx = await browser.newContext({ viewport, ...extra })
+  await prepare?.(ctx)
   const p = await ctx.newPage()
   p.setDefaultTimeout(8000)
   p.on('pageerror', (e) => errors.push(e.stack || e.message))
@@ -176,10 +179,30 @@ try {
     await phone.context().setOffline(false)
     await until(async () => same((await p.locator('.fc-count').textContent()).trim(), '30 cards · 0 due'), 'sent once it is online again', 30000)
 
+    // a tablet that gets the note list but no note's text, and nothing more once it knows a folder is encrypted
+    const held = { on: true, cut: false, sockets: [] }
+    const tablet = await start({ width: 1000, height: 780 }, {
+      prepare: (ctx) => ctx.routeWebSocket(/\/sync/, (ws) => {
+        const server = ws.connectToServer()
+        held.sockets.push(ws)
+        ws.onMessage((m) => void (held.cut || server.send(m)))
+        server.onMessage((m) => {
+          if (held.cut) return
+          const s = Buffer.from(m).toString('latin1')
+          // (each message starts with its document's name, after its length)
+          if (held.on && s.slice(1, 6) === 'note:') return
+          ws.send(m)
+          // the folder's lock, with its wrapped key: the titles are sealed only after it
+          if (held.on && s.includes('salt')) held.cut = true
+        })
+      }),
+    })
     // locked and encrypted: left out until it's unlocked
     await newFolder(p, 'Vault')
     await addDeck(p, 'Secrets', 'Private', [old('1', 'Hidden')])
     await until(async () => same(await count(p), '1'), 'a card in a folder to be locked')
+    await tablet.locator('.folder-row', { hasText: 'Vault' }).click()
+    await tablet.waitForSelector('.note-row .note-title:has-text("Secrets")')
     await folderMenu(p, 'Vault', 'Lock with password…')
     const dialog = p.locator('.dialog-backdrop')
     for (const box of await dialog.locator('input[type="password"]').all()) await box.fill(PASSWORD)
@@ -191,6 +214,24 @@ try {
     await study(p)
     await until(async () => same(await card(p), 'Hidden'), 'unlocked: its cards are there')
     await p.click('.study-all button[aria-label="Close"]')
+    // the tablet still lists the readable title, without the text: unlocking there must not replace it
+    if (!held.cut) throw new Error('the tablet never got the lock')
+    await tablet.locator('.folder-row', { hasText: 'Vault' }).click()
+    await tablet.locator('.dialog-backdrop input[type="password"]').fill(PASSWORD)
+    await tablet.keyboard.press('Enter')
+    await tablet.waitForSelector('.note-row')
+    await tablet.waitForTimeout(5000)
+    await until(async () => (await tablet.locator('.note-row .note-title').first().textContent()).includes('Secrets'), 'unlocking where the title is still readable and the text isn’t here keeps the title')
+    held.on = held.cut = false
+    for (const ws of held.sockets) await ws.close().catch(() => {})
+    await tablet.locator('.note-row', { hasText: 'Secrets' }).click()
+    await tablet.waitForSelector('.fc-block', { timeout: 30000 })
+    await until(async () => (await p.locator('.note-row .note-title').first().textContent()).includes('Secrets'), 'and so it is everywhere once its text arrives')
+    // as the server has the note list
+    const list = new Y.Doc()
+    const client = new HocuspocusProvider({ url: `ws://127.0.0.1:${PORT}/sync`, name: 'workspace', document: list, token: TOKEN })
+    const notes = list.getMap('notes')
+    await until(async () => same([...notes.values()].filter((n) => n.get('title') === 'Secrets').length, 0) === true && notes.size > 0, 'its title isn’t readable on the server')
     // a device that has the note list but not yet the note's text: unlocking there must leave its title alone
     await phone.click('.study-all button:has-text("Finish")').catch(() => {})
     await phone.locator('.folder-row', { hasText: 'Vault' }).waitFor()
@@ -201,6 +242,10 @@ try {
     await phone.waitForSelector('.note-row .note-title:has-text("Secrets")')
     await phone.waitForTimeout(7000)
     await until(async () => (await phone.locator('.note-row .note-title').first().textContent()).includes('Secrets'), 'counting an encrypted note that isn’t here yet keeps its title')
+    // a note that really has no text (its title readable) is sealed all the same
+    const secret = [...notes.values()].find((n) => n.get('sealedMeta'))
+    const ghost = new Y.Map(Object.entries({ id: 'ghostnote0001', title: 'Ghost', snippet: '', folderId: secret.get('folderId'), order: 99, createdAt: 1, updatedAt: 1, pinned: false, trashedAt: null }))
+    notes.set('ghostnote0001', ghost)
     await folderMenu(p, 'Vault', 'Lock now')
     await until(async () => same(await count(p), '0'), 'locked: not counted')
     await study(p)
@@ -210,6 +255,8 @@ try {
     await p.locator('.dialog-backdrop input[type="password"]').fill(PASSWORD)
     await p.keyboard.press('Enter')
     await until(async () => same(await count(p), '1'), 'unlocked again: counted without opening its note', 15000)
+    await until(async () => same([ghost.get('title'), Boolean(ghost.get('sealedMeta'))], ['Encrypted note', true]), 'a note that is really empty is sealed', 15000)
+    client.destroy()
     await study(p)
     await studyAll(p)
     await p.click('.study-all button:has-text("Finish")')

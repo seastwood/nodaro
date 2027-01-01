@@ -126,6 +126,12 @@ const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDet
   ...(file ? { file: { name: file.name, mime: file.mime, size: file.size } } : {}),
 })
 
+/** Does the note list still have something readable about a note (from before its folder was encrypted)? */
+const listedReadable = (m: Y.Map<unknown>) => {
+  const n = readNote(m)
+  return Boolean((n.title && n.title !== ENCRYPTED_TITLE) || n.snippet || n.tags?.length || n.links?.length || n.due?.length || n.file || n.book || n.books?.length)
+}
+
 /** how long this device's copy of a note may take to be read before the server's is asked for instead */
 const DISK_WAIT = 3000
 
@@ -149,6 +155,9 @@ class DocHandle {
   /** changes made here earlier were still to be sent when it was opened */
   readonly hadUnsent: boolean
   private serverSynced: () => void = () => {}
+  /** an encrypted note: all the server has of it was read here (or there's no server): if it's empty then, it's taken to be really empty */
+  whole = false
+  onWhole: () => void = () => {}
   /** its mode no longer fits (encrypted, moved, locked): replaced as soon as it's free */
   retired = false
   /** its note was made readable, or put under another key: its details aren't this one's to seal any more */
@@ -247,6 +256,16 @@ class DocHandle {
     }
   }
 
+  /** See `whole`. */
+  async checkWhole(): Promise<boolean> {
+    if (this.whole || !this.sealed) return this.whole
+    if (isSyncConfigured() && !this.provider?.isSynced) return false
+    if (!(await this.sealed?.caughtUp()) || this.whole) return this.whole
+    this.whole = true
+    this.onWhole()
+    return true
+  }
+
   attach(socket: HocuspocusProviderWebsocket) {
     if (this.provider) return
     this.provider = new HocuspocusProvider({
@@ -257,6 +276,7 @@ class DocHandle {
       onAuthenticationFailed: () => syncStatus.set({ state: 'unauthorized' }),
       onSynced: () => {
         this.serverSynced()
+        void this.checkWhole()
         this.manager.recount()
       },
       onUnsyncedChanges: () => this.manager.recount(),
@@ -519,6 +539,12 @@ export class SyncManager {
     syncStatus.set({ pending, ...(now ? { lastSyncedAt: now } : {}) })
   }
 
+  /** An encrypted note whose text isn't here (or open) yet, as far as is known: the note list knows more. */
+  private textMissing(h: DocHandle, meta: Y.Map<unknown> | undefined): boolean {
+    if (!meta || h.whole || getContent(h.doc).length) return false
+    return Boolean(meta.get('sealedMeta')) || listedReadable(meta)
+  }
+
   /**
    * Keep the workspace's note list (title, preview, modified time) and the
    * local search index up to date as a note changes – locally or remotely.
@@ -540,6 +566,8 @@ export class SyncManager {
       const meta = getNotes(ws).get(noteId)
       // an encrypted note whose text isn't here (or open) yet: the same
       if (sealed && meta?.get('sealedMeta') && !getContent(h.doc).length) return
+      // (its details not sealed yet: they are once it's known to be really empty, see onWhole)
+      if (sealed && this.textMissing(h, meta)) return
       const ex = extractNote(h.doc)
       const touched = localChange
       localChange = false
@@ -580,7 +608,11 @@ export class SyncManager {
         flush()
       }
     }
+    if (sealed) h.onWhole = () => {
+      if (!timer) flush()
+    }
     void h.loaded.then(async () => {
+      if (sealed) await h.checkWhole()
       if (sealed || h.doc.share.size) flush()
       if (!sealed && sealedBy(h.stored)) {
         await h.disk
@@ -785,7 +817,9 @@ export class SyncManager {
               // sealing happens on opening; wait for the server's copy so all of it is sealed
               await handle.settle()
               await handle.sealed?.flush()
-              if (handle.sealed && getNotes(ws).get(id)?.get('file')) await this.sealDetails(handle, id, extractNote(handle.doc), false)
+              await handle.checkWhole()
+              if (handle.sealed && this.textMissing(handle, getNotes(ws).get(id))) left++
+              else if (handle.sealed && getNotes(ws).get(id)?.get('file')) await this.sealDetails(handle, id, extractNote(handle.doc), false)
             }
           } catch {
             left++
