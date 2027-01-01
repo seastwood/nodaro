@@ -88,7 +88,7 @@ function flatTree(folders: Folder[]): [Folder, number][] {
 }
 
 /**
- * Settings › AI agents › AI apps: keys that let Claude Code, Claude Desktop or
+ * Settings › AI agents › AI apps: keys that let Claude, Codex, Cursor or
  * another MCP app read the notes in the folders chosen for it.
  */
 export function AiAppsSection() {
@@ -173,12 +173,14 @@ export function AiAppsSection() {
   const desktop = added
     ? JSON.stringify({ mcpServers: { nodaro: { command: 'node', args: ['/Users/YOU/nodaro-mcp.mjs', address, added.token] } } }, null, 2)
     : ''
+  const codex = added ? `[mcp_servers.nodaro]\nurl = "${address}/mcp"\nhttp_headers = { Authorization = "Bearer ${added.token}" }` : ''
+  const other = added ? JSON.stringify({ mcpServers: { nodaro: { url: `${address}/mcp`, headers: { Authorization: `Bearer ${added.token}` } } } }, null, 2) : ''
   const https = address.startsWith('https:')
 
   return (
     <div className="devices ai-apps">
       <p className="hint">
-        Let Claude Code, Claude Desktop or another AI app that speaks MCP read your notes while it works – search them, read whole notes and look at their
+        Let Claude, Codex (ChatGPT), Cursor or another AI app that speaks MCP read your notes while it works – search them, read whole notes and look at their
         pictures – so there’s nothing to copy and paste. Each app gets its own key and sees only the folders you choose. Password-protected folders are never
         shown. It can’t change your notes – but if you allow it, it can work on to-dos you mark <strong>Ready for AI</strong> (tap the robot beside a
         to-do, or ⋯ › Hand open to-dos to AI): it takes one, shows it’s working on it, then marks it done with what it did written under it – or drops it, or
@@ -244,7 +246,7 @@ export function AiAppsSection() {
         <div className="device-added ai-app-form">
           <label className="field">
             Name
-            <input value={editing.name} placeholder="Claude Code on my Mac" onChange={(e) => setEditing({ ...editing, name: e.target.value })} autoFocus />
+            <input value={editing.name} placeholder="AI on my Mac" onChange={(e) => setEditing({ ...editing, name: e.target.value })} autoFocus />
           </label>
           <div className="ai-app-scope">
             <label className="check">
@@ -344,9 +346,29 @@ export function AiAppsSection() {
             </button>
           </div>
 
-          <h4>Other MCP apps</h4>
+          <h4>Codex (ChatGPT)</h4>
           <p className="hint">
-            Address <code>{address}/mcp</code> (Streamable HTTP), with the header <code>Authorization: Bearer &lt;key&gt;</code>.
+            Add this at the end of the file <code>~/.codex/config.toml</code> (make it if it isn’t there), then start Codex again:
+          </p>
+          <code className="device-key ai-app-json">{codex}</code>
+          <div className="row">
+            <button onClick={() => void copy('codex', codex)}>
+              <Copy size={15} /> {copied === 'codex' ? 'Copied' : 'Copy config'}
+            </button>
+          </div>
+
+          <h4>Cursor and other apps</h4>
+          <p className="hint">
+            Cursor takes this in <code>~/.cursor/mcp.json</code>. Many other apps use the same form, sometimes with other names for the address:
+          </p>
+          <code className="device-key ai-app-json">{other}</code>
+          <div className="row">
+            <button onClick={() => void copy('other', other)}>
+              <Copy size={15} /> {copied === 'other' ? 'Copied' : 'Copy config'}
+            </button>
+          </div>
+          <p className="hint">
+            If an app asks for them one by one: address <code>{address}/mcp</code> (Streamable HTTP), with the header <code>Authorization: Bearer &lt;key&gt;</code>.
           </p>
           {https && (
             <p className="hint">

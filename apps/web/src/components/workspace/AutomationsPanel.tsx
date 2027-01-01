@@ -156,7 +156,7 @@ export interface AutomationList {
   runs: AutomationRun[]
   limits?: ClaudeLimits | null
   /** codex: Codex there, for a project with an automation on it. where: the computer its runs are on ("server" or a machine's id), and that computer's name (null: the server) */
-  projects: { id: string; name: string; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null; /** your ChatGPT plan there, as Codex told it */ codexLimits?: CodexLimits | null; /** watching its GitHub (none: an older server) */ github?: GithubWatchView }[]
+  projects: { id: string; name: string; /** the AI the project works with */ ai?: 'claude' | 'codex'; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null; /** your ChatGPT plan there, as Codex told it */ codexLimits?: CodexLimits | null; /** watching its GitHub (none: an older server) */ github?: GithubWatchView }[]
   /** Codex's models, to suggest (none: a server that can't run Codex yet) */
   codexModels?: string[]
   engines?: EngineChoice[]
@@ -170,7 +170,7 @@ export interface AutomationList {
 export const PERMISSIONS: Record<Permission, { label: string; hint: string }> = {
   notes: { label: 'Only your notes', hint: 'Nodaro’ tools: read notes, work on to-dos, write results. Nothing on the server.' },
   edit: { label: 'Notes, and edit the project’s files', hint: 'Also change files in the project’s folder. No commands.' },
-  all: { label: 'Anything (commands too)', hint: 'Runs commands without asking – tests, git, installs. Also on the other computers you let it use (Edit project › Claude can also use). Only for a project you trust it with.' },
+  all: { label: 'Anything (commands too)', hint: 'Runs commands without asking – tests, git, installs. Also on the other computers you let it use (Edit project › AI can also use). Only for a project you trust it with.' },
 }
 
 /** Codex keeps its commands in a sandbox, where Claude Code runs none. */
@@ -190,6 +190,7 @@ const AUDIT: Partial<Automation> = {
   everyMinutes: 10080,
   permission: 'notes',
   effort: 'high',
+  codexEffort: 'high',
   pull: true,
   enabled: true,
   prompt: [
@@ -277,7 +278,7 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
         <p className="ws-tree-note">Claude (or Codex), run on {own?.computer ?? 'the server'} by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
         {error && <p className="ws-tree-note">❌ {error}</p>}
         {mine.some((a) => a.engine === 'codex') && codexSetup}
-        {data && (!mine.length || mine.some((a) => a.engine !== 'codex')) && <PlanLimits agent="claude" project={project} limits={limits} runs={data.usage ? [] : data.runs} cap={data.caps?.claude} onChecked={() => void load()} />}
+        {data && ((!mine.length && own?.ai !== 'codex') || mine.some((a) => a.engine !== 'codex')) && <PlanLimits agent="claude" project={project} limits={limits} runs={data.usage ? [] : data.runs} cap={data.caps?.claude} onChecked={() => void load()} />}
         {data?.caps && mine.some((a) => a.engine === 'codex') && own?.codex?.loggedIn && own.codex.method !== 'api_key' && <PlanLimits key={`codex ${own.where}`} agent="codex" project={project} limits={own.codexLimits} runs={[]} cap={data.caps.codex} onChecked={() => void load()} />}
         {data?.usage && <UsageCard project={project} usage={data.usage} />}
         {mine.map((a) => {
@@ -385,11 +386,11 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
           )
         })}
         <div className="ws-quick">
-          <button onClick={() => setEditing({ projectId: project, onReady: true, everyMinutes: null, permission: 'edit', pull: true, enabled: true })}>
+          <button onClick={() => setEditing({ projectId: project, engine: own?.ai ?? 'claude', onReady: true, everyMinutes: null, permission: 'edit', pull: true, enabled: true })}>
             <Plus size={14} /> {mine.length ? 'Another automation' : 'Work on Ready for AI to-dos by itself'}
           </button>
           {data && !mine.some((a) => a.name === AUDIT.name) && (
-            <button onClick={() => setEditing({ ...AUDIT, projectId: project })} title="Claude reads through the project once a week and files what it finds as to-dos. It changes nothing itself">
+            <button onClick={() => setEditing({ ...AUDIT, projectId: project, engine: own?.ai ?? 'claude' })} title="AI reads through the project once a week and files what it finds as to-dos. It changes nothing itself">
               <Plus size={14} /> Audit the project every week
             </button>
           )}
@@ -459,7 +460,7 @@ function Editor({
           <input type="checkbox" checked={a.onReady ?? true} onChange={(e) => set({ onReady: e.target.checked })} />
           <span>When a to-do in the project’s notes is marked Ready for AI</span>
         </label>
-        {(a.onReady ?? true) && !onCodex && (
+        {(a.onReady ?? true) && (
           <label className="ws-check">
             <input type="checkbox" checked={a.planFirst ?? false} onChange={(e) => set({ planFirst: e.target.checked })} />
             <span>

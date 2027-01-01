@@ -383,6 +383,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const path_ = (url: URL) => url.searchParams.get('path') ?? ''
   // ?repo=: one of the project's other repositories (none: the main one)
   const repo_ = (url: URL) => url.searchParams.get('repo') || null
+  /** a project there is set to work with Codex (only then is it looked at) */
+  const onCodex = (where: string) => projects.list().some((p) => p.ai === 'codex' && (p.machineId ?? 'server') === where)
   route('GET', '/api/projects', async (req, res) => {
     unlocked(req)
     await projects.fileOldFolders()
@@ -392,8 +394,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       tmux: await projects.hasTmux(),
       // (Ollama only: another provider's key would have to go in the command)
       engines: engines().filter((e) => !e.kind).map((e) => ({ id: e.id, name: e.name, model: e.model, command: `${engineEnv(e)}claude --model ${sh(e.model)}` })),
-      machines: machines.view().machines.map((m) => ({ id: m.id, name: m.name, host: m.host, user: m.user, ready: Boolean(m.hostKey), online: m.status.online, error: m.status.error, claude: m.hostKey ? claudeSignIn.status(m.id) : null })),
+      machines: machines.view().machines.map((m) => ({ id: m.id, name: m.name, host: m.host, user: m.user, ready: Boolean(m.hostKey), online: m.status.online, error: m.status.error, claude: m.hostKey ? claudeSignIn.status(m.id) : null, codex: m.hostKey && onCodex(m.id) ? codexSignIn.status(m.id) : null })),
       claude: claudeSignIn.status('server'),
+      codex: onCodex('server') ? codexSignIn.status('server') : null,
       ...(await projects.suggestions()),
     })
   })
@@ -406,7 +409,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', '/api/machines', (req, res) => {
     unlocked(req)
     const v = machines.view()
-    json(res, 200, { ...v, machines: v.machines.map((m) => ({ ...m, claude: m.hostKey ? claudeSignIn.status(m.id) : null })) })
+    // Codex is shown once a project uses it, and Claude unless they all use Codex
+    const list = projects.list()
+    const codex = list.some((p) => p.ai === 'codex')
+    const onlyCodex = codex && list.every((p) => p.ai === 'codex')
+    json(res, 200, { ...v, machines: v.machines.map((m) => ({ ...m, claude: m.hostKey && !onlyCodex ? claudeSignIn.status(m.id) : null, ...(codex ? { codex: m.hostKey ? codexSignIn.status(m.id) : null } : {}), ...(onlyCodex ? { onlyCodex } : {}) })) })
   })
   route('POST', '/api/machines', async (req, res) => {
     unlocked(req)
@@ -506,7 +513,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
   route('POST', '/api/projects', async (req, res) => {
     unlocked(req)
-    const b = await readJson<{ name?: string; dir?: string; clone?: string; folderId?: string | null; machineId?: string | null }>(req)
+    const b = await readJson<{ name?: string; dir?: string; clone?: string; folderId?: string | null; machineId?: string | null; ai?: string }>(req)
     const made = await projects.create(b)
     // a project on a machine: its connection (and notes tunnel) is kept open from now on
     if (made.project.machineId) void machines.tick()
@@ -533,6 +540,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('POST', `/api/projects/${ID}/claude`, async (req, res, [id]) => {
     unlocked(req)
     json(res, 200, { messages: await projects.connectClaude(id) })
+  })
+  // the command for a terminal tab with Codex, with the project's notes
+  route('POST', `/api/projects/${ID}/codex`, async (req, res, [id]) => {
+    unlocked(req)
+    json(res, 200, { command: await projects.codexTab(id) })
   })
   // its other repositories: cloned or added in the background (see soon), and taken off the list (their folders stay)
   // --- running a project (runs.ts), and seeing it on an address of its own (previewServer.ts)
@@ -925,8 +937,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       runs: automations.runs(),
       limits: automations.limits(),
       // (limits: of the computer it runs on, which may be signed in to another Claude account)
-      // (codex: is it signed in there; only looked at for a project with an automation on it)
-      projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), codexLimits: automations.codexLimits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
+      // (codex: is it signed in there; only looked at for a project set to it, or with an automation on it)
+      projects: projects.list().map((p) => ({ ai: p.ai ?? 'claude', codex: p.ai === 'codex' || automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), codexLimits: automations.codexLimits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
       engines: engines().map(({ id, name, model, kind, paid, limitUsd }) => ({ id, name, model, ...(kind ? { kind, paid } : {}), ...(kind === 'anthropic' ? { limitUsd } : {}) })),
       // tokens and money, by day, week and month (usage.ts)
       usage: automations.usage(),

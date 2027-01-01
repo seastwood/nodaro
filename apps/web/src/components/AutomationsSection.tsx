@@ -21,7 +21,7 @@ export function AutomationsSection() {
       </h4>
       {!data.automations.length ? (
         <p className="hint">
-          None yet. Claude can work on a project by itself on the server – when you mark a to-do Ready for AI, or on a timer: <em>Workspace › Auto</em>.
+          None yet. AI (Claude, Codex or your own) can work on a project by itself on the server – when you mark a to-do Ready for AI, or on a timer: <em>Workspace › Auto</em>.
         </p>
       ) : (
         <ul>

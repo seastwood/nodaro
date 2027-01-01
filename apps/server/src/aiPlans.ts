@@ -200,7 +200,7 @@ export async function makePlanNote(sync: SyncEngine, parentId: string | null, at
     noteId = createNote(ws, { title, folderId: dayBinder(ws, plansFolder(ws, parentId), at) })
   })
   const on = earlier.length ? ` Builds on ${earlier.map((p) => `[[${p.title}]]`).join(', ')}.` : ''
-  const md = `# ${title}\n\n*Claude's plan for ${tasks.length} to-dos Ready for AI, written before any of them was started, by reading them together. Each to-do's session reads it first. (Results stay under the to-dos.)*${on}\n`
+  const md = `# ${title}\n\n*The plan for ${tasks.length} to-dos Ready for AI, written before any of them was started, by reading them together. Each to-do's session reads it first. (Results stay under the to-dos.)*${on}\n`
   await sync.change(noteDocName(noteId), (doc) =>
     getContent(doc).insert(0, markdownToNodes(md, { attach: () => null, noteFor: (t) => earlier.find((p) => p.title === t)?.noteId ?? null })),
   )

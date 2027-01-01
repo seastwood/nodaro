@@ -6,7 +6,7 @@ import { useWorkspace, workspaceDoc } from '../../lib/workspace'
 import { fillNewNote, placeFor } from '../../lib/newItem'
 import { showToast } from '../../lib/toast'
 import { NoteIcon } from '../NoteIcon'
-import type { Project } from '../../lib/workspaceApi'
+import { aiName, type Project } from '../../lib/workspaceApi'
 
 /**
  * The project's notes beside its code: its memory (what Claude learned), its
@@ -43,7 +43,7 @@ function inFolder(folders: FolderData[], root: string | null): Set<string | null
   return out
 }
 
-export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: Project; onOpenNote: (id: string) => void; onSendToClaude: (text: string) => void }) {
+export function NotesPanel({ project, onOpenNote, onSendToAi }: { project: Project; onOpenNote: (id: string) => void; onSendToAi: (text: string) => void }) {
   const ws = useWorkspace()
   const [title, setTitle] = useState('')
   const folder = project.folderId ? ws.folders.find((f) => f.id === project.folderId) : null
@@ -56,7 +56,7 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
   const rest = notes.filter((n) => n !== memory && !context.includes(n))
   const where = folder ? `the Nodaro folder “${folder.name}”` : 'Nodaro'
 
-  const ask = (n: { id: string; title: string }) => onSendToClaude(`Read the Nodaro note “${n.title || 'Untitled'}” (id: ${n.id}) with read_note, then `)
+  const ask = (n: { id: string; title: string }) => onSendToAi(`Read the Nodaro note “${n.title || 'Untitled'}” (id: ${n.id}) with read_note, then `)
 
   const row = (n: (typeof notes)[number], icon: React.ReactNode) => (
     <li key={n.id}>
@@ -68,7 +68,7 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
             <small> {new Date(n.updatedAt).toLocaleDateString()}</small>
           </span>
         </button>
-        <button className="ws-tree-ai" onClick={() => ask(n)} title="Send to Claude">
+        <button className="ws-tree-ai" onClick={() => ask(n)} title={`Send to ${aiName(project)}`}>
           <Bot size={13} />
         </button>
       </div>
@@ -84,10 +84,10 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
       </div>
       <div className="ws-side-body">
         <div className="ws-quick">
-          <button onClick={() => onSendToClaude(`Work on the to-dos marked Ready for AI in ${where}: list_tasks, then claim, do and complete each one (ask_user if one needs my decision).\r`)}>
+          <button onClick={() => onSendToAi(`Work on the to-dos marked Ready for AI in ${where}: list_tasks, then claim, do and complete each one (ask_user if one needs my decision).\r`)}>
             <ListTodo size={14} /> Work on its Ready for AI to-dos
           </button>
-          <button onClick={() => onSendToClaude(`Add what we learned and decided in this session to the project's memory note${memory ? ` (id: ${memory.id})` : ''} with append_to_note.\r`)}>
+          <button onClick={() => onSendToAi(`Add what we learned and decided in this session to the project's memory note${memory ? ` (id: ${memory.id})` : ''} with append_to_note.\r`)}>
             <Brain size={14} /> Save to memory
           </button>
         </div>
@@ -101,12 +101,12 @@ export function NotesPanel({ project, onOpenNote, onSendToClaude }: { project: P
                   className="ws-tree-name muted"
                   onClick={() =>
                     void makeNote(project.folderId, `${project.name} – context`, [
-                      'What Claude should always know about this project: conventions, how to test, where things live, what not to touch.',
+                      'What AI should always know about this project: conventions, how to test, where things live, what not to touch.',
                       '#ai-context',
                     ]).then(onOpenNote, failed)
                   }
                 >
-                  <Plus size={14} /> <span>A context note for Claude</span>
+                  <Plus size={14} /> <span>A context note for AI</span>
                 </button>
               </div>
             </li>

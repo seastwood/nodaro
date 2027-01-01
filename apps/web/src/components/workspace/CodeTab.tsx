@@ -20,7 +20,8 @@ export function CodeTab({
   path,
   visible,
   onDirty,
-  onSendToClaude,
+  onSendToAi,
+  ai,
 }: {
   project: string
   /** one of its other repositories; null: the main one */
@@ -29,7 +30,9 @@ export function CodeTab({
   visible: boolean
   onDirty: (dirty: boolean) => void
   /** "@path#L3-9 " typed into a terminal running Claude */
-  onSendToClaude: (ref: string) => void
+  onSendToAi: (ref: string) => void
+  /** the AI this project works with, by name */
+  ai: string
 }) {
   const host = useRef<HTMLDivElement | null>(null)
   const view = useRef<EditorView | null>(null)
@@ -133,7 +136,7 @@ export function CodeTab({
       const b = v.state.doc.lineAt(sel.to).number
       ref += a === b ? `#L${a}` : `#L${a}-${b}`
     }
-    onSendToClaude(`${ref} `)
+    onSendToAi(`${ref} `)
   }
 
   return (
@@ -144,8 +147,8 @@ export function CodeTab({
           {dirty && ' •'}
         </span>
         {status && <span className="ws-code-status">{status}</span>}
-        <button onClick={send} title={sel ? 'Send the selected lines to Claude' : 'Send this file to Claude'}>
-          <Bot size={14} /> {sel ? 'Lines to Claude' : 'To Claude'}
+        <button onClick={send} title={sel ? `Send the selected lines to ${ai}` : `Send this file to ${ai}`}>
+          <Bot size={14} /> {sel ? `Lines to ${ai}` : `To ${ai}`}
         </button>
         <button onClick={() => void load()} title="Reload from the server">
           <RotateCw size={14} />

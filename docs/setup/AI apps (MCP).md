@@ -73,7 +73,9 @@ These jobs show in **Jobs** and take their turn there, so they never run beside 
 3. Click **Make a key**. The key is shown once, with what to copy for each app:
     - **Claude Code**: run the `claude mcp add …` command once in Terminal. Check it with `claude mcp list`, which should say *nodaro … Connected*. No Claude Code yet ("command not found: claude")? Install it with `curl -fsSL https://claude.ai/install.sh | bash`. If the installer says `~/.local/bin` isn't in your PATH, run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc`. Then run `claude` once to sign in.
     - **Claude Desktop**: save the small connector with the `curl` command (it needs Node.js on the Mac). Then add the lines shown to Claude Desktop's config (*Settings › Developer › Edit Config*) and restart Claude.
-    - **Other MCP apps**: the address `https://<server address>/mcp` (Streamable HTTP), with the header `Authorization: Bearer <key>`.
+    - **Codex (ChatGPT)**: add the lines shown to `~/.codex/config.toml`, then start Codex again. Check it with `codex mcp list`.
+    - **Cursor and other apps**: the lines shown go in `~/.cursor/mcp.json`; many other apps use the same form.
+    - **Anything else that speaks MCP**: the address `https://<server address>/mcp` (Streamable HTTP), with the header `Authorization: Bearer <key>`.
 
 Each app gets its own key. The list shows when each was last used and what it did. Click the pencil to change its folders, which takes effect at once. **Switch off** stops it straight away.
 

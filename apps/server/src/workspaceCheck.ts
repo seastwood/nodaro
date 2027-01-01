@@ -16,10 +16,10 @@ export interface WorkspaceCheck {
   secure: boolean
   /** logging in over SSH as the user: null if it worked (or wasn't tried) */
   sshError: string | null
-  tools: { tmux: boolean; git: boolean; claude: boolean; gh: boolean; ghSignedIn: boolean } | null
+  tools: { tmux: boolean; git: boolean; claude: boolean; codex?: boolean; gh: boolean; ghSignedIn: boolean } | null
 }
 
-const TOOLS_SCRIPT = `for t in tmux git claude gh; do command -v $t >/dev/null 2>&1 && echo $t; done; command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 && echo gh-signed-in; true`
+const TOOLS_SCRIPT = `export PATH="$HOME/.local/bin:$PATH"; for t in tmux git claude codex gh; do command -v $t >/dev/null 2>&1 && echo $t; done; command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 && echo gh-signed-in; true`
 
 export function inDocker(): boolean {
   try {
@@ -35,7 +35,7 @@ export async function checkWorkspace(status: TerminalStatus, ssh: UserSsh, docke
   try {
     const r = await ssh.exec(TOOLS_SCRIPT, { timeoutMs: 15_000 })
     const have = new Set(r.stdout.split('\n').map((l) => l.trim()))
-    out.tools = { tmux: have.has('tmux'), git: have.has('git'), claude: have.has('claude'), gh: have.has('gh'), ghSignedIn: have.has('gh-signed-in') }
+    out.tools = { tmux: have.has('tmux'), git: have.has('git'), claude: have.has('claude'), codex: have.has('codex'), gh: have.has('gh'), ghSignedIn: have.has('gh-signed-in') }
   } catch (e) {
     out.sshError = (e as Error).message
   }

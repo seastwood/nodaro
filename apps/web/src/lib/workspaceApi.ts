@@ -70,6 +70,8 @@ export interface Project {
   reviewFirst?: boolean
   /** how it's run (PreviewTab.tsx) */
   run?: RunConfig
+  /** the AI its terminal tabs and new automations start with; none: Claude Code */
+  ai?: 'codex'
   folderId: string | null
   memoryNoteId: string | null
   keyId: string | null
@@ -228,6 +230,9 @@ export function projectUrl(project: string, repo: string | null | undefined, wha
   const all = Object.entries({ ...params, ...(repo ? { repo } : {}) }).map(([k, v]) => `${k}=${q(v)}`)
   return `/api/projects/${project}/${what}${all.length ? `?${all.join('&')}` : ''}`
 }
+
+/** The name of the AI a project works with. */
+export const aiName = (p: Pick<Project, 'ai'> | null | undefined) => (p?.ai === 'codex' ? 'Codex' : 'Claude')
 
 /** Said to Claude Code as it starts in a terminal tab: it may work in the project's other repositories too. */
 export const addDirs = (p: Pick<Project, 'repos'> | null) => (p?.repos?.length ? ` --add-dir ${p.repos.map((r) => `'${r.dir.replace(/'/g, `'\\''`)}'`).join(' ')}` : '')

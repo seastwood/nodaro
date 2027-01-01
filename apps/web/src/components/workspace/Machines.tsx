@@ -35,6 +35,10 @@ export interface MachineInfo {
   fingerprint: string | null
   status: { online: boolean | null; error: string | null; tunnel: boolean; tunnelError: string | null; at: number | null }
   claude?: ClaudeHere | null
+  /** only there once a project works with Codex */
+  codex?: ClaudeHere | null
+  /** all projects work with Codex: Claude isn't asked for */
+  onlyCodex?: boolean
 }
 interface View {
   machines: MachineInfo[]
@@ -297,11 +301,12 @@ function MachineRow({ m, pub, onChanged, onAnotherUser }: { m: MachineInfo; pub:
             .join(' · ')}
         </p>
       )}
-      {check?.windows && check.tools.claude === false && (
+      {check?.windows && !m.onlyCodex && check.tools.claude === false && (
         <p className="hint">Claude Code on Windows uses Git Bash, which the setup installed. Install it below.</p>
       )}
       {check?.tools.tmux === false && <TmuxSetup where={m.id} name={m.name} />}
-      {ready && m.status.online !== false && <ClaudeSetup where={m.id} name={m.name} claude={m.claude ?? null} onChanged={onChanged} />}
+      {ready && m.status.online !== false && !m.onlyCodex && <ClaudeSetup key="claude" where={m.id} name={m.name} claude={m.claude ?? null} onChanged={onChanged} />}
+      {ready && m.status.online !== false && m.codex !== undefined && <ClaudeSetup key="codex" agent="codex" where={m.id} name={m.name} claude={m.codex} onChanged={onChanged} />}
       {editing && (
         <form
           className="ws-machine-add"

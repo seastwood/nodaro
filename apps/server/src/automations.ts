@@ -1354,8 +1354,7 @@ export class Automations {
           }
           // plan first: the new ones wait a few minutes for more, then are planned together before the first of them starts
           // (they aren't marked seen, so they start after). Those a plan covers already go on meanwhile
-          // (Codex does to-dos, but writes no plans)
-          const step = a.planFirst && a.engine !== 'codex' && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
+          const step = a.planFirst && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
           if (step?.wait.length) fresh = fresh.filter((t) => !step.wait.includes(t))
           // the planning session runs on the automation's own model: held back, what it would plan waits too
           if (held && step?.plan.length) fresh = fresh.filter((t) => !step.plan.includes(t))
@@ -2470,7 +2469,7 @@ export class Automations {
         planning = { at: run.at, ...made, refs: [...now] }
         // kept, so a session Nodaro picks up after restarting still counts as this plan
         this.setPending(id, { ...about, tasks: [], ...kept, plan: planning, before: null })
-        prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && (!chosen || api || (own && (a.models?.length ?? 0) > 1)), a.skipModels, own ? a.models : undefined)
+        prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && !codex && (!chosen || api || (own && (a.models?.length ?? 0) > 1)), a.skipModels, own ? a.models : undefined)
       }
       if (chosen && own && !opts.adoptOnly) {
         if (p.machineId && isLoopback(chosen.baseUrl)) throw new Error(`✗ ${chosen.name}’s address is ${chosen.baseUrl}, which on ${this.ctx.projects.machineName?.(p) ?? 'this project’s computer'} means that computer itself. In Settings › AI agents, give it the address other computers reach it at.`)

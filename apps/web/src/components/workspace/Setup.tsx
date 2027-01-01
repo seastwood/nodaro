@@ -18,7 +18,7 @@ export interface WorkspaceCheck {
   user: string | null
   secure: boolean
   sshError: string | null
-  tools: { tmux: boolean; git: boolean; claude: boolean; gh: boolean; ghSignedIn: boolean } | null
+  tools: { tmux: boolean; git: boolean; claude: boolean; codex?: boolean; gh: boolean; ghSignedIn: boolean } | null
 }
 
 /** Can the workspace open at all (the rest is nice to have)? */
@@ -87,9 +87,9 @@ export function items(c: WorkspaceCheck): Item[] {
           },
           { done: !!t?.git, title: 'git', command: 'sudo apt install -y git', optional: true },
           {
-            done: !!t?.claude,
-            title: `Claude Code, for ${user}`,
-            why: 'Run in a terminal tab, then start claude once to sign in. Afterwards, “Connect Claude to its notes again” in a project’s menu.',
+            done: !!t?.claude || !!t?.codex,
+            title: `Claude Code or Codex, for ${user}`,
+            why: 'The AI that works on your projects. This installs Claude Code: run it in a terminal tab, start claude once to sign in, then choose “Connect AI to its notes again” in a project’s menu. To use Codex (ChatGPT) instead, skip this: choose Codex as you make the project, and Nodaro offers to install it and sign it in.',
             command: 'curl -fsSL https://claude.ai/install.sh | bash',
             optional: true,
           },
@@ -118,7 +118,7 @@ export function Setup({ check, onRecheck, onOpenGuide, onClose, compact }: { che
         <>
           <h3>Set up the workspace</h3>
           <p className="hint">
-            Your projects’ code, terminals that keep running, git and notes in one place, with Claude connected to your notes. It needs a few things on your server first. Do the steps
+            Your projects’ code, terminals that keep running, git and notes in one place, with your AI connected to your notes. It needs a few things on your server first. Do the steps
             in order, then check again.
           </p>
         </>

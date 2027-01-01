@@ -137,4 +137,13 @@ describe('the Workspace’s warnings about where a project runs', () => {
     expect(host.textContent).toContain('psmux')
     expect(button('Install tmux')).toBeTruthy()
   })
+  it('are about Codex in a project that works with it, and not about Claude', async () => {
+    claude[mac] = out()
+    const m = { ...machine(mac, out()), codex: out() }
+    await act(async () =>
+      root.render(<ProjectWarnings project={{ id: 'p', machineId: mac, ai: 'codex' } as Project} info={{ machines: [m], claude: null }} live signIn={false} onSignIn={() => {}} onChanged={() => {}} onTerminal={() => {}} />),
+    )
+    expect(lines()).toEqual([`Codex isn’t signed in on ${mac}`])
+    expect(wapi.mock.calls.every((c) => !String(c[1]).startsWith('/api/claude'))).toBe(true)
+  })
 })

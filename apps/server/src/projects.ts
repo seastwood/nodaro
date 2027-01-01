@@ -10,6 +10,7 @@ import { refreshMeta } from './aiTaskWrite'
 import { markdownToNodes } from './importNotes'
 import { contextFor, contextMarkdown, type ContextNote } from './mcpContext'
 import { viewFor } from './mcp'
+import { codexTabScript } from './codingAgents'
 import { CODEX_HOME_ENV, OTHER_MACHINE, sh, type UserSsh } from './userSsh'
 import { identityOf } from './githubLogin'
 
@@ -85,6 +86,8 @@ export interface Project {
   machineId?: string | null
   /** other computers Claude working on it may also run commands on (run_on_computer): machine ids, or 'server' */
   alsoOn?: string[]
+  /** the AI its terminal tabs and new automations start with (codingAgents.ts); none: Claude Code */
+  ai?: 'codex'
   /** the notes */
   folderId: string | null
   /** where Claude keeps what it learned */
@@ -335,6 +338,13 @@ export function attachRun(session: string, wait: boolean, windows = false): stri
   ].join('\n')
 }
 
+/** Which AI a project is set to work with, as asked for. */
+function aiOf(v: unknown): 'claude' | 'codex' {
+  if (v === undefined || v === null || v === 'claude') return 'claude'
+  if (v === 'codex') return v
+  throw new ProjectError(400, 'Choose Claude or Codex.')
+}
+
 export class Projects {
   constructor(private ctx: Ctx) {}
 
@@ -410,7 +420,8 @@ export class Projects {
   }
 
   /** A new project: its code (a folder there, made, or cloned from GitHub) and its notes (a folder, made if not given). */
-  async create(o: { name?: string; dir?: string; clone?: string; folderId?: string | null; machineId?: string | null }): Promise<{ project: Project; messages: string[] }> {
+  async create(o: { name?: string; dir?: string; clone?: string; folderId?: string | null; machineId?: string | null; ai?: unknown }): Promise<{ project: Project; messages: string[] }> {
+    const ai = aiOf(o.ai)
     const messages: string[] = []
     const machineId = o.machineId ? String(o.machineId) : null
     if (machineId) this.ctx.machines?.get(machineId)
@@ -448,7 +459,7 @@ export class Projects {
       messages.push(`Made the notes folder “${PROJECTS_FOLDER} › ${name}”.`)
     }
     const memoryNoteId = await this.makeMemory(name, folderId)
-    const project: Project = { id: crypto.randomBytes(8).toString('hex'), name, dir, ...(machineId ? { machineId } : {}), folderId, memoryNoteId, keyId: null, createdAt: Date.now(), madeFolder }
+    const project: Project = { id: crypto.randomBytes(8).toString('hex'), name, dir, ...(machineId ? { machineId } : {}), ...(ai === 'codex' ? { ai } : {}), folderId, memoryNoteId, keyId: null, createdAt: Date.now(), madeFolder }
     this.save([...this.list(), project])
     messages.push(...(await this.connectClaude(project.id)))
     return { project: this.get(project.id), messages }
@@ -496,7 +507,7 @@ export class Projects {
     const title = `${name} – memory`
     let id = ''
     await this.ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title, folderId })))
-    const md = `# ${title}\n\nWhat Claude learned and decided while working on ${name}, newest last: what was done, why, and what to watch out for. Claude adds to it at the end of a piece of work and reads it at the start of each session. Edit it as you like.\n`
+    const md = `# ${title}\n\nWhat AI learned and decided while working on ${name}, newest last: what was done, why, and what to watch out for. AI adds to it at the end of a piece of work and reads it at the start of each session. Edit it as you like.\n`
     await this.ctx.sync.change(noteDocName(id), (doc) => getContent(doc).insert(0, markdownToNodes(md, { attach: () => null, noteFor: () => null })))
     await refreshMeta(this.ctx, id, true)
     return id
@@ -537,10 +548,14 @@ export class Projects {
    * there already, or it's cloned from the old copy's origin. Claude is connected
    * again where it now is (a new key; the old one is switched off).
    */
-  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string; alsoOn?: unknown; commitMode?: unknown; commitRest?: unknown; reviewFirst?: unknown }): Promise<{ project: Project; messages: string[] }> {
+  async update(id: string, o: { name?: string; folderId?: string | null; machineId?: string | null; dir?: string; alsoOn?: unknown; commitMode?: unknown; commitRest?: unknown; reviewFirst?: unknown; ai?: unknown }): Promise<{ project: Project; messages: string[] }> {
     const p = this.get(id)
     const messages: string[] = []
     if (o.alsoOn !== undefined) this.setAlsoOn(id, o.alsoOn)
+    if (o.ai !== undefined) {
+      const ai = aiOf(o.ai)
+      this.save(this.list().map((x) => (x.id === id ? (({ ai: _, ...rest }) => (ai === 'codex' ? { ...rest, ai } : rest))(x) : x)))
+    }
     if (o.commitRest !== undefined) this.save(this.list().map((x) => (x.id === id ? (({ commitRest: _, ...rest }) => (o.commitRest === true ? { ...rest, commitRest: true } : rest))(x) : x)))
     if (o.reviewFirst !== undefined) this.save(this.list().map((x) => (x.id === id ? (({ reviewFirst: _, ...rest }) => (o.reviewFirst === true ? { ...rest, reviewFirst: true } : rest))(x) : x)))
     if (o.commitMode !== undefined) {
@@ -610,7 +625,10 @@ export class Projects {
     for (const b of bring) void this.beginAdd(id, b)
     if (o.alsoOn !== undefined && o.alsoOn !== null) messages.push(this.alsoOnMessage(this.get(id)))
     // Claude's key covers the notes folder, and its config lives in the code's folder: set up again when either moved
+    if (machineId !== (p.machineId ?? null)) this.dropContext(p).catch(() => {})
     if (moving || folderId !== p.folderId || name !== p.name) messages.push(...(await this.connectClaude(id)))
+    // (it may have been installed since; the key stays, so what's running goes on)
+    else if (p.ai === 'codex' && !this.get(id).ai) messages.push(...(await this.addToClaude(this.get(id))))
     return { project: this.get(id), messages }
   }
 
@@ -718,7 +736,7 @@ export class Projects {
    * Other computers
    * ---------------
    * A project lives on one computer, but Claude working on it can be let onto others
-   * too (Workspace › Edit project › Claude can also use). It reaches them with the
+   * too (Workspace › Edit project › AI can also use). It reaches them with the
    * run_on_computer tool (mcp.ts): the server runs the command there over the same SSH
    * connection the Workspace uses, so nothing has to be installed or opened on them.
    */
@@ -739,7 +757,7 @@ export class Projects {
 
   private alsoOnMessage(p: Project): string {
     const names = this.computersOf(p).map((c) => c.name)
-    return names.length ? `Claude working on it can also run commands on ${names.join(', ')} (run_on_computer).` : 'Claude works on this project’s own computer only.'
+    return names.length ? `AI working on it can also run commands on ${names.join(', ')} (run_on_computer).` : 'AI works on this project’s own computer only.'
   }
 
   /** The other computers a project's Claude may use (ones removed since are left out). */
@@ -769,12 +787,12 @@ export class Projects {
 
   async runOn(key: AgentKeyRow, computer: string, command: string, opts: { cwd?: string; timeoutMs?: number } = {}): Promise<{ computer: string; code: number; stdout: string; stderr: string }> {
     const p = this.list().find((x) => x.keyId === key.id)
-    if (!p) throw new ProjectError(403, 'Only Claude working in a Workspace project can run commands on its computers.')
+    if (!p) throw new ProjectError(403, 'Only AI working in a Workspace project can run commands on its computers.')
     const want = computer.trim().toLowerCase()
     const c = this.computersOf(p).find((x) => x.name.toLowerCase() === want || x.id === computer)
     if (!c) {
       const names = this.computersOf(p).map((x) => x.name)
-      throw new ProjectError(403, names.length ? `“${computer}” isn’t one of this project’s other computers: ${names.join(', ')}.` : 'The user hasn’t let Claude use other computers for this project (Workspace › Edit project › Claude can also use).')
+      throw new ProjectError(403, names.length ? `“${computer}” isn’t one of this project’s other computers: ${names.join(', ')}.` : 'The user hasn’t let AI use other computers for this project (Workspace › Edit project › AI can also use).')
     }
     const ssh = this.sshOf({ machineId: c.id === 'server' ? null : c.id })
     const cwd = opts.cwd?.trim() ?? ''
@@ -795,6 +813,7 @@ export class Projects {
     if (p.keyId) this.ctx.keys.revoke(p.keyId)
     this.save(this.list().filter((x) => x.id !== id))
     this.adding.delete(id)
+    this.dropContext(p).catch(() => {})
   }
 
   /** How AI working in a project reaches its notes: the server's MCP address from its computer, and the file with its key. */
@@ -819,7 +838,7 @@ export class Projects {
     this.patch(id, { keyId: key.id })
     const { url: mcpUrl, keyFile } = this.notesConnection(p)
     const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > ${keyFile}`, { input: token })
-    if (w.code !== 0) return [`Couldn’t save Claude’s key: ${w.stderr.trim()}`]
+    if (w.code !== 0) return [`Couldn’t save the key for its notes: ${w.stderr.trim()}`]
 
     // the hook: what to know, as each session starts
     const hook = `curl -fsS -H "Authorization: Bearer $(cat ${keyFile})" ${mcpUrl}/context`
@@ -831,17 +850,40 @@ export class Projects {
     await this.sshOf(p).exec(
       `cd ${sh(p.dir)} && git rev-parse --git-dir >/dev/null 2>&1 && ! git check-ignore -q .claude/settings.local.json && echo .claude/settings.local.json >> "$(git rev-parse --git-path info/exclude)"; true`,
     )
-    out.push('Claude gets your context notes, the project’s memory and its to-dos as each session starts.')
+    const codex = p.ai === 'codex'
+    out.push(`${codex ? 'Codex' : 'Claude'} gets your context notes, the project’s memory and its to-dos as each session starts.`)
 
-    // Nodaro as an MCP server, for this folder only
+    // (Codex is given the notes each time it's started: codexCommand, codexTab)
+    if (codex) out.push('Codex can read and write the project’s notes and work on its to-dos, in its automations and in terminal tabs you open with “Codex” here.')
+    out.push(...(await this.addToClaude(p)))
+    return out
+  }
+
+  /** Nodaro as an MCP server in Claude Code, for the project's folder only, with the key that's there. */
+  private async addToClaude(p: Project): Promise<string[]> {
+    const { url, keyFile } = this.notesConnection(p)
     const mcp = await this.sshOf(p).exec(
-      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local nodaro >/dev/null 2>&1; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local nodaro ${sh(mcpUrl)} --header "Authorization: Bearer $(cat ${keyFile})"`,
+      `cd ${sh(p.dir)} && command -v claude >/dev/null || exit 42; claude mcp remove --scope local nodaro >/dev/null 2>&1; claude mcp remove --scope local reconnotes >/dev/null 2>&1; claude mcp add --transport http --scope local nodaro ${sh(url)} --header "Authorization: Bearer $(cat ${keyFile})"`,
       { timeoutMs: 60_000 },
     )
-    if (mcp.code === 42) out.push('Claude Code isn’t installed for this user yet: install it in a terminal tab (curl -fsSL https://claude.ai/install.sh | bash), then “Connect Claude” again.')
-    else if (mcp.code !== 0) out.push(`Couldn’t add Nodaro to Claude Code: ${(mcp.stderr || mcp.stdout).trim().split('\n').pop()}`)
-    else out.push('Claude Code in this folder can read and write the project’s notes and work on its to-dos (MCP).')
-    return out
+    // (a project that works with Codex does without it)
+    if (mcp.code === 42) return p.ai === 'codex' ? [] : ['Claude Code isn’t installed for this user yet: install it in a terminal tab (curl -fsSL https://claude.ai/install.sh | bash), then “Connect AI to its notes again”.']
+    if (mcp.code !== 0) return [`Couldn’t add Nodaro to Claude Code: ${(mcp.stderr || mcp.stdout).trim().split('\n').pop()}`]
+    return p.ai === 'codex' ? [] : ['Claude Code in this folder can read and write the project’s notes and work on its to-dos (MCP).']
+  }
+
+  /** The project's notes as Codex read them in a terminal tab, off its computer (if that answers). */
+  private async dropContext(p: Project) {
+    await this.sshOf(p).exec(`rm -f "$HOME/.config/nodaro/${p.id}-context.md" "$HOME/.config/nodaro/${p.id}-codex.sh"`, { timeoutMs: 20_000 })
+  }
+
+  /** The command that starts Codex in a terminal tab of the project, with its notes: a small script on its computer, made afresh each time. */
+  async codexTab(id: string): Promise<string> {
+    const p = this.get(id)
+    const file = `.config/nodaro/${p.id}-codex.sh`
+    const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > "$HOME/${file}"`, { input: codexTabScript(this.notesConnection(p), p.id, p.repos?.map((r) => r.dir)) })
+    if (w.code !== 0) throw new ProjectError(502, `Couldn’t get Codex ready: ${w.stderr.trim()}`)
+    return `bash ~/${file}`
   }
 
   /** What Claude should know as a session starts in a project (the SessionStart hook). */
@@ -935,7 +977,7 @@ export class Projects {
     if (file === p.dir) throw new ProjectError(400, 'Say which file.')
     const st = await this.sshOf(p).stat(file)
     if (st?.dir) throw new ProjectError(400, 'That’s a folder.')
-    if (st && mtime !== null && Math.abs(st.mtime - mtime) >= 1000) throw new ProjectError(409, 'The file changed on the server since you opened it (Claude, or a terminal?). Reload it first – your text is still here to copy.')
+    if (st && mtime !== null && Math.abs(st.mtime - mtime) >= 1000) throw new ProjectError(409, 'The file changed on the server since you opened it (AI, or a terminal?). Reload it first – your text is still here to copy.')
     if (!st) await this.sshOf(p).exec(`mkdir -p ${sh(path.posix.dirname(file))}`)
     await this.sshOf(p).write(file, Buffer.from(content, 'utf8'))
     return { mtime: (await this.sshOf(p).stat(file))?.mtime ?? Date.now() }

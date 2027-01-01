@@ -6,7 +6,7 @@ import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
 import { safeLocalGet, safeLocalSet, useStore } from '../../lib/store'
 import { useWorkspace } from '../../lib/workspace'
-import { RUN_TAB, addDirs, lock, unlockState, wapi, type Project, type Session } from '../../lib/workspaceApi'
+import { RUN_TAB, addDirs, aiName, lock, unlockState, wapi, type Project, type Session } from '../../lib/workspaceApi'
 import { TermSession, type TermHandle } from './TermSession'
 import { FileTree } from './FileTree'
 import { DiffTab, GitPanel } from './GitPanel'
@@ -37,8 +37,8 @@ const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab
  * Projects (server: projects.ts) pair a folder of code on the server with a
  * folder of notes. Here: the files (open, edit, find), terminal tabs that are
  * tmux sessions on the server (they keep running when this closes), git's
- * changes, and the project's notes. "To Claude" anywhere types a reference
- * (@path, @path#L3-9, a note) into the terminal running Claude. The Preview
+ * changes, and the project's notes. "To Claude" (or Codex) anywhere types a reference
+ * (@path, @path#L3-9, a note) into the terminal running that AI. The Preview
  * tab runs the project and shows it beside its code (PreviewTab.tsx).
  *
  * On a computer or iPad the side panel and the tabs sit side by side; on a
@@ -112,7 +112,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   useEdgeSwipeClose(!hidden && !docked, onClose)
   const ws = useWorkspace()
   const [projects, setProjects] = useState<Project[] | null>(null)
-  const [info, setInfo] = useState<{ home: string; dirs: string[]; tmux: boolean; user: string | null; engines: Engine[]; machines: MachineBrief[]; claude: ClaudeHere | null } | null>(null)
+  const [info, setInfo] = useState<{ home: string; dirs: string[]; tmux: boolean; user: string | null; engines: Engine[]; machines: MachineBrief[]; claude: ClaudeHere | null; codex?: ClaudeHere | null } | null>(null)
   const [machinesOpen, setMachinesOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [current, setCurrent] = useState<string | null>(() => localStorage.getItem(LAST))
@@ -170,7 +170,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   const [check, setCheck] = useState<WorkspaceCheck | null>(null)
   const [checkError, setCheckError] = useState<string | null>(null)
   const [showSetup, setShowSetup] = useState(false)
-  /** Claude's sign-in where this project is: its steps, over the workspace */
+  /** The sign-in of the project's AI where this project is: its steps, over the workspace */
   const [signInOpen, setSignInOpen] = useState(false)
   useEffect(() => setSignInOpen(false), [current, hidden])
   const loadCheck = () =>
@@ -193,9 +193,9 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
 
   const load = async () => {
     try {
-      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[]; claude?: ClaudeHere | null }>('GET', '/api/projects')
+      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[]; claude?: ClaudeHere | null; codex?: ClaudeHere | null }>('GET', '/api/projects')
       setProjects(r.projects)
-      setInfo({ home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [], claude: r.claude ?? null })
+      setInfo({ home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [], claude: r.claude ?? null, codex: r.codex ?? null })
       setError(null)
       if (!r.projects.some((p) => p.id === current)) setCurrent(r.projects[0]?.id ?? null)
       if (!r.projects.length) setNewOpen(true)
@@ -212,10 +212,10 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   // so the "New project" form isn't opened again under the user.
   useLive(
     async () => {
-      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[]; claude?: ClaudeHere | null }>('GET', '/api/projects')
+      const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[]; claude?: ClaudeHere | null; codex?: ClaudeHere | null }>('GET', '/api/projects')
       const same = <T,>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
       setProjects((old) => (old && same(old, r.projects) ? old : r.projects))
-      const i = { home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [], claude: r.claude ?? null }
+      const i = { home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [], claude: r.claude ?? null, codex: r.codex ?? null }
       setInfo((old) => (old && same(old, i) ? old : i))
       if (r.projects.length && !r.projects.some((p) => p.id === current)) setCurrent(r.projects[0].id)
     },
@@ -426,30 +426,47 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
     if (active === id && current) setActiveBy((m) => ({ ...m, [current]: (left.length ? left[0] : rest[rest.length - 1]?.id) ?? null }))
   }
 
-  /** Type into the terminal running Claude: the active one, the last one used, or a new one that starts Claude. */
-  const toClaude = (text: string) => {
+  /** Type into the terminal running the AI: the active one, the last one used, or a new one that starts the project's AI. */
+  const toAi = (text: string) => {
     if (!current) return
-    const act = tabs.find((t) => t.id === active)
-    const target = act?.kind === 'term' ? act.id : tabs.some((t) => t.id === lastTerm.current[current]) ? lastTerm.current[current] : null
-    if (!target) return void startClaude(text)
+    const ai = project?.ai ?? 'claude'
+    // (not one running the other AI; one you opened yourself may run either)
+    const fits = (t: Tab | undefined) => t?.kind === 'term' && !t.session.startsWith(ai === 'codex' ? 'claude' : 'codex')
+    const target = [tabs.find((t) => t.id === active), tabs.find((t) => t.id === lastTerm.current[current]), tabs.find((t) => t.kind === 'term' && t.session.startsWith(ai))].find(fits)?.id
+    if (!target) return void startAi(text)
     handles.current.get(target)?.send(text)
     activate(target)
     setTimeout(() => handles.current.get(target)?.focus(), 50)
   }
 
-  /** A tab with Claude: back to a Claude session still running on the server, or a new one that starts it (then types `text`). */
-  const startClaude = async (text = '', engine: Engine | null = null) => {
+  /** A tab with the project's AI (or the one named): back to a session of it still running on the server, or a new one that starts it (then types `text`). */
+  const startAi = async (text = '', engine: Engine | null = null, ai: 'claude' | 'codex' = project?.ai ?? 'claude') => {
     if (!current) return
     const running = await wapi<{ sessions: Session[] }>('GET', `/api/projects/${current}/sessions`).then((r) => r.sessions, () => [] as Session[])
     const open = new Set(tabs.filter((t) => t.kind === 'term').map((t) => (t as { session: string }).session))
     // one name per engine: a tab for one model never reattaches to another's session
-    const prefix = engine ? `local-${engine.model.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'ai'}` : 'claude'
+    const prefix = engine ? `local-${engine.model.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'ai'}` : ai
     const back = running.find((s) => s.label.startsWith(prefix) && !open.has(s.label))
     if (back) {
       const id = uid()
       openTab({ id, kind: 'term', session: back.label, label: back.label })
       if (text) setTimeout(() => handles.current.get(id)?.send(text), 1500)
       return
+    }
+    let command = `${engine ? engine.command : 'claude'}${addDirs(project)}`
+    let typed = text
+    if (!engine && ai === 'codex') {
+      try {
+        command = (await wapi<{ command: string }>('POST', `/api/projects/${current}/codex`)).command
+      } catch (e) {
+        return setNotice([`❌ ${(e as Error).message}`])
+      }
+      // something to do right away is given as it starts. The start of a question can't be, and Codex may first ask whether
+      // you trust the folder, where typed text would pick an answer: it's left to you
+      if (text.endsWith('\r')) {
+        command += ` '${text.trim().replace(/'/g, `'\\''`)}'`
+      } else if (text) setNotice(['Codex is starting. Once it’s ready for your question, tap the button again to put this in.'])
+      typed = ''
     }
     const taken = new Set([...running.map((s) => s.label), ...open])
     let label = prefix
@@ -459,8 +476,8 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
       const h = handles.current.get(id)
       if (h?.ready) {
         // on your own model: the server's Ollama, through the API Claude Code speaks (the server fills in its address)
-        h.send(`${engine ? engine.command : 'claude'}${addDirs(project)}\r`)
-        if (text) setTimeout(() => h.send(text), 2500)
+        h.send(`${command}\r`)
+        if (typed) setTimeout(() => h.send(typed), 2500)
       } else if (tries) setTimeout(() => wait(tries - 1), 300)
     }
     wait(40)
@@ -514,7 +531,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
     !project ? null : which === 'files' ? (
       <>
         {picker}
-        <FileTree key={here} project={project.id} repo={repo} live={!hidden} onOpen={(p) => openTab({ id: uid(), kind: 'code', path: p, repo: repo?.id })} onSendToClaude={toClaude} />
+        <FileTree key={here} project={project.id} repo={repo} live={!hidden} onOpen={(p) => openTab({ id: uid(), kind: 'code', path: p, repo: repo?.id })} onSendToAi={toAi} ai={aiName(project)} />
       </>
     ) : which === 'git' ? (
       <>
@@ -530,7 +547,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
         onOpenNote={openNote}
       />
     ) : (
-      <NotesPanel project={project} onOpenNote={openNote} onSendToClaude={toClaude} />
+      <NotesPanel project={project} onOpenNote={openNote} onSendToAi={toAi} />
     )
 
   // the split view's grid: side by side where it's wide, one above another where it's tall; more than 3 make two rows (columns)
@@ -692,11 +709,11 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                   </button>
                 )}
                 <button onClick={() => void wapi<{ messages: string[] }>('POST', `/api/projects/${project.id}/claude`).then((r) => setNotice(r.messages), (e: Error) => setNotice([`❌ ${e.message}`]))}>
-                  <Bot size={15} /> Connect Claude to its notes again
+                  <Bot size={15} /> Connect AI to its notes again
                 </button>
                 {!(project?.machineId && !info?.machines.some((m) => m.id === project.machineId && m.ready && m.online !== false)) && (
                   <button onClick={() => (setNewOpen(false), setMachinesOpen(false), setSignInOpen(true))}>
-                    <LogIn size={15} /> Claude’s sign-in…
+                    <LogIn size={15} /> {aiName(project)}’s sign-in…
                   </button>
                 )}
                 <button onClick={() => (setMachinesOpen(false), setEditing(project), setNewOpen(true))}>
@@ -713,7 +730,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                 </button>
                 <button
                   onClick={() => {
-                    if (!confirm(`Forget the project “${project.name}”? Its files and notes stay; Claude’s key for it is switched off.`)) return
+                    if (!confirm(`Forget the project “${project.name}”? Its files and notes stay; the AI’s key for it is switched off.`)) return
                     void wapi('DELETE', `/api/projects/${project.id}`).then(load)
                   }}
                 >
@@ -840,14 +857,17 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                     <button onClick={() => openTerm()}>
                       <SquareTerminal size={15} /> New terminal
                     </button>
-                    <button onClick={() => void startClaude()}>
-                      <Bot size={15} /> New terminal with Claude
+                    <button onClick={() => void startAi()}>
+                      <Bot size={15} /> New terminal with {aiName(project)}
+                    </button>
+                    <button onClick={() => void startAi('', null, project.ai === 'codex' ? 'claude' : 'codex')}>
+                      <Bot size={15} /> New terminal with {project.ai === 'codex' ? 'Claude' : 'Codex'}
                     </button>
                     <button onClick={openPreview}>
                       <Play size={15} /> Run and preview
                     </button>
                     {info?.engines.map((e) => (
-                      <button key={e.id} onClick={() => void startClaude('', e)} title={`Claude Code, running on ${e.model} (your own AI) instead of Anthropic’s`}>
+                      <button key={e.id} onClick={() => void startAi('', e)} title={`Claude Code, running on ${e.model} (your own AI) instead of Anthropic’s`}>
                         <Bot size={15} /> Claude Code on {e.name} <small>({e.model})</small>
                       </button>
                     ))}
@@ -871,8 +891,8 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                 <div className="ws-empty ws-start">
                   <p>Open a file from the side, or start a terminal.</p>
                   <div className="row">
-                    <button onClick={() => void startClaude()}>
-                      <Bot size={15} /> Terminal with Claude
+                    <button onClick={() => void startAi()}>
+                      <Bot size={15} /> Terminal with {aiName(project)}
                     </button>
                     <button onClick={() => openTerm()}>
                       <SquareTerminal size={15} /> Terminal
@@ -924,7 +944,8 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                       path={t.path}
                       visible={shown(t.id)}
                       onDirty={(d) => setTabs((list) => list.map((x) => (x.id === t.id ? { ...x, dirty: d } : x)))}
-                      onSendToClaude={toClaude}
+                      onSendToAi={toAi}
+                      ai={aiName(project)}
                     />
                   </Suspense>
                 ) : (

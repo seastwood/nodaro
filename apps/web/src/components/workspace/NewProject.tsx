@@ -15,6 +15,8 @@ export interface MachineBrief {
   online: boolean | null
   error: string | null
   claude?: ClaudeHere | null
+  /** only while a project there is set to Codex */
+  codex?: ClaudeHere | null
 }
 
 /**
@@ -32,7 +34,7 @@ export function ProjectWarnings({
   onTerminal,
 }: {
   project: Project
-  info: { machines: MachineBrief[]; claude: ClaudeHere | null }
+  info: { machines: MachineBrief[]; claude: ClaudeHere | null; codex?: ClaudeHere | null }
   live: boolean
   signIn: boolean
   onSignIn: (open: boolean) => void
@@ -44,10 +46,12 @@ export function ProjectWarnings({
   if (project.machineId && (!m || !m.ready || m.online === false)) return null
   const where = m?.id ?? 'server'
   const name = m?.name ?? 'the server'
+  // the AI this project works with
+  const agent = project.ai ?? 'claude'
   // (keys of their own: two neighbours with the same key leave dead copies behind when React redraws them)
   return (
     <>
-      <ClaudeSetup key={`claude-${where}`} banner where={where} name={name} claude={m ? (m.claude ?? null) : info.claude} onChanged={onChanged} live={live} open={signIn} onOpen={onSignIn} onShown={setClaudeShown} />
+      <ClaudeSetup key={`${agent}-${where}`} agent={agent} banner where={where} name={name} claude={(m ?? info)[agent] ?? null} onChanged={onChanged} live={live} open={signIn} onOpen={onSignIn} onShown={setClaudeShown} />
       {!claudeShown && <TmuxSetup key={`tmux-${where}`} banner where={where} name={name} onTerminal={onTerminal} />}
     </>
   )
@@ -113,6 +117,7 @@ export function NewProject({
   const [folderId, setFolderId] = useState(editing?.folderId ?? '')
   const [alsoOn, setAlsoOn] = useState<string[]>(editing?.alsoOn ?? [])
   const [commitMode, setCommitMode] = useState<string>(editing?.commitMode ?? '')
+  const [ai, setAi] = useState<'claude' | 'codex'>(editing?.ai ?? 'claude')
   const [commitRest, setCommitRest] = useState(editing?.commitRest === true)
   const [reviewFirst, setReviewFirst] = useState(editing?.reviewFirst === true)
   // the computers it isn't on: the server, and each confirmed machine
@@ -139,6 +144,7 @@ export function NewProject({
           const keep = alsoOn.filter((x) => others.some((c) => c.id === x))
           if (keep.slice().sort().join() !== (editing.alsoOn ?? []).slice().sort().join()) body.alsoOn = keep
           if (commitMode !== (editing.commitMode ?? '')) body.commitMode = commitMode || null
+          if (ai !== (editing.ai ?? 'claude')) body.ai = ai
           if (commitRest !== (editing.commitRest === true)) body.commitRest = commitRest
           if (reviewFirst !== (editing.reviewFirst === true)) body.reviewFirst = reviewFirst
           void wapi<{ project: Project; messages: string[] }>('PATCH', `/api/projects/${editing.id}`, body)
@@ -146,7 +152,7 @@ export function NewProject({
             .finally(() => setBusy(false))
           return
         }
-        wapi<{ project: Project; messages: string[] }>('POST', '/api/projects', { clone: clone.trim() || undefined, name: name.trim() || undefined, dir: dir.trim() || undefined, folderId: folderId || null, machineId: machineId || null })
+        wapi<{ project: Project; messages: string[] }>('POST', '/api/projects', { clone: clone.trim() || undefined, name: name.trim() || undefined, dir: dir.trim() || undefined, folderId: folderId || null, machineId: machineId || null, ai })
           .then((r) => onMade(r.project, r.messages), (err: Error) => setError(err.message))
           .finally(() => setBusy(false))
       }}
@@ -158,7 +164,7 @@ export function NewProject({
           repository’s origin, and the old folder is left as it was.
         </p>
       ) : (
-        <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. Claude working in it gets your notes for it, remembers what it learned, and can work on its to-dos. More repositories can be added to it afterwards, in Edit project.</p>
+        <p className="hint">Code in a folder on your server or another computer, paired with a folder of notes. The AI working in it gets your notes for it, remembers what it learned, and can work on its to-dos. More repositories can be added to it afterwards, in Edit project.</p>
       )}
       <label>
         On
@@ -218,6 +224,14 @@ export function NewProject({
           ))}
         </select>
       </label>
+      <label>
+        Which AI works on it
+        <select value={ai} onChange={(e) => setAi(e.target.value as 'claude' | 'codex')}>
+          <option value="claude">Claude (Claude Code)</option>
+          <option value="codex">Codex (ChatGPT)</option>
+        </select>
+        <small className="hint">For its terminal tabs and new automations. If it isn’t installed or signed in on that computer, the Workspace offers to do that.{editing ? ' Automations you already have keep the AI chosen in them.' : ''}</small>
+      </label>
       {editing && (
         <label>
           When an AI to-do is done
@@ -227,7 +241,7 @@ export function NewProject({
             <option value="branch">Commit to a branch of its own, push, open a pull request</option>
             <option value="off">Don’t commit</option>
           </select>
-          <small className="hint">For Automations: only the files Claude changed for that to-do go in one commit, named after the to-do and what Claude did, and linked from its ✅ line. Secrets (.env, keys, settings.local.json) never do.</small>
+          <small className="hint">For Automations: only the files AI changed for that to-do go in one commit, named after the to-do and what it did, and linked from its ✅ line. Secrets (.env, keys, settings.local.json) never do.</small>
         </label>
       )}
       {editing && commitMode !== 'off' && (
@@ -250,7 +264,7 @@ export function NewProject({
       )}
       {editing && (
         <fieldset className="ws-also-on">
-          <legend>Claude can also use</legend>
+          <legend>AI can also use</legend>
           {others.length ? (
             others.map((c) => (
               <label key={c.id} className="ws-check">
@@ -265,7 +279,7 @@ export function NewProject({
             <p className="hint">No other computers yet.</p>
           )}
           <p className="hint">
-            The project stays where it is. Claude working on it can also run commands on these computers (run_on_computer). It asks you first in a terminal tab, and Automations can use them only with “Anything (commands too)”.{' '}
+            The project stays where it is. AI working on it can also run commands on these computers (run_on_computer). It asks you first in a terminal tab, and Automations can use them only with “Anything (commands too)”.{' '}
             <button type="button" className="text" onClick={onComputers}>
               Add a computer…
             </button>

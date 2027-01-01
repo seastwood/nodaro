@@ -8,7 +8,7 @@ import { useLive } from '../../lib/useLive'
  * file's path finds one by name. Each file and folder can be opened or handed
  * to Claude ("@path"; in another repository of the project its full path, as Claude starts in the main one).
  */
-export function FileTree({ project, repo = null, onOpen, onSendToClaude, live = true }: { project: string; /** one of its other repositories; null: the main one */ repo?: { id: string; dir: string } | null; onOpen: (path: string) => void; onSendToClaude: (ref: string) => void; live?: boolean }) {
+export function FileTree({ project, repo = null, onOpen, onSendToAi, ai, live = true }: { project: string; /** one of its other repositories; null: the main one */ repo?: { id: string; dir: string } | null; onOpen: (path: string) => void; onSendToAi: (ref: string) => void; /** the AI this project works with, by name */ ai: string; live?: boolean }) {
   const repoId = repo?.id ?? null
   const ref_ = repo ? `@${repo.dir}/` : '@'
   const [dirs, setDirs] = useState<Record<string, DirEntry[] | 'loading' | { error: string }>>({})
@@ -82,7 +82,7 @@ export function FileTree({ project, repo = null, onOpen, onSendToClaude, live = 
           {e.dir ? <Folder size={14} /> : <File size={14} />}
           <span>{e.name}</span>
         </button>
-        <button className="ws-tree-ai" onClick={() => onSendToClaude(`${ref_}${p}${e.dir ? '/' : ''} `)} title="Send to Claude" aria-label={`Send ${p} to Claude`}>
+        <button className="ws-tree-ai" onClick={() => onSendToAi(`${ref_}${p}${e.dir ? '/' : ''} `)} title={`Send to ${ai}`} aria-label={`Send ${p} to ${ai}`}>
           <Bot size={13} />
         </button>
       </div>
@@ -125,7 +125,7 @@ export function FileTree({ project, repo = null, onOpen, onSendToClaude, live = 
                         <small> {p.split('/').slice(0, -1).join('/')}</small>
                       </span>
                     </button>
-                    <button className="ws-tree-ai" onClick={() => onSendToClaude(`${ref_}${p} `)} title="Send to Claude">
+                    <button className="ws-tree-ai" onClick={() => onSendToAi(`${ref_}${p} `)} title={`Send to ${ai}`}>
                       <Bot size={13} />
                     </button>
                   </div>

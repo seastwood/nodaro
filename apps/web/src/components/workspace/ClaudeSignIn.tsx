@@ -43,7 +43,7 @@ export const claudeNeeds = (c: ClaudeHere | null | undefined) => Boolean(c && !c
 
 const AGENTS = {
   claude: { name: 'Claude', title: 'Claude Code', what: 'Automations and Ready for AI to-dos' },
-  codex: { name: 'Codex', title: 'Codex', what: 'automations on Codex' },
+  codex: { name: 'Codex', title: 'Codex', what: 'automations and terminal tabs with Codex' },
 }
 
 /** warnings closed by you, per computer: they stay closed until Claude works there again (or the app restarts) */
@@ -88,7 +88,7 @@ export function ClaudeSetup({
   const [copied, setCopied] = useState(false)
   /** the last check from here said it needs something: the banner shows nothing before that */
   const [confirmed, setConfirmed] = useState(false)
-  const [hiddenByYou, setHiddenByYou] = useState(() => closed.has(where))
+  const [hiddenByYou, setHiddenByYou] = useState(() => closed.has(`${agent} ${where}`))
   const looked = useRef(false)
   // (an answer older than what a check said meanwhile isn't news)
   useEffect(() => setHere((h) => (h && (!claude || claude.at < h.at) ? h : claude)), [claude])
@@ -116,13 +116,13 @@ export function ClaudeSetup({
   useEffect(() => {
     if (!needs) {
       setConfirmed(false)
-      if (here && !here.error) (closed.delete(where), setHiddenByYou(false))
+      if (here && !here.error) (closed.delete(`${agent} ${where}`), setHiddenByYou(false))
     }
     if (here && !(banner && needs)) return void (looked.current = false)
     if (looked.current) return
     looked.current = true
     look().catch(() => {})
-  }, [banner, here, needs, look, where])
+  }, [agent, banner, here, needs, look, where])
   // while it needs something: again now and then, and when you come back to the app
   useLive(look, 60_000, Boolean(banner && live && needs && login.state === 'idle' && !busy && !installing))
   const took = (r: Now) => {
@@ -373,7 +373,7 @@ export function ClaudeSetup({
           text={text}
           onClose={() => {
             if (login.state === 'done') return setLogin({ state: 'idle' })
-            closed.add(where)
+            closed.add(`${agent} ${where}`)
             setHiddenByYou(true)
           }}
         >

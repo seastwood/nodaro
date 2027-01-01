@@ -53,7 +53,7 @@ Making the project also:
 - adds Nodaro to Claude Code's tools, for this folder only.
 - adds a start-up hook to `.claude/settings.local.json`, which git is told to ignore. It hands Claude its context as each session starts: your #ai-context notes, the project's memory, its Ready for AI to-dos and notes edited in the last day.
 
-If Claude Code wasn't installed yet, install it, then choose **⋯ › Connect Claude to its notes again**.
+If Claude Code wasn't installed yet, install it, then choose **⋯ › Connect AI to its notes again**.
 
 ### A project in several repositories
 
@@ -70,8 +70,8 @@ When a project is split up, for example into a frontend and a backend, choose **
 ## Using it
 
 - **Files**: open a folder, or search for a file by name. Files open in tabs where you can edit and save them (⌘S). If a file changed on the server since you opened it, for example because Claude edited it, saving is refused, so nothing gets overwritten.
-- **Terminals**: **+** opens a terminal, or a terminal with Claude already running. Each tab is a tmux session on the server, so it keeps running when you close the app or your phone sleeps. **+** also lists the sessions still running, so you can go back to them.
-- **To Claude**: the robot button types a reference into the terminal running Claude:
+- **Terminals**: **+** opens a terminal, or a terminal with Claude or Codex already running. Each tab is a tmux session on the server, so it keeps running when you close the app or your phone sleeps. **+** also lists the sessions still running, so you can go back to them.
+- **To Claude** (or *To Codex*): the robot button types a reference into the terminal running it:
   - next to a file or folder: `@path`
   - in an open file: the file, or the lines you selected (`@path#L12-30`)
   - next to a note: the note
@@ -148,6 +148,16 @@ Good to know:
 - At most 10 issues a day are judged per project, so strangers can't use up your Claude plan. The others follow the next day.
 - Nodaro never comments on or closes an issue. The only thing it does on GitHub is start a run again, once, when it failed without any step failing (no runner was free, say) or is an iOS build.
 
+## A project that uses Codex instead of Claude
+
+When you make a project (or in **⋯ › Edit project**), **Which AI works on it** sets Claude or Codex. With Codex:
+
+- **Terminal with Codex** and the robot buttons (*To Codex*) start Codex with the project's notes tools, your #ai-context notes, its memory and its to-dos. It asks before it runs commands on your other computers.
+- New automations start out on Codex. Ones you already have keep their own choice.
+- The warning at the top is about Codex's install and sign-in, not Claude's. Claude isn't needed.
+
+**+** in the tab bar offers the other one too. These still need Claude Code: watching GitHub issues, and choosing a model per to-do.
+
 ## Automations on Codex (ChatGPT)
 
 An automation can run on OpenAI's Codex instead of Claude Code: choose it under **Which AI** in the automation. Each automation has its own choice, so one project can use Claude and another Codex.
@@ -169,7 +179,7 @@ What it may do without asking differs a little, because Codex runs its commands 
 
 On Linux the sandbox needs user namespaces. Where those are blocked, in some containers for example, Codex's commands fail in the first two.
 
-Not on Codex: **Plan first**, the Claude model chosen for a single to-do, and the backup model. When your ChatGPT plan's limit is reached, the run stops and says so, and the automation goes on by itself after the reset. If Codex doesn't say when that is, tap **Run now** or **Start now** once it resets, or mark another to-do Ready for AI.
+**Plan first** works on Codex too. Not on Codex: the Claude model chosen for a single to-do, and the backup model. When your ChatGPT plan's limit is reached, the run stops and says so, and the automation goes on by itself after the reset. If Codex doesn't say when that is, tap **Run now** or **Start now** once it resets, or mark another to-do Ready for AI.
 
 ## Leaving some of a plan unused
 
@@ -228,7 +238,7 @@ Good to know:
 
 ## Help Claude know the project
 
-Make a note in the project's folder and tag it **#ai-context**. The Notes tab offers to make one: "A context note for Claude". Put in it what Claude should always know: how to run the tests, conventions, what not to touch. Claude gets it at the start of every session. (Claude's key for the project sees only the project's notes folder, so put the note there.)
+Make a note in the project's folder and tag it **#ai-context**. The Notes tab offers to make one: "A context note for AI". Put in it what Claude should always know: how to run the tests, conventions, what not to touch. Claude gets it at the start of every session. (Claude's key for the project sees only the project's notes folder, so put the note there.)
 
 ## On a phone
 
@@ -239,4 +249,4 @@ One pane at a time: Files, Git, Notes and Tabs along the bottom. Terminal tabs h
 - **"The terminal isn't set up on the server"**: follow [[Terminal in the app]].
 - **"Locked"**: the unlock ran out or was locked. Enter the password again.
 - **Terminals don't keep running**: install tmux (above). On a Windows PC, tap *Install tmux* in ⋯ › *Computers* › *Check*: it installs [psmux](https://github.com/psmux/psmux), a tmux for Windows, for that user only.
-- **Claude doesn't see the notes**: open the project's menu (**⋯**) and choose **Connect Claude to its notes again**. Then start a new Claude session; `/mcp` in Claude should list nodaro.
+- **Claude doesn't see the notes**: open the project's menu (**⋯**) and choose **Connect AI to its notes again**. Then start a new Claude session; `/mcp` in Claude should list nodaro.

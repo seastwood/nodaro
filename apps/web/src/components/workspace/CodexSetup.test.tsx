@@ -36,7 +36,9 @@ it('choosing Codex in an automation offers its sign-in, which doesn’t save the
     which.value = 'codex'
     which.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  expect(host.textContent).not.toContain('Plan first')
+  // (it plans too, but doesn't choose Claude's models)
+  expect(host.textContent).toContain('Plan first')
+  expect(host.textContent).not.toContain('choose the model for each to-do')
   expect(host.textContent).not.toContain('Backup model')
   expect(host.textContent).toContain('they can’t change anything outside it or use the network')
   expect(host.querySelector('form form')).toBeNull()
@@ -46,6 +48,15 @@ it('choosing Codex in an automation offers its sign-in, which doesn’t save the
   await act(async () => button('Save').click())
   expect(wapi.mock.lastCall!.slice(0, 2)).toEqual(['POST', '/api/automations'])
   expect(wapi.mock.lastCall![2]).toMatchObject({ engine: 'codex' })
+})
+
+it('starts a new automation on the AI the project works with', async () => {
+  api.mockResolvedValue({ automations: [], runs: [], projects: [{ id: 'p', name: 'Site', ai: 'codex', where: 'server', computer: null, codex: null }], engines: [], codexModels: [], defaultPrompt: 'Work' })
+  await act(async () => root.render(<AutomationsPanel project="p" onWatch={() => {}} onOpenNote={() => {}} />))
+  expect(host.textContent).not.toContain('Your Claude plan')
+  await act(async () => button('Work on Ready for AI to-dos by itself').click())
+  await act(async () => button('Save').click())
+  expect(wapi.mock.lastCall![2]).toMatchObject({ projectId: 'p', engine: 'codex' })
 })
 
 it('shows whose ChatGPT plan it is, what’s left of it, and changes its cap', async () => {

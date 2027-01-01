@@ -257,7 +257,7 @@ const baseLabel = (
             text: "Ready for AI",
             cls: "ready",
             title:
-              "Waiting for an agent to pick it up: an Automation (on Claude or your own Ollama model) or an AI app",
+              "Waiting for an agent to pick it up: an Automation (on Claude, Codex or your own model) or an AI app",
           };
     case "working":
       return stale

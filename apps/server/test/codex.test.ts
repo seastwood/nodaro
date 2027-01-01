@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Automations, runScript, takeUsage } from '../src/automations'
-import { CODEX, codexCommand, codexLimit, codexPrepare, codexSignInProblem } from '../src/codingAgents'
+import { CODEX, codexCommand, codexLimit, codexPrepare, codexSignInProblem, codexTabScript } from '../src/codingAgents'
 import { CODEX_LIMITS_COMMAND, readCodexLimits } from '../src/codexLimits'
 import { capUntil, readCap } from '../src/usageCaps'
 import { CODEX_HOME_ENV } from '../src/userSsh'
@@ -110,10 +110,10 @@ describe('automations on Codex', () => {
     expect(codexLimit(`✓ ${LIMIT}`)).toBe(null)
   })
 
-  it('takes one to-do per run, without plans, Claude models or Claude’s limits', async () => {
+  it('takes one to-do per run, without Claude models or Claude’s limits', async () => {
     const { a, commands, alerts, setReady, settings } = make()
     settings.set('claudeLimits', { at: Date.now(), status: 'rejected', windows: [{ name: 'five_hour', status: 'rejected', utilization: 1, resetsAt: Math.round(Date.now() / 1000) + 3600 }] })
-    a.create({ projectId: 'p1', engine: 'codex', codexModel: 'gpt-6.2-sol', model: 'haiku', planFirst: true, autoModel: true, review: true, lowOnSpare: true })
+    a.create({ projectId: 'p1', engine: 'codex', codexModel: 'gpt-6.2-sol', model: 'haiku', autoModel: true, review: true, lowOnSpare: true })
     setReady(['n1:t1', 'n1:t2'])
     await a.tick()
     await settle()
@@ -128,6 +128,20 @@ describe('automations on Codex', () => {
     await a.tick()
     await settle()
     expect(alerts).toEqual(['Codex finished: Work on Ready for AI to-dos'])
+  })
+
+  it('plans the to-dos first when asked to, without choosing Claude models for them', async () => {
+    const { a, commands, setReady } = make()
+    const planned: string[][] = []
+    ;(a as unknown as { ctx: { makePlan: unknown } }).ctx.makePlan = async (_s: unknown, _f: unknown, _at: number, tasks: { ref: string }[]) => (planned.push(tasks.map((t) => t.ref)), { noteId: 'plan1', title: 'Plan · today' })
+    a.create({ projectId: 'p1', engine: 'codex', planFirst: true, autoModel: true })
+    setReady(['n1:t1', 'n1:t2'])
+    await a.tick()
+    await settle()
+    expect(planned).toEqual([['n1:t1', 'n1:t2']])
+    expect(commands[0]).toContain('2 to-dos are Ready for AI')
+    expect(commands[0]).toContain('codex exec')
+    expect(commands[0]).not.toContain('Choose the Claude model')
   })
 
   it('says a reached limit plainly and doesn’t try again by itself', async () => {
@@ -381,5 +395,47 @@ describe('signing Codex in on a computer', () => {
     expect(bad).toMatchObject({ state: 'failed' })
     expect(JSON.stringify(bad)).not.toContain('sk-bad')
     expect(await s.code('server', 'sk-good567890123456789012')).toEqual({ state: 'done', method: 'api_key' })
+  })
+})
+
+describe('Codex in a terminal tab', () => {
+  /** runs the tab's script with a stand-in for codex and curl, and says what codex was given */
+  const open = (o: { context?: string; key?: string; args?: string[] } = {}) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-tab-'))
+    const bin = path.join(home, '.local/bin')
+    fs.mkdirSync(bin, { recursive: true })
+    fs.mkdirSync(path.join(home, '.config/nodaro'), { recursive: true })
+    if (o.key) fs.writeFileSync(path.join(home, '.config/nodaro/p1.key'), o.key)
+    fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/bash\numask > "$HOME/umask"\nprintf '%s' "$NODARO_NOTES_KEY" > "$HOME/key"\nprintf '%s\\n' "$@" > "$HOME/args"\n`, { mode: 0o755 })
+    fs.writeFileSync(path.join(bin, 'curl'), o.context ? `#!/bin/bash\ncat > "$HOME/auth"\nprintf '%s' '${o.context}'\n` : '#!/bin/bash\nexit 22\n', { mode: 0o755 })
+    const file = path.join(home, 'tab.sh')
+    fs.writeFileSync(file, codexTabScript(notes, 'p1', ['/srv/the api']))
+    const r = spawnSync('bash', ['-c', `umask 027; bash "$0" "$@"`, file, ...(o.args ?? [])], { env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8' })
+    const read = (f: string) => (fs.existsSync(path.join(home, f)) ? fs.readFileSync(path.join(home, f), 'utf8') : null)
+    return { home, out: r.stdout + r.stderr, args: (read('args') ?? '').trimEnd().split('\n'), read }
+  }
+
+  it('starts it with the project’s notes, without the key or the context in its command', () => {
+    const t = open({ key: 'rn-secret', context: 'Sam likes tests', args: ["take the user's to-dos"] })
+    expect(t.out).toBe('')
+    expect(t.args).toContain('mcp_servers.nodaro.url="http://127.0.0.1:9/mcp"')
+    expect(t.args).toContain('mcp_servers.nodaro.tools.run_on_computer.approval_mode="prompt"')
+    expect(t.args).toContain('sandbox_workspace_write.writable_roots=["/srv/the api"]')
+    expect(t.args).not.toContain('--add-dir')
+    expect(t.args.slice(-2)).toEqual(['--', "take the user's to-dos"])
+    expect(t.args.join('\n')).toContain(`read the file ${t.home}/.config/nodaro/p1-context.md`)
+    expect(t.args.join('\n')).not.toMatch(/rn-secret|Sam likes/)
+    expect(t.read('key')).toBe('rn-secret')
+    expect(t.read('auth')).toContain('rn-secret')
+    // only you can read the context; files Codex makes get the permissions they'd have had
+    expect(fs.statSync(path.join(t.home, '.config/nodaro/p1-context.md')).mode & 0o077).toBe(0)
+    expect(t.read('umask')?.trim()).toBe('0027')
+  })
+
+  it('starts without the context when Nodaro doesn’t answer, and says so', () => {
+    const t = open({ key: 'k' })
+    expect(t.out).toContain('Couldn’t get the project’s context')
+    expect(t.args.join('\n')).not.toContain('developer_instructions')
+    expect(t.args.at(-1)).toBe('--')
   })
 })

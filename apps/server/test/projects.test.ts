@@ -85,7 +85,7 @@ describe('the workspace’s setup checklist', () => {
   const status = { enabled: true, ready: true, user: 'sam', secure: true, lockedUntil: null, log: [], remembered: [] }
   const ssh = (stdout: string) => ({ exec: async () => ({ code: 0, stdout, stderr: '' }) }) as never
   it('lists the tools the user has', async () => {
-    expect((await checkWorkspace(status, ssh('tmux\ngit\ngh\n'), false)).tools).toEqual({ tmux: true, git: true, claude: false, gh: true, ghSignedIn: false })
+    expect((await checkWorkspace(status, ssh('tmux\ngit\ngh\n'), false)).tools).toEqual({ tmux: true, git: true, claude: false, codex: false, gh: true, ghSignedIn: false })
   })
   it('says when the server can’t log in, and doesn’t try before the terminal is set up', async () => {
     const failing = { exec: async () => Promise.reject(new Error('connect ECONNREFUSED')) } as never
@@ -454,10 +454,34 @@ describe('moving a project to another computer (two "computers": folders here, r
     await expect(projects.update('p2', { machineId: 'mac', dir: '~/loose' })).rejects.toThrow(/isn’t on MacBook, and the old copy has no git origin/)
     await expect(projects.update('p2', { machineId: 'nope' })).rejects.toThrow(/No such computer/)
   })
+  it('works with Codex when that’s chosen: says so, and makes the script for its terminal tab', async () => {
+    settings = [{ id: 'p4', name: 'app', dir: path.join(root, 'server/loose'), folderId: null, memoryNoteId: null, keyId: 'k8', createdAt: 0 }]
+    await expect(projects.update('p4', { ai: 'gemini' })).rejects.toThrow(/Claude or Codex/)
+    expect((await projects.update('p4', { ai: 'codex' })).project.ai).toBe('codex')
+    // (something else changed: it stays)
+    expect((await projects.update('p4', { name: 'App' })).project.ai).toBe('codex')
+    const said = (await projects.connectClaude('p4')).join('\n')
+    expect(said).toContain('Codex gets your context notes')
+    expect(said).not.toContain('Claude')
+    expect(await projects.codexTab('p4')).toBe('bash ~/.config/nodaro/p4-codex.sh')
+    const script = fs.readFileSync(path.join(root, 'server/.config/nodaro/p4-codex.sh'), 'utf8')
+    expect(script).toContain('http://x/mcp')
+    // what its notes told Codex doesn't stay behind, and Claude gets the notes' tools when it takes over (on the same key)
+    const context = path.join(root, 'server/.config/nodaro/p4-context.md')
+    fs.writeFileSync(context, 'private')
+    const was = projects.get('p4').keyId
+    const back = await projects.update('p4', { ai: 'claude' })
+    expect('ai' in back.project).toBe(false)
+    expect(back.project.keyId).toBe(was)
+    expect(back.messages.join('\n')).toContain('Claude Code in this folder can read and write')
+    projects.remove('p4')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fs.existsSync(context)).toBe(false)
+  })
   it('lets Claude on a server project also run commands on the MacBook, and nowhere else', async () => {
     settings = [{ id: 'p3', name: 'app', dir: path.join(root, 'server/loose'), folderId: null, memoryNoteId: null, keyId: 'k9', createdAt: 0 }]
     const key = { id: 'k9' } as never
-    await expect(projects.runOn(key, 'MacBook', 'true')).rejects.toThrow(/hasn’t let Claude use other computers/)
+    await expect(projects.runOn(key, 'MacBook', 'true')).rejects.toThrow(/hasn’t let AI use other computers/)
     await expect(projects.update('p3', { alsoOn: ['nope'] })).rejects.toThrow(/No such computer/)
     const r = await projects.update('p3', { alsoOn: ['mac', 'server'] })
     // its own computer is left out

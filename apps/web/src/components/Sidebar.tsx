@@ -1271,7 +1271,7 @@ function WorkspacePlace() {
   const busy = running.length > 0
   const title = busy
     ? `Running now: ${running.map((a) => `${a.name}${a.projectName ? ` (${a.projectName})` : ''}`).join(', ')}. Open to watch it.`
-    : 'Your projects: code, terminals that keep running, git and notes – with Claude connected to your notes'
+    : 'Your projects: code, terminals that keep running, git and notes – with your AI connected to your notes'
   return (
     <Place
       icon={busy ? <Loader2 size={16} className="spin" /> : <TintIcon icon={FolderCode} color={WORKSPACE_COLOR} size={16} />}

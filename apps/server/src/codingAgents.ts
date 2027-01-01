@@ -118,7 +118,7 @@ export const FORMATTER = formatter(
     // without its notes a run can't claim or finish its to-do: better to stop than to work unseen
     if (pidFile && (m.mcp_servers || []).some((x) => /^(nodaro|reconnotes)$/.test(x.name) && /^(failed|needs-auth)$/.test(x.status))) {
       failed = stopped = true
-      say('${NO_NOTES}, so it was stopped before doing anything. In the Workspace, choose ⋯ › Connect Claude to its notes again, then Start now.')
+      say('${NO_NOTES}, so it was stopped before doing anything. In the Workspace, choose ⋯ › Connect AI to its notes again, then Start now.')
       let pid = 0
       try { pid = Number(fs.readFileSync(pidFile, 'utf8')) } catch {}
       if (pid) end(pid)
@@ -323,6 +323,45 @@ export function codexCommand(permission: Permission, notes: NotesConnection, o: 
 }
 
 /**
+ * Codex in a terminal tab of a project, with its notes: the script that starts it (Projects.codexTab). Claude Code has
+ * them in that folder's own settings; Codex's are for all projects, so they're given as it starts. You're there to ask:
+ * what it may do is as you set it in Codex. "$1": what to do first, if anything.
+ */
+export function codexTabScript(notes: NotesConnection, projectId: string, dirs: string[] = []): string {
+  const mcp = 'mcp_servers.nodaro'
+  const context = `.config/nodaro/${projectId}-context.md`
+  const settings: [string, string | string[] | number][] = [
+    [`${mcp}.url`, notes.url],
+    [`${mcp}.bearer_token_env_var`, NOTES_KEY],
+    [`${mcp}.tool_timeout_sec`, 900],
+    // (commands on your other computers: always asked first)
+    [`${mcp}.tools.run_on_computer.approval_mode`, 'prompt'],
+    ['shell_environment_policy.exclude', [NOTES_KEY]],
+    ['project_doc_fallback_filenames', ['CLAUDE.md']],
+    // (not --add-dir: Codex doesn't start with it in a folder it may only read, as one you haven't trusted yet)
+    ...(dirs.length ? [['sandbox_workspace_write.writable_roots', dirs] as [string, string[]]] : []),
+  ]
+  return [
+    '# Made by Nodaro each time you open Codex in a project’s terminal tab: changes here are lost',
+    'old=$(umask); umask 077',
+    // (as on every command Nodaro runs: the tab may have been open since before the sign-in, or before Codex was installed)
+    'export PATH="$HOME/.local/bin:$PATH"',
+    CODEX_HOME_ENV.trim(),
+    `command -v codex >/dev/null || { echo 'Codex isn’t installed here: in the Workspace, choose Codex for this project (⋯ › Edit project), then tap Install.'; exit 127; }`,
+    `[ -s ${notes.keyFile} ] || echo '⚠ This project isn’t connected to its notes on this computer: in the Workspace, choose ⋯ › Connect AI to its notes again.'`,
+    // the context in a file, not in the command: others on the computer can see those
+    `printf 'Authorization: Bearer %s' "$(cat ${notes.keyFile} 2>/dev/null)" | curl -fsS -m 30 -H @- ${sh(`${notes.url}/context`)} > "$HOME/${context}" 2>/dev/null || { rm -f "$HOME/${context}"; echo '⚠ Couldn’t get the project’s context from Nodaro: Codex starts without it.'; }`,
+    'told=()',
+    `[ -s "$HOME/${context}" ] && told=(-c "developer_instructions=\\"Before anything else, read the file $HOME/${context}: what the user wants you to know about this project, its memory and its to-dos.\\"")`,
+    // (that was for the context's file only)
+    'umask "$old"',
+    // (told[@]+…: bash 3 on a Mac takes an empty list for an unset one)
+    `${NOTES_KEY}="$(cat ${notes.keyFile} 2>/dev/null)" codex ${settings.map(([k, v]) => `-c ${sh(`${k}=${toml(v)}`)}`).join(' ')} \${told[@]+"\${told[@]}"} -- "$@"`,
+    '',
+  ].join('\n')
+}
+
+/**
  * Shell lines before it starts: what it's told, in a file. Claude gets the project's context from its start hook;
  * Codex gets the same text here, before the prompt.
  */
@@ -331,7 +370,7 @@ export function codexPrepare(prompt: string, notes: NotesConnection): string {
     // (here too: in tmux the run has tmux's environment)
     CODEX_HOME_ENV.trim(),
     `mkdir -p ${CODEX_TMP}; find ${CODEX_TMP} -mindepth 1 -mmin +2880 -delete 2>/dev/null`,
-    `[ -s ${notes.keyFile} ] || echo '⚠ This project isn’t connected to its notes on this computer: in the Workspace, choose ⋯ › Connect Claude to its notes again (Codex uses the same key).' | tee -a "$d/out"`,
+    `[ -s ${notes.keyFile} ] || echo '⚠ This project isn’t connected to its notes on this computer: in the Workspace, choose ⋯ › Connect AI to its notes again (Codex uses the same key).' | tee -a "$d/out"`,
     // (the key on stdin, not in the command: others on the computer can see those)
     `printf 'Authorization: Bearer %s' "$(cat ${notes.keyFile} 2>/dev/null)" | curl -fsS -m 30 -H @- ${sh(`${notes.url}/context`)} > "$d/prompt" 2>/dev/null || { : > "$d/prompt"; echo '⚠ Couldn’t get the project’s context from Nodaro: Codex starts without it.' | tee -a "$d/out"; }`,
     `printf '%s' ${sh(`\n\n---\n\nThat was the project's context. This is what to do now:\n\n${prompt}`)} >> "$d/prompt"`,

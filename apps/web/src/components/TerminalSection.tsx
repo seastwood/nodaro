@@ -34,7 +34,7 @@ export function TerminalSection() {
       {!s.enabled || !s.ready ? (
         <>
           <p className="hint">
-            A shell on your server, in the app, and the <strong>workspace</strong>: your projects’ code, terminals that keep running, git and notes in one place, with Claude connected to
+            A shell on your server, in the app, and the <strong>workspace</strong>: your projects’ code, terminals that keep running, git and notes in one place, with your AI connected to
             your notes. {s.enabled ? 'It’s switched on but not set up' : 'It’s off'}: on the server run <code>sudo nodaro-server terminal-setup &lt;your user&gt;</code>. It asks
             for a password of its own and offers to do the rest.
           </p>
@@ -55,7 +55,7 @@ export function TerminalSection() {
             <button className="primary" onClick={openTerminal} disabled={!s.secure}>
               <SquareTerminal size={15} /> Open the terminal
             </button>
-            <button onClick={openWorkspace} disabled={!s.secure} title="Your projects: their files, git, terminals that keep running, and their notes – with Claude connected to them">
+            <button onClick={openWorkspace} disabled={!s.secure} title="Your projects: their files, git, terminals that keep running, and their notes – with your AI connected to them">
               <FolderCode size={15} /> Open the workspace
             </button>
           </div>
