@@ -15,7 +15,8 @@ import { ink } from './e2e-book-ink.mjs'
  *
  *   npm run build && npm run e2e:highlights [screenshot-dir]
  *   PART=highlights or PART=ink: only those (they can run side by side)
- *   BROWSER=webkit npm run e2e:highlights   (on a Mac: Safari's engine; without the clipboard, the phone and drawing)
+ *   BROWSER=webkit npm run e2e:highlights   (on a Mac: Safari's engine; without the clipboard, the phone and drawing;
+ *   WEBKIT_PATH: how it's started)
  */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SHOTS = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-shots-'))
@@ -50,7 +51,7 @@ const until = async (fn, what, ms = 6000) => {
 let failed = null
 const highlights = async () => {
   // (Safari's engine keeps no files in a passing session: the book couldn't be imported)
-  const ctx = SAFARI ? (safari = await webkit.launchPersistentContext(path.join(DATA, 'safari'), { viewport: { width: 1400, height: 820 } })) : await browser.newContext({ viewport: { width: 1400, height: 820 }, permissions: ['clipboard-read', 'clipboard-write'] })
+  const ctx = SAFARI ? (safari = await webkit.launchPersistentContext(path.join(DATA, 'safari'), { viewport: { width: 1400, height: 820 }, ...(process.env.WEBKIT_PATH ? { executablePath: process.env.WEBKIT_PATH } : {}) })) : await browser.newContext({ viewport: { width: 1400, height: 820 }, permissions: ['clipboard-read', 'clipboard-write'] })
   const p = await ctx.newPage()
   p.setDefaultTimeout(6000)
   p.on('pageerror', (e) => errors.push(e.stack || e.message))
@@ -241,7 +242,7 @@ const highlights = async () => {
   check(/Ask Ada about this/.test(await p.locator('.book-list').innerText()), 'the list has the highlight and its note')
   await shot('8-list')
   await p.locator('.book-list .book-mark > button').first().click()
-  await until(async () => (await marks()).some((m) => m.fill === '#ffd0e6' || m.n > 2), 'and goes to it, still pink')
+  await until(async () => (await marks()).some((m) => m.fill === '#ff6fb0' || m.n > 2), 'and goes to it, still pink')
   await p.waitForTimeout(2700)
   // dark, and copying
   await drag(0)

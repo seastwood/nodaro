@@ -13,7 +13,7 @@ const svg = (tag: string, attrs: Record<string, string | number>) => {
 export interface MarkLook {
   /** null: only the outline */
   color: string | null
-  /** the page is dark: its light words stay light */
+  /** the page is dark */
   dark: boolean
   text: string
   /** it has a note: a line under it */
@@ -22,15 +22,20 @@ export interface MarkLook {
   outline: string | null
 }
 
-/** Over the page, like a real highlighter: the words stay as dark (or light) as they are. */
+/** how much of the colour covers the page: the words read through it (dark words lose more to it than light ones) */
+const INK = { light: 0.3, dark: 0.4 }
+
+/**
+ * Over the page, so the colour is see-through. (Not blended into it: Safari, and so the iPhone and iPad,
+ * draws a blended group here as solid colour, which hides the words.)
+ */
 export function drawMark(rects: Iterable<DOMRect>, o: MarkLook): SVGElement {
   const all = [...rects]
   const g = svg('g', {})
   const each = (into: SVGElement, f: (r: DOMRect) => Record<string, number>) => all.forEach((r) => into.append(svg('rect', f(r))))
   if (o.color) {
-    // (blended as one: where lines overlap it isn't twice as strong)
-    const ink = svg('g', { fill: o.color })
-    ink.style.mixBlendMode = o.dark ? 'screen' : 'multiply'
+    // (see-through as one: where lines overlap it isn't twice as strong)
+    const ink = svg('g', { fill: o.color, opacity: o.dark ? INK.dark : INK.light })
     each(ink, (r) => ({ x: r.left, y: r.top, width: r.width, height: r.height }))
     g.append(ink)
   }

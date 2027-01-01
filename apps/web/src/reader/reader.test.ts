@@ -206,6 +206,12 @@ describe('highlights', () => {
     const rects = [new DOMRect(0, 0, 50, 10), new DOMRect(0, 12, 30, 10)]
     const look = { color: '#ff0', dark: false, text: '#000', note: false, outline: null }
     expect(drawMark(rects, look).querySelectorAll('rect')).toHaveLength(2)
+    // (see-through, as one group, and not by blending, which Safari leaves out: the words stay readable)
+    const ink = drawMark(rects, look).firstElementChild as SVGElement
+    expect(Number(ink.getAttribute('opacity'))).toBeGreaterThan(0)
+    expect(Number(ink.getAttribute('opacity'))).toBeLessThanOrEqual(0.3)
+    expect(Number(drawMark(rects, { ...look, dark: true }).firstElementChild!.getAttribute('opacity'))).toBeLessThanOrEqual(0.45)
+    expect(ink.getAttribute('style')).toBeNull()
     expect(drawMark(rects, { ...look, note: true }).querySelectorAll('rect')).toHaveLength(4)
     expect(drawMark(rects, { ...look, color: null, outline: '#00f' }).querySelectorAll('g')).toHaveLength(1)
   })

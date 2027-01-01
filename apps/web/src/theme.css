@@ -48,6 +48,13 @@
   --book-hl-pink: #ffd0e6;
   --book-hl-orange: #ffdcb0;
   --book-hl-purple: #e3d2ff;
+  /* over the words of a light page: strong colours, thinly, so they come out like pale ones (reader/highlights.ts) */
+  --book-ink-yellow: #ffd500;
+  --book-ink-green: #4fd040;
+  --book-ink-blue: #4b9bff;
+  --book-ink-pink: #ff6fb0;
+  --book-ink-orange: #ff9a2e;
+  --book-ink-purple: #9b6cff;
   --book-hl-dark-yellow: #6b5a00;
   --book-hl-dark-green: #1f5a2a;
   --book-hl-dark-blue: #1d3f6e;

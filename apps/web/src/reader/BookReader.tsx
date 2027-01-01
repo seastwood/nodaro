@@ -1001,7 +1001,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const dark = s.page === 'dark' || (s.page === 'auto' && document.documentElement.dataset.theme === 'dark')
     const all = new Map<string, MarkLook>()
     const plainLook = { dark, text: v('--page-text'), outline: null }
-    for (const h of highlightsRef.current) all.set(h.cfi, { ...plainLook, color: v(`--mark-${h.color}`) || v('--mark-yellow'), note: Boolean(h.note || h.drawingId) })
+    for (const h of highlightsRef.current) all.set(h.cfi, { ...plainLook, color: v(`${dark ? '--mark' : '--book-ink'}-${h.color}`) || v(dark ? '--mark-yellow' : '--book-ink-yellow'), note: Boolean(h.note || h.drawingId) })
     const to = flash.current
     for (const at of [spoken.current, onWord.current, to]) if (at) all.set(at, { ...(all.get(at) ?? { ...plainLook, color: null, note: false }), outline: v('--page-link') })
     // (one whose place can't be found in this copy of the book is only in the list)
