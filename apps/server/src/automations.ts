@@ -281,6 +281,9 @@ export interface AutomationRun {
   output: string
   /** what it used, as Claude Code reported it (none for runs from before, or without node) */
   usage?: RunUsage
+  planRefs?: string[]
+  activity?: Record<string, number>
+  allTokens?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>
   /** cut off by your Claude plan's limit: when it goes on by itself (ms) */
   limitUntil?: number
   /** the to-dos it was started for, and (once it ended) what became of each */
@@ -2588,6 +2591,19 @@ export class Automations {
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined
       const assigned = !opts.plan && a.prompt === DEFAULT_PROMPT && run.tasks?.length === 1
+      if (!opts.adoptOnly) {
+        run.activity = { [opts.plan ? 'Planning prompt' : 'Instructions']: say.length }
+        // Estimate the startup context before the remote hook runs.
+        if (p.keyId && (notes || ownWay)) {
+          try {
+            const key = this.ctx.keys.get(p.keyId)
+            if (key) this.ctx.projects.context?.(key, assigned, (memory, other) => {
+              run.activity!['Project memory'] = memory
+              run.activity!['Other project context'] = other
+            })
+          } catch { /* stats must never block a run */ }
+        }
+      }
       if (assigned && ownWay && !opts.adoptOnly) await this.ctx.projects.upgradeContextHook?.(p).catch(() => {})
       // Only tool calls need the automation id (also across restarts).
       const forTools = (n: NotesConnection) => ({ ...n, url: `${n.url}?automation=${id}` })
@@ -2737,7 +2753,10 @@ export class Automations {
     delete run.step
     delete run.stepAt
     delete run.detail
+    if (planning) run.planRefs = planning.refs
     const used = takeUsage(run.output)
+    if (used.activity) run.activity = { ...run.activity, ...used.activity }
+    if (used.all && used.all.input + used.all.cacheRead + used.all.cacheWrite + used.all.output > 0) run.allTokens = used.all
     run.output = used.output
     if (used.usage) run.usage = used.usage
     // Claude Code's figure is by Claude's prices: a provider's own instead, or none
@@ -2942,7 +2961,7 @@ export class Automations {
 }
 
 /** The run script's last line (what the run used) taken off its output. */
-export function takeUsage(out: string): { output: string; usage?: RunUsage; limits?: unknown; all?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'> & { /** the model that did most of it */ main?: string } } {
+export function takeUsage(out: string): { activity?: Record<string, number>; output: string; usage?: RunUsage; limits?: unknown; all?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'> & { /** the model that did most of it */ main?: string } } {
   const i = out.lastIndexOf('\n' + USAGE_MARK)
   const at = i >= 0 ? i + 1 : out.startsWith(USAGE_MARK) ? 0 : -1
   if (at < 0) return { output: out }
@@ -2951,7 +2970,7 @@ export function takeUsage(out: string): { output: string; usage?: RunUsage; limi
   const output = (out.slice(0, Math.max(0, at - 1)) + (end < 0 ? '' : out.slice(end))).trim()
   try {
     const j = JSON.parse(line) as ReturnType<typeof takeUsage>
-    return { output, usage: j.usage, limits: j.limits, ...(j.all ? { all: j.all } : {}) }
+    return { output, ...(j.activity ? { activity: j.activity } : {}), usage: j.usage, limits: j.limits, ...(j.all ? { all: j.all } : {}) }
   } catch {
     return { output }
   }

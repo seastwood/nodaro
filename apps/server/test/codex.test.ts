@@ -82,6 +82,7 @@ describe('automations on Codex', () => {
       { type: 'item.started', item: { type: 'command_execution', command: "/bin/bash -lc 'npm test'" } },
       { type: 'item.completed', item: { type: 'command_execution', command: 'x', aggregated_output: 'no such script', exit_code: 1, status: 'failed' } },
       { type: 'item.started', item: { type: 'mcp_tool_call', server: 'nodaro', tool: 'claim_task', arguments: { task: 'n:1' } } },
+      { type: 'item.completed', item: { type: 'mcp_tool_call', server: 'nodaro', tool: 'claim_task', result: { content: [{ text: 'private brief' }] } } },
       { type: 'item.completed', item: { type: 'file_change', changes: [{ path: 'a.ts' }], status: 'completed' } },
       { type: 'item.completed', item: { type: 'agent_message', text: 'All done.' } },
       { type: 'turn.completed', usage: { input_tokens: 5000, cached_input_tokens: 3000, output_tokens: 250 } },
@@ -97,6 +98,10 @@ describe('automations on Codex', () => {
     expect(fs.readFileSync(path.join(dir, 'told'), 'utf8')).toMatch(/^CONTEXT\n[^]*it's this$/)
     const used = takeUsage(r.stdout)
     expect(used.output).toBe('▶ T\nCodex\n\nLooking.\n→ $ npm test\n  ✗ exit 1 no such script\n→ nodaro: claim_task n:1\n→ Changed a.ts\n\nUsed: 2000 tokens in (+3000 from the cache), 250 out\n\n✓ All done.')
+    expect(used.activity?.['Reading tasks']).toBeGreaterThan(12)
+    expect(used.activity?.['Editing files']).toBeUndefined()
+    expect(r.stdout).not.toContain('private brief')
+    expect(used.activity?.['Tests and builds']).toBeGreaterThan(0)
     expect(used.usage).toMatchObject({ input: 2000, cacheRead: 3000, output: 250 })
     expect(r.stdout + r.stderr).not.toContain('sekret')
     fs.rmSync(dir, { recursive: true, force: true })

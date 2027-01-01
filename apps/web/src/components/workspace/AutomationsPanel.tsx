@@ -1,3 +1,4 @@
+import { TaskStats } from './TaskStats'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useRunningAutomations } from '../../lib/jobs'
 import { openItem } from '../../lib/itemJump'
@@ -120,6 +121,10 @@ export interface AutomationRun {
   /** cut off by the Claude plan's limit: when it goes on by itself (ms) */
   limitUntil?: number
   usage?: RunUsage
+  agent?: string
+  planRefs?: string[]
+  activity?: Record<string, number>
+  allTokens?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>
   /** the to-dos it was started for, and what became of each once it ended */
   tasks?: { ref: string; text: string; status?: string | null; by?: string | null }[]
 }
@@ -221,6 +226,8 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
   const [data, setData] = useState<AutomationList | null>(null)
   const [editing, setEditing] = useState<Partial<Automation> | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [stats, setStats] = useState<string | null>(null)
+  const [history, setHistory] = useState<string | null>(null)
   const [openRun, setOpenRun] = useState<string | null>(null)
   const [opened, setOpened] = useState<string[]>(() => safeLocalGet<string[]>(OPEN_KEY, []))
   const toggle = (id: string) =>
@@ -285,7 +292,8 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
         {data?.caps && mine.some((a) => a.engine === 'codex') && own?.codex?.loggedIn && own.codex.method !== 'api_key' && <PlanLimits key={`codex ${own.where}`} agent="codex" project={project} limits={own.codexLimits} runs={[]} cap={data.caps.codex} onChecked={() => void load()} />}
         {data?.usage && <UsageCard project={project} usage={data.usage} />}
         {mine.map((a) => {
-          const runs = data!.runs.filter((r) => r.automationId === a.id).slice(0, 5)
+          const saved = data!.runs.filter((r) => r.automationId === a.id)
+          const runs = history === a.id ? saved : saved.slice(0, 5)
           const now = runs.find((r) => r.ok === null)
           const active = now?.tasks?.filter((t) => t.status === undefined || t.status === 'working')
           const phase = now?.tasks?.some((t) => t.status === 'ready') ? 'Waiting to start' : 'Finishing up'
@@ -376,15 +384,22 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
                       <button className="text" onClick={() => setOpenRun(openRun === r.id ? null : r.id)}>
                         {r.ok === null ? '⏳' : r.ok ? '✓' : r.limitUntil ? '⏸' : '✗'} {ago(r.at)} – {r.why}
                       </button>
+                      {!!r.planRefs?.length && <>
+                        <button className="text" aria-expanded={stats === r.id} onClick={() => setStats(stats === r.id ? null : r.id)}>Planning stats</button>
+                        {stats === r.id && <TaskStats runs={[r]} task={r.planRefs[0]} />}
+                      </>}
                       {r.tasks?.map((t) => (
-                        <small key={t.ref} className="ws-run-usage">
-                          “{todoLink(t)}” – {outcome(t, r.ok === null)}
-                        </small>
+                        <div key={t.ref} className="ws-run-usage">
+                          “{todoLink(t)}” – {outcome(t, r.ok === null)}{' '}
+                          <button className="text" aria-expanded={stats === r.id + t.ref} onClick={() => setStats(stats === r.id + t.ref ? null : r.id + t.ref)}>Stats</button>
+                          {stats === r.id + t.ref && <TaskStats task={t.ref} runs={data!.runs.filter(run => mine.some(auto => auto.id === run.automationId))} />}
+                        </div>
                       ))}
                       {r.usage && <small className="ws-run-usage">{usageLine(r.usage)}</small>}
                       {openRun === r.id && <pre>{r.output || (r.ok === null ? 'Running…' : '(no output)')}</pre>}
                     </li>
                   ))}
+                  {saved.length > 5 && <li><button className="text" onClick={() => setHistory(history === a.id ? null : a.id)}>{history === a.id ? 'Show fewer runs' : 'Show all saved runs'}</button></li>}
                 </ul>
               )}
             </div>

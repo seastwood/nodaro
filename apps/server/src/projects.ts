@@ -903,7 +903,7 @@ export class Projects {
   }
 
   /** What Claude should know as a session starts in a project (the SessionStart hook). */
-  context(key: AgentKeyRow, assigned = false): string | null {
+  context(key: AgentKeyRow, assigned = false, sizes?: (memory: number, other: number) => void): string | null {
     const p = this.list().find((x) => x.keyId === key.id)
     if (!p) return null
     const v = viewFor(this.ctx.sync, key)
@@ -915,6 +915,7 @@ export class Projects {
     const top = parts.length
     const memory = p.memoryNoteId ? v.meta.get(p.memoryNoteId) : undefined
     // what the rest leaves room for: the context notes, and the newest of the memory (its own part, never one of them)
+    let memorySize = 0
     const addNotes = (room: number) => {
       const readable = memory && v.canRead(memory) ? memory : null
       const doc = readable ? this.ctx.sync.getDoc(noteDocName(readable.id)) : null
@@ -924,7 +925,9 @@ export class Projects {
       const words = readable ? section('').length + 4 : 0
       const own = fitContext(contextFor(this.ctx.sync, v, p.folderId, memory?.id), room - words - Math.min(md.length, MEMORY_LEAST))
       const left = room - words - (own ? own.length + 2 : 0)
-      return [...(own ? [own] : []), ...(readable ? [section(recentMemory(md, Math.min(MEMORY_CHARS, Math.max(500, left))))] : [])]
+      const entry = readable ? section(recentMemory(md, Math.min(MEMORY_CHARS, Math.max(500, left)))) : ''
+      memorySize = entry.length
+      return [...(own ? [own] : []), ...(entry ? [entry] : [])]
     }
     const filing = `File work you find along the way with create_task, linking the notes it refers to with [[Note title]]. A to-do you file or mention links as [[noteId:itemId]] (its id): the user can tap it to go to it.`
     if (assigned) {
@@ -959,7 +962,9 @@ export class Projects {
         `## Other computers you can use\n\nThis project is on ${this.machineName(p) ?? 'the server'}. The user also lets you run commands on: ${others.map((c) => c.name).join(', ')}. Use the run_on_computer tool (computer, command, optional cwd) – for example to build or test on a Mac, or check something on the server. Each call is a fresh login shell; files there aren't in this project's folder.`,
       )
     parts.splice(top, 0, ...addNotes(START_CHARS - parts.join('\n\n').length))
-    return parts.join('\n\n') + '\n'
+    const result = parts.join('\n\n') + '\n'
+    sizes?.(memorySize, result.length - memorySize)
+    return result
   }
 
   // ---- files -----------------------------------------------------------------

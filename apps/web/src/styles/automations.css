@@ -427,3 +427,41 @@
 .ws-usage-key .ws-limit {
   grid-template-columns: 1fr;
 }
+.ws-task-stats {
+  padding: 10px;
+  margin: 4px 0 10px;
+  background: var(--ws-deep);
+  border-radius: 8px;
+  line-height: 1.55;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ws-task-stats section {
+  margin: 10px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--ws-soft);
+}
+.ws-task-stats section span {
+  float: right;
+}
+.task-stats-dialog {
+  width: min(440px, 90vw);
+  max-height: 80dvh;
+  padding: 18px;
+  border: 0;
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--panel, Canvas);
+}
+.task-stats-dialog > button {
+  float: right;
+}
+.task-stats-dialog .ws-task-stats {
+  clear: both;
+  margin-top: 14px;
+  background: transparent;
+  padding: 0;
+}
+.task-stats-dialog section {
+  border-color: var(--muted);
+}

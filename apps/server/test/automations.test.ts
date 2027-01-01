@@ -638,6 +638,7 @@ exit 4
     expect(r.stdout).toContain('Used: 12k tokens in (+50k from the cache), 2000 out, 3 turns')
     const used = takeUsage(r.stdout)
     expect(used.output.split('\n').pop()).toBe('✓ Done: 1 to-do.')
+    expect(used.activity?.['Reading tasks']).toBeGreaterThan(0)
     expect(used.usage).toEqual({ model: 'claude-sonnet-5-5', turns: 3, input: 10, output: 2000, cacheRead: 50000, cacheWrite: 12000, costUsd: 0.5 })
     expect(limitsFrom(used.limits, 1)).toEqual({ at: 1, status: 'allowed', windows: [{ name: 'five_hour', utilization: 0.25, resetsAt: 1796958600, status: 'allowed' }] })
     fs.rmSync(dir, { recursive: true, force: true })

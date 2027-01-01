@@ -269,6 +269,7 @@ describe('the header of an AI card', () => {
     // finished: no priority any more
     expect(head(1).querySelector('.ai-status')?.textContent).toBe('Done')
     expect(head(1).querySelector('.pri-mark')).toBeNull()
+    expect(head(1).querySelector('.ai-stats')?.textContent).toBe('Stats')
   })
 
   it('shows its number in the queue when it’s known, without drawing the header again', async () => {

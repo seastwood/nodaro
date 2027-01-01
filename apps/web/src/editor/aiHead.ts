@@ -145,7 +145,12 @@ function draftHead(_view: EditorView, getPos: () => number | undefined): Head {
 
 function head(h: HeadInfo, _view: EditorView, getPos: () => number | undefined): Head {
   const el = row();
-  el.append(...controls(h, el), more(getPos));
+  const stats = button("ai-stats", () => {
+    void import("../components/workspace/TaskStats").then(m => m.showTaskStats(h.aiId));
+  });
+  stats.textContent = "Stats";
+  stats.title = "Token usage for this to-do";
+  el.append(...controls(h, el), stats, more(getPos));
   return el;
 }
 

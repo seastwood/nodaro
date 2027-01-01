@@ -43,6 +43,21 @@ const [usageFile, outFile, stateFile, pidFile] = process.argv.slice(2)
 const rl = require('readline').createInterface({ input: process.stdin })
 const tty = process.stdout.isTTY
 const seen = {}
+// Only fixed labels and character counts leave the formatter. No tool payloads.
+const calls = new Map()
+const activity = {}
+const size = v => typeof v === 'string' ? v.length : (JSON.stringify(v) || '').length
+function count(name, args, result) {
+  const command = String(args && args.command || '')
+  const label = /claim_task|list_tasks/.test(name) ? 'Reading tasks'
+    : /Plan|TodoWrite|update_plan/.test(name) ? 'Planning'
+    : /^(Agent|Task|collab_tool_call)$/.test(name) ? 'Subagents (including reviews)'
+    : /Edit|Write|apply_patch/.test(name) ? 'Editing files'
+    : /\\b(vitest|pytest|typecheck|test|build|check|lint|playwright)\\b/.test(command) ? 'Tests and builds'
+    : /Bash|command_execution|Read|Grep|Glob/.test(name) ? 'Files and commands'
+    : 'Other tools'
+  activity[label] = (activity[label] || 0) + size(args) + size(result)
+}
 const k = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k' : String(n || 0))
 const short = (v, n = 160) => { let s = typeof v === 'string' ? v : JSON.stringify(v); s = String(s).replace(/\\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s }
 const tool = (n) => String(n).replace(/^mcp__(nodaro|reconnotes)__/, 'nodaro: ')
@@ -101,7 +116,7 @@ rl.on('line', (l) => {
   let m
   try { m = JSON.parse(l) } catch { if (l.trim() && !/^Warning: -c\\/--config/.test(l)) say(l); return }
 ${events}})
-rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usage || seen.limits)) fs.writeFileSync(usageFile, JSON.stringify(seen)) })
+rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usage || seen.limits)) fs.writeFileSync(usageFile, JSON.stringify({ ...seen, activity })) })
 `
 
 /** How a run that couldn't connect to its notes ends (FORMATTER): that's not its to-do's fault (see Automations.run). */
@@ -141,12 +156,17 @@ export const FORMATTER = formatter(
     for (const c of (m.message && m.message.content) || []) {
       if (c.type === 'thinking' && c.thinking && c.thinking.trim()) say('💭 ' + short(c.thinking, 220))
       else if (c.type === 'text' && c.text.trim()) say('\\n' + c.text.trim())
-      else if (c.type === 'tool_use') { busy.add(c.id); const i = c.input || {}; say('→ ' + tool(c.name) + ' ' + short(i.command || i.file_path || i.path || i.pattern || i.query || i.task || i)); state('Running ' + tool(c.name)) }
+      else if (c.type === 'tool_use') { calls.set(c.id, [c.name, c.input]); busy.add(c.id); const i = c.input || {}; say('→ ' + tool(c.name) + ' ' + short(i.command || i.file_path || i.path || i.pattern || i.query || i.task || i)); state('Running ' + tool(c.name)) }
     }
   } else if (m.type === 'user') {
     let name = step.startsWith('Running ') ? step.slice(8) : ''
     for (const c of (m.message && m.message.content) || []) {
-      if (c.type === 'tool_result') busy.delete(c.tool_use_id)
+      if (c.type === 'tool_result') {
+        busy.delete(c.tool_use_id)
+        const call = calls.get(c.tool_use_id)
+        if (call) count(call[0], call[1], c.content)
+        calls.delete(c.tool_use_id)
+      }
       if (c.type === 'tool_result' && !c.is_error && /^nodaro: (complete_task|ask_user|drop_task)$/.test(name)) finished = true
       if (c.type === 'tool_result' && c.is_error) say('  ✗ ' + short(Array.isArray(c.content) ? c.content.map((x) => x.text || '').join(' ') : c.content, 300))
     }
@@ -235,6 +255,7 @@ export const CODEX_FORMATTER = formatter(
     waiting()
   } else if (m.type === 'item.started') {
     if (i.type === 'command_execution' || i.type === 'mcp_tool_call') {
+      calls.set(i.id, { command: i.command, tool: i.tool, arguments: i.arguments })
       busy.add(i.id)
       flush()
       say('→ ' + (i.type === 'mcp_tool_call' ? name + ' ' + short((i.arguments || {}).task || i.arguments || '') : '$ ' + short(String(i.command || '').replace(/^\\S*sh -l?c (['"]?)([^]*)\\1$/, '$2'))))
@@ -242,6 +263,11 @@ export const CODEX_FORMATTER = formatter(
     } else if (i.type === 'web_search') state('Searching the web')
   } else if (m.type === 'item.completed') {
     busy.delete(i.id)
+    const start = calls.get(i.id) || i
+    calls.delete(i.id)
+    if (i.type === 'command_execution') count(i.type, { command: start.command }, i.aggregated_output)
+    else if (i.type === 'mcp_tool_call') count(i.tool || start.tool, i.arguments || start.arguments, i.result || i.error)
+    else if (['web_search','collab_tool_call','todo_list'].includes(i.type)) count(i.type === 'todo_list' ? 'TodoWrite' : i.type, i)
     if (i.type === 'agent_message') { flush(); seen.said = String(i.text || '').trim() }
     else if (i.type === 'reasoning') { if (i.text && i.text.trim()) say('💭 ' + short(i.text, 220)) }
     else if (i.type === 'command_execution') { if (i.status === 'failed' || i.status === 'declined') say('  ✗ ' + (i.exit_code == null ? '' : 'exit ' + i.exit_code + ' ') + short(String(i.aggregated_output || '').slice(-300), 300)); waiting(name) }

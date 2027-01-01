@@ -8,6 +8,7 @@ vi.mock('../../lib/workspace', () => ({ useWorkspace: () => ({ notes: [], folder
 vi.mock('../../lib/jobs', () => ({ useRunningAutomations: () => [] }))
 vi.mock('./ClaudeSignIn', () => ({ ClaudeSetup: () => null }))
 vi.mock('../../lib/agents', () => ({ agentsApi: { models: vi.fn() } }))
+import { TaskStats } from './TaskStats'
 import { AutomationsPanel } from './AutomationsPanel'
 
 const row = (o: object = {}) => ({ automationId: 'a1', projectId: 'p1', name: 'Work', project: 'Site', model: 'claude-opus-5-6', payer: 'claude', runs: 2, input: 40_000, output: 9000, cacheRead: 0, cacheWrite: 10_000, spentUsd: 0, unpriced: 0, ...o })
@@ -71,4 +72,23 @@ it('sets up an automation on a Claude API key, with what a run may cost', async 
   await click('Save')
   expect(wapi).toHaveBeenLastCalledWith('PATCH', '/api/automations/a1', expect.objectContaining({ engine: 'cl', runBudget: 2.5 }))
   done()
+})
+
+it('counts individual attempts once and keeps shared planning separate', async () => {
+  const el = document.createElement('div')
+  const root = createRoot(el)
+  const usage = { model: null, turns: null, costUsd: null, input: 10, output: 4, cacheRead: 5, cacheWrite: 1 }
+  const run = { automationId: 'a1', at: 1, ended: 2, why: '', output: '', ok: true, usage, tasks: [{ ref: 'n:t', text: 'Task' }] }
+  await act(async () => root.render(<TaskStats task="n:t" runs={[
+    { ...run, id: '1', ok: false, activity: { 'Project memory': 81 } },
+    { ...run, id: '2', allTokens: { ...usage, output: 14 } },
+    { ...run, id: '3', tasks: [], planRefs: ['n:t', 'n:u'] },
+    { ...run, id: '4', tasks: [], agent: 'Unrelated' },
+  ]} />))
+  expect(el.textContent).toContain('50 tokens')
+  expect(el.textContent).toContain('Includes 10 tokens beyond the main session')
+  expect(el.textContent).toContain('Planning · shared by 2')
+  expect(el.textContent).toContain('Project memory ~21')
+  expect(el.textContent).not.toContain('Unrelated')
+  await act(async () => root.unmount())
 })
