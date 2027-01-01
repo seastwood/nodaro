@@ -2,6 +2,7 @@ import { type Editor } from '@tiptap/core'
 import { settings } from '../lib/settings'
 import { HOLDERS } from './lineBetween'
 import { moveBlockTo } from './removeBlock'
+import { openSection } from './sectionFold'
 
 /**
  * Moving a block up or down the note by hand, without HTML drag and drop (which a finger on an
@@ -62,7 +63,8 @@ export function carryBlock(editor: Editor, getPos: () => number | undefined, blo
     let lineY: number | null = null
     for (let pos = start; index < parent.childCount; index++) {
       const dom = view.nodeDOM(pos)
-      if (dom instanceof HTMLElement) {
+      // (not one hidden in a folded section)
+      if (dom instanceof HTMLElement && !dom.classList.contains('sec-hidden')) {
         const r = dom.getBoundingClientRect()
         if (y < r.top + r.height / 2) {
           lineY = r.top - 3
@@ -103,7 +105,10 @@ export function carryBlock(editor: Editor, getPos: () => number | undefined, blo
     delete block.dataset.carried
     const from = getPos()
     const tr = at === null || typeof from !== 'number' ? null : moveBlockTo(editor.state, from, at)
-    if (tr) view.dispatch(tr)
+    if (!tr || at === null) return
+    view.dispatch(tr)
+    // (put down at the end of a folded section)
+    openSection(view, tr.mapping.map(at, -1))
   }
   frame = requestAnimationFrame(tick)
   return {

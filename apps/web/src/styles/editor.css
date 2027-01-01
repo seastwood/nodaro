@@ -429,6 +429,61 @@
 .note-content p {
   margin: 0.25em 0;
 }
+/* a heading's arrow, in the note's margin, and what a folded one hides (editor/sectionFold.ts) */
+.note-content .sec-head {
+  position: relative;
+}
+.note-content .sec-fold {
+  position: absolute;
+  left: -26px;
+  top: calc(0.5lh - 15px);
+  width: 26px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.note-content .sec-fold svg {
+  flex: none;
+}
+.note-content .sec-head:hover .sec-fold,
+.note-content .sec-fold:focus-visible,
+.note-content .sec-shut .sec-fold {
+  opacity: 1;
+}
+.note-content .sec-shut .sec-fold svg {
+  transform: rotate(-90deg);
+}
+.note-content .sec-shut .sec-fold {
+  color: var(--accent-text);
+}
+@media (max-width: 699px) {
+  .note-content .sec-fold {
+    left: -16px;
+    width: 20px;
+    height: 40px;
+    top: calc(0.5lh - 20px);
+    justify-content: flex-start;
+  }
+}
+@media not print {
+  .note-content > .sec-hidden {
+    display: none !important;
+  }
+}
+@media print {
+  .note-content .sec-fold {
+    display: none;
+  }
+}
 .note-content pre {
   font-family: var(--mono);
   font-size: 0.9em;

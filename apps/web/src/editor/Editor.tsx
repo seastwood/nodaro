@@ -57,6 +57,7 @@ import { holdCaretScroll } from '../lib/keyboard'
 import { useInputDebugLog } from './debugInput'
 import { FindInNote } from './find'
 import { FindBar } from './FindBar'
+import { SectionFold, openSection } from './sectionFold'
 import { jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump'
 import { Hashtags } from './hashtags'
 import { TitleEmoji } from './titleEmoji'
@@ -183,6 +184,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         Collaboration.configure({ document: doc, field: CONTENT_FIELD, yUndoOptions: { undoManager } }),
         KeepPlace,
         CatchUpSelection,
+        SectionFold.configure({ noteId }),
         LinkOpener.configure({ noteId }),
         ColorMarks,
         CodeCopy,
@@ -371,6 +373,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       if (!editor.commands.insertContentAt(at, blank ? blocks : [...blocks, { type: 'paragraph' }], { updateSelection: false })) return false
       if (scroll)
         requestAnimationFrame(() => {
+          if (!editor.isDestroyed) openSection(editor.view, at)
           const dom = editor.isDestroyed ? null : editor.view.nodeDOM(at)
           if (!(dom instanceof HTMLElement)) return
           holdCaretScroll()
@@ -386,6 +389,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         if (at < 0 && n.type.name === 'file' && (n.attrs.attachmentId === file || (!exact && books.length === 1 && n.attrs.attachmentId === books[0].id))) at = pos
         return at < 0
       })
+      if (at >= 0) openSection(editor.view, at)
       const dom = at < 0 ? null : editor.view.nodeDOM(at)
       if (!(dom instanceof HTMLElement)) return false
       setOpenBook(noteId, null)

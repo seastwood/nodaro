@@ -68,6 +68,7 @@ import { openItem } from "../lib/itemJump";
 import { closeKeyboard, holdCaretScroll, keyboard } from "../lib/keyboard";
 import { putAwayView } from "./holdPlace";
 import { flashItem } from "./itemFlash";
+import { openSection } from "./sectionFold";
 import { addAttachment, fitsUpload } from "../lib/attachments";
 import {
   by,
@@ -926,6 +927,7 @@ export function goToItem(editor: Editor, aiId: string, focus = true): boolean {
       .run();
   holdCaretScroll();
   const show = (pos: number) => {
+    openSection(editor.view, pos);
     flashItem(editor.view, pos);
     const dom = editor.view.nodeDOM(pos);
     if (dom instanceof HTMLElement) dom.scrollIntoView({ block: "center", behavior: "smooth" });

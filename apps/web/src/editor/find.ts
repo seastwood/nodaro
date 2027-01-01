@@ -3,6 +3,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { holdCaretScroll } from '../lib/keyboard'
+import { inFoldedSection, openSection } from './sectionFold'
 
 /**
  * Find in note (⌘F)
@@ -241,6 +242,12 @@ export function revealCurrentMatch(view: EditorView, behavior: ScrollBehavior = 
   const s = findKey.getState(view.state)
   const m = s?.matches[s.current]
   if (!m) return
+  // in a folded section: it opens (but not again when you've folded it since, and this only keeps the match in view)
+  if (behavior === 'smooth') {
+    const { parent, depth } = view.state.doc.resolve(m.from)
+    const heading = s?.arrived && depth === 1 && parent.type.name === 'heading'
+    openSection(view, heading ? view.state.doc.resolve(m.from).before(1) : m.from, heading)
+  } else if (inFoldedSection(view.state, m.from)) return
   const scroller = view.dom.closest('.editor-scroll') as HTMLElement | null
   let top: number
   let bottom: number

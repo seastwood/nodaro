@@ -36,6 +36,7 @@
     "e2e:tracker-note": "node scripts/e2e-tracker-note.mjs",
     "e2e:tracker-move": "node scripts/e2e-tracker-move.mjs",
     "e2e:line-between": "node scripts/e2e-line-between.mjs",
+    "e2e:section-fold": "node scripts/e2e-section-fold.mjs",
     "e2e:packages": "node scripts/e2e-packages.mjs",
     "e2e:original-file": "node scripts/e2e-original-file.mjs",
     "e2e:present": "node scripts/e2e-present.mjs",

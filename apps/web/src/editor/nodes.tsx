@@ -1,3 +1,4 @@
+import { openSection } from './sectionFold'
 import { type Editor } from '@tiptap/core'
 import { addAttachment, fitsUpload } from '../lib/attachments'
 import { NodeSelection } from '@tiptap/pm/state'
@@ -42,6 +43,7 @@ export async function insertFiles(editor: Editor, files: File[], at?: number | '
   const item = typeof at === 'object' ? at.item() : place && 'at' in place ? place.at : null
   const spot = item === null ? null : pictureSpot(editor.state, item)
   if (item !== null && spot !== null) {
+    openSection(editor.view, item)
     // into the to-do, without the cursor (or a phone's keyboard); folded, it opens, or they'd be hidden
     editor
       .chain()

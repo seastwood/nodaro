@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/core'
 import { holdCaretScroll } from '../lib/keyboard'
 import { flashItem } from './itemFlash'
 import { holdWhile } from './holdPlace'
+import { openSection } from './sectionFold'
 
 /** A Title, Heading or Subheading in a note. */
 export interface NoteHeading {
@@ -60,7 +61,9 @@ export function headingHere(editor: Editor, headings: NoteHeading[]): number {
   let here = -1
   for (let i = 0; i < headings.length; i++) {
     const dom = domAt(editor, headings[i].pos)
-    if (dom && dom.getBoundingClientRect().top > line) break
+    // (hidden in a folded section: it has no place)
+    if (!dom?.getClientRects().length) continue
+    if (dom.getBoundingClientRect().top > line) break
     here = i
   }
   return here
@@ -68,6 +71,7 @@ export function headingHere(editor: Editor, headings: NoteHeading[]): number {
 
 /** Scroll to a heading (it goes to the top) and make it glow. It's kept there while pictures above it still load. */
 export function goToHeading(editor: Editor, pos: number) {
+  if (!editor.isDestroyed) openSection(editor.view, pos, true)
   const dom = domAt(editor, pos)
   const scroller = dom?.closest<HTMLElement>('.editor-scroll')
   if (!dom || !scroller) return

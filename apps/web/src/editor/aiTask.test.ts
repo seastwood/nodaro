@@ -12,9 +12,11 @@ vi.mock('../lib/putAway', () => ({ putAwayFinished: vi.fn(), countFinished: () =
 
 import { createNote } from '@nodaro/core'
 import { AiTaskItem } from './aiTask'
+import { goToItem } from './AiPillMenu'
 import { followUp } from './aiActions'
 import { addressesIn } from './aiReplies'
 import { ReplyTime, fullWhen, whenLabel } from './replyTime'
+import { SectionFold } from './sectionFold'
 import { workspaceDoc } from '../lib/workspace'
 
 /** A stand-in for the note-link chip (noteLink.tsx needs the workspace). */
@@ -48,7 +50,7 @@ function make(content: object[], editable = true, noteId: string | null = null) 
   editor = new Editor({
     element,
     editable,
-    extensions: [StarterKit.configure({ undoRedo: false }), TaskList, AiTaskItem.configure({ nested: true }), NoteLink, ReplyTime.configure({ noteId })],
+    extensions: [StarterKit.configure({ undoRedo: false }), TaskList, AiTaskItem.configure({ nested: true }), SectionFold, NoteLink, ReplyTime.configure({ noteId })],
     content: { type: 'doc', content },
   })
   return editor
@@ -435,4 +437,14 @@ describe('web addresses in replies', () => {
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([Array(2).fill('https://notes.example/#note=note0001&item=todo0001')])
     expect(JSON.stringify(editor!.getJSON())).not.toContain('"link"')
   })
+})
+
+it('a link to a to-do opens the folded section it’s in', () => {
+  const head = (t: string) => ({ type: 'heading', attrs: { level: 2 }, content: [text(t)] })
+  make([p('Trip'), head('Tools'), { type: 'taskList', content: [aiItem('Buy a saw', DONE)] }, head('Steps'), p('cut')])
+  Element.prototype.scrollIntoView ??= () => {}
+  dom().querySelector<HTMLElement>('.sec-fold')!.click()
+  expect(dom().querySelectorAll('.sec-hidden')).toHaveLength(1)
+  expect(goToItem(editor!, 'ai1', false)).toBe(true)
+  expect(dom().querySelectorAll('.sec-hidden')).toHaveLength(0)
 })

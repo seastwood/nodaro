@@ -77,6 +77,11 @@ function gapAt(view: EditorView, holder: Element, y: number, slop: number): numb
     const after = i < parent.childCount ? parent.child(i) : null
     const dom = after && view.nodeDOM(pos)
     if (after && !(dom instanceof HTMLElement)) return null
+    // (hidden in a folded section)
+    if (after && (dom as HTMLElement).classList.contains('sec-hidden')) {
+      pos += after.nodeSize
+      continue
+    }
     const r = dom ? (dom as HTMLElement).getBoundingClientRect() : null
     const top = r ? r.top : Infinity
     if (y < top + slop) return y > bottom - slop && opensLine(before, after) ? pos : null

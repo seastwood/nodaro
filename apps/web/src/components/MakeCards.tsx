@@ -1,3 +1,4 @@
+import { openSectionAround } from '../editor/sectionFold'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpDown, Layers, ListChecks, Loader2, Plus, Sparkles, X } from 'lucide-react'
@@ -34,7 +35,10 @@ function showDeck(noteId: string, deckId: string) {
   const find = () => document.querySelector(`.fc-deck[data-deck="${CSS.escape(deckId)}"]`)
   if (!find()) return navigateToNote(noteId)
   setOpenBook(noteId, null)
-  setTimeout(() => find()?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)
+  setTimeout(() => {
+    openSectionAround(find())
+    find()?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, 60)
 }
 
 export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
