@@ -7,8 +7,8 @@ import { unlockState, wapi } from '../lib/workspaceApi'
  * Settings › Advanced › Add-ons: programs the server uses beside Nodaro, kept
  * up to date. Sculta (3D models): its version and the newest, Update (the new
  * one is tried before it's used, and the one before kept), Roll back, and
- * automatic updates (once a day, tried the same way). Claude Code for the
- * terminal's user: its version, and updating it.
+ * automatic updates (once a day, tried the same way). Claude Code and Codex for
+ * the terminal's user: their version, and updating them.
  */
 
 interface ScultaStatus {
@@ -24,6 +24,8 @@ interface ScultaStatus {
 interface Addons {
   sculta: ScultaStatus
   claude: { installed: string | null } | null
+  /** (none: an older server) */
+  codex?: { installed: string | null } | null
 }
 
 export function AddonsSection() {
@@ -45,6 +47,29 @@ export function AddonsSection() {
   }
   const sc = s.sculta
   const behind = sc.installed && sc.latest && sc.installed !== sc.latest
+  const program = (id: 'claude' | 'codex', name: string, hint: string, installed: string | null) => (
+    <div className="addon">
+      <div className="addon-head">
+        <Sparkles size={16} /> <strong>{name}</strong> <span className="muted">– for the terminal and workspace</span>
+      </div>
+      <p className="hint">{hint}</p>
+      {installed && (
+        <div className="row">
+          <button
+            aria-label={`Update ${name}`}
+            disabled={busy !== null}
+            onClick={() =>
+              unlockState.get().token
+                ? act(id, wapi('POST', `/api/addons/${id}`), `${name} is up to date.`)
+                : setMsg('It runs as the terminal’s user: open the workspace once (its password), then update here.')
+            }
+          >
+            <RotateCw size={14} /> {busy === id ? 'Updating…' : 'Update now'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
   return (
     <section>
       <h3>Add-ons</h3>
@@ -82,28 +107,8 @@ export function AddonsSection() {
           </>
         )}
       </div>
-      {s.claude && (
-        <div className="addon">
-          <div className="addon-head">
-            <Sparkles size={16} /> <strong>Claude Code</strong> <span className="muted">– for the terminal and workspace</span>
-          </div>
-          <p className="hint">{s.claude.installed ? `${s.claude.installed}. It also updates itself as it runs.` : 'Not installed for the terminal’s user: in a terminal, curl -fsSL https://claude.ai/install.sh | bash'}</p>
-          {s.claude.installed && (
-            <div className="row">
-              <button
-                disabled={busy !== null}
-                onClick={() =>
-                  unlockState.get().token
-                    ? act('claude', wapi('POST', '/api/addons/claude'), 'Claude Code is up to date.')
-                    : setMsg('It runs as the terminal’s user: open the workspace once (its password), then update here.')
-                }
-              >
-                <RotateCw size={14} /> {busy === 'claude' ? 'Updating…' : 'Update now'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {s.claude && program('claude', 'Claude Code', s.claude.installed ? `${s.claude.installed}. It also updates itself as it runs.` : 'Not installed for the terminal’s user: in a terminal, curl -fsSL https://claude.ai/install.sh | bash', s.claude.installed)}
+      {s.codex && program('codex', 'Codex', s.codex.installed ? `${s.codex.installed}.` : 'Not installed for the terminal’s user: install it from a project’s Auto tab, in the workspace.', s.codex.installed)}
       {msg && <p className="status">{msg}</p>}
     </section>
   )

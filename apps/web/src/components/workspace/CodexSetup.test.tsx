@@ -5,7 +5,8 @@ const wapi = vi.hoisted(() => vi.fn())
 const api = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/workspaceApi', () => ({ wapi }))
 vi.mock('../../lib/api', () => ({ api }))
-vi.mock('./EngineModels', () => ({ EngineModels: () => null }))
+vi.mock('../ModelPicker', () => ({ ModelPicker: () => null }))
+vi.mock('../../lib/agents', () => ({ agentsApi: {} }))
 vi.mock('../../lib/store', () => ({ safeLocalGet: (_k: string, d: unknown) => d, safeLocalSet: () => {} }))
 // (the notes and jobs behind the panel need a browser's database)
 vi.mock('../../lib/workspace', () => ({ useWorkspace: () => ({ notes: [] }) }))
@@ -48,6 +49,22 @@ it('choosing Codex in an automation offers its sign-in, which doesn’t save the
   await act(async () => button('Save').click())
   expect(wapi.mock.lastCall!.slice(0, 2)).toEqual(['POST', '/api/automations'])
   expect(wapi.mock.lastCall![2]).toMatchObject({ engine: 'codex' })
+})
+
+it('gives Codex a list of models its to-dos may use, with the ones OpenAI names one tap away', async () => {
+  const codexListed = [{ id: 'gpt-6.3-astra', size: 'strong' }, { id: 'gpt-6.2-sol', size: 'medium' }]
+  api.mockResolvedValue({ automations: [], runs: [], projects: [{ id: 'p', name: 'Site', ai: 'codex', where: 'server', computer: null, codex: null }], engines: [], codexModels: codexListed.map((m) => m.id), codexListed, defaultPrompt: 'Work' })
+  await act(async () => root.render(<AutomationsPanel project="p" onWatch={() => {}} onOpenNote={() => {}} />))
+  await act(async () => button('Work on Ready for AI to-dos by itself').click())
+  const check = (t: string) => [...host.querySelectorAll('label')].find((l) => l.textContent!.includes(t))?.querySelector('input')
+  await act(async () => check('Plan first')!.click())
+  await act(async () => button('gpt-6.3-astra (strong)').click())
+  // (one model: nothing to choose from)
+  expect(check('Let Codex choose the model')).toBeUndefined()
+  await act(async () => button('gpt-6.2-sol (medium)').click())
+  await act(async () => check('Let Codex choose the model')!.click())
+  await act(async () => button('Save').click())
+  expect(wapi.mock.lastCall![2]).toMatchObject({ engine: 'codex', autoModel: true, models: codexListed })
 })
 
 it('starts a new automation on the AI the project works with', async () => {

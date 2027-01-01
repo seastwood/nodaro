@@ -8,7 +8,7 @@ import { wapi } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import { PlanLimits, resets, type ClaudeLimits, type CodexLimits, type UsageCaps } from './PlanLimits'
 import type { ListedModel } from '@nodaro/core'
-import { EngineModels } from './EngineModels'
+import { CodexModels, EngineModels } from './EngineModels'
 import { GithubWatch, type GithubWatchView } from './GithubWatch'
 import { UsageCard, tokens, type Usage } from './Usage'
 import { safeLocalGet, safeLocalSet } from '../../lib/store'
@@ -159,6 +159,8 @@ export interface AutomationList {
   projects: { id: string; name: string; /** the AI the project works with */ ai?: 'claude' | 'codex'; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null; /** your ChatGPT plan there, as Codex told it */ codexLimits?: CodexLimits | null; /** watching its GitHub (none: an older server) */ github?: GithubWatchView }[]
   /** Codex's models, to suggest (none: a server that can't run Codex yet) */
   codexModels?: string[]
+  /** …and how strong each is, for the list its to-dos may use (none: an older server, where they can't) */
+  codexListed?: ListedModel[]
   engines?: EngineChoice[]
   /** tokens and money (none: an older server) */
   usage?: Usage
@@ -262,7 +264,7 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
 
   /** Codex on the computer this project runs on: installed and signed in, or the steps to do so */
   const codexSetup = own?.where ? <ClaudeSetup key={own.where} agent="codex" where={own.where} name={own.computer ?? 'the server'} claude={own.codex ?? null} onChanged={() => void load()} /> : null
-  if (editing) return <Editor value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} codexModels={data?.codexModels} setup={codexSetup} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
+  if (editing) return <Editor value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} codexModels={data?.codexModels} codexListed={data?.codexListed} setup={codexSetup} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
 
   return (
     <div className="ws-auto">
@@ -395,7 +397,7 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
             </button>
           )}
         </div>
-        {own?.github && <GithubWatch key={project} project={project} watch={own.github} works={mine.some((a) => a.enabled && a.onReady)} onChanged={() => void load()} onOpenNote={onOpenNote} />}
+        {own?.github && <GithubWatch key={project} project={project} ai={own.ai} watch={own.github} works={mine.some((a) => a.enabled && a.onReady)} onChanged={() => void load()} onOpenNote={onOpenNote} />}
       </div>
     </div>
   )
@@ -406,6 +408,7 @@ function Editor({
   defaultPrompt,
   engines,
   codexModels,
+  codexListed,
   setup,
   onCancel,
   onSaved,
@@ -414,6 +417,7 @@ function Editor({
   defaultPrompt: string
   engines: EngineChoice[]
   codexModels?: string[]
+  codexListed?: ListedModel[]
   setup: ReactNode
   onCancel: () => void
   onSaved: () => void
@@ -431,6 +435,8 @@ function Editor({
   /** Claude on an API key of yours: Claude's own models, paid per token */
   const apiKey = engines.find((e) => e.id === a.engine && e.kind === 'anthropic')
   const claudeModels = onClaude || Boolean(apiKey)
+  /** it runs on a list of models you allow */
+  const listed = Boolean(provider) || (onCodex && Boolean(codexListed))
   const set = (p: Partial<Automation>) => setA((x) => ({ ...x, ...p }))
   return (
     <>
@@ -472,14 +478,14 @@ function Editor({
             </span>
           </label>
         )}
-        {(a.onReady ?? true) && a.planFirst && (claudeModels || (provider && (a.models?.length ?? 0) > 1)) && (
+        {(a.onReady ?? true) && a.planFirst && (claudeModels || (listed && (a.models?.length ?? 0) > 1)) && (
           <label className="ws-check">
             <input type="checkbox" checked={a.autoModel ?? false} onChange={(e) => set({ autoModel: e.target.checked })} />
             <span>
-              Let {provider ? 'AI' : 'Claude'} choose the model for each to-do
+              Let {onCodex ? 'Codex' : provider ? 'AI' : 'Claude'} choose the model for each to-do
               <small>
                 {' '}
-                – while planning, it picks {provider ? 'from the list below: medium or small models for small, clear to-dos and strong ones for hard ones, which saves money.' : 'Sonnet or Haiku for small, clear to-dos and Opus or Fable for hard ones, which saves ' + (apiKey ? 'money.' : 'your limits for the work that needs them.')} If a smaller model doesn’t finish, the to-do is tried once more on a stronger one. A to-do that isn’t planned (one on its own) uses the model below. You can always choose a model yourself in a to-do’s menu.
+                – while planning, it picks {listed ? `from the list below: medium or small models for small, clear to-dos and strong ones for hard ones, which saves ${onCodex ? 'your limits for the work that needs them' : 'money'}.` : 'Sonnet or Haiku for small, clear to-dos and Opus or Fable for hard ones, which saves ' + (apiKey ? 'money.' : 'your limits for the work that needs them.')} If a smaller model doesn’t finish, the to-do is tried once more on a stronger one. A to-do that isn’t planned (one on its own) uses the model below. You can always choose a model yourself in a to-do’s menu.
               </small>
             </span>
           </label>
@@ -556,7 +562,7 @@ function Editor({
           <>
             <input value={a.codexModel ?? ''} onChange={(e) => set({ codexModel: e.target.value })} list="codex-models" placeholder="Codex’s default model" aria-label="Which Codex model" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <datalist id="codex-models">{codexModels?.map((m) => <option key={m} value={m} />)}</datalist>
-            <small>The model you choose for a single to-do (Fable, Opus, Sonnet, Haiku) is for Claude only: Codex uses this one for all of them. When your ChatGPT plan’s limit is reached, the run stops, and goes on by itself once it resets. How much of the plan it may use is set in the Auto tab, under “ChatGPT plan (Codex)”.</small>
+            <small>Used for planning and for to-dos on Auto.{codexListed ? '' : ' Codex uses it for every to-do: update the server to choose one per to-do.'} When your ChatGPT plan’s limit is reached, the run stops, and goes on by itself once it resets. How much of the plan it may use is set in the Auto tab, under “ChatGPT plan (Codex)”.</small>
           </>
         )}
         {apiKey && !apiKey.limitUsd && <small>❗ {apiKey.name} has no monthly spending limit. Automations use an API key only within one: set it in Settings › AI agents first.</small>}
@@ -567,6 +573,7 @@ function Editor({
       </label>
       {/* (not in the label: it has buttons of its own) */}
       {provider && <EngineModels key={provider.id} engine={provider} models={a.models ?? []} main={a.engineModel ?? ''} onChange={set} />}
+      {onCodex && codexListed && <CodexModels known={codexListed} models={a.models ?? []} onChange={set} />}
       {apiKey && (
         <label>
           One run may cost at most (US$)

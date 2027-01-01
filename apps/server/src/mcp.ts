@@ -373,7 +373,7 @@ const TOOLS = [
 const TASK_REF = { type: 'string', description: 'The task id, like "notexyz:abc123" (from list_tasks or read_note).' }
 const MODEL_ARG = {
   type: 'string',
-  description: 'The model you suggest for it (used when its automation lets AI choose; one the user chose is kept): fable, opus, sonnet or haiku. sonnet or haiku for small, clear work, opus for most, fable for the hardest; auto clears it. When the project’s automation runs on another provider, a name from its own list instead.',
+  description: 'The model you suggest for it (used when its automation lets AI choose; one the user chose is kept): fable, opus, sonnet or haiku. sonnet or haiku for small, clear work, opus for most, fable for the hardest; auto clears it. When the project’s automation runs on Codex or another provider, a name from its own list instead.',
 }
 const LIST_TASKS = {
   name: 'list_tasks',

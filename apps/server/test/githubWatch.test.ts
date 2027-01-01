@@ -5,19 +5,21 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WORKSPACE_DOC, createFolder, findAiTasks, noteDocName, setAiAttrs, updateFolder } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
-import { GithubWatch, JUDGE_COMMAND, MAX_JUDGED_A_DAY, githubSlug, judgePrompt, logTail, newestRuns, oneLine, plainWords, readVerdict } from '../src/githubWatch'
+import { CODEX_JUDGE, GithubWatch, JUDGE_COMMAND, MAX_JUDGED_A_DAY, githubSlug, judgePrompt, logTail, newestRuns, oneLine, plainWords, readVerdict } from '../src/githubWatch'
 
 const FOLDER = 'foldergithubwatch'
 const said = (o: object) => JSON.stringify({ is_error: false, result: '```json\n' + JSON.stringify(o) + '\n```' })
 const REAL = { verdict: 'real', kind: 'bug', size: 'small', title: 'Keep the title when saving', why: 'save() drops it.', approach: 'Pass it on in save.ts.', question: '' }
 
+const codexSaid = (o: object) => [{ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(o) } }, { type: 'turn.completed', usage: { input_tokens: 9, output_tokens: 2 } }].map((x) => JSON.stringify(x)).join('\n')
+
 let app: App
 let dir: string
 let watch: GithubWatch
-let hub: { issues: Record<string, unknown>[]; runs: Record<string, unknown>[]; jobs: unknown[]; role: string; judge: () => string; commands: string[]; prompts: string[]; origin: string; fail: string; limit: number | null }
+let hub: { issues: Record<string, unknown>[]; runs: Record<string, unknown>[]; jobs: unknown[]; role: string; judge: () => string; commands: string[]; prompts: string[]; origin: string; fail: string; limit: number | null; kept: boolean; codex: () => string; asked: string[] }
 let told: string[]
 let ready: number
-const project = { id: 'p1', name: 'Site', dir: '/code/site', folderId: FOLDER, keyId: 'k1' }
+const project: { id: string; name: string; dir: string; folderId: string; keyId: string; ai?: 'codex' } = { id: 'p1', name: 'Site', dir: '/code/site', folderId: FOLDER, keyId: 'k1' }
 
 const run = (id: number, conclusion: string | null, o: object = {}) => ({ id, name: 'CI', workflow_id: 7, event: 'push', status: conclusion ? 'completed' : 'in_progress', conclusion, run_attempt: 1, sha: 'abcdef1234', at: new Date(Date.now() + 1000).toISOString(), repo: 'me/site', ...o })
 const issue = (number: number, o: object = {}) => ({ number, title: `Issue ${number}`, body: 'It breaks', login: 'stranger', type: 'User', ...o })
@@ -29,6 +31,11 @@ async function exec(c: string, o: { input?: string } = {}) {
   if (c.includes('claude -p')) {
     hub.prompts.push(o.input ?? '')
     return ok(hub.judge())
+  }
+  if (c.includes('codex sandbox')) return ok(hub.kept ? 'KEPT\n' : '')
+  if (c.includes('codex exec')) {
+    hub.prompts.push(o.input ?? '')
+    return ok(hub.codex())
   }
   if (hub.fail) return { code: 1, stdout: '', stderr: hub.fail }
   if (c.includes('rerun-failed-jobs')) return ok('{}')
@@ -45,7 +52,8 @@ beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-ghwatch-'))
   app = createApp(loadConfig({ NODARO_TOKEN: 'test-token-0123456789abcdef', NODARO_DATA_DIR: dir, NODARO_AUTO_HANDWRITING: 'false' }), { backups: false })
   await app.sync.change(WORKSPACE_DOC, (ws) => void createFolder(ws, { id: FOLDER, name: 'Site' }))
-  hub = { issues: [issue(3)], runs: [run(10, 'failure')], jobs: [{ name: 'test', step: 'Run tests' }], role: 'read', judge: () => said(REAL), commands: [], prompts: [], origin: 'git@github.com:me/site.git\n', fail: '', limit: null }
+  hub = { issues: [issue(3)], runs: [run(10, 'failure')], jobs: [{ name: 'test', step: 'Run tests' }], role: 'read', judge: () => said(REAL), commands: [], prompts: [], origin: 'git@github.com:me/site.git\n', fail: '', limit: null, kept: true, codex: () => codexSaid(REAL), asked: [] }
+  delete project.ai
   told = []
   ready = 0
   watch = new GithubWatch({
@@ -54,7 +62,8 @@ beforeEach(async () => {
     projects: { list: () => [project], get: () => project, sshOf: () => ({ exec }) } as never,
     notifier: { aiTask: (n: { title: string }) => told.push(n.title) } as never,
     ready: () => true,
-    limitUntil: () => hub.limit,
+    limitUntil: async (_p, ai) => (hub.asked.push(ai), hub.limit),
+    used: (_p, u, ai) => hub.asked.push(`${ai} used ${u.model} ${u.input}`),
     onReady: () => ready++,
   })
 })
@@ -140,6 +149,44 @@ describe('issues', () => {
     expect(watch.view('p1').error).toContain('tried again')
     await watch.look()
     expect(todos()[0]).toMatchObject({ status: 'question', text: 'GitHub issue #4: look at it' })
+  })
+
+  it('has Codex judge in a project that works with it, kept to the project’s files', async () => {
+    project.ai = 'codex'
+    await watch.set('p1', { issues: true })
+    hub.issues.push(issue(4))
+    await watch.look()
+    expect(todos()[0].text).toContain('Keep the title when saving')
+    expect(hub.commands.some((c) => c.includes('claude -p'))).toBe(false)
+    expect(hub.commands.find((c) => c.includes('codex exec --json'))).toBe(`cd '/code/site' && ${CODEX_JUDGE.command}`)
+    expect(hub.asked).toEqual(['codex', `codex used ${CODEX_JUDGE.model} 9`])
+    // a plan without that model: on Codex's default one
+    hub.issues.push(issue(6))
+    const answers = [JSON.stringify({ type: 'turn.failed', error: { message: 'The model `x` does not exist or you do not have access to it.' } }), codexSaid(REAL)]
+    hub.codex = () => answers.shift()!
+    await watch.look()
+    expect(todos()).toHaveLength(2)
+    expect(hub.commands.at(-1)).toBe(`cd '/code/site' && ${CODEX_JUDGE.plain}`)
+    // its plan's limit: waits, and that one wasn't judged
+    hub.issues.push(issue(7))
+    hub.codex = () => JSON.stringify({ type: 'turn.failed', error: { message: 'You’ve hit your usage limit. Try again at 3:53 AM.' } })
+    await watch.look()
+    expect(watch.view('p1').error).toContain('ChatGPT plan’s limit')
+    hub.codex = () => JSON.stringify({ type: 'turn.failed', error: { message: 'Not logged in. Run `codex login`' } })
+    await watch.look()
+    expect(watch.view('p1').error).toContain('Codex isn’t signed in')
+    expect(todos()).toHaveLength(2)
+  })
+
+  it('has Claude judge where Codex can’t be kept to the project’s files', async () => {
+    project.ai = 'codex'
+    hub.kept = false
+    await watch.set('p1', { issues: true })
+    hub.issues.push(issue(4))
+    await watch.look()
+    expect(todos()).toHaveLength(1)
+    expect(hub.commands.some((c) => c.includes('codex exec --json'))).toBe(false)
+    expect(hub.asked[0]).toBe('claude')
   })
 
   it('doesn’t try again when judging one used all it may', async () => {

@@ -18,7 +18,7 @@ import { LEASE_MS, STARTING_NOTE, viewFor } from './mcp'
 import { PULL, runLog } from './projects'
 import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
-import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, isCodexModel, type CodingAgent, type NotesConnection, NO_NOTES } from './codingAgents'
+import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, codexTitle, isCodexModel, type CodingAgent, type NotesConnection, NO_NOTES } from './codingAgents'
 import { changeTask, writeOutcome } from './aiTaskWrite'
 import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, tryAfterCommit, type AutoCommit, type SavedSnapshot, type Snapshot, type Waiting } from './autoCommit'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
@@ -237,7 +237,7 @@ export interface Automation {
   permission: Permission
   /** 'claude' (Anthropic), 'codex' (ChatGPT), or the id of one of your own AI agents (Ollama, OpenRouter, LM Studio…) that Claude Code runs on */
   engine: string
-  /** on a provider with many models (Engine.kind 'openai'): the few a to-do may run on. You and the planning session choose only from these */
+  /** on a provider with many models (Engine.kind 'openai'), or on Codex: the few a to-do may run on. You and the planning session choose only from these */
   models?: ListedModel[]
   /** …and the one for planning and for to-dos on Auto ('' = the agent's own model) */
   engineModel?: string
@@ -687,7 +687,7 @@ export function outcomeOf(output: string): string | null {
   return out ? (out.length > 300 ? `${out.slice(0, 299).trimEnd()}…` : out) : null
 }
 
-type ModelChoice = Pick<Automation, 'projectId' | 'engine' | 'autoModel' | 'skipModels' | 'planFirst' | 'models' | 'engineModel'> & { model?: string }
+type ModelChoice = Pick<Automation, 'projectId' | 'engine' | 'autoModel' | 'skipModels' | 'planFirst' | 'models' | 'engineModel' | 'codexModel'> & { model?: string }
 /** the models named for a to-do: yours, and the one an AI suggested */
 type Named = { model?: string | null; pick?: string | null }
 
@@ -838,9 +838,25 @@ export class Automations {
     return { automationId: a.id, projectId: a.projectId, name: a.name, project: this.projectName(a.projectId), model: u.model, payer, runs: 1, input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, spentUsd: price ?? 0, unpriced: price === null ? 1 : 0 }
   }
 
-  /** A Claude session of a project that isn't an automation's run (judging a GitHub issue), on your Claude account. */
-  countSession(projectId: string, name: string, u: Pick<RunUsage, 'model' | 'input' | 'output' | 'cacheRead' | 'cacheWrite'>) {
-    this.usageLog.add(this.usageRow({ id: 'github', projectId, name }, 'claude', u))
+  /** A session of a project that isn't an automation's run (judging a GitHub issue), on your Claude account or Codex's sign-in. */
+  countSession(projectId: string, name: string, u: Pick<RunUsage, 'model' | 'input' | 'output' | 'cacheRead' | 'cacheWrite'>, ai: CappedAgent = 'claude') {
+    this.usageLog.add(this.usageRow({ id: 'github', projectId, name }, ai, u))
+    if (ai === 'codex') this.codexUsed.set(this.ctx.projects.get(projectId).machineId ?? 'server', Date.now())
+  }
+
+  /**
+   * Until when such a session has to wait for the plan's limit, or your cap on it (ms); null: it can start. Codex is
+   * asked first when that isn't fresh. Throws when your cap can't be kept, as Codex's limits couldn't be read.
+   */
+  async sessionLimit(projectId: string, ai: CappedAgent, model: string): Promise<number | null> {
+    const a = { projectId, engine: ai, model }
+    if (ai === 'codex') {
+      const where = this.ctx.projects.get(projectId).machineId ?? 'server'
+      if (!this.codexFresh(where)) await this.checkCodexLimits(projectId).catch((e: Error) => log.warn(`Codex’s limits: ${e.message}`))
+      const trouble = this.capTrouble(a)
+      if (trouble) throw new AutomationError(502, trouble)
+    }
+    return this.limitUntil(a)
   }
 
   /** What the automations used, and what the Claude API keys they can run on cost this month. Of some projects, or all. */
@@ -968,11 +984,11 @@ export class Automations {
     if (!EFFORTS.includes(codexEffort)) throw new AutomationError(400, 'Choose low, medium, high, xhigh or max effort (or Codex’s default).')
     // the list is of one provider's models: another AI starts without it
     const same = !base || base.engine === engine
-    const listed: unknown = engine === 'claude' || engine === 'codex' || key?.kind === 'anthropic' ? [] : (o.models ?? (same ? base?.models : null) ?? [])
+    const listed: unknown = engine === 'claude' || key?.kind === 'anthropic' ? [] : (o.models ?? (same ? base?.models : null) ?? [])
     const models: ListedModel[] = []
     for (const m of Array.isArray(listed) ? (listed as Partial<ListedModel>[]) : []) {
       const id = readModelName(m?.id)
-      if (!id) throw new AutomationError(400, `“${String(m?.id ?? '').slice(0, 80)}” doesn’t look like a model’s name.`)
+      if (!id || (engine === 'codex' && !isCodexModel(id))) throw new AutomationError(400, `“${String(m?.id ?? '').slice(0, 80)}” doesn’t look like a model’s name.`)
       if (!models.some((x) => x.id === id)) models.push({ id, size: MODEL_SIZES.includes(m.size as ModelSize) ? (m.size as ModelSize) : 'medium' })
     }
     if (models.length > MAX_MODELS) throw new AutomationError(400, `Choose at most ${MAX_MODELS} models: every to-do’s menu shows them all.`)
@@ -1072,17 +1088,22 @@ export class Automations {
     return this.onClaude(a) || a.engine === 'codex' ? null : (this.ctx.engines?.().find((e) => e.id === a.engine) ?? null)
   }
 
-  /** The models a to-do may name: Claude's four, or the automation's own list (none on Codex and Ollama: one model does all). */
+  /** The models a to-do may name: Claude's four, or the automation's own list (none on Ollama: one model does all). */
   private mayName(a: ModelChoice, name: string | null | undefined): string | null {
     if (!name) return null
     if (this.claudeModels(a)) return readAiModel(name)
-    return this.engineOf(a)?.kind === 'openai' && a.models?.some((m) => m.id === name) ? name : null
+    return this.hasList(a) && a.models?.some((m) => m.id === name) ? name : null
+  }
+
+  /** Does it run on a list of models you allowed: Codex, or a provider with many? */
+  private hasList(a: Pick<Automation, 'engine'>): boolean {
+    return a.engine === 'codex' || this.engineOf(a)?.kind === 'openai'
   }
 
   /**
    * The model a to-do runs on: the one you chose for it, else the one the planning session chose (when the automation
-   * lets it), else the automation's. On another provider those are names on the automation's list; one that isn't there
-   * (any more) counts as none. Codex and Ollama take them all on one model.
+   * lets it), else the automation's. On Codex and another provider those are names on the automation's list; one that isn't
+   * there (any more) counts as none. Ollama takes them all on one model.
    * A Claude model that needs usage credits you don't have: the next one down.
    */
   modelFor(a: ModelChoice, t?: Named): string {
@@ -1098,6 +1119,7 @@ export class Automations {
   private chosenModel(a: ModelChoice, t?: Named): string {
     const pick = this.picked(a, t)
     if (this.claudeModels(a)) return this.mayName(a, t?.model) ?? (pick && allowedPick(pick as AiModel, a.skipModels ?? [])) ?? a.model ?? ''
+    if (a.engine === 'codex') return this.mayName(a, t?.model) ?? pick ?? a.codexModel ?? ''
     const e = this.engineOf(a)
     if (e?.kind !== 'openai') return a.model ?? ''
     return this.mayName(a, t?.model) ?? pick ?? this.mayName(a, a.engineModel) ?? e.model
@@ -1122,7 +1144,7 @@ export class Automations {
   /** The models to-dos of a project may name, when the automation that takes them has a list of its own (null: Claude's four). */
   private listFor(projectId: string): ListedModel[] | null {
     const a = this.forTodos(projectId)
-    return a && this.engineOf(a)?.kind === 'openai' ? (a.models ?? []) : null
+    return a && this.hasList(a) ? (a.models ?? []) : null
   }
 
   /** The same, for an AI working with a project's key (mcp.ts link_tasks and create_task). */
@@ -1787,12 +1809,13 @@ export class Automations {
 
   /**
    * A smaller model AI chose for a to-do (Auto) ended without finishing it: it's Ready for AI again, on the next
-   * stronger one. Once per to-do, and only when Claude really ran (not when its computer was offline, say). A model
+   * stronger one. Once per to-do, and only when the AI really ran (not when its computer was offline, say; Codex doesn't say
+   * what it used when it failed, so its steps tell). A model
    * you chose yourself is left at that. Returns the model it's tried on next.
    */
   private async tryStronger(a: Automation, p: { keyId?: string | null }, run: AutomationRun, model: string, before: Snapshot | null, repos: RepoSnapshots): Promise<string | null> {
     const t = run.tasks?.length === 1 ? run.tasks[0] : null
-    if (!t || !a.enabled || !a.onReady || !a.autoModel || !a.planFirst || !run.usage || this.retries.has(t.ref)) return null
+    if (!t || !a.enabled || !a.onReady || !a.autoModel || !a.planFirst || !(run.usage || (a.engine === 'codex' && /^→ /m.test(run.output))) || this.retries.has(t.ref)) return null
     let next: string | null = this.claudeModels(a) ? strongerModel(model) : strongerListed(model, a.models ?? [])
     while (next && this.claudeModels(a) && a.skipModels?.includes(next as AiModel)) next = strongerModel(next)
     if (!next || (this.onClaude(a) && this.lacksCredits(a.projectId, next)) || (t.status !== 'ready' && t.status !== 'working')) return null
@@ -1995,16 +2018,20 @@ export class Automations {
   private codexSeen(a: Automation, now: number): boolean {
     if (!this.capFor('codex')) return true
     const where = this.ctx.projects.get(a.projectId).machineId ?? 'server'
+    if (this.codexFresh(where)) return true
     const last = this.codexLooked.get(where)
-    // (by this server's own clock: `now` may be another one in tests)
-    const age = Date.now() - (last?.at ?? 0)
-    if (last && !last.error && age < CODEX_FRESH && last.at >= (this.codexUsed.get(where) ?? 0)) return true
-    if (this.codexLooking.has(where) || (last?.error && age < CODEX_FRESH)) return false
+    if (this.codexLooking.has(where) || (last?.error && Date.now() - last.at < CODEX_FRESH)) return false
     void this.checkCodexLimits(a.projectId).then(
       () => (this.sayCapped(a), this.tick(Math.max(now, Date.now()))),
       (e: Error) => (log.warn(`automation “${a.name}”: ${e.message}`), this.ctx.onChange?.()),
     ).catch((e: Error) => log.warn(`automations: ${e.message}`))
     return false
+  }
+
+  /** Were Codex's limits there seen a moment ago, and not used since? (By this server's own clock: a tick's may be another one in tests.) */
+  private codexFresh(where: string): boolean {
+    const last = this.codexLooked.get(where)
+    return Boolean(last && !last.error && Date.now() - last.at < CODEX_FRESH && last.at >= (this.codexUsed.get(where) ?? 0))
   }
 
   /** Its to-dos wait because of your cap: said once per reset, as no run ends to tell you. */
@@ -2338,7 +2365,7 @@ export class Automations {
     const short = opts.adoptOnly ? null : this.waitsForMoney(a)
     if (short) throw new AutomationError(409, short)
     const codex = agent === CODEX
-    // the to-do it's for may have a model of its own (not on Codex or Ollama)
+    // the to-do it's for may have a model of its own (not on Ollama)
     let model = this.modelFor(a, opts.plan ? undefined : tasks[0])
     const wantedModel = this.chosenModel(a, opts.plan ? undefined : tasks[0])
     if (chosen && own) chosen = { ...chosen, model }
@@ -2352,7 +2379,7 @@ export class Automations {
       why,
       ok: null,
       output: '',
-      agent: api ? apiName(model) : chosen ? chosen.model : codex ? `Codex${a.codexModel ? ` ${a.codexModel}` : ''}` : claudeName(model),
+      agent: api ? apiName(model) : chosen ? chosen.model : codex ? codexTitle(model) : claudeName(model),
       step: chosen && ollama ? `Getting ${chosen.model} ready on Ollama` : 'Starting',
       stepAt: Date.now(),
       ...(tasks.length ? { tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) } : {}),
@@ -2379,8 +2406,8 @@ export class Automations {
     // what's dirty before it starts, so only what the run changes is committed once its to-do is done
     let before: Snapshot | null = null
     let beforeRepos: RepoSnapshots = new Map()
-    /** the model is kept with the run (Codex and Ollama have just the one) */
-    const kept = codex || ollama ? {} : { model }
+    /** the model is kept with the run (Ollama has just the one) */
+    const kept = ollama ? {} : { model }
     /** picked up: shown as, and finished on, the model it was started on */
     const asStarted = (r: PendingRun) => {
       if (own && chosen) {
@@ -2390,7 +2417,8 @@ export class Automations {
         model = r.model ?? ''
         engine = chosen = { ...chosen, model: model || agentModel }
         run.agent = apiName(model)
-      } else if (!chosen && !codex) run.agent = claudeName((model = r.model ?? a.model ?? ''))
+      } else if (codex) run.agent = codexTitle((model = r.model ?? a.codexModel ?? ''))
+      else if (!chosen) run.agent = claudeName((model = r.model ?? a.model ?? ''))
     }
     const commits = Boolean(this.ctx.commits) && a.permission !== 'notes' && p.commitMode !== 'off'
     if (opts.adoptOnly && earlier) {
@@ -2469,7 +2497,7 @@ export class Automations {
         planning = { at: run.at, ...made, refs: [...now] }
         // kept, so a session Nodaro picks up after restarting still counts as this plan
         this.setPending(id, { ...about, tasks: [], ...kept, plan: planning, before: null })
-        prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && !codex && (!chosen || api || (own && (a.models?.length ?? 0) > 1)), a.skipModels, own ? a.models : undefined)
+        prompt = planPrompt(opts.plan, made, known, Boolean(a.autoModel) && (codex || own ? (a.models?.length ?? 0) > 1 : !chosen || Boolean(api)), a.skipModels, codex || own ? a.models : undefined)
       }
       if (chosen && own && !opts.adoptOnly) {
         if (p.machineId && isLoopback(chosen.baseUrl)) throw new Error(`✗ ${chosen.name}’s address is ${chosen.baseUrl}, which on ${this.ctx.projects.machineName?.(p) ?? 'this project’s computer'} means that computer itself. In Settings › AI agents, give it the address other computers reach it at.`)
@@ -2500,7 +2528,7 @@ export class Automations {
         runScript({
           dir: p.dir,
           ...(notes
-            ? { agent, prepare: codexPrepare(say, notes), command: codexCommand(a.permission, notes, { model: a.codexModel, effort: a.codexEffort, dirs }) }
+            ? { agent, prepare: codexPrepare(say, notes), command: codexCommand(a.permission, notes, { model, effort: a.codexEffort, dirs }) }
             : { command: claudeCommand(say, a.permission, engine, model, { effort: own ? SIZE_EFFORT[this.sizeOf(a, model)] : a.effort, fallback: a.fallback, dirs, ...(api ? { budget } : {}), ownNotes: Boolean(ownWay) }), ...(prepare ? { prepare } : {}) }),
           session,
           pull: a.pull,
@@ -2717,11 +2745,11 @@ export class Automations {
     }
     // finished: a follow-up on it later may be tried again too
     for (const t of run.tasks ?? []) if (t.status === 'done') (this.retries.delete(t.ref), this.carried.delete(t.ref))
-    if ((!engine || api) && !codex && mayRetry) stronger = await this.tryStronger(a, p, run, model, before, beforeRepos)
+    if ((!engine || api) && mayRetry && !codexHit) stronger = await this.tryStronger(a, p, run, model, before, beforeRepos)
     // (cut off by the limit too: held until its claim runs out, it'd look as if it was still being worked on.
     // Not when the connection failed: Claude may still be at it)
     if (!run.ok && !stronger && (ended || timedOut)) await this.release(p, run)
-    if (stronger) run.output += `\n\n↻ ${own ? model : claudeName(model)} didn’t finish its to-do, so it’s tried once more on ${own ? stronger : claudeName(stronger)}.`
+    if (stronger) run.output += `\n\n↻ ${own || codex ? model : claudeName(model)} didn’t finish its to-do, so it’s tried once more on ${own || codex ? stronger : claudeName(stronger)}.`
     if ((before || beforeRepos.size) && this.ctx.commits) await this.commitRun(p, run, before, beforeRepos)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
     // (after the commit, which is of what its finished to-dos changed)

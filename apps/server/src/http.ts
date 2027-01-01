@@ -241,7 +241,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   codexSignIn.onSignedIn = (where) => automations.forgetCodexLimits(where)
   automations.start()
   // new issues and failed workflow runs on a project's GitHub, as to-dos (githubWatch.ts)
-  const githubWatch = new GithubWatch({ store, sync, projects, notifier, ready: () => Boolean(terminal.user), held: (): boolean => autoUpdate.holding(), limitUntil: (projectId, model) => automations.limitUntil({ projectId, engine: 'claude', model }), used: (projectId, u) => automations.countSession(projectId, 'Judging new GitHub issues', u), onReady: () => void automations.tick().catch(() => {}) })
+  const githubWatch = new GithubWatch({ store, sync, projects, notifier, ready: () => Boolean(terminal.user), held: (): boolean => autoUpdate.holding(), limitUntil: (projectId, ai, model) => automations.sessionLimit(projectId, ai, model), used: (projectId, u, ai) => automations.countSession(projectId, 'Judging new GitHub issues', u, ai), onReady: () => void automations.tick().catch(() => {}) })
   githubWatch.start()
   // 3D models in notes (models3d.ts): your AI writes Sculta scripts, Sculta builds them
   const models3d = new Models3d({
@@ -745,7 +745,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // 3D models: made and changed by a job (the model in the note shows how it goes)
   // add-ons the server uses (Settings › Add-ons): their versions, updating (tried first; the one before kept), rolling back, automatic updates
   route('GET', '/api/addons', async (req, res, _p, url) => {
-    json(res, 200, { sculta: await models3d.sculta.status(url.searchParams.has('refresh')), claude: await claudeCodeStatus() })
+    json(res, 200, { sculta: await models3d.sculta.status(url.searchParams.has('refresh')), claude: await programStatus('claude'), codex: await programStatus('codex') })
   })
   route('POST', '/api/addons/sculta', async (req, res) => {
     const b = await readJson<{ action?: string; auto?: boolean; version?: string }>(req)
@@ -763,17 +763,25 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     } else throw new HttpError(400, 'update, rollback or auto')
     json(res, 200, await models3d.sculta.status())
   })
-  // Claude Code for the terminal's user: its version, and updating it (it runs as that user, so it needs the unlock)
-  const claudeCodeStatus = async () => {
+  // Claude Code and Codex for the terminal's user: their version, and updating them (they run as that user, so it needs the unlock)
+  const programStatus = async (program: 'claude' | 'codex') => {
     if (!terminal.user) return null
-    const r = await userSsh.exec('command -v claude >/dev/null || exit 42; claude --version 2>/dev/null | head -n 1', { timeoutMs: 20_000 }).catch(() => null)
+    const r = await userSsh.exec(`command -v ${program} >/dev/null || exit 42; ${program} --version 2>/dev/null | head -n 1`, { timeoutMs: 20_000 }).catch(() => null)
     return { installed: r?.code === 0 ? r.stdout.trim() || 'installed' : null }
   }
   route('POST', '/api/addons/claude', async (req, res) => {
     unlocked(req)
     const r = await userSsh.exec('command -v claude >/dev/null || exit 42; claude update 2>&1 | tail -n 5', { timeoutMs: 5 * 60_000 })
     if (r.code === 42) throw new HttpError(409, 'Claude Code isn’t installed for the terminal’s user: curl -fsSL https://claude.ai/install.sh | bash')
-    json(res, r.code === 0 ? 200 : 502, { output: (r.stdout + r.stderr).trim(), claude: await claudeCodeStatus() })
+    json(res, r.code === 0 ? 200 : 502, { output: (r.stdout + r.stderr).trim(), claude: await programStatus('claude') })
+  })
+  route('POST', '/api/addons/codex', async (req, res) => {
+    unlocked(req)
+    // (not in the home of Nodaro's own sign-in, which the prefix may have set: the program is kept in the usual one)
+    const r = await userSsh.exec('unset CODEX_HOME; command -v codex >/dev/null || exit 42; out=$(codex update 2>&1 </dev/null); code=$?; printf %s "$out" | tail -n 5; exit $code', { timeoutMs: 5 * 60_000 })
+    if (r.code === 42) throw new HttpError(409, 'Codex isn’t installed for the terminal’s user: install it from a project’s Auto tab.')
+    if (r.code !== 0) throw new HttpError(502, `Codex couldn’t be updated: ${(r.stdout + r.stderr).trim().slice(-300) || 'it didn’t say why'}`)
+    json(res, 200, { output: r.stdout.trim(), codex: await programStatus('codex') })
   })
   // a new model, described: at the end of a note, or in a new note of its own (in a folder, or none) – "Make it in 3D" in Ask
   // who can make a model ("Made by"): your AI agents that write text, and Claude on your plan when the terminal is set up
@@ -945,7 +953,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // how much of each plan they may use (usageCaps.ts)
       caps: automations.caps(),
       // automations can run on Codex too: models to suggest
-      codexModels: CODEX_MODELS,
+      codexModels: CODEX_MODELS.map((m) => m.id),
+      // (with how strong each is, for the list its to-dos may use)
+      codexListed: CODEX_MODELS,
       defaultPrompt: DEFAULT_PROMPT,
     }),
   )

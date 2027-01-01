@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Automations, runScript, takeUsage } from '../src/automations'
-import { CODEX, codexCommand, codexLimit, codexPrepare, codexSignInProblem, codexTabScript } from '../src/codingAgents'
+import { CODEX, CODEX_KEPT_CHECK, CODEX_MODELS, codexAnswer, codexAnswerCommand, codexCommand, codexOfSize, codexLimit, codexPrepare, codexSignInProblem, codexTabScript } from '../src/codingAgents'
 import { CODEX_LIMITS_COMMAND, readCodexLimits } from '../src/codexLimits'
 import { capUntil, readCap } from '../src/usageCaps'
 import { CODEX_HOME_ENV } from '../src/userSsh'
@@ -128,6 +128,57 @@ describe('automations on Codex', () => {
     await a.tick()
     await settle()
     expect(alerts).toEqual(['Codex finished: Work on Ready for AI to-dos'])
+  })
+
+  it('runs a to-do on its own model from the list, and the others on the automation’s', async () => {
+    const { a, commands, setReady } = make()
+    const x = a.create({ projectId: 'p1', engine: 'codex', codexModel: 'gpt-6.2-sol', models: [...CODEX_MODELS] })
+    expect(x.models).toEqual(CODEX_MODELS)
+    const on = { projectId: 'p1', engine: 'codex', models: x.models, codexModel: 'gpt-6.2-sol' }
+    expect(a.modelFor(on, { model: 'gpt-6.3-astra' })).toBe('gpt-6.3-astra')
+    // (Claude's, or one that isn't on the list: Auto)
+    expect(a.modelFor(on, { model: 'opus' })).toBe('gpt-6.2-sol')
+    expect(a.modelFor(on, { model: null, pick: 'gpt-6-luna' })).toBe('gpt-6.2-sol')
+    expect(a.modelFor({ ...on, autoModel: true, planFirst: true }, { model: null, pick: 'gpt-6-luna' })).toBe('gpt-6-luna')
+    expect(a.modelFor({ ...on, models: [] }, { model: 'gpt-6.3-astra' })).toBe('gpt-6.2-sol')
+    a.readyItems = () => [{ ref: 'n1:t1', text: 't', model: 'gpt-6.3-astra', at: 0 }] as never
+    await a.tick()
+    await settle()
+    expect(commands[0]).toMatch(/--model '\\''gpt-6\.3-astra'/)
+    expect(a.runs()[0].agent).toBe('Codex gpt-6.3-astra')
+    setReady([])
+    expect(() => a.update(x.id, { models: [{ id: '~x', size: 'small' }] })).toThrow(/model’s name/)
+    // (another AI starts without the list)
+    expect(a.update(x.id, { engine: 'claude' }).models).toEqual([])
+  })
+
+  it('lets the planning session choose from the list', async () => {
+    const { a, commands, setReady } = make()
+    ;(a as unknown as { ctx: { makePlan: unknown } }).ctx.makePlan = async () => ({ noteId: 'plan1', title: 'Plan · today' })
+    a.create({ projectId: 'p1', engine: 'codex', planFirst: true, autoModel: true, models: [...CODEX_MODELS] })
+    setReady(['n1:t1', 'n1:t2'])
+    await a.tick()
+    await settle()
+    expect(commands[0]).toContain('"gpt-6.3-astra" (strong), "gpt-6.2-sol" (medium)')
+    expect(commands[0]).not.toContain('Choose the Claude model')
+  })
+
+  it('tells a session outside the automations whether the plan’s limit or your cap holds it back', async () => {
+    const { a, limits } = make()
+    limits.said = told(10, 10)
+    expect(await a.sessionLimit('p1', 'codex', 'm')).toBe(null)
+    expect(await a.sessionLimit('p1', 'codex', 'm')).toBe(null)
+    expect(limits.asked).toBe(1)
+    // used since: asked again
+    limits.said = told(100, 10)
+    await settle()
+    a.countSession('p1', 'Judging', { model: 'm', input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, 'codex')
+    await settle()
+    expect(await a.sessionLimit('p1', 'codex', 'm')).toBeGreaterThan(Date.now())
+    expect(await a.sessionLimit('p1', 'claude', 'sonnet')).toBe(null)
+    const b = make()
+    b.limits.said = 'nonsense'
+    await expect(b.a.sessionLimit('p1', 'codex', 'm')).rejects.toThrow(/cap can’t be kept/)
   })
 
   it('plans the to-dos first when asked to, without choosing Claude models for them', async () => {
@@ -437,5 +488,56 @@ describe('Codex in a terminal tab', () => {
     expect(t.out).toContain('Couldn’t get the project’s context')
     expect(t.args.join('\n')).not.toContain('developer_instructions')
     expect(t.args.at(-1)).toBe('--')
+  })
+})
+
+describe('Codex asked one thing', () => {
+  /** a computer with this program as its codex; runs the check or the session there */
+  const at = (codex: string, script: string, input = '') => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-kept-'))
+    try {
+      const bin = path.join(home, '.local/bin')
+      const project = path.join(home, 'project')
+      fs.mkdirSync(bin, { recursive: true })
+      fs.mkdirSync(project)
+      fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\n[ "$1 $2" = 'exec --help' ] && { echo '--ignore-user-config --ignore-rules --ephemeral'; exit 0; }\n${codex}\n`, { mode: 0o755 })
+      const r = spawnSync('/bin/sh', ['-c', script], { cwd: project, env: { HOME: home, PATH: `${bin}:${process.env.PATH}` }, input, encoding: 'utf8' })
+      return { out: r.stdout, left: [...fs.readdirSync(project), ...fs.readdirSync(path.join(home, '.cache/nodaro'), { recursive: false }).filter((f) => String(f).startsWith('kept'))] }
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  }
+  const afterDashes = 'while [ "$1" != -- ]; do shift; done; shift'
+
+  it('is used only where its sandbox really keeps it to the folder', () => {
+    // a sandbox that keeps nothing in, as an older Codex that doesn't know the setting
+    expect(at(`${afterDashes}; exec "$@"`, CODEX_KEPT_CHECK)).toEqual({ out: '', left: [] })
+    // or only keeps your own files from it
+    expect(at(`${afterDashes}; rm "$5"; mkdir "$6"; "$@"; rmdir "$6"`, CODEX_KEPT_CHECK)).toEqual({ out: '', left: [] })
+    // one that doesn't work there
+    expect(at('echo no >&2; exit 1', CODEX_KEPT_CHECK)).toEqual({ out: '', left: [] })
+    // one that does: nothing outside can be read, and nothing written
+    if (!fs.existsSync('/etc/codex')) expect(at(`${afterDashes}; rm "$5"; mkdir "$6"; "$1" "$2" "$(printf %s "$3" | sed 's#/etc/passwd#/etc/none#')" "$4" "$5" "$6"; rmdir "$6"`, CODEX_KEPT_CHECK)).toEqual({ out: 'KEPT\n', left: [] })
+  })
+
+  it('gives it no tools, settings or web, and prints only its answer', () => {
+    const c = codexAnswerCommand(codexOfSize('medium'), 'medium', 20)
+    for (const x of ['--ignore-user-config', '--ignore-rules', '--ephemeral', 'web_search="disabled"', 'features.apps=false', 'features.hooks=false', 'agents.enabled=false', `':workspace_roots'={'.'='read'}`, 'network={enabled=false}']) expect(c).toContain(x)
+    // (either of these would switch its permission profile off)
+    expect(c).not.toMatch(/--sandbox|sandbox_mode|--dangerously/)
+    const said = [
+      { type: 'item.completed', item: { type: 'command_execution', aggregated_output: '{"type":"agent_message"}' } },
+      { type: 'item.completed', item: { type: 'agent_message', text: 'Looking.' } },
+      { type: 'item.completed', item: { type: 'agent_message', text: 'Yes.' } },
+      { type: 'turn.completed', usage: { input_tokens: 50, cached_input_tokens: 30, output_tokens: 5 } },
+    ]
+    const r = at(`cat >/dev/null; cat <<'X'\n${said.map((x) => JSON.stringify(x)).join('\n')}\nX`, `mkdir -p "$HOME/.cache/nodaro"; ${c}`, 'hi')
+    expect(r.out.trim().split('\n')).toHaveLength(3)
+    expect(codexAnswer(r.out)).toEqual({ text: 'Yes.', error: null, usage: { input: 20, output: 5, cacheRead: 30, cacheWrite: 0 } })
+    // stopped there when it takes too long
+    const slow = Date.now()
+    expect(at('cat >/dev/null; exec sleep 15', `mkdir -p "$HOME/.cache/nodaro"; ${codexAnswerCommand('', 'low', 1)}`, 'hi').out).toBe('')
+    expect(Date.now() - slow).toBeLessThan(10_000)
+    expect(codexAnswer('{"type":"turn.failed","error":{"message":"no"}}')).toEqual({ text: '', error: 'no', usage: null })
   })
 })

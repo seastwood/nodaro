@@ -16,7 +16,7 @@ export interface GithubWatchView {
 type Setting = 'issues' | 'runs' | 'autoIssues' | 'autoRuns'
 
 /** The Auto tab's GitHub box: new issues and failed workflow runs become to-dos. `works`: an automation takes the project's to-dos. */
-export function GithubWatch({ project, watch, works, onChanged, onOpenNote }: { project: string; watch: GithubWatchView; works: boolean; onChanged: () => void; onOpenNote: (id: string) => void }) {
+export function GithubWatch({ project, ai, watch, works, onChanged, onOpenNote }: { project: string; /** the AI the project works with */ ai?: 'claude' | 'codex'; watch: GithubWatchView; works: boolean; onChanged: () => void; onOpenNote: (id: string) => void }) {
   const [busy, setBusy] = useState<Setting | 'look' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const act = (what: Setting | 'look', p: Promise<unknown>) => {
@@ -44,7 +44,7 @@ export function GithubWatch({ project, watch, works, onChanged, onOpenNote }: { 
           </button>
         )}
       </div>
-      {box('issues', 'Watch for new issues', 'Claude checks each against the code, then asks you whether to start. Uses a little of your Claude limit per issue.')}
+      {box('issues', 'Watch for new issues', ai === 'codex' ? 'Codex checks each against the code, then asks you whether to start. Uses a little of your ChatGPT plan per issue. It can only read the project’s files for this; on a computer where that can’t be made sure, Claude does it.' : 'Claude checks each against the code, then asks you whether to start. Uses a little of your Claude limit per issue.')}
       {watch.issues && box('autoIssues', 'Start on valid ones from people who can push', 'without asking. Issues by anyone else always ask.')}
       {box('runs', 'Watch for failed workflow runs', 'on the main branch. Each becomes a to-do with the end of its log.')}
       {watch.runs && box('autoRuns', 'Fix them without asking', 'GitHub runs the failed jobs again first, in case it was chance. After two tries that didn’t help, it asks you.')}

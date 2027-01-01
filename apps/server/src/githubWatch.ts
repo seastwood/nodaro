@@ -3,6 +3,7 @@ import * as Y from 'yjs'
 import { findAiTasks, newId, noteDocName, taskNodes, type AiTask, type NoteData } from '@nodaro/core'
 import { appendTaskItem, newTaskItem, notContext, refreshMeta, writeOutcome } from './aiTaskWrite'
 import { AutomationError } from './automations'
+import { CODEX, CODEX_KEPT_CHECK, codexAnswer, codexAnswerCommand, codexLacksModel, codexLimit, codexOfSize, codexSignInProblem } from './codingAgents'
 import { limitLine } from './claudeLimits'
 import { markdownToNodes } from './importNotes'
 import { currentRef } from './itemLinks'
@@ -22,7 +23,7 @@ import { ExecTimeout, sh } from './userSsh'
  * Off until you switch it on, per project. Every few minutes the server asks GitHub (with `gh`, signed in on the
  * project's computer) what's new. That uses no AI. What was there before it was switched on is left alone.
  *
- *  - A new issue: Claude reads the code and judges it (real, already done, unclear…; how big), and it's filed in the
+ *  - A new issue: the project's AI (Claude or Codex) reads the code and judges it (real, already done, unclear…; how big), and it's filed in the
  *    project's "GitHub" note as a question to you. Your answer is the go-ahead: it makes the to-do Ready for AI, and
  *    the project's automation takes it from there. `autoIssues`: a real one, written by somebody who may push to the
  *    repository, starts without asking.
@@ -30,7 +31,9 @@ import { ExecTimeout, sh } from './userSsh'
  *
  * SAFETY: anyone can write an issue in a public repository, also one that tries to give the AI orders. So the session
  * that judges it can only read and search the project's files: no commands, no web, no notes. It returns words, and
- * only this file writes to the notes. The to-do holds those words, not the issue's, and says the issue is no instruction.
+ * only this file writes to the notes. Codex reads with commands, so it's kept to the project's folder by a sandbox, which
+ * is tried first on that computer (CODEX_KEPT_CHECK): where it can't be, Claude judges.
+ * The to-do holds those words, not the issue's, and says the issue is no instruction.
  *
  * LOOPS: one open to-do per workflow; after two to-dos that didn't get it to pass, it asks. Runs from forks don't count.
  *
@@ -72,7 +75,7 @@ interface Watch extends WatchSettings {
   noteId?: string
   checkedAt: number | null
   error: string | null
-  /** issues judged today: strangers must not be able to use up your Claude plan */
+  /** issues judged today: strangers must not be able to use up your plan */
   judged?: { day: string; count: number }
   /** how often judging an issue failed ("repo#12") */
   tries?: Record<string, number>
@@ -166,6 +169,17 @@ export const plainWords = (v: unknown, max: number) =>
 /** The judging session: it can read and search the project's files, and nothing else. The prompt comes on stdin. */
 export const JUDGE_COMMAND = `claude -p --model sonnet --tools 'Read,Grep,Glob' --permission-mode dontAsk --setting-sources '' --strict-mcp-config --disable-slash-commands --no-session-persistence --max-budget-usd ${JUDGE_BUDGET} --output-format json`
 
+/** The same on Codex: a sandbox that lets it read the project's files and nothing else (see codexAnswerCommand). */
+const CODEX_JUDGE_SECONDS = 8 * 60
+export const CODEX_JUDGE = {
+  model: codexOfSize('medium'),
+  command: codexAnswerCommand(codexOfSize('medium'), 'medium', CODEX_JUDGE_SECONDS),
+  /** on Codex's default model, when your plan doesn't have that one */
+  plain: codexAnswerCommand('', 'medium', CODEX_JUDGE_SECONDS),
+}
+type JudgeAi = 'claude' | 'codex'
+const PLAN: Record<JudgeAi, string> = { claude: 'Claude plan', codex: 'ChatGPT plan' }
+
 export function judgePrompt(slug: string, i: Issue): string {
   // a mark the issue can't know, so it can't pretend to end early
   const mark = crypto.randomBytes(8).toString('hex')
@@ -225,6 +239,11 @@ export function readVerdict(stdout: string): Verdict {
   if (said.subtype === 'error_max_budget_usd') throw new TooMuch('it took more reading than one issue may use')
   const text = String(said.result ?? '')
   if (said.is_error) throw new Error(text.slice(0, 300) || 'Claude Code failed')
+  return verdictIn(text, 'Claude')
+}
+
+/** The verdict in its answer; throws when it can't be read. */
+export function verdictIn(text: string, who: string): Verdict {
   try {
     const v = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as Record<string, unknown>
     if (!Object.hasOwn(VERDICTS, String(v.verdict))) throw new Error()
@@ -238,7 +257,7 @@ export function readVerdict(stdout: string): Verdict {
       question: oneLine(v.question, 400),
     }
   } catch {
-    throw new Error('Claude’s answer couldn’t be read')
+    throw new Error(`${who}’s answer couldn’t be read`)
   }
 }
 
@@ -291,10 +310,10 @@ export class GithubWatch {
       ready: () => boolean
       /** a server update is about to restart Nodaro */
       held?: () => boolean
-      /** until when your Claude plan's limit holds this project's sessions back (null: it doesn't) */
-      limitUntil?: (projectId: string, model: string) => number | null
+      /** until when the plan's limit (or your cap) holds this project's sessions on that AI back (null: it doesn't) */
+      limitUntil?: (projectId: string, ai: JudgeAi, model: string) => number | null | Promise<number | null>
       /** what a judging session used, to count with the automations' (automations.ts countSession) */
-      used?: (projectId: string, u: SessionUsage) => void
+      used?: (projectId: string, u: SessionUsage, ai: JudgeAi) => void
       /** a to-do was made Ready for AI: look for work now */
       onReady?: () => void
     },
@@ -472,47 +491,75 @@ export class GithubWatch {
     }
     const since = state.issue
     const open = await this.api<Issue[]>(p, r.dir, `repos/${slug}/issues?state=open&sort=created&direction=desc&per_page=100`, '[.[] | select(.pull_request == null) | {number, title, body: ((.body // "")[0:8000]), login: (.user.login // "ghost"), type: (.user.type // "")}]')
-    for (const i of open.filter((x) => x.number > since).sort((a, b) => a.number - b.number)) {
-      const limit = this.ctx.limitUntil?.(p.id, 'sonnet')
-      if (limit) throw new Error('New issues wait for your Claude plan’s limit to reset (or your cap on it)')
+    const fresh = open.filter((x) => x.number > since).sort((a, b) => a.number - b.number)
+    if (!fresh.length) return
+    const ai: JudgeAi = p.ai === 'codex' && (await this.codexKept(p, r.dir)) ? 'codex' : 'claude'
+    for (const i of fresh) {
+      const limit = await this.ctx.limitUntil?.(p.id, ai, ai === 'codex' ? CODEX_JUDGE.model : 'sonnet')
+      if (limit) throw new Error(`New issues wait for your ${PLAN[ai]}’s limit to reset (or your cap on it)`)
       const day = new Date().toDateString()
       const w = this.of(p.id)
       if (w.judged?.day === day && w.judged.count >= MAX_JUDGED_A_DAY) throw new Error(`${MAX_JUDGED_A_DAY} new issues were looked at today: the others follow tomorrow`)
       if (this.paused() || !seen()) return
-      // (nowhere to file it: told before Claude is asked)
+      // (nowhere to file it: told before an AI is asked)
       await this.note(p)
       this.patch(p.id, (x) => (x.judged = { day, count: (x.judged?.day === day ? x.judged.count : 0) + 1 }))
       const key = `${slug}#${i.number}`
       let verdict: Verdict | null = null
       let problem = ''
       try {
-        const out = await this.ctx.projects.sshOf(p).exec(`cd ${sh(r.dir)} && ${JUDGE_COMMAND}`, { input: judgePrompt(slug, i), timeoutMs: JUDGE_TIMEOUT })
-        const used = sessionUsage(out.stdout)
-        if (used) this.ctx.used?.(p.id, used)
-        if (!out.stdout.trim()) throw new Error(out.stderr.trim().slice(-250) || 'Claude Code said nothing')
-        verdict = readVerdict(out.stdout)
+        verdict = await this.judge(p, r.dir, ai, judgePrompt(slug, i))
       } catch (e) {
         problem = (e as Error).message
         if (this.stopped) return
-        if (limitLine(problem)) {
+        if (ai === 'codex' ? codexLimit(`✗ ${problem}`) : limitLine(problem)) {
           // (that one wasn't judged)
           this.patch(p.id, (x) => void (x.judged?.count && x.judged.count--))
-          throw new Error('New issues wait for your Claude plan’s limit to reset')
+          throw new Error(`New issues wait for your ${PLAN[ai]}’s limit to reset`)
         }
+        if (ai === 'claude' && p.ai === 'codex') problem += ' – Claude was asked, as Codex couldn’t be kept to the project’s files on that computer'
         const tries = (this.of(p.id).tries?.[key] ?? 0) + 1
         this.patch(p.id, (x) => (x.tries = { ...x.tries, [key]: tries }))
         if (tries < MAX_TRIES && !(e instanceof TooMuch || e instanceof ExecTimeout)) throw new Error(`Issue #${i.number} couldn’t be looked at yet (${problem}): it’s tried again`)
       }
-      // switched off (or on afresh) while Claude was reading
+      // switched off (or on afresh) while it was reading
       const now = seen()
       if (this.stopped || !now || now.issue === null || now.issue >= i.number) return
       const auto = this.of(p.id).autoIssues && verdict?.verdict === 'real' && (await this.mayPush(p, r.dir, slug, i))
-      await this.fileIssue(p, r.name, slug, i, verdict, problem, auto)
+      await this.fileIssue(p, r.name, slug, i, verdict, problem, auto, ai)
       this.patchRepo(p.id, r.id, slug, (x) => (x.issue = Math.max(x.issue ?? 0, i.number)))
       this.patch(p.id, (x) => {
         if (x.tries) delete x.tries[key]
       })
     }
+  }
+
+  /** Can Codex be kept to this project's files on its computer? */
+  private async codexKept(p: Project, dir: string): Promise<boolean> {
+    const out = await this.ctx.projects.sshOf(p).exec(`cd ${sh(dir)} && ${CODEX_KEPT_CHECK}`, { timeoutMs: 60_000 })
+    return /^KEPT$/m.test(out.stdout)
+  }
+
+  /** What the AI says of an issue; throws why it couldn't. */
+  private async judge(p: Project, dir: string, ai: JudgeAi, prompt: string, plain = false): Promise<Verdict> {
+    const started = Date.now()
+    const out = await this.ctx.projects.sshOf(p).exec(`cd ${sh(dir)} && ${ai === 'claude' ? JUDGE_COMMAND : plain ? CODEX_JUDGE.plain : CODEX_JUDGE.command}`, { input: prompt, timeoutMs: JUDGE_TIMEOUT })
+    if (ai === 'claude') {
+      const used = sessionUsage(out.stdout)
+      if (used) this.ctx.used?.(p.id, used, ai)
+      if (!out.stdout.trim()) throw new Error(out.stderr.trim().slice(-250) || 'Claude Code said nothing')
+      return readVerdict(out.stdout)
+    }
+    const a = codexAnswer(out.stdout)
+    // (stopped for taking too long, it doesn't say what it used)
+    const stopped = !a.usage && !a.error && Date.now() - started >= CODEX_JUDGE_SECONDS * 1000
+    if (a.usage || stopped) this.ctx.used?.(p.id, { model: plain ? null : CODEX_JUDGE.model, ...(a.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }) }, ai)
+    if (stopped) throw new TooMuch('it took longer than one issue may take')
+    if (a.error && !plain && codexLacksModel(a.error)) return this.judge(p, dir, ai, prompt, true)
+    const problem = a.error ?? (a.text ? null : out.stderr.trim().split('\n').pop()?.replace(/^error: /i, '').slice(-250) || 'Codex said nothing')
+    if (problem && codexSignInProblem(`✗ ${problem}`)) throw new Error('Codex isn’t signed in there: sign in to it in the Auto tab')
+    if (problem) throw new Error(problem.slice(0, 300))
+    return verdictIn(a.text, CODEX.name)
   }
 
   /** Was it written by a person who may push to the repository? */
@@ -522,7 +569,7 @@ export class GithubWatch {
     return role?.p === 'admin' || role?.p === 'write'
   }
 
-  private async fileIssue(p: Project, repo: string, slug: string, i: Issue, v: Verdict | null, problem: string, auto: boolean) {
+  private async fileIssue(p: Project, repo: string, slug: string, i: Issue, v: Verdict | null, problem: string, auto: boolean, ai: JudgeAi) {
     const n = `#${i.number}`
     const text = `GitHub issue ${n}${repo ? ` (${plainWords(repo, 40)})` : ''}: ${v?.title || 'look at it'}`
     const under = [
@@ -540,7 +587,7 @@ export class GithubWatch {
     }
     const words = v
       ? `**${VERDICTS[v.verdict]}** (${v.kind}, ${v.size} work). ${v.verdict === 'real' ? 'Shall I start on it?' : 'Shall I do anything about it?'} Answer below: “yes” starts it, with anything you want done differently. If not, tick it off.`
-      : `Claude couldn’t look at this one (${plainWords(problem, 200)}). Read it on GitHub first. Shall I work on it? Answer below: “yes” starts it. If not, tick it off.`
+      : `${ai === 'codex' ? 'Codex' : 'Claude'} couldn’t look at this one (${plainWords(problem, 200)}). Read it on GitHub first. Shall I work on it? Answer below: “yes” starts it. If not, tick it off.`
     await this.file(p, text, under, words)
   }
 

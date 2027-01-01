@@ -1,3 +1,4 @@
+import type { ListedModel, ModelSize } from '@nodaro/core'
 import { CODEX_HOME_ENV, sh } from './userSsh'
 import type { Effort, Permission } from './automations'
 
@@ -7,8 +8,7 @@ import type { Effort, Permission } from './automations'
  *
  * What differs between them, in one place: how their steps are read, how the
  * script starts them, and how they say that they aren't signed in. What only
- * Claude Code has (your plan's limits, models per to-do, plans, other
- * providers' models) stays in automations.ts.
+ * Claude Code has (other providers' models) stays in automations.ts.
  */
 export interface CodingAgent {
   id: 'claude' | 'codex'
@@ -410,7 +410,112 @@ export const CODEX: CodingAgent = {
   reviewNote: REVIEW_NOTE.replace('(the Agent tool, general-purpose, not in the background)', '(spawn_agent, without this conversation, and wait for its answer)'),
 }
 
-/** Models OpenAI's docs name for Codex (December 2026): suggestions only, as they change. Any other can be typed. */
-export const CODEX_MODELS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra']
+/**
+ * Models OpenAI's docs name for Codex (January 2027), by how strong they say each is: suggestions only, as they change.
+ * Any other can be typed.
+ */
+export const CODEX_MODELS: readonly ListedModel[] = [
+  { id: 'gpt-6.3-astra', size: 'strong' },
+  { id: 'gpt-6.2-sol', size: 'medium' },
+  { id: 'gpt-6.1-terra', size: 'small' },
+  { id: 'gpt-6-luna', size: 'small' },
+]
+/** Codex's model for work of this size (the one place that says so). */
+export const codexOfSize = (size: ModelSize): string => CODEX_MODELS.find((m) => m.size === size)!.id
+/** a run's AI in words: "Codex gpt-6.2-sol", or "Codex" on its default model */
+export const codexTitle = (model: string) => `Codex${model ? ` ${model}` : ''}`
 /** a model's name, as it goes on the command line */
 export const isCodexModel = (v: string) => /^(?:[A-Za-z0-9][\w.:/-]{0,79})?$/.test(v)
+
+// ---- Codex asked one thing -------------------------------------------------------------------------------
+
+/**
+ * Shell lines that put Codex's settings for a session that may only read the folder it starts in, in "$@". Its read-only
+ * sandbox lets commands read all the user can, so this is a permission profile of its own: that folder, the system's
+ * programs (not its settings in /etc), and Codex's own program (its sandbox starts from it); no writing, no network.
+ */
+const KEPT_IN = [
+  'real=$(readlink -f "$(command -v codex)") || exit 1',
+  // (from npm the program is in a package beside this one)
+  'case "$real" in */@openai/codex/bin/*) real="${real%/codex/bin/*}";; esac',
+  // (it goes in a setting, between single quotes)
+  `case "$real" in ''|*\\'*) exit 1;; esac`,
+  `set -- -c 'default_permissions="answer"' -c "permissions.answer.filesystem={':minimal'='read',':workspace_roots'={'.'='read'},'$real'='read','/etc'='deny'}" -c 'permissions.answer.network={enabled=false}'`,
+].join('\n')
+
+/**
+ * Can Codex be kept to a folder on that computer? Tried, not assumed: an older Codex ignores the profile, and some
+ * computers can't run its sandbox. Prints KEPT when a command in that sandbox reads the folder (where this runs), but
+ * neither reads your files outside it or the system's settings, nor writes in it. No model is asked. The computer's own Codex settings (/etc/codex)
+ * could add tools that run outside the sandbox: then no.
+ */
+export const CODEX_KEPT_CHECK = [
+  '(',
+  KEPT_IN,
+  '[ ! -e /etc/codex ] || exit 1',
+  'help=$(codex exec --help 2>/dev/null </dev/null) || exit 1',
+  'for f in --ignore-user-config --ignore-rules --ephemeral; do case "$help" in *"$f"*) ;; *) exit 1;; esac; done',
+  'mkdir -p "$HOME/.cache/nodaro" && t=$(mktemp -d "$HOME/.cache/nodaro/kept.XXXXXX") || exit 1',
+  'echo outside > "$t/probe"',
+  // (a home of its own: your Codex settings don't count in the session either)
+  `CODEX_HOME="$t" timeout 30 codex sandbox "$@" -- /bin/sh -c 'ls . >/dev/null || exit 1; cat "$1" >/dev/null 2>&1 && exit 1; cat /etc/passwd >/dev/null 2>&1 && exit 1; (: > "$2") 2>/dev/null && exit 1; echo KEPT' sh "$t/probe" ".nodaro-kept-$$" 2>/dev/null </dev/null`,
+  'rm -rf "$t" ".nodaro-kept-$$"',
+  ')',
+].join('\n')
+
+/**
+ * Codex asked one thing, for words only (the prompt comes on stdin): it can read the folder it starts in and nothing
+ * else (KEPT_IN; check CODEX_KEPT_CHECK first). No notes, none of your Codex settings, rules, tools or skills, no web,
+ * and nothing saved. Prints only the events codexAnswer reads. It's stopped after so many seconds, on that computer:
+ * giving up waiting for it here would leave it going, and using your plan. model '': Codex's default.
+ */
+export function codexAnswerCommand(model: string, effort: Effort, seconds: number): string {
+  const settings: [string, string | boolean | number][] = [
+    ['approval_policy', 'never'],
+    ['web_search', 'disabled'],
+    ['shell_environment_policy.inherit', 'core'],
+    // (git stops when it can't read the system's settings)
+    ['shell_environment_policy.set.GIT_CONFIG_NOSYSTEM', '1'],
+    ['project_doc_max_bytes', 0],
+    ['skills.include_instructions', false],
+    ['skills.bundled.enabled', false],
+    // (no subagents, which would use more)
+    ['agents.enabled', false],
+    ...['apps', 'hooks', 'plugins', 'memories', 'goals', 'image_generation'].map((f): [string, boolean] => [`features.${f}`, false]),
+    ...(effort ? [['model_reasoning_effort', effort] as [string, string]] : []),
+  ]
+  return [
+    '(',
+    KEPT_IN,
+    // (a Mac has no timeout, but always Perl)
+    `if [ "$(uname -s)" = Darwin ]; then within() { perl -e 'alarm shift; exec @ARGV' "$@"; }; else within() { command timeout -k 10 "$@"; }; fi`,
+    'export RUST_LOG=off',
+    `within ${seconds} codex exec --json --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check${model ? ` --model ${sh(model)}` : ''} "$@" ${settings.map(([k, v]) => `-c ${sh(`${k}=${toml(v)}`)}`).join(' ')} - | grep -E '"type":"(agent_message|turn\.completed|turn\.failed)"'`,
+    ')',
+  ].join('\n')
+}
+
+/** Was it refused because your plan (or key) doesn't have that model? */
+export const codexLacksModel = (error: string) => /\bmodel\b[^]*\b(?:not supported|not available|does not exist|not found|do not have access|don['’]t have access)\b/i.test(error)
+
+/** What it answered (its last message), why it failed, and what it used. */
+export function codexAnswer(stdout: string): { text: string; error: string | null; usage: { input: number; output: number; cacheRead: number; cacheWrite: number } | null } {
+  let text = ''
+  let error: string | null = null
+  let usage: ReturnType<typeof codexAnswer>['usage'] = null
+  for (const l of stdout.split('\n')) {
+    let m: { type?: string; item?: { type?: string; text?: unknown }; error?: { message?: unknown }; usage?: Record<string, unknown> }
+    try {
+      m = JSON.parse(l) as typeof m
+    } catch {
+      continue
+    }
+    if (m?.type === 'item.completed' && m.item?.type === 'agent_message') text = String(m.item.text ?? '').trim()
+    else if (m?.type === 'turn.failed') error = String(m.error?.message ?? '') || 'Codex stopped with an error'
+    else if (m?.type === 'turn.completed') {
+      const n = (k: string) => Number(m.usage?.[k]) || 0
+      usage = { input: Math.max(0, n('input_tokens') - n('cached_input_tokens')), output: n('output_tokens'), cacheRead: n('cached_input_tokens'), cacheWrite: 0 }
+    }
+  }
+  return { text, error, usage }
+}

@@ -109,7 +109,7 @@ const CLAUDE_MODELS: { value: string; name: string; hint: string }[] = [
   { value: "sonnet", name: "Sonnet", hint: "small, clear jobs" },
   { value: "haiku", name: "Haiku", hint: "quick edits" },
 ];
-/** What a note's to-dos can run on (server: modelsForNote): Claude's four, and the lists of automations on other providers. */
+/** What a note's to-dos can run on (server: modelsForNote): Claude's four, and the lists of automations on Codex or other providers. */
 interface NoteModels {
   claude: boolean;
   models: ListedModel[];
@@ -446,7 +446,7 @@ export function AiPillMenu({
               <ArrowLeft size={16} /> Back
             </button>
             <div className="menu-label">
-              {offered.models.length
+              {offered.models.length || !offered.claude
                 ? "Model for this to-do (from its automation’s list)"
                 : "Claude model for this to-do (used when an automation runs it on Claude)"}
               {wanted && !model
@@ -877,10 +877,12 @@ export function AiPillMenu({
             {editable &&
               status !== "done" &&
               status !== "dropped" &&
-              a.aiFor !== YOUR_AI && (
+              a.aiFor !== YOUR_AI &&
+              // (its automation has one model for everything: nothing to choose)
+              (choices.length > 1 || wanted) && (
                 <button data-keep-open onClick={() => setChoosing(true)}>
                   <Cpu size={16} />{" "}
-                  {offered.models.length ? "Model…" : "Claude model…"}
+                  {offered.models.length || !offered.claude ? "Model…" : "Claude model…"}
                   <span className="menu-hint">{model ?? "auto"}</span>
                 </button>
               )}
