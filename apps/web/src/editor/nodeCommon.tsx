@@ -3,6 +3,7 @@ import { type Editor } from '@tiptap/core'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Check, Copy, GripVertical, Scissors } from 'lucide-react'
 import { copyBlock } from './blockClipboard'
+import { fingerDrag } from './blockDrag'
 import { getTranscripts } from '@nodaro/core'
 import * as Y from 'yjs'
 import { attachmentUrl } from '../lib/attachments'
@@ -138,20 +139,24 @@ export function tap(action: () => void) {
  * Put the returned ref on the NodeViewWrapper: the block is draggable only when the press
  * starts on a `[data-drag-handle]` (a grip, or the wrapper itself), and never from a text box
  * or from inside a `.no-drag` part that has no grip of its own.
+ * `finger`: fingers and pencils move it too, in our own way (fingerDrag), not the browser's.
  */
-export function useDragFromHandle<T extends HTMLElement>() {
+export function useDragFromHandle<T extends HTMLElement>(finger?: { editor: Editor; getPos: () => number | undefined }) {
   const ref = useRef<T>(null)
   useEffect(() => {
     // the node's own element, the one ProseMirror set draggable on
     const outer = ref.current?.parentElement
     if (!outer) return
     outer.draggable = false
+    const stopFinger = finger && fingerDrag(ref.current!, finger.editor, finger.getPos)
     const down = (e: PointerEvent) => {
+      if (finger && e.pointerType !== 'mouse') return void (outer.draggable = false)
       const t = e.target instanceof Element ? e.target : null
       outer.draggable = Boolean(t?.closest('[data-drag-handle], .no-drag, input, textarea, select, [contenteditable="true"]')?.hasAttribute('data-drag-handle'))
     }
     outer.addEventListener('pointerdown', down, true)
     return () => {
+      stopFinger?.()
       outer.removeEventListener('pointerdown', down, true)
       outer.draggable = true
     }

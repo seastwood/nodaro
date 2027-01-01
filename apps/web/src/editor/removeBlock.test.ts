@@ -4,7 +4,7 @@ import Collaboration from '@tiptap/extension-collaboration'
 import { TableKit } from '@tiptap/extension-table'
 import * as Y from 'yjs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { deleteBlockAt, deleteColumnOrTable, deleteRowOrTable, moveBelowTable, tableAt, withUndoToast } from './removeBlock'
+import { deleteBlockAt, deleteColumnOrTable, deleteRowOrTable, moveBelowTable, moveBlockTo, tableAt, withUndoToast } from './removeBlock'
 import { toasts } from '../lib/toast'
 
 const Tracker = Node.create({ name: 'tracker', group: 'block', atom: true, renderHTML: () => ['div'] })
@@ -39,6 +39,21 @@ describe('removing blocks and tables', () => {
     editor.view.dispatch(moveBelowTable(editor.state, find('tracker'))!)
     expect(shape()).toBe('doc(table(tableRow(tableCell(paragraph))), tracker, paragraph("after"))')
     expect(tableAt(editor.state, find('tracker'))).toBeNull()
+  })
+
+  it('moves a block up, down and into a cell', () => {
+    make(p('a'), { type: 'tracker' }, p('b'), table([cell(p('c'))]))
+    const to = (pos: number) => editor.view.dispatch(moveBlockTo(editor.state, find('tracker'), pos)!)
+    expect(moveBlockTo(editor.state, 3, 3)).toBeNull()
+    expect(moveBlockTo(editor.state, 3, 4)).toBeNull()
+    to(0)
+    expect(shape()).toMatch(/^doc\(tracker, paragraph\("a"\), paragraph\("b"\), table/)
+    to(7)
+    expect(shape()).toMatch(/^doc\(paragraph\("a"\), paragraph\("b"\), tracker, table/)
+    to(find('tableCell') + 1)
+    expect(shape()).toContain('doc(paragraph("a"), paragraph("b"), table(tableRow(tableCell(tracker, paragraph("c"))))')
+    to(0)
+    expect(shape()).toContain('doc(tracker, paragraph("a"), paragraph("b"), table(tableRow(tableCell(paragraph("c"))))')
   })
 
   it('deletes rows and columns, and the table with the last one', () => {

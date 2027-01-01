@@ -136,7 +136,8 @@
 .drag-grip:active {
   cursor: grabbing;
 }
-.drawing-block.dragging {
+.drawing-block[data-carried],
+.tk-block[data-carried] {
   opacity: 0.55;
 }
 .drop-indicator {

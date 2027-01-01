@@ -110,7 +110,7 @@ export function calm(action: () => void) {
     onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
     onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
     onTouchEnd: (e: React.TouchEvent) => {
-      if (!e.cancelable) return // a scroll
+      if (!e.cancelable || e.defaultPrevented) return // a scroll, or it was dragged
       e.preventDefault()
       const t = e.changedTouches[0]
       const r = e.currentTarget.getBoundingClientRect()
@@ -170,7 +170,7 @@ function TrackerView({ node, updateAttributes, editor, getPos }: ReactNodeViewPr
   const { loaded } = useWorkspace()
   const live = useMemo(() => (a.trackerId ? readLive(a.trackerId) : null), [a.trackerId, ver])
   const today = useToday()
-  const wrapRef = useDragFromHandle<HTMLDivElement>()
+  const wrapRef = useDragFromHandle<HTMLDivElement>({ editor, getPos })
 
   /** out of this note; its history stays (deleteNode does nothing when it's alone in a table cell) */
   const remove = () => {

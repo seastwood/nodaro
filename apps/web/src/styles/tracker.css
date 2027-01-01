@@ -77,6 +77,10 @@
   border: 1px solid var(--line);
   background: var(--paper);
   font-size: 15px;
+  /* a finger holds it to move it (blockDrag.ts) */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .tk-chev {
   flex: none;
@@ -515,6 +519,9 @@
   background: none;
 }
 .tk-card.tk-gone {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   flex-direction: row;
   align-items: center;
   flex-wrap: wrap;
@@ -538,6 +545,7 @@
   margin-left: -4px;
   color: var(--muted);
   cursor: grab;
+  touch-action: none;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;

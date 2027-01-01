@@ -36,6 +36,14 @@ export function moveBelowTable(state: EditorState, pos: number): Transaction | n
   return deleteBlockAt(tr, pos)
 }
 
+/** Moves the block at `from` to the place `to` between two blocks; null when that's where it is. */
+export function moveBlockTo(state: EditorState, from: number, to: number): Transaction | null {
+  const node = state.doc.nodeAt(from)
+  if (!node || (to >= from && to <= from + node.nodeSize)) return null
+  const tr = state.tr.insert(to, node)
+  return deleteBlockAt(tr, tr.mapping.map(from))
+}
+
 const deleteTable = (state: EditorState, dispatch: Dispatch) => {
   const table = tableAt(state, state.selection.from)
   if (table === null) return false

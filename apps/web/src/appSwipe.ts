@@ -149,8 +149,8 @@ export function useSideSwipe(
 export type Pane = 'folders' | 'list' | 'note'
 const PANE_CLASS: Record<Pane, string> = { folders: '.panel-sidebar', list: '.panel-list', note: '.panel-editor' }
 
-/** The finger is busy: it held handwriting and slides on to select more of it, or it carries a tab along the bar. */
-export const fingerBusy = () => Boolean(document.querySelector('.ink-input[data-dragging], .note-tab[data-lifted]'))
+/** The finger is busy: it held handwriting and slides on to select more of it, or it carries a tab along the bar or a block down the note. */
+export const fingerBusy = () => Boolean(document.querySelector('.ink-input[data-dragging], .note-tab[data-lifted], [data-carried]'))
 
 /**
  * Phones: the screens – folders › notes › note (› chat, AskChat.tsx) – move with the finger, like

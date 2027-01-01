@@ -62,7 +62,7 @@ export function opensLine(before: PMNode | null, after: PMNode | null): boolean 
 }
 
 /** what blocks can be in besides the note itself: table cells, to-dos (their text part), list items, quotes */
-const HOLDERS = 'td, th, li > div, li:not([data-checked]), blockquote'
+export const HOLDERS = 'td, th, li > div, li:not([data-checked]), blockquote'
 
 /** The place between two blocks in `holder` (the note, a table cell, a to-do…) at this height on the screen, or null. */
 function gapAt(view: EditorView, holder: Element, y: number, slop: number): number | null {
