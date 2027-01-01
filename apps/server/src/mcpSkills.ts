@@ -1,6 +1,6 @@
 import { WORKSPACE_DOC, effectiveFolderId, folderRules, listFolders, noteDocName, noteToMarkdown, type NoteData } from '@nodaro/core'
 import type { SyncEngine } from './sync'
-import type { ContextView } from './mcpContext'
+import { packageFolders, type ContextView } from './mcpContext'
 
 /**
  * Skills: how-tos the AI loads only when it needs them
@@ -82,10 +82,12 @@ function summaryOf(sync: SyncEngine, n: NoteData): string {
 /** Every skill this app may use, by title. */
 export function skillsFor(sync: SyncEngine, v: ContextView): Skill[] {
   const shared = sharedSkillFolders(sync)
+  const foreign = packageFolders(sync)
   const out: Skill[] = []
   for (const n of v.meta.values()) {
     if (n.trashedAt || n.template) continue
     const f = effectiveFolderId(n, v.liveFolders)
+    if (f && foreign.has(f)) continue
     const readable = v.canRead(n)
     const isSkill = (f !== null && shared.has(f)) || (readable && (n.tags.includes(SKILL_TAG) || inSkillsFolder(v, f)))
     if (isSkill) out.push({ note: n, summary: '' })

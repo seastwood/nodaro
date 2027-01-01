@@ -66,6 +66,9 @@ const { startMeeting } = await import('./meeting')
 const { addFilesToFolder } = await import('./files')
 const { importFiles } = await import('./importFiles')
 const { noteFromMarkdown } = await import('./markdownNotes')
+const { makePackage } = await import('./packages')
+const { packageAsk } = await import('./packageAsk')
+const { tabType } = await import('./files')
 const { setFolderKey, clearFolderKeys, folderKey } = await import('./folderKeys')
 const { makeZip: zipOf } = await import('./zip')
 const makeZip = (files: Record<string, string>) => zipOf(Object.entries(files).map(([name, data]) => ({ name, data }))) as Uint8Array<ArrayBuffer>
@@ -187,6 +190,93 @@ describe('a zip the server would unpack differently', () => {
     expect(contentOf(r.noteIds[0]).toLowerCase()).toContain(`noteid="${r.noteIds[1]}"`)
     expect(contentOf(r.noteIds[1]).toLowerCase()).toContain(`noteid="${r.noteIds[0]}"`)
   })
+})
+
+describe('packages', () => {
+  /** what you answer when a package is shown */
+  const answering = (yes: boolean) => packageAsk.subscribe(() => {
+    const { ask } = packageAsk.get()
+    if (ask?.kind === 'import') ask.answer(yes)
+  })
+  const course = async () => {
+    const top = createFolder(fake.ws, { name: 'Course' })
+    updateFolder(fake.ws, top, { ordered: true })
+    const sub = createFolder(fake.ws, { name: 'Week 1', parentId: top })
+    const shut = createFolder(fake.ws, { name: 'Answers', parentId: top })
+    updateFolder(fake.ws, shut, { lock: { salt: '0', hash: '0', iter: 1 } })
+    const zip = makeZip({ 'One.md': 'One\n\nsee [[Two]]\n\n![heart](heart.png)', 'Two.md': 'Two words', 'heart.png': 'picturebytes' })
+    await importFiles([new File([zip], 'all.zip')], top)
+    await noteFromMarkdown('Lesson', 'Lesson.md', sub)
+    await noteFromMarkdown('Answer key', 'Key.md', shut)
+    return top
+  }
+  const packed = async (top: string) => {
+    const r = await makePackage(top, { title: 'My course', author: 'Pat', description: '', progress: false })
+    return { ...r, file: new File([r.zip as Blob], 'a.zip') }
+  }
+
+  it('comes back as a new folder, in order, with its links and files; a locked folder stays out', async () => {
+    const top = await course()
+    const last = listNotes(fake.ws).filter((n) => n.folderId === top).sort((a, b) => (a.order < b.order ? 1 : -1))[0]
+    updateNote(fake.ws, last.id, { pinned: true })
+    const p = await packed(top)
+    expect([p.notes, p.missing]).toEqual([3, 0])
+    expect(Buffer.from(await p.file.arrayBuffer()).toString('latin1')).not.toMatch(/Answer/)
+    const had = JSON.stringify(getNotes(fake.ws).toJSON())
+    const stop = answering(true)
+    const r = await importFiles([p.file], null)
+    stop()
+    expect(r.errors).toEqual([])
+    expect(r.noteIds).toHaveLength(3)
+    const now = listFolders(fake.ws).filter((f) => f.name === 'Course')
+    expect(now).toHaveLength(2)
+    const copy = now.find((f) => f.id !== top)!
+    expect([copy.ordered, copy.fromPackage]).toEqual([true, true])
+    const inOrder = (id: string) => listNotes(fake.ws).filter((n) => n.folderId === id).sort((a, b) => (a.order < b.order ? -1 : 1)).map((n) => n.title)
+    expect(inOrder(copy.id)).toEqual(inOrder(top))
+    const [one, two] = ['One', 'Two'].map((t) => r.noteIds.find((id) => contentOf(id).includes(`>${t}`))!)
+    expect(contentOf(one).toLowerCase()).toContain(`noteid="${two}"`)
+    const [pic] = noteFileIds(fake.docs.get(noteDocName(one))!)
+    expect(await (await attachmentBlob(pic))!.text()).toBe('picturebytes')
+    for (const [id, n] of Object.entries(JSON.parse(had))) expect(getNotes(fake.ws).get(id)!.toJSON()).toEqual(n)
+  })
+  it('of a part of something read in order is in order too', async () => {
+    await course()
+    const p = await packed(listFolders(fake.ws).find((f) => f.name === 'Week 1')!.id)
+    const stop = answering(true)
+    await importFiles([p.file], null)
+    stop()
+    expect(listFolders(fake.ws).filter((f) => f.name === 'Week 1').map((f) => f.ordered).sort()).toEqual([false, true])
+  })
+  it('makes nothing when you say no, or when it is damaged', async () => {
+    const top = await course()
+    const p = await packed(top)
+    const before = listNotes(fake.ws).length
+    const stop = answering(false)
+    expect(await importFiles([p.file], null)).toMatchObject({ notes: 0, cancelled: true, errors: [] })
+    stop()
+    const bad = makeZip({ 'nodaro-package.json': JSON.stringify({ format: 'nodaro-package', version: 1, folders: [{ id: 'f', name: 'F' }], notes: [{ id: 'n', folder: 'f', title: 'Gone' }] }) })
+    fake.server = true
+    expect((await importFiles([new File([bad], 'b.zip')], null)).errors.join()).toMatch(/damaged/)
+    expect(fetched.mock.calls.filter((c) => String(c[0]).includes('/api/import'))).toEqual([])
+    expect(listNotes(fake.ws)).toHaveLength(before)
+  })
+  it('is sealed in an encrypted folder', async () => {
+    const p = await packed(await course())
+    await unlock()
+    const before = new Set([...listNotes(fake.ws).map((n) => n.id), ...fake.blobs.keys()])
+    const stop = answering(true)
+    const r = await importFiles([p.file], vault)
+    stop()
+    expect(r.errors).toEqual([])
+    expect(listNotes(fake.ws).filter((n) => !before.has(n.id)).map((n) => n.title)).toEqual(['Encrypted note', 'Encrypted note', 'Encrypted note'])
+    expect([...fake.blobs.values()].filter((b) => !before.has(b.id)).map((b) => b.blob.type)).toEqual([SEALED_FILE_MIME])
+  })
+})
+
+it('never shows a file that could run scripts in a tab of the app', () => {
+  for (const bad of ['text/html', 'TEXT/HTML; charset=utf-8', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'text/javascript', 'application/zip', '']) expect(tabType(bad)).toBeNull()
+  expect(['application/pdf', 'image/png', 'video/mp4', 'text/csv'].map(tabType)).toEqual(['application/pdf', 'image/png', 'video/mp4', 'text/plain;charset=utf-8'])
 })
 
 describe('added to a locked encrypted folder', () => {

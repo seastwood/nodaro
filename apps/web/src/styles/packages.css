@@ -1,0 +1,28 @@
+/* a folder as a package, and a package before it's imported (components/PackageDialog.tsx) */
+.package-dialog textarea {
+  width: 100%;
+  resize: vertical;
+}
+.package-dialog label.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.package-dialog label.check small {
+  display: block;
+  color: var(--muted);
+}
+.package-title,
+.package-by,
+.package-about {
+  overflow-wrap: anywhere;
+}
+.package-title,
+.package-by {
+  margin: 0;
+}
+.package-about {
+  max-height: 30vh;
+  overflow-y: auto;
+  white-space: pre-line;
+}

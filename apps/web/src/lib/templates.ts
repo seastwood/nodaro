@@ -21,7 +21,7 @@ import { noteDetails } from './workspace'
  */
 
 /** Wait until a note's content is on this device (downloading it if needed). */
-async function loadNoteDoc(noteId: string) {
+export async function loadNoteDoc(noteId: string) {
   const opened = sync.open(noteDocName(noteId))
   await opened.handle.loaded
   const start = Date.now()

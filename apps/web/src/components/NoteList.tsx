@@ -11,6 +11,7 @@ import { useFolderAccess } from '../lib/folderLock'
 import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { StudyMenuItem } from './StudyMenuItem'
+import { PackageMenuItem } from './PackageMenuItem'
 import { openReading, useOrderedBy, useReadingOrder } from '../lib/readOrder'
 import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette, BookOpenText, ListPlus } from 'lucide-react'
 import {
@@ -508,6 +509,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                     )}
                     {folder && !lockedBy && <StudyMenuItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {folder && !lockedBy && <OrderMenuItems folder={folder} onDone={() => setMoreMenu(false)} />}
+                    {folder && !lockedBy && <PackageMenuItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {view.kind !== 'templates' && (
                       <button onClick={() => setWebImport(true)}>
                         <Import size={16} /> Import
@@ -771,6 +773,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <StudyMenuItem folderId={b.id} onDone={() => setFolderMenu(null)} />
               <OrderMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
+              <PackageMenuItem folderId={b.id} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (
                 <button
                   onClick={act(() => {

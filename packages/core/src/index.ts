@@ -33,3 +33,4 @@ export * from './scene'
 export * from './writing'
 export * from './pixels'
 export * from './bookNote'
+// (packages.ts isn't here but at '@nodaro/core/packages': it would be in the code every start loads)

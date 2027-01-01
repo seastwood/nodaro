@@ -63,11 +63,24 @@ async function blobOf(attachmentId: string): Promise<Blob> {
   return blob
 }
 
-/** Show the file: Quick Look in the iOS app, a new tab on the web. */
+/**
+ * How a file opens in a tab of its own. That tab is part of this app as the browser sees it, so a web page (or an
+ * SVG, or XML) in it could read your notes and your key: those are null, and any text shows as plain text.
+ */
+export function tabType(mime: string): string | null {
+  const m = mime.split(';')[0].trim().toLowerCase()
+  if (/html|xml|script/.test(m)) return null
+  if (m === 'application/json' || m.startsWith('text/')) return 'text/plain;charset=utf-8'
+  return m === 'application/pdf' || /^(image|audio|video)\//.test(m) ? m : null
+}
+
+/** Show the file: Quick Look in the iOS app; on the web a new tab, or a download when it isn't safe (or possible) to show there. */
 export async function openFile(attachmentId: string, name: string, mime: string) {
   const blob = await blobOf(attachmentId)
   if (native()) return FilePreview.open({ data: await base64(blob), name: name || 'File' })
-  const url = URL.createObjectURL(new File([blob], name || 'file', { type: mime || blob.type }))
+  const type = tabType(mime || blob.type)
+  if (!type) return saveBlob(blob, name)
+  const url = URL.createObjectURL(new File([blob], name || 'file', { type }))
   const w = window.open(url, '_blank')
   if (!w) {
     // pop-up blocked: download instead

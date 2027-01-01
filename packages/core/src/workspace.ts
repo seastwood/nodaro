@@ -424,6 +424,8 @@ export interface FolderRule {
   noSearch: boolean
   /** read only: set on it or a folder it's in – the folder it's set on (or null) */
   readOnlyBy: string | null
+  /** it, or a folder it's in, came in a package from someone else */
+  fromPackage: boolean
 }
 
 /** Locks and "leave out of search" apply to subfolders too. */
@@ -434,15 +436,17 @@ export function folderRules(folders: FolderData[]): Map<string, FolderRule> {
     let lockedBy: string | null = null
     let noSearch = false
     let readOnlyBy: string | null = null
+    let fromPackage = false
     const seen = new Set<string>()
     for (let cur: FolderData | undefined = f; cur && !seen.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
       seen.add(cur.id)
       // the outermost lock wins: one password opens everything inside it
       if (cur.lock) lockedBy = cur.id
       if (cur.noSearch) noSearch = true
+      if (cur.fromPackage) fromPackage = true
       if (cur.readOnly && !readOnlyBy) readOnlyBy = cur.id
     }
-    out.set(f.id, { lockedBy, noSearch, readOnlyBy })
+    out.set(f.id, { lockedBy, noSearch, readOnlyBy, fromPackage })
   }
   return out
 }

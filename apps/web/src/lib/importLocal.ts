@@ -261,6 +261,9 @@ async function importZip(entries: Map<string, Blob>, folderId: string | null, ke
   return ids
 }
 
+/** What a zip may unpack to, besides its own size: a small one made to fill up the device is stopped. */
+const MAX_UNPACKED = 2 * 1024 ** 3
+
 /** The files in a zip (stored or deflated: what zips from any app use). */
 export async function readZip(file: Blob): Promise<Map<string, Blob>> {
   const buf = new Uint8Array(await file.arrayBuffer())
@@ -277,6 +280,10 @@ export async function readZip(file: Blob): Promise<Map<string, Blob>> {
   let p = dv.getUint32(eocd + 16, true)
   const out = new Map<string, Blob>()
   const utf8 = new TextDecoder()
+  let left = file.size + MAX_UNPACKED
+  const take = (bytes: number) => {
+    if ((left -= bytes) < 0) throw new Error('That zip unpacks to far more than it should, so it wasn’t opened.')
+  }
   for (let n = 0; n < count; n++) {
     if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('That zip couldn’t be read.')
     const method = dv.getUint16(p + 10, true)
@@ -290,10 +297,28 @@ export async function readZip(file: Blob): Promise<Map<string, Blob>> {
     p += 46 + nameLen + extraLen + commentLen
     if (name.endsWith('/')) continue
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true)
+    take(size)
     const data = buf.slice(start, start + size)
     if (method === 0) out.set(name, new Blob([data]))
-    else if (method === 8) out.set(name, await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob())
+    else if (method === 8) out.set(name, await inflate(data, take))
     // (other methods: left out)
   }
   return out
+}
+
+/** `took` is told of every piece as it's unpacked, and throws when it's too much. */
+async function inflate(data: Uint8Array<ArrayBuffer>, took: (bytes: number) => void): Promise<Blob> {
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
+  const parts: Uint8Array<ArrayBuffer>[] = []
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return new Blob(parts)
+      took(value.length)
+      parts.push(value as Uint8Array<ArrayBuffer>)
+    }
+  } catch (e) {
+    void reader.cancel().catch(() => undefined)
+    throw e
+  }
 }

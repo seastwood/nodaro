@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { effectiveFolderId, getContent, noteDocName, noteToMarkdown, plainOf, type FolderData, type NoteData } from '@nodaro/core'
+import { WORKSPACE_DOC, effectiveFolderId, folderRules, getContent, listFolders, noteDocName, noteToMarkdown, plainOf, type FolderData, type NoteData } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 import { PLANS_FOLDER } from './aiPlans'
 
@@ -19,6 +19,12 @@ import { PLANS_FOLDER } from './aiPlans'
  */
 
 export const CONTEXT_TAG = 'ai-context'
+
+/** The folders that came in a package from someone else, with what's in them: no note there tells your AI anything (core: packages.ts). */
+export function packageFolders(sync: SyncEngine): Set<string> {
+  const ws = sync.getDoc(WORKSPACE_DOC)
+  return new Set(ws ? [...folderRules(listFolders(ws))].filter(([, r]) => r.fromPackage).map(([id]) => id) : [])
+}
 const MAX_PER_NOTE = 6_000
 const MAX_TOTAL = 16_000
 
@@ -66,9 +72,11 @@ function contextText(sync: SyncEngine, n: NoteData): string {
 /** Every context note the app may read, everywhere first, then by folder. */
 export function allContext(sync: SyncEngine, v: ContextView, max = MAX_TOTAL): ContextNote[] {
   const out: ContextNote[] = []
+  const foreign = packageFolders(sync)
   for (const n of v.meta.values()) {
     if (!n.tags.includes(CONTEXT_TAG) || !v.canRead(n)) continue
     const folderId = effectiveFolderId(n, v.liveFolders)
+    if (folderId && foreign.has(folderId)) continue
     // a plan that mentions the tag isn't context: each to-do's session is told which plan to read
     if (upFrom(v, folderId).some((id) => v.folders.get(id)!.folder.name === PLANS_FOLDER)) continue
     out.push({ note: n, folderId, scope: folderId ? (v.folders.get(folderId)?.path ?? '') : 'everything', text: '' })

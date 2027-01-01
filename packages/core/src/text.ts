@@ -96,6 +96,8 @@ export function extractMarkdownTags(md: string): string[] {
 
 /** Stands in for a # inside code while a note's text is gathered, so it isn't read as a tag (a character text never has). */
 const CODE_HASH = '\uFDD0'
+/** the # of #ai-context and #ai-skill, which make a note tell your AI something */
+const AI_TAG_HASH = /#(?=ai-(?:context|skill))/giu
 
 /**
  * Pull plain text out of a note document. Works on the server (no DOM) and in
@@ -145,7 +147,8 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
         if (id) {
           attachments.push(id)
           const t = extraText[id] ?? transcripts.get(`att:${id}`)
-          if (t) cur += t
+          // (words in a picture or a recording don't make the note one your AI goes by: it may be anyone's)
+          if (t) cur += t.replace(AI_TAG_HASH, CODE_HASH)
         }
         const alt = (node.getAttribute('alt') as string | undefined) ?? (node.getAttribute('name') as string | undefined)
         if (alt) cur += (cur ? ' ' : '') + alt

@@ -3,6 +3,7 @@ import { BOOK_KINDS, isBookFile } from './bookFile'
 import { listFolders } from '@nodaro/core'
 import { exactCopyIn, importLocal, isZip, readZip, restoreExact, zipIsPrivate } from './importLocal'
 import { encryptedFolder, placeFor } from './newItem'
+import { askToImport } from './packageAsk'
 import { sync } from './sync'
 
 export interface ImportOutcome {
@@ -13,6 +14,10 @@ export interface ImportOutcome {
   /** …because an encrypted folder is involved, so the server wasn't sent them to read */
   sealed: string[]
   errors: string[]
+  /** the folders made of Nodaro packages */
+  packages?: string[]
+  /** a package was looked at and not imported */
+  cancelled?: boolean
 }
 
 /**
@@ -25,7 +30,7 @@ export interface ImportOutcome {
 export async function importFiles(all: File[], folderId: string | null = null): Promise<ImportOutcome> {
   const out: ImportOutcome = { notes: 0, noteIds: [], skipped: [], sealed: [], errors: [] }
   // books stay books, to read (lib/books.ts); a single one opens in the reader
-  const files = all.filter((f) => !isBookFile(f.name, f.type))
+  let files = all.filter((f) => !isBookFile(f.name, f.type))
   for (const f of all.filter((f) => !files.includes(f))) {
     try {
       const { importBook } = await import('./books')
@@ -35,6 +40,30 @@ export async function importFiles(all: File[], folderId: string | null = null): 
       out.errors.push(`${f.name}: ${(e as Error).message}`)
     }
   }
+  // packages (lib/packages.ts) are read here, and only imported once you've seen what's in them
+  const packed = new Set<File>()
+  for (const f of files) {
+    try {
+      const entries = (await isZip(f)) ? await readZip(f).catch(() => null) : null
+      if (!entries) continue
+      const { importPackage, packageIn, readPackage } = await import('./packages')
+      if (packageIn(entries) === null) continue
+      packed.add(f)
+      const pack = await readPackage(entries)
+      if (!(await askToImport(pack, folderId))) {
+        out.cancelled = true
+        continue
+      }
+      const r = await importPackage(pack, folderId)
+      out.notes += r.noteIds.length
+      out.noteIds.push(...r.noteIds)
+      out.packages = [...(out.packages ?? []), pack.manifest.folders[0].name]
+    } catch (e) {
+      packed.add(f)
+      out.errors.push(`${f.name}: ${(e as Error).message}`)
+    }
+  }
+  files = files.filter((f) => !packed.has(f))
   // no server: Markdown and zips are read here (a backup from iCloud Drive, say); other documents are kept as files
   const here = async (f: File, kept: string[]) => {
     const r = await importLocal([f], folderId)
@@ -97,7 +126,7 @@ export async function importFiles(all: File[], folderId: string | null = null): 
 export function importSummary(r: ImportOutcome): string {
   return (
     [
-      r.notes ? `✅ Imported ${r.notes} note${r.notes === 1 ? '' : 's'}.` : '',
+      r.notes ? `✅ Imported ${r.notes} note${r.notes === 1 ? '' : 's'}${r.packages?.length ? `. The package is in the folder ${r.packages.map((p) => `“${p}”`).join(', ')}` : ''}.` : '',
       r.skipped.length
         ? `⚠️ Kept as file${r.skipped.length === 1 ? '' : 's'} (couldn’t be read as a note): ${r.skipped.join(', ')}. ${isSyncConfigured() ? 'Installing LibreOffice on your Nodaro server lets it read older Office files and Pages, Numbers and Keynote.' : 'Reading documents (Word, PDF…) as notes needs a Nodaro server; Markdown and zips of it are read on this device.'}`
         : '',
@@ -107,7 +136,7 @@ export function importSummary(r: ImportOutcome): string {
       ...r.errors.map((e) => `❌ ${e}`),
     ]
       .filter(Boolean)
-      .join('\n') || 'Nothing to import.'
+      .join('\n') || (r.cancelled ? 'Nothing was imported.' : 'Nothing to import.')
   )
 }
 

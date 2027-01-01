@@ -76,6 +76,8 @@ export interface FolderData {
   words: WordCounting | null
   /** the title, author and cover of an EPUB made of it */
   book: FolderBook | null
+  /** it came in a package from someone else: no note in it (or its subfolders) is context or a skill for your AI, whatever it says – see packages.ts */
+  fromPackage: boolean
   /** run as a project: it (with its subfolders and notes) has a board, with its own columns – see board.ts */
   project: FolderProject | null
 }
@@ -178,6 +180,7 @@ export function readFolder(m: FolderMap): FolderData {
     video: (m.get('video') as FolderVideo | null | undefined) ?? null,
     words: (m.get('words') as WordCounting | null | undefined) ?? null,
     book: (m.get('book') as FolderBook | null | undefined) ?? null,
+    fromPackage: Boolean(m.get('fromPackage')),
     project: (m.get('project') as FolderProject | null | undefined) ?? null,
   }
 }

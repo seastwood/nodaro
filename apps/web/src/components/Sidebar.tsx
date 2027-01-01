@@ -81,6 +81,7 @@ import { openBoard } from '../lib/board'
 import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { StudyMenuItem } from './StudyMenuItem'
+import { PackageMenuItem } from './PackageMenuItem'
 import { openStudy, useDueCards } from '../lib/studyCount'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
@@ -577,6 +578,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                 <StudyMenuItem folderId={f.id} onDone={() => setMenuFor(null)} />
                 <OrderMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 <ProjectMenuItems folder={f} onDone={() => setMenuFor(null)} />
+                <PackageMenuItem folderId={f.id} onDone={() => setMenuFor(null)} />
                 {isSyncConfigured() && !owner && (
                   <button onClick={() => (setMenuFor(null), setSharing(f.id))} title="A read-only link to everything in this folder, for someone you choose">
                     <Users size={14} /> {sharedWith.has(f.id) ? 'Sharing…' : 'Share with…'}

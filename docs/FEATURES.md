@@ -257,6 +257,12 @@ It's built for one person's daily notes, and anyone can run it.
 - **Never locked in.** *Settings › Export & import*: every note as Markdown in its folders, with
   pictures, files and drawings, in one zip. It imports Markdown or zips back, including from
   Obsidian, Bear and Notion, with folders, checklists, tables and `[[links]]` – and documents, as above.
+- **Packages.** A folder's *⋯ › Make a package…* turns it, with its subfolders, into one file to give to
+  anyone with Nodaro: a course, a set of recipes, a training plan. Notes, flash cards, quizzes, drawings,
+  3D models, trackers, pictures and files come along; your own progress only if you say so, and folders
+  with a password never. *Import* shows who made a package and what's in it first, then makes a new folder
+  of it. A package can't change what you have, and nothing in its folder is
+  context or a skill for your AI (move a note out of it for that).
 - **Hand a note to an AI.** *⋯ › Copy as Markdown* puts the whole note on the clipboard, with the
   text read from its handwriting, pictures and recordings written in, ready to paste into Claude or
   any chat. *⋯ › Export Markdown* brings the pictures, drawings and files along: on iPhone and iPad
