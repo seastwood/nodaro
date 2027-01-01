@@ -32,6 +32,7 @@ import { SETTINGS_TABS, searchSettings, type SettingsEntry, type SettingsTab } f
 import { openComputers } from '../lib/terminal'
 import { useFeature } from '../lib/features'
 import { TEXT_SIZES } from '../lib/textSize'
+import { ShadeSetting } from './ShadeSetting'
 
 export { SETTINGS_TABS, type SettingsTab } from './settingsTabs'
 
@@ -497,6 +498,7 @@ export function SettingsDialog({ onClose, tab: initial, section }: { onClose: ()
               <input type="checkbox" checked={s.tiltShading !== false} onChange={(e) => settings.set({ tiltShading: e.target.checked })} />
               Shade with the side of the pencil: the Pencil tool draws wider, lighter and grainier the more you lean it
             </label>
+            {s.tiltShading !== false && <ShadeSetting />}
             <label className="check">
               <input type="checkbox" checked={s.rollTip !== false} onChange={(e) => settings.set({ rollTip: e.target.checked })} />
               Flat tip that turns: roll an Apple Pencil Pro for thick or thin lines with the marker and highlighter

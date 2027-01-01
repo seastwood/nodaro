@@ -347,6 +347,7 @@ function cleanStroke(v: unknown): Stroke | null {
     pr: num(0, 10),
     smooth: yes,
     tilt: (x) => points(x, -360, 360),
+    shade: num(0, 1),
     roll: (x) => points(x, -1e5, 1e5),
   }) as unknown as Stroke
   if (!s.tool || !s.color || !s.size) return null

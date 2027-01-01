@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawingToSvg, eraseParts, grainTile, isShaded, recognitionStyle, strokeBounds, strokeHit, strokeOutline, strokeParts, strokePath, strokeSvg, translateStroke, type Stroke } from '../src'
+import { SHADE, drawingToSvg, eraseParts, grainTile, isShaded, recognitionStyle, strokeBounds, strokeHit, strokeOutline, strokeParts, strokePath, strokeSvg, translateStroke, type Stroke } from '../src'
 
 const line = (n: number, o: Partial<Stroke> = {}, p = 0.3): Stroke => ({ id: 's', tool: 'pencil', color: '#333333', size: 3, pr: 1, pts: Array.from({ length: n }, (_, i) => [i * 2, 50, p]).flat(), ...o })
 const lean = (n: number, a: number) => Array<number>(n).fill(a)
@@ -22,6 +22,19 @@ describe('a pencil that leans', () => {
     expect(wide[3]).toBeGreaterThan(wide[0] * 4)
     expect(layers(at(56))).toBeGreaterThan(layers(at(75)))
     expect(layers(at(75, 0.9))).toBeGreaterThan(layers(at(75, 0.1)))
+  })
+
+  it('shades as dark as was chosen, and older ink as it did', () => {
+    // about how much of the paper is covered: the layers, and how much each of them covers
+    const dark = (shade?: number, p?: number) => strokeParts(line(20, { tilt: lean(20, 80), shade }, p)).reduce((n, q) => n + q.opacity, 0)
+    const all = [0, 0.25, 0.5, 0.75, 1].map((k) => dark(k))
+    for (let i = 1; i < all.length; i++) expect(all[i]).toBeGreaterThan(all[i - 1])
+    expect(dark(SHADE)).toBeGreaterThan(dark() * 1.5)
+    expect(strokeParts(line(20, { tilt: lean(20, 80) })).map((p) => p.opacity)).toEqual([0.4, 0.4])
+    expect(dark(1, 0.9)).toBeGreaterThan(dark(1, 0.3))
+    // writing with it isn't changed
+    expect(strokeParts(line(20, { tilt: lean(20, 40), shade: 1 }))).toEqual(strokeParts(line(20)))
+    expect(eraseParts(line(20, { tilt: lean(20, 80), shade: 0.7 }), 20, 50, 1, () => 'x')!.every((s) => s.shade === 0.7)).toBe(true)
   })
 
   it('has no gap where it begins to lean', () => {

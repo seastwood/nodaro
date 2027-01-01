@@ -487,3 +487,21 @@
 .bar-more button:disabled {
   opacity: 0.45;
 }
+/* how dark the pencil shades, with a line that shows it (ShadeSetting.tsx) */
+.shade-setting {
+  margin: 0 0 12px 26px;
+}
+.shade-setting svg {
+  display: block;
+  width: 100%;
+  max-width: 300px;
+  color: var(--text);
+}
+.dialog .shade-setting .ink-shade {
+  flex-direction: row;
+}
+.dialog .shade-setting .ink-shade input {
+  flex: 1;
+  max-width: 220px;
+  padding: 0;
+}

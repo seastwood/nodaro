@@ -130,6 +130,10 @@ try {
   check((await bar()) === 0, 'the toolbar can be put away')
   await p.screenshot({ path: `${SHOTS}/canvas-2b-no-toolbar.png` })
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('nodaro:pencil', { detail: { kind: 'squeeze', x: 500, y: 300 } })))
+  check((await p.locator('.pencil-palette .ink-shade').count()) === 0, 'the pen has no shading to set')
+  await p.click('.pencil-palette [aria-label="Pencil"]')
+  await p.waitForSelector('.pencil-palette .ink-shade')
+  await p.screenshot({ path: `${SHOTS}/canvas-2c-pencil-palette.png` })
   await p.click('.pencil-palette [aria-label="Lasso select"]')
   await p.mouse.click(1000, 700)
   check((await p.locator('.pencil-palette').count()) === 0 && (await bar()) === 0, 'the Pencil’s side button still brings its tools')
@@ -386,6 +390,17 @@ try {
   check(Math.abs(finished.sum - blank.sum - long.live.sum) < long.live.sum * 0.12, `a long shaded stroke looks the same while it's drawn (${long.live.sum} and ${finished.sum - blank.sum})`)
   await f.screenshot({ path: `${SHOTS}/canvas-5-shading.png` })
   await undo()
+  // as dark as you choose
+  const dark = []
+  for (const [i, level] of ['0', '50', '100'].entries()) {
+    await f.fill('.canvas-editor [aria-label="Shading darkness"]', level)
+    const { live } = await shade(110 + i, 300 + i * 30, 100, { tiltX: 78 })
+    dark.push(Math.round(live.sum / live.n))
+  }
+  check(dark[1] > dark[0] * 1.3 && dark[2] > dark[1] * 1.15, `the slider makes shading darker (${dark.join(', ')})`)
+  await f.screenshot({ path: `${SHOTS}/canvas-5b-shading-levels.png` })
+  for (let i = 0; i < 3; i++) await undo()
+  await f.fill('.canvas-editor [aria-label="Shading darkness"]', '50')
   // a highlighter's flat tip turns with the pen
   await f.tap('.canvas-editor [aria-label="Highlighter"]')
   const flat = await shade(97, 300, 100, { twist: 1 })

@@ -258,6 +258,8 @@ export interface Stroke {
    * and only if it leaned enough to shade (tilt.ts).
    */
   tilt?: number[]
+  /** How dark the side of its lead shades, 0 to 1, as chosen when it was drawn (tilt.ts). Unset (older ink): as it was then. */
+  shade?: number
   /** How far a marker or highlighter was rolled about its own length at each point, in degrees: it has a flat tip that turns (tilt.ts). */
   roll?: number[]
   /** when it was written (ms since 1970) – links it to a recording made at the time */

@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { Palette, Redo2, Undo2 } from 'lucide-react'
-import { ColorRow, SHAPES, ShapeRow, SizeRow, TOOL_LABELS, ToolButtons } from './InkToolbar'
+import { ColorRow, SHAPES, ShadeSlider, ShapeRow, SizeRow, TOOL_LABELS, ToolButtons, useShades } from './InkToolbar'
 import { inkUi, toolState, useInkUi, useTools } from './toolState'
 import { useUndoManager, useUndoState } from '../editor/undo'
 import { hideKeyboardIfTyping, useKeyboardOpen } from '../lib/keyboard'
 import { useSettings } from '../lib/settings'
 
-/** heights of the shapes row and of a second row of colours (the highlighter has one), with their gaps (drawing.css) */
+/** heights of the shapes row (the pencil's shading is no higher) and of a second row of colours (the highlighter has one), with their gaps (drawing.css) */
 const SHAPE_ROW = 48
 const COLOR_ROW = 44
 
@@ -35,6 +35,7 @@ export function PencilPalette() {
   const tool = useTools((s) => s.tool)
   const eraserMode = useTools((s) => s.eraserMode)
   const shape = useTools((s) => s.shape ?? 'rectangle')
+  const shades = useShades()
   const ref = useRef<HTMLDivElement>(null)
   // its height, measured as it opens (it goes above the pen when there's no room
   // below), and how much another tool can still add: it then grows in place, so
@@ -43,7 +44,7 @@ export function PencilPalette() {
   useLayoutEffect(() => {
     if (!palette || !ref.current) return
     const { tool } = toolState.get()
-    setRoom({ h: ref.current.offsetHeight, grow: (tool === 'shape' ? 0 : SHAPE_ROW) + (tool === 'highlighter' ? COLOR_ROW : 0) })
+    setRoom({ h: ref.current.offsetHeight, grow: (tool === 'shape' || ref.current.querySelector('.ink-shade') ? 0 : SHAPE_ROW) + (tool === 'highlighter' ? COLOR_ROW : 0) })
   }, [palette])
   if (!palette) return null
   const close = () => inkUi.set({ palette: null })
@@ -89,6 +90,7 @@ export function PencilPalette() {
         <div className="palette-foot">
           <SizeRow />
           {tool === 'shape' && <ShapeRow />}
+          {shades && <ShadeSlider />}
         </div>
       </div>
     </>

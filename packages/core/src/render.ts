@@ -3,7 +3,7 @@ import { pixelPath } from './pixels'
 import type { Stroke, Tool } from './schema'
 import { apart, bend, exactOutline } from './exactInk'
 import { lightLanding, realEnds, steadyInk } from './smoothInk'
-import { angleAt, flatPath, GRAIN_OPACITY, grainsOf, grainTile, grainy, isFlat, isShaded, shadedPieces, sidesOf, sideWidth, unwound } from './tilt'
+import { angleAt, flatPath, grainOpacity, grainsOf, grainTile, grainy, isFlat, isShaded, shadedPieces, sidesOf, sideWidth, unwound } from './tilt'
 
 /**
  * Shared ink rendering. The web canvas and the server (which rasterises
@@ -201,7 +201,7 @@ export function strokeParts(s: Stroke, override?: OutlineOptions): InkPart[] {
   const grain = grainy(sides)
   const pts = exactPoints(s, override).map(([x, y, r, i, p]) => {
     const at = Math.min(i, sides.length - 1)
-    return [x, y, r * sideWidth(sides[at]), sides[at], grain[at] ? grainsOf(sides[at], 0.3 + (p - 0.3) * heed) : 0]
+    return [x, y, r * sideWidth(sides[at]), sides[at], grain[at] ? grainsOf(sides[at], 0.3 + (p - 0.3) * heed, s.shade) : 0]
   })
   // (all that's solid as one path: where its pieces meet it isn't darker)
   let solid = ''
@@ -209,7 +209,7 @@ export function strokeParts(s: Stroke, override?: OutlineOptions): InkPart[] {
   for (const { pts: piece, grain } of shadedPieces(pts)) {
     const d = polygon(exactOutline(piece.map(([x, y, r]) => [x, y, r])))
     if (grain === undefined) solid += d
-    else parts.push({ d, opacity: GRAIN_OPACITY, grain })
+    else parts.push({ d, opacity: grainOpacity(s.shade), grain })
   }
   return solid ? [{ d: solid, opacity: strokeOpacity(s) }, ...parts] : parts
 }

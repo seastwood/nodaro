@@ -286,6 +286,19 @@
 .size.on {
   background: var(--active);
 }
+/* how dark the pencil shades */
+.ink-shade {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ink-shade input {
+  width: 110px;
+  accent-color: var(--accent);
+}
 .sel-label {
   font-size: 13px;
   color: var(--muted);
@@ -502,6 +515,14 @@
   height: 40px;
   padding: 0;
   border-radius: var(--radius-lg);
+}
+.palette-foot .ink-shade {
+  height: 40px;
+  padding: 0 8px;
+}
+.palette-foot .ink-shade input {
+  flex: 1;
+  min-width: 0;
 }
 .palette-foot .ink-tool {
   height: 40px;

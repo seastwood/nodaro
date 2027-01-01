@@ -230,6 +230,18 @@ export async function ink({ browser, PORT, TOKEN, SHOTS, check, until, errors })
   for (let i = 1; i <= 8; i++) await touch('touchMove', [mx - 50 - i * 12, 400], [mx + 50 + i * 12, 400])
   await touch('touchEnd')
   await until(async () => (await sheet()).width > small * 1.2, 'two fingers zoom the page while it’s drawn on')
+  // the pencil has the most to set: Done stays in sight, however narrow the screen is
+  await p.click('.ink-toolbar [aria-label="Pencil"]')
+  await p.waitForSelector('.ink-toolbar .ink-shade')
+  const inSight = await p.evaluate(() => {
+    const bar = document.querySelector('.ink-toolbar')
+    bar.style.maxWidth = '500px'
+    bar.scrollLeft = 0
+    const [b, d] = [bar, bar.querySelector('[aria-label="Done drawing"]')].map((x) => x.getBoundingClientRect())
+    bar.style.maxWidth = ''
+    return d.left >= b.left && d.right <= b.right
+  })
+  check(inSight, 'Done stays in sight in a narrow toolbar')
   await p.click('[aria-label="Done drawing"]')
 
   // --- another device: a phone, held upright (one page) ---

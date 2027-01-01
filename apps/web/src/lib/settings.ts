@@ -64,6 +64,8 @@ export interface Settings {
   penPressure?: PenPressure
   /** a leaning pencil shades with the side of its lead (new ink only); unset: on */
   tiltShading?: boolean
+  /** how dark it shades, 0 to 1 (new ink only); unset: core's SHADE */
+  shadeLevel?: number
   /** the marker and highlighter have a flat tip that turns as an Apple Pencil Pro is rolled (new ink only); unset: on */
   rollTip?: boolean
   /** even out shakes, pressure and the ends of lines (new ink only); unset: ink is drawn exactly as written */

@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { ChevronDown, Eraser, Highlighter, Lasso, PenLine, Pencil, Redo2, Trash2, Undo2, X, Brush, Copy, Scissors, ClipboardPaste, CopyPlus, Type, Square, Circle, Triangle, Minus, MoveUpRight, Shapes } from 'lucide-react'
 import { useInkClipboard } from './inkClipboard'
-import type { DrawnShape, Tool } from '@nodaro/core'
+import { SHADE, type DrawnShape, type Tool } from '@nodaro/core'
 import { PenArt } from './PenArt'
 import {
   HIGHLIGHT_PALETTE,
@@ -18,7 +18,7 @@ import {
   type DrawTool,
 } from './toolState'
 import { useUndoManager, useUndoState } from '../editor/undo'
-import { useSettings } from '../lib/settings'
+import { settings, useSettings } from '../lib/settings'
 
 export const TOOL_ICONS: Record<DrawTool, typeof PenLine> = {
   pen: PenLine,
@@ -153,6 +153,22 @@ function SizeSlider() {
   )
 }
 
+/** How dark the pencil shades when it's held on its side. */
+export function ShadeSlider() {
+  const level = useSettings((s) => s.shadeLevel ?? SHADE)
+  return (
+    <label className="ink-shade" title="How dark the pencil shades when you lean it" onPointerDown={(e) => e.stopPropagation()}>
+      Shading
+      <input type="range" min={0} max={100} step={5} value={Math.round(level * 100)} aria-label="Shading darkness" onChange={(e) => settings.set({ shadeLevel: Number(e.target.value) / 100 })} />
+    </label>
+  )
+}
+/** The pencil is in hand, and shades. */
+export function useShades() {
+  const on = useSettings((s) => s.tiltShading !== false)
+  return useTools((s) => s.tool === 'pencil') && on
+}
+
 /** Puts the canvas's toolbar away; at its end, in sight however narrow the screen is. */
 export function CloseBar({ onClose }: { onClose?: () => void }) {
   return (
@@ -205,6 +221,7 @@ export function InkToolbar({ hideForPencil = false, convert = true, canvas = fal
   const clipCount = useInkClipboard()
   const lasso = useTools((s) => s.tool === 'lasso')
   const shapeTool = useTools((s) => s.tool === 'shape')
+  const shades = useShades()
   const closed = useTools((s) => canvas && !!s.canvasBarClosed)
   const tool = useTools((s) => s.tool)
   const color = useTools((s) => (s.tool === 'shape' ? s.colors.pen : s.colors[s.tool as Tool]))
@@ -272,13 +289,14 @@ export function InkToolbar({ hideForPencil = false, convert = true, canvas = fal
           <ColorRow />
           <SizeRow />
           {canvas && <SizeSlider />}
+          {shades && <ShadeSlider />}
         </>
       )}
       {canvas && selCount === 0 && <CloseBar />}
       {!canvas && (
         <>
           <span className="sep" />
-          <button onClick={() => inkUi.set({ activeDrawing: null })} aria-label="Done drawing" title="Done">
+          <button className="ink-bar-close" onClick={() => inkUi.set({ activeDrawing: null })} aria-label="Done drawing" title="Done">
             <X size={20} />
           </button>
         </>

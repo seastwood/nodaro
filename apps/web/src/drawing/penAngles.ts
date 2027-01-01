@@ -1,4 +1,4 @@
-import { LEAN_FROM, type Stroke } from '@nodaro/core'
+import { LEAN_FROM, SHADE, type Stroke } from '@nodaro/core'
 import { settings } from '../lib/settings'
 
 /**
@@ -42,8 +42,10 @@ function rollOf(e: PointerEvent): number | null {
 export function addAngles(s: Stroke, e: PointerEvent) {
   if (e.pointerType !== 'pen') return
   const n = s.pts.length / 3
-  if (s.tool === 'pencil' && settings.get().tiltShading !== false) (s.tilt ??= []).push(leanOf(e))
-  else if ((s.tool === 'marker' || s.tool === 'highlighter') && settings.get().rollTip !== false) {
+  if (s.tool === 'pencil' && settings.get().tiltShading !== false) {
+    s.shade ??= settings.get().shadeLevel ?? SHADE
+    ;(s.tilt ??= []).push(leanOf(e))
+  } else if ((s.tool === 'marker' || s.tool === 'highlighter') && settings.get().rollTip !== false) {
     const roll = rollOf(e)
     if (roll === null) return
     // (the app's word comes a moment after the pen: the first points had the roll of the stroke before)
@@ -55,10 +57,13 @@ export function addAngles(s: Stroke, e: PointerEvent) {
 /** The stroke became a clean shape: other points. */
 export function dropAngles(s: Stroke) {
   delete s.tilt
+  delete s.shade
   delete s.roll
 }
 
 /** The stroke is finished: a pencil that never leaned enough to shade needs no angles. */
 export function settleAngles(s: Stroke) {
-  if (s.tilt && !s.tilt.some((a) => a > LEAN_FROM)) delete s.tilt
+  if (s.tilt?.some((a) => a > LEAN_FROM)) return
+  delete s.tilt
+  delete s.shade
 }

@@ -43,7 +43,7 @@ It's built for one person's daily notes, and anyone can run it.
   in the history and beside *Last time*; exports, connected AI apps and *Ask* get it too. For a past day, tap it in the history first.
 - **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Lean the pencil over to shade
   with the side of its lead: wider, lighter and grainier the further it leans, darker as you press or go over
-  it again. Rolling an Apple Pencil Pro turns the flat tip of the marker and highlighter. Eraser that removes
+  it again. The *Shading* slider beside the pencil's sizes sets how dark (new ink only). Rolling an Apple Pencil Pro turns the flat tip of the marker and highlighter. Eraser that removes
   whole strokes or pixels. Lasso to select, move, recolour or delete ink. Palm rejection (once a
   Pencil is used, fingers scroll). Pencil **double-tap** follows your iPad setting (switch to
   eraser, previous tool, or palette). **Squeeze** on Apple Pencil Pro opens a palette with

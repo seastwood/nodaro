@@ -61,7 +61,7 @@ last action, typed or drawn, and never another device's edits. Each stroke is it
   pressure. Strokes are rendered with [perfect-freehand](https://github.com/steveruizok/perfect-freehand),
   shared with the server so recognised images match the screen.
 - A pencil's lean and a marker's roll are saved per point beside `pts` (`Stroke.tilt`, `Stroke.roll`; see
-  core's `tilt.ts`). `strokeParts` gives what to paint for a stroke: one path, or for a leaning pencil
+  core's `tilt.ts`), and how dark it shades once per stroke (`Stroke.shade`). `strokeParts` gives what to paint for a stroke: one path, or for a leaning pencil
   several, filled with layers of paper grain. Recognition ignores both. WebKit may not pass on
   barrel roll as `twist`, so the native shell sends it as `nodaro:pencil-roll` events.
 - Palm rejection: once a pen pointer is seen, touch pointers scroll instead of drawing (unless

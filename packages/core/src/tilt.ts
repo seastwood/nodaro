@@ -53,10 +53,16 @@ export const isFlat = (s: Stroke) => (s.tool === 'marker' || s.tool === 'highlig
 
 /** How many layers of grain there can be. */
 export const GRAINS = 6
-/** how much of what's under it a speck covers */
-export const GRAIN_OPACITY = 0.4
-/** How many layers a pencil leaves, by how much it lies on its side and how hard it's pressed. */
-export const grainsOf = (side: number, pressure: number) => Math.min(GRAINS, Math.max(2, Math.ceil((1 - side * (0.75 - 0.6 * (pressure - 0.3))) * GRAINS)))
+/** How dark a leaning pencil shades unless you choose otherwise (`Stroke.shade`, 0 to 1). */
+export const SHADE = 0.5
+/** How much of what's under it a speck covers. */
+export const grainOpacity = (shade?: number) => (shade === undefined ? 0.4 : 0.25 + 0.55 * shade)
+/** How many layers a pencil leaves, by how much it lies on its side, how hard it's pressed and how dark it's to shade. */
+export function grainsOf(side: number, pressure: number, shade?: number): number {
+  // (the darker, the less it fades as it leans; some is left, so pressing always shows)
+  const fades = shade === undefined ? 1 : 1.2 - shade * 0.95
+  return Math.min(GRAINS, Math.max(2, Math.ceil((1 - side * fades * (0.75 - 0.6 * (pressure - 0.3))) * GRAINS)))
+}
 
 /** each layer repeats after a way of its own, so together they hardly do */
 const TILES = [37, 31, 35, 29, 33, 27]

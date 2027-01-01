@@ -22,7 +22,7 @@ const made = (note: PackNote, files = new Map<string, string>()) => {
   Y.applyUpdate(d, unpackNote(r.note, files))
   return { doc: d, text: getContent(d).toString(), hadOrders: r.hadOrders }
 }
-const stroke = { id: 's1', tool: 'pen', color: '#112233', size: 4, pts: [1, 2, 0.5, 3, 4, 0.5] } as never
+const stroke = { id: 's1', tool: 'pen', color: '#112233', size: 4, pts: [1, 2, 0.5, 3, 4, 0.5], tilt: [60, 70], shade: 0.6 } as never
 
 describe('packages', () => {
   it('carries a note over: text, marks, tables, cards, quizzes, ink, models and files', () => {
@@ -70,7 +70,7 @@ describe('packages', () => {
     expect(cards.map((c) => c.src?.noteId)).toEqual(['newnote00001', undefined])
     expect(blocks.slice(5, 8).map((b) => b.getAttribute('words'))).toEqual([undefined, '1', undefined])
     expect(blocks[8].getAttribute('trackerId')).toBe('newtracker1')
-    expect(getStrokes(r.doc, 'draw1').length).toBe(1)
+    expect(getStrokes(r.doc, 'draw1').toArray()).toMatchObject([{ tilt: [60, 70], shade: 0.6 }])
     expect(r.doc.getArray('ink:draw1/layer2/0').length).toBe(1)
     expect(getTranscripts(r.doc).get('att:newpic')).toBe('aorta')
     expect([getTranscripts(r.doc).get('draw1'), getTranscripts(r.doc).get('draw1#src')]).toEqual(['my writing', 'device:1-abc'])
