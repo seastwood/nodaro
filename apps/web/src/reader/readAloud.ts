@@ -1,12 +1,13 @@
 import { speechAudio } from '../lib/speechAudio'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
+import { synth } from '../lib/voice'
 import { blocksOf, sentenceSpans } from './words'
 
 /**
  * Reading a book aloud
  * ====================
  *
- * With the voices the device has (`speechSynthesis`): free, and mostly offline. A sentence at a time,
+ * With the voices the device has (`speechSynthesis`, or the iPhone and iPad app's own: `lib/voice.ts`): free, and mostly offline. A sentence at a time,
  * so the page can follow and outline what's being said, and so a pause can stop at once and go on from
  * the start of that sentence (the browsers' own pause doesn't work on Android).
  */
@@ -98,7 +99,7 @@ const kept = () => safeLocalGet<Kept>(KEPT, {})
 export const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
 /** The voices for a language. `local`: only those that work on this device, for text that mustn't leave it. */
-export const voicesFor = (lang: string, local: boolean): SpeechSynthesisVoice[] => (canSpeak() ? speechSynthesis.getVoices() : []).filter((v) => (!lang || primary(v.lang) === primary(lang)) && (!local || v.localService))
+export const voicesFor = (lang: string, local: boolean): SpeechSynthesisVoice[] => (canSpeak() ? synth().getVoices() : []).filter((v) => (!lang || primary(v.lang) === primary(lang)) && (!local || v.localService))
 
 /** The one to use: the one you chose, else one on the device, in the book's own kind of the language. */
 export function voiceFor(lang: string, local: boolean): SpeechSynthesisVoice | null {
@@ -133,6 +134,8 @@ let silent: SpeechSynthesisUtterance | null = null
 
 /** one book at a time */
 let speaking: ReadAloud | null = null
+/** a call, or the car or headphones went away (the app says so): it waits at its sentence */
+const waits = () => speaking?.pause()
 
 export class ReadAloud {
   state: AloudState = 'off'
@@ -147,7 +150,9 @@ export class ReadAloud {
   private saying: SpeechSynthesisUtterance | null = null
   constructor(private page: AloudPage) {
     // (Chrome only looks for its voices once asked)
-    if (canSpeak()) speechSynthesis.getVoices()
+    if (!canSpeak()) return
+    synth().getVoices()
+    synth().addEventListener?.('stopped', waits)
   }
 
   get lang() {
@@ -223,18 +228,18 @@ export class ReadAloud {
     u.onend = u.onerror = () => {
       if (silent === u) silent = null
     }
-    speechSynthesis.speak(u)
+    synth().speak(u)
   }
   /** Stop what's being said. True: there was something. (Safari can drop what's said after a cancel, also a needless one.) */
   private hush(): boolean {
-    const busy = Boolean(this.saying) || (!silent && (speechSynthesis.speaking || speechSynthesis.pending))
+    const busy = Boolean(this.saying) || (!silent && (synth().speaking || synth().pending))
     this.turn++
     for (const t of this.timers) clearTimeout(t)
     this.timers.clear()
     this.saying = null
     if (busy) {
       silent = null
-      speechSynthesis.cancel()
+      synth().cancel()
     }
     return busy
   }
@@ -293,13 +298,13 @@ export class ReadAloud {
     }
     this.saying = u
     // (said right after a cancel, some browsers drop it)
-    if (busy) this.later(() => speechSynthesis.speak(u), 60)
-    else speechSynthesis.speak(u)
+    if (busy) this.later(() => synth().speak(u), 60)
+    else synth().speak(u)
     // (refused on the spot)
     if (turn !== this.turn) return true
     this.later(() => {
       if (started) return
-      if (!speechSynthesis.getVoices().length) return this.fail('This device has no voices to read with. You can add them in its settings.')
+      if (!synth().getVoices().length) return this.fail('This device has no voices to read with. You can add them in its settings.')
       // (stuck, or a voice that isn't all there: asking anew often helps)
       if (!again) return void this.say(waited, true)
       this.fail('The voice didn’t start. Choose another voice, or close Nodaro and open it again.')

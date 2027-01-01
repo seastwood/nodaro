@@ -4,7 +4,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
  * Sound for reading aloud on an iPhone or iPad
  * ============================================
  *
- * There, a web page's speech plays as part of the app's own sound, which silent mode mutes: the reading
+ * There, speech plays as part of the app's own sound (see voice.ts), which silent mode mutes: the reading
  * goes on, the page follows, and nothing is heard. An iPad has no switch that shows it's on. The app's
  * native side (SpeechAudio, in ios/App/App/SceneDelegate.swift) says it's sound to listen to, like an
  * audiobook, for as long as something is read. In Safari the page can only ask for that (`audioSession`),

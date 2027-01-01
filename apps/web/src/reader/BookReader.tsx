@@ -48,6 +48,7 @@ import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFeature } from '../lib/features'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
 import { silentModeMutes } from '../lib/speechAudio'
+import { synth } from '../lib/voice'
 import { useStore } from '../lib/store'
 import { sync } from '../lib/sync'
 import { showActionToast, showToast } from '../lib/toast'
@@ -1289,7 +1290,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     reader.play(list, at)
     if (reader.state === 'playing' && silentModeMutes() && !toldOfSilence) {
       toldOfSilence = true
-      showToast('Hear nothing? Turn off silent mode on this device and turn up the volume.')
+      showToast('Hear nothing? Turn off silent mode on this device and turn up the volume. In a car, use the Nodaro app: CarPlay may not play a website’s voice.')
     }
   }
 
@@ -2279,8 +2280,9 @@ function AloudBar({ state, reader, local }: { state: AloudState; reader: ReadAlo
   // (the voices can arrive later)
   useEffect(() => {
     const more = () => again((n) => n + 1)
-    speechSynthesis.addEventListener?.('voiceschanged', more)
-    return () => speechSynthesis.removeEventListener?.('voiceschanged', more)
+    const voice = synth()
+    voice.addEventListener?.('voiceschanged', more)
+    return () => voice.removeEventListener?.('voiceschanged', more)
   }, [])
   const voices = voicesFor(reader.lang, local)
   return (

@@ -128,8 +128,9 @@ only hands it out through a note the caller may read; never for encrypted folder
 encrypted, trashed or gone, or no longer has the file. `askBook.ts` answers from it with a prompt of its own; its
 sources carry a `place` (book and CFI) that opens the reader there. Reading aloud (`reader/readAloud.ts`) uses the
 browser's `speechSynthesis`, a sentence at a time; in encrypted folders only with voices on the device.
-On iOS WebKit speaks through the app's own audio session, which silent mode mutes by default; the native `SpeechAudio`
-plugin (`lib/speechAudio.ts`) makes it a playback session while a book is read. In Safari the page asks for the same with
+In the iOS app the voice is native (`SpeechVoice`, given the shape of `speechSynthesis` by `lib/voice.ts`): WebKit speaks
+on a mixable audio session of its own, which CarPlay may not play. It uses the app's session, which silent mode mutes by
+default; the native `SpeechAudio` plugin (`lib/speechAudio.ts`) makes it a playback session while a book is read. In Safari the page asks for the same with
 `navigator.audioSession`, where that exists. Safari also only lets a page speak from a tap until it has spoken once, so
 the first sentence is said in the tap itself, or a silent word when that sentence has to wait.
 

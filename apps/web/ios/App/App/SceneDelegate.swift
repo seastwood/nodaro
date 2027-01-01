@@ -90,6 +90,8 @@ class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         bridge?.registerPluginInstance(AudioRecorderPlugin())
         // Reading a book aloud is heard in silent mode too (see SpeechAudioPlugin below).
         bridge?.registerPluginInstance(SpeechAudioPlugin())
+        // …and through the car's speakers (see SpeechVoicePlugin below).
+        bridge?.registerPluginInstance(SpeechVoicePlugin())
         // Face ID / Touch ID for locked folders (see BiometricPlugin below).
         bridge?.registerPluginInstance(BiometricPlugin())
         // Copying text with pictures (see NativeClipboardPlugin below).
@@ -1114,7 +1116,12 @@ public class AudioRecorderPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioRecorderDe
             self.fileURL = nil
             self.startedAt = nil
             UIApplication.shared.isIdleTimerDisabled = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            // (a book being read goes on: the sound is for listening again)
+            if SpeechAudioPlugin.reading {
+                try? SpeechAudioPlugin.listen()
+            } else {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
             call.resolve(["path": url.path, "startedAt": Self.millis(at), "endedAt": Self.millis(Date()), "mime": "audio/mp4"])
         }
     }
@@ -1147,10 +1154,10 @@ public class AudioRecorderPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioRecorderDe
 
 // MARK: - Sound for reading aloud
 
-/// WebKit speaks (`speechSynthesis`) through the app's own audio session. As it
-/// is by default, silent mode mutes that, while the page is told it's being
-/// said. So while a book is read aloud the session is for playback, like an
-/// audiobook's.
+/// The voice (SpeechVoicePlugin) speaks through the app's own audio session.
+/// As it is by default, silent mode mutes that, while the page is told it's
+/// being said. So while a book is read aloud the session is for playback, like
+/// an audiobook's.
 ///
 ///     SpeechAudio.begin()
 ///     SpeechAudio.end()
@@ -1163,18 +1170,24 @@ public class SpeechAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "end", returnType: CAPPluginReturnPromise)
     ]
 
+    /// A book is being read (only used on the main thread).
+    static private(set) var reading = false
+    static func listen() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .spokenAudio)
+        try session.setActive(true)
+    }
     private var ending: DispatchWorkItem?
 
     @objc func begin(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
+            Self.reading = true
             self.ending?.cancel()
             self.ending = nil
             // a recording has the session (and isn't muted): changing it would cut the microphone off
             if AudioRecorderPlugin.current?.isRecording == true { return call.resolve() }
             do {
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playback, mode: .spokenAudio)
-                try session.setActive(true)
+                try Self.listen()
                 call.resolve()
             } catch {
                 call.reject("The sound couldn’t be set up: \(error.localizedDescription)")
@@ -1184,6 +1197,7 @@ public class SpeechAudioPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func end(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
+            Self.reading = false
             self.ending?.cancel()
             // the voice is still stopping, and a session in use can't be put away
             let work = DispatchWorkItem {
@@ -1197,6 +1211,112 @@ public class SpeechAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
             call.resolve()
         }
+    }
+}
+
+
+// MARK: - The voice for reading aloud
+
+/// WebKit's own voice (`speechSynthesis`) has an audio session apart from the
+/// app's, one that mixes with other sound: in a car with CarPlay nothing may be
+/// heard of it. This one speaks on the app's session, which SpeechAudioPlugin
+/// sets up for playback, so it goes wherever an audiobook would.
+///
+///     SpeechVoice.voices() → { voices: [{ id, name, lang, default }] }
+///     SpeechVoice.speak({ id, text, lang, voice?, rate })   (rate as on the web: 1 is normal)
+///     SpeechVoice.cancel()
+///     'said' { id, what: 'start' | 'end' | 'stopped' }   (stopped: by a call, or the car or headphones went away)
+@objc(SpeechVoicePlugin)
+public class SpeechVoicePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate {
+    public let identifier = "SpeechVoicePlugin"
+    public let jsName = "SpeechVoice"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "voices", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "speak", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
+    ]
+
+    private lazy var synthesizer: AVSpeechSynthesizer = {
+        let s = AVSpeechSynthesizer()
+        s.usesApplicationAudioSession = true
+        s.delegate = self
+        return s
+    }()
+    /// What's being said (only used on the main thread).
+    private var now: (id: Int, utterance: AVSpeechUtterance)?
+
+    override public func load() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
+        center.addObserver(self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+    }
+
+    @objc func voices(_ call: CAPPluginCall) {
+        // (the first time, the list takes a moment)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var usual: [String: String] = [:]
+            let all = AVSpeechSynthesisVoice.speechVoices().filter { voice in
+                if #available(iOS 17.0, *) { return !voice.voiceTraits.contains(.isNoveltyVoice) }
+                return true
+            }
+            for lang in Set(all.map(\.language)) { usual[lang] = AVSpeechSynthesisVoice(language: lang)?.identifier }
+            call.resolve(["voices": all.map { ["id": $0.identifier, "name": $0.name, "lang": $0.language, "default": usual[$0.language] == $0.identifier] as [String: Any] }])
+        }
+    }
+
+    @objc func speak(_ call: CAPPluginCall) {
+        guard let id = call.getInt("id"), let text = call.getString("text") else { return call.reject("id and text are needed") }
+        let u = AVSpeechUtterance(string: text)
+        let lang = call.getString("lang") ?? ""
+        u.voice = call.getString("voice").flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? (lang.isEmpty ? nil : AVSpeechSynthesisVoice(language: lang))
+        // Apple's scale isn't "times as fast" (WebKit's 2× comes out at some 7×): these slopes were measured.
+        let rate = call.getFloat("rate") ?? 1
+        u.rate = max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate + (rate - 1) * (rate < 1 ? 0.75 : 0.23)))
+        DispatchQueue.main.async {
+            self.hush()
+            self.now = (id, u)
+            self.synthesizer.speak(u)
+            call.resolve()
+        }
+    }
+
+    @objc func cancel(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.hush()
+            call.resolve()
+        }
+    }
+
+    private func hush() {
+        now = nil
+        if synthesizer.isSpeaking || synthesizer.isPaused { synthesizer.stopSpeaking(at: .immediate) }
+    }
+
+    private func tell(_ what: String, of utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async {
+            guard let now = self.now, now.utterance === utterance else { return }
+            if what != "start" { self.now = nil }
+            self.notifyListeners("said", data: ["id": now.id, "what": what])
+        }
+    }
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) { tell("start", of: utterance) }
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { tell("end", of: utterance) }
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { tell("stopped", of: utterance) }
+
+    private func stopped() {
+        DispatchQueue.main.async {
+            // (also between two sentences, when nothing is being said: the next one has to wait)
+            let id = self.now?.id ?? 0
+            self.hush()
+            self.notifyListeners("said", data: ["id": id, "what": "stopped"])
+        }
+    }
+    @objc private func interrupted(_ note: Notification) {
+        if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { stopped() }
+    }
+    /// Unplugged from the car or the headphones: it doesn't go on out loud.
+    @objc private func routeChanged(_ note: Notification) {
+        if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { stopped() }
     }
 }
 
