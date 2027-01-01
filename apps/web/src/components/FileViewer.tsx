@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { ExternalLink, Layers, Share, X, ZoomIn, ZoomOut } from 'lucide-react'
-import type { FileTarget } from '../lib/fileViewer'
-import { openInTab, saveBlob, tabType } from '../lib/files'
+import { Copy, ExternalLink, Layers, Quote as QuoteIcon, Share, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { bookKey } from '../lib/books'
+import { pagePlace, type FileTarget } from '../lib/fileViewer'
+import { native, openInTab, saveBlob, tabType } from '../lib/files'
 import { makeCards } from '../lib/cardMaker'
 import { decodeText, pageToShow } from '../lib/filePage'
 import { useUnlocked } from '../lib/folderLock'
-import { drawPage, openPdf, type PDFDocumentProxy } from '../lib/pdfView'
+import { drawPage, openPdf, pdfWords, type PDFDocumentProxy } from '../lib/pdfView'
+import { addQuote, copyQuote, quoteTarget } from '../lib/quoteInto'
+import { showToast } from '../lib/toast'
+import { useWorkspace } from '../lib/workspace'
 
 /**
  * Full-screen file viewer
@@ -21,12 +25,21 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
 const MAX_TEXT = 2_000_000
 
 export function FileViewer({ target, onClose }: { target: FileTarget; onClose: () => void }) {
-  const { blob, name, mime, kind, attachmentId, cardsIn } = target
+  const { blob, name, mime, kind, attachmentId, cardsIn, noteId, page } = target
   const body = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(1)
   const [error, setError] = useState<string | null>(null)
   const [where, setWhere] = useState('')
   const [selected, setSelected] = useState('')
+  /** a PDF's words picked to quote, and where: the page, and the number printed on it */
+  const [picked, setPicked] = useState<{ text: string; page: number; label: string } | null>(null)
+  const ws = useWorkspace()
+  const note = ws.allNotes.find((n) => n.id === noteId)
+  // what a link to it names it by (worked out now: copying has to happen in the tap itself)
+  const [key, setKey] = useState('')
+  useEffect(() => {
+    if (kind === 'pdf' && noteId) void bookKey(blob).then(setKey, () => undefined)
+  }, [blob, kind, noteId])
   const zooms = kind === 'pdf' || kind === 'picture' || kind === 'text'
   const step = (by: 1 | -1) => setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + by))])
 
@@ -50,18 +63,40 @@ export function FileViewer({ target, onClose }: { target: FileTarget; onClose: (
     return () => window.removeEventListener('keydown', onKey)
   })
   useEffect(() => {
-    if (!cardsIn) return
+    if (!cardsIn && !noteId) return
     const onSelect = () => {
       const s = getSelection()
-      setSelected(s && body.current?.contains(s.anchorNode) ? s.toString().trim() : '')
+      const text = s && body.current?.contains(s.anchorNode) ? s.toString().trim() : ''
+      setSelected(text)
+      const start = text && s!.rangeCount ? s!.getRangeAt(0).startContainer : null
+      const sheet = (start instanceof Element ? start : start?.parentElement)?.closest<HTMLElement>('.pdf-page')
+      setPicked(sheet ? { text: pdfWords(text), page: Number(sheet.dataset.page), label: sheet.dataset.label! } : null)
     }
     document.addEventListener('selectionchange', onSelect)
     return () => document.removeEventListener('selectionchange', onSelect)
-  }, [cardsIn])
+  }, [cardsIn, noteId])
 
   const cards = () => {
     onClose()
     makeCards({ noteId: cardsIn!, text: selected, src: { noteId: cardsIn!, file: attachmentId, label: name }, title: name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Flash cards' })
+  }
+  const title = name.replace(/\.[^.]+$/, '') || name
+  const quoteOf = (p: NonNullable<typeof picked>, hidden = false) => ({
+    text: p.text,
+    noteId: noteId!,
+    title: hidden ? '' : note?.title || title,
+    label: hidden ? `Page ${p.label}` : `${title}, page ${p.label}`,
+    passage: { book: key, cfi: pagePlace(p.page) },
+  })
+  const into = picked && key && noteId ? quoteTarget(noteId) : null
+  const quote = () => {
+    if (!addQuote(noteId!, 'file', (_own, hidden) => quoteOf(picked!, hidden), true, showToast)) return
+    showToast(into!.name ? `Added to “${into!.name}”` : 'Added at the end of this file’s note')
+    getSelection()?.removeAllRanges()
+  }
+  const copy = async () => {
+    const ok = await copyQuote(quoteOf(picked!))
+    showToast(ok ? 'Copied' : 'Couldn’t copy that')
   }
   const act = (fn: () => unknown) => () => void Promise.resolve().then(fn).catch((e: Error) => setError(e.message))
 
@@ -73,12 +108,6 @@ export function FileViewer({ target, onClose }: { target: FileTarget; onClose: (
         </button>
         <span className="viewer-title">{name}</span>
         {where && <span className="file-viewer-where">{where}</span>}
-        {selected && (
-          // (pressing it mustn't clear the selection first)
-          <button onPointerDown={(e) => e.preventDefault()} onClick={cards} title="Make flash cards from the selected text">
-            <Layers size={16} /> Flash cards
-          </button>
-        )}
         {zooms && (
           <>
             <button className="icon" onClick={() => step(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out">
@@ -89,7 +118,7 @@ export function FileViewer({ target, onClose }: { target: FileTarget; onClose: (
             </button>
           </>
         )}
-        {tabType(mime) && (
+        {tabType(mime) && !native() && (
           <button className="icon" onClick={act(() => openInTab(blob, name, mime))} aria-label="Open in a new tab" title="Open in a new tab">
             <ExternalLink size={19} />
           </button>
@@ -104,13 +133,33 @@ export function FileViewer({ target, onClose }: { target: FileTarget; onClose: (
             {error}
           </p>
         ) : kind === 'pdf' ? (
-          <Pdf blob={blob} zoom={zoom} onWhere={setWhere} onError={setError} />
+          <Pdf blob={blob} zoom={zoom} page={page} onWhere={setWhere} onError={setError} />
         ) : kind === 'page' || kind === 'text' ? (
           <Words blob={blob} page={kind === 'page'} name={name} zoom={zoom} onError={setError} />
         ) : (
           <Media blob={blob} kind={kind} name={name} mime={mime} zoom={zoom} onError={setError} />
         )}
       </div>
+      {(into || (selected && cardsIn)) && (
+        // (pressing these mustn't clear the selection first)
+        <div className="file-viewer-picked" role="toolbar" aria-label="Selected text" onPointerDown={(e) => e.preventDefault()}>
+          {into && (
+            <>
+              <button onClick={quote} title={`${into.name ? `Add it to “${into.name}”` : 'Add it to the note this file is in'}, with a link back to its page`}>
+                <QuoteIcon size={16} /> <span>{into.name ? `Quote in “${into.name}”` : 'Quote in note'}</span>
+              </button>
+              <button onClick={() => void copy()} title={ws.lockedNoteIds.has(noteId!) ? 'Copy the words' : 'Copy it with a link back to its page, to paste in any note'}>
+                <Copy size={16} /> Copy
+              </button>
+            </>
+          )}
+          {cardsIn && (
+            <button onClick={cards} title="Make flash cards from the selected text">
+              <Layers size={16} /> Flash cards
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -160,9 +209,13 @@ function Words({ blob, page, name, zoom, onError }: PartProps & { page: boolean;
   )
 }
 
-function Pdf({ blob, zoom, onWhere, onError }: PartProps & { zoom: number; onWhere: (s: string) => void }) {
+function Pdf({ blob, zoom, page = 1, onWhere, onError }: PartProps & { zoom: number; page?: number; onWhere: (s: string) => void }) {
   const box = useRef<HTMLDivElement>(null)
+  /** which page you're on; zooming keeps you on it */
+  const at = useRef({ page: 0, part: 0 })
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
+  /** the numbers printed on the pages (“iv”, “214”), when the PDF says them */
+  const [labels, setLabels] = useState<string[] | null>(null)
   /** height ÷ width of the first page: the others are taken to be the same until they're drawn */
   const [ratio, setRatio] = useState(1.3)
   const [fit, setFit] = useState(0)
@@ -179,7 +232,10 @@ function Pdf({ blob, zoom, onWhere, onError }: PartProps & { zoom: number; onWhe
       close = opened.close
       const d = await opened.doc
       const v = (await d.getPage(1)).getViewport({ scale: 1 })
+      const printed = await d.getPageLabels().catch(() => null)
       if (!live) return
+      at.current.page = Math.min(page, d.numPages) - 1
+      setLabels(printed)
       setRatio(v.height / v.width)
       setDoc(d)
     })().catch((e: Error) => live && latest.current.onError(e.message))
@@ -187,6 +243,7 @@ function Pdf({ blob, zoom, onWhere, onError }: PartProps & { zoom: number; onWhe
       live = false
       close()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blob])
 
   // as wide as the window, up to a comfortable width
@@ -199,9 +256,28 @@ function Pdf({ blob, zoom, onWhere, onError }: PartProps & { zoom: number; onWhe
     return () => ro.disconnect()
   }, [])
 
-  // which page you're on; zooming keeps you on it
-  const at = useRef({ page: 0, part: 0 })
   const width = Math.round(fit * zoom)
+  // opened at a page: it stays there while the pages over it get their real height, until you scroll
+  const landing = useRef(page > 1)
+  useEffect(() => {
+    const el = box.current!.parentElement!
+    if (!doc || !landing.current) return
+    const ro = new ResizeObserver(() => {
+      const to = box.current!.children[Math.min(page, doc.numPages) - 1] as HTMLElement | undefined
+      if (landing.current && to) el.scrollTop = to.offsetTop
+    })
+    ro.observe(box.current!)
+    const mine = () => {
+      landing.current = false
+      ro.disconnect()
+    }
+    const by = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const
+    by.forEach((t) => window.addEventListener(t, mine, { passive: true }))
+    return () => {
+      ro.disconnect()
+      by.forEach((t) => window.removeEventListener(t, mine))
+    }
+  }, [doc, page])
   useEffect(() => {
     const el = box.current!.parentElement!
     if (!doc) return
@@ -227,13 +303,13 @@ function Pdf({ blob, zoom, onWhere, onError }: PartProps & { zoom: number; onWhe
 
   return (
     <div ref={box} className="pdf-pages">
-      {doc ? Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} n={i + 1} width={width} ratio={ratio} />) : <p className="file-viewer-error">Opening…</p>}
+      {doc ? Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} n={i + 1} label={labels?.[i] || String(i + 1)} width={width} ratio={ratio} />) : <p className="file-viewer-error">Opening…</p>}
     </div>
   )
 }
 
 /** One page: drawn when it comes near, and let go when it's far (a long PDF would fill the memory). */
-function PdfPage({ doc, n, width, ratio }: { doc: PDFDocumentProxy; n: number; width: number; ratio: number }) {
+function PdfPage({ doc, n, label, width, ratio }: { doc: PDFDocumentProxy; n: number; label: string; width: number; ratio: number }) {
   const el = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const text = useRef<HTMLDivElement>(null)
@@ -263,7 +339,7 @@ function PdfPage({ doc, n, width, ratio }: { doc: PDFDocumentProxy; n: number; w
     }
   }, [doc, n, width, near])
   return (
-    <div ref={el} className="pdf-page" style={{ width, height: Math.round(width * (own ?? ratio)) }} aria-label={`Page ${n}`}>
+    <div ref={el} className="pdf-page" data-page={n} data-label={label} style={{ width, height: Math.round(width * (own ?? ratio)) }} aria-label={`Page ${n}`}>
       {near && (
         <>
           <canvas ref={canvas} />

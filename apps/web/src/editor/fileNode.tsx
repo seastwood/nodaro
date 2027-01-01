@@ -2,7 +2,7 @@
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { useContext, useEffect, useState } from 'react'
-import { BookOpen, Eye, FileText, Layers, Share } from 'lucide-react'
+import { BookOpen, Eye, FileText, Layers, Quote, Share } from 'lucide-react'
 import { getNotes, readNote } from '@nodaro/core'
 import * as Y from 'yjs'
 import { isMarkdownFile, noteFromMarkdown } from '../lib/markdownNotes'
@@ -15,7 +15,8 @@ import { isBookFile } from '../lib/bookFile'
 import { onPlaces, readPlaces, setOpenBook } from '../lib/books'
 import { folderKeys } from '../lib/folderKeys'
 import { NoteContext } from '../drawing/DrawingNode'
-import { fileKind, formatSize, isVideoFile, openFile, shareFile } from '../lib/files'
+import { viewKind } from '../lib/fileViewer'
+import { fileKind, formatSize, isVideoFile, native, openFile, shareFile } from '../lib/files'
 import { BlockCopyButtons, useAttachmentUrl, useAttachmentText, tap } from './nodeCommon'
 import { VideoPlayer } from './VideoPlayer'
 
@@ -79,6 +80,7 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
     fn().catch((e) => setError((e as Error).message))
   }
   const isBook = isBookFile(name, mime)
+  const open = (here: boolean) => run(() => openFile(node.attrs.attachmentId, name, mime, { noteId: ctx?.noteId, cardsIn: cardsOn && ctx && editor.isEditable ? ctx.noteId : undefined, here }))
   // (once the file is here: useAttachmentUrl keeps it on this device)
   const { card, at } = useBookCard(ctx?.noteId, node.attrs.attachmentId, name, isBook && Boolean(url))
   const Icon = isBook ? BookOpen : FileText
@@ -130,8 +132,14 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
             </button>
           )}
           {!isBook && (
-            <button {...tap(run(() => openFile(node.attrs.attachmentId, name, mime, cardsOn && ctx && editor.isEditable ? ctx.noteId : undefined)))} title="Open">
+            <button {...tap(open(false))} title="Open">
               <Eye size={16} /> Open
+            </button>
+          )}
+          {/* (Quick Look, which opens it there, can't give the words you select to a note) */}
+          {native() && ctx && viewKind(name, mime) === 'pdf' && (
+            <button {...tap(open(true))} title="Open it in Nodaro: select words to quote them in a note, with a link to their page">
+              <Quote size={16} /> Quote
             </button>
           )}
           {!isBook && cardsOn && ctx && editor.isEditable && text?.trim() && (

@@ -107,7 +107,37 @@ try {
   check((await view.count()) === 0, 'text selected in it goes to flash cards')
   await p.keyboard.press('Escape')
 
-  await bring('Page.html', `<h1>Page</h1><p>Hello there</p><a href="#end">To the end</a> <a href="http://127.0.0.1:${site.address().port}/live">Elsewhere</a><div style="height:3000px"></div><p id="end">The end</p><script>parent.document.title = "ran"; document.body.textContent = "ran"</script><img src="http://127.0.0.1:${site.address().port}/a.png" onerror="parent.document.title='ran'">`)
+  // a passage quoted into the note, with a link back to its page
+  const pick = async () => {
+    await openIt()
+    await view.locator('.pdf-text span', { hasText: 'Grease the bearing' }).waitFor()
+    await view.locator('.file-viewer-body').evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await view.locator('.pdf-text span', { hasText: 'Third page' }).selectText()
+    await view.locator('.file-viewer-picked').waitFor()
+  }
+  await pick()
+  await p.screenshot({ path: path.join(SHOTS, 'original-quote.png') })
+  await p.setViewportSize({ width: 390, height: 800 })
+  const fits = await view.locator('.file-viewer-picked').evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().left >= 0)
+  check(fits, 'what to do with selected words fits on a phone')
+  await p.screenshot({ path: path.join(SHOTS, 'original-quote-phone.png') })
+  await p.setViewportSize({ width: 1200, height: 800 })
+  await p.waitForTimeout(500) // (the pages are drawn again)
+  await view.locator('.pdf-text span', { hasText: 'Third page' }).selectText()
+  await view.locator('button', { hasText: 'Quote in note' }).click()
+  await p.locator('.toast', { hasText: 'Added at the end' }).waitFor()
+  check((await view.count()) === 1, 'quoting leaves the PDF open, to go on reading')
+  await view.getByLabel('Close').click()
+  const quoted = p.locator('.ProseMirror blockquote', { hasText: 'Third page here' })
+  await quoted.waitFor()
+  check(/Manual, page 3/.test(await quoted.innerText()), 'the quote is in the note, with its page')
+  await quoted.locator('.note-link button').click()
+  await view.locator('.file-viewer-where', { hasText: '3 of 3' }).waitFor()
+  check(true, 'its link opens the PDF at that page')
+  await view.getByLabel('Close').click()
+  await view.waitFor({ state: 'detached' })
+
+  await bring('Website.html', `<h1>Website</h1><p>Hello there</p><a href="#end">To the end</a> <a href="http://127.0.0.1:${site.address().port}/live">Elsewhere</a><div style="height:3000px"></div><p id="end">The end</p><script>parent.document.title = "ran"; document.body.textContent = "ran"</script><img src="http://127.0.0.1:${site.address().port}/a.png" onerror="parent.document.title='ran'">`)
   outside.length = 0
   await openIt()
   await view.locator('iframe').contentFrame().locator('p', { hasText: 'Hello there' }).waitFor()

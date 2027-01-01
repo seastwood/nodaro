@@ -6,7 +6,7 @@ import { isMarkdownFile } from './markdownFile'
 import { setBookDetails } from '@nodaro/core'
 import { bookLabel, isBookFile } from './bookFile'
 import type { FromLibrary } from './bookDetails'
-import { fileViewer, viewKind } from './fileViewer'
+import { fileViewer, viewKind, type OpenFileOptions } from './fileViewer'
 
 /**
  * Files of any kind: kept as attachments (synced and backed up like
@@ -19,7 +19,8 @@ interface FilePreviewPlugin {
   share(options: { data: string; name: string }): Promise<void>
 }
 const FilePreview = registerPlugin<FilePreviewPlugin>('FilePreview')
-const native = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('FilePreview')
+/** the iOS app, where Quick Look shows files */
+export const native = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('FilePreview')
 
 export function formatSize(bytes: number): string {
   if (!bytes) return ''
@@ -77,15 +78,15 @@ export function tabType(mime: string): string | null {
 
 /**
  * Show the file: Quick Look in the iOS app; on the web the file viewer (components/FileViewer.tsx), or a download
- * when only another app can show it. `cardsIn`: the note text selected in it can become flash cards in.
+ * when only another app can show it.
  */
-export async function openFile(attachmentId: string, name: string, mime: string, cardsIn?: string) {
+export async function openFile(attachmentId: string, name: string, mime: string, { here, ...o }: OpenFileOptions = {}) {
   const blob = await blobOf(attachmentId)
-  if (native()) return FilePreview.open({ data: await base64(blob), name: name || 'File' })
+  if (native() && !here) return FilePreview.open({ data: await base64(blob), name: name || 'File' })
   const type = mime || blob.type
   const kind = viewKind(name, type)
   if (!kind) return saveBlob(blob, name)
-  fileViewer.set({ target: { blob, name: name || 'File', mime: type, kind, attachmentId, cardsIn } })
+  fileViewer.set({ target: { blob, name: name || 'File', mime: type, kind, attachmentId, ...o } })
 }
 
 /** Show a file in a tab of its own (the browser's PDF reader can print it, say), or download it when that isn't safe or possible. */

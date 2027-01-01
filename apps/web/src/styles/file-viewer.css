@@ -135,3 +135,40 @@
 .file-card.original {
   padding-block: 6px;
 }
+
+/* what to do with the selected words: at the bottom, clear of the menu iOS shows over a selection */
+.file-viewer-picked {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--text) 18%, transparent);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.file-viewer-picked button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.file-viewer-picked button:first-child {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.file-viewer-picked button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* (“Added to…” shows over the file) */
+body:has(.file-viewer) .toast {
+  z-index: 410;
+}

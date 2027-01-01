@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { viewKind } from './fileViewer'
+import { pageOf, pagePlace, viewKind } from './fileViewer'
 
 describe('how a file is shown', () => {
   it('goes by its type, and by its name when the type says nothing', () => {
@@ -16,5 +16,12 @@ describe('how a file is shown', () => {
   it('leaves what only another app can show', () => {
     expect(viewKind('a.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBeNull()
     expect(viewKind('a.zip', '')).toBeNull()
+  })
+})
+
+describe('a link to a page of a PDF', () => {
+  it('is told from a place in a book', () => {
+    expect(pageOf(pagePlace(12))).toBe(12)
+    for (const not of ['', 'page:0', 'page:x', 'page:3x', 'epubcfi(/6/4!/4/2)']) expect(pageOf(not)).toBeNull()
   })
 })

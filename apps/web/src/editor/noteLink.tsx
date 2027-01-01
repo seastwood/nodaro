@@ -2,7 +2,7 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, ListChecks, Plus, SquareCheck } from 'lucide-react'
+import { BookOpen, FileText, ListChecks, Plus, SquareCheck } from 'lucide-react'
 import * as Y from 'yjs'
 import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
@@ -11,6 +11,7 @@ import { NoteIcon } from '../components/NoteIcon'
 import { FooterList } from '../components/FooterList'
 import { itemLinkLabel, savedWords, searchTodos, todoId, useLiveItem, type FoundTodo } from '../lib/liveItems'
 import type { Passage } from '../lib/books'
+import { pageOf } from '../lib/fileViewer'
 import { canOpenBeside, openBeside, openInNewTab } from '../lib/noteTabs'
 
 /**
@@ -54,6 +55,8 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const item = (node.attrs.item as string) || undefined
   // a link to a place in the book in that note (lib/itemJump.ts)
   const passage = node.attrs.book && node.attrs.place ? { book: node.attrs.book as string, cfi: node.attrs.place as string } : undefined
+  // …or to a page of a PDF in it
+  const page = passage ? pageOf(passage.cfi) : null
   const button = useRef<HTMLButtonElement>(null)
   const now = useLiveItem(id, item, button)
   const label = item ? itemLinkLabel(node.attrs.label, node.attrs.auto as boolean | null, now) || title : saved
@@ -99,9 +102,9 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
           e.preventDefault()
           openInNewTab(id)
         }}
-        title={gone ? 'This note was deleted' : item ? (now?.done ? 'Done – go to this to-do, wherever it is now' : 'Go to this to-do, wherever it is now') : passage ? 'Open the book at this passage' : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
+        title={gone ? 'This note was deleted' : item ? (now?.done ? 'Done – go to this to-do, wherever it is now' : 'Go to this to-do, wherever it is now') : page ? `Open the file at page ${page}` : passage ? 'Open the book at this passage' : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
       >
-        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : passage ? <BookOpen size={13} /> : <NoteIcon note={note} size={13} />}
+        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : page ? <FileText size={13} /> : passage ? <BookOpen size={13} /> : <NoteIcon note={note} size={13} />}
         {label}
       </button>
     </NodeViewWrapper>
@@ -122,7 +125,7 @@ export const NoteLink = Node.create<NoteLinkOptions>({
   addAttributes() {
     // label: the link's own words (shown instead of the note's title); find: where in the note it points;
     // item: the one to-do in it it points to (its aiId); auto: the label is that to-do's text, not words of its own (null: a link from before this was kept);
-    // book, place: the passage in the book in it it points to (lib/books.ts: bookKey, and a CFI)
+    // book, place: the passage in the book in it it points to (lib/books.ts: bookKey, and a CFI), or the page of a PDF in it (lib/fileViewer.ts: pagePlace)
     // (words are read as they are: without this, pasting makes a heading “2025” the number 2025)
     const words = (name: string) => ({ default: '', parseHTML: (el: HTMLElement) => el.getAttribute(name) })
     return { noteId: { default: null }, title: words('title'), label: words('label'), find: words('find'), item: { default: '' }, auto: { default: null }, book: { default: '' }, place: { default: '' } }

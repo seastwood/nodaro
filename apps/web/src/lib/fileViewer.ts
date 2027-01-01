@@ -9,9 +9,22 @@ export interface FileTarget {
   attachmentId: string
   /** the note it's in, when text selected in it can become flash cards there */
   cardsIn?: string
+  /** the note it's in, when that's open: text selected in a PDF can be quoted */
+  noteId?: string
+  /** a PDF: the page to open at */
+  page?: number
 }
+/** More on how to open a file (lib/files.ts). `here`: in the iOS app too, where Quick Look shows files otherwise. */
+export type OpenFileOptions = Pick<FileTarget, 'cardsIn' | 'noteId' | 'page'> & { here?: boolean }
 export const fileViewer = new Store<{ target: FileTarget | null }>({ target: null })
 export const closeFileViewer = () => fileViewer.set({ target: null })
+
+/**
+ * A link to a page of a PDF is kept as one to a place in a book is (the note link's `book` and `place`), and names
+ * the file the same way (lib/books.ts: bookKey, from what's in it): an app from before this says the book isn't there, and keeps the link.
+ */
+export const pagePlace = (page: number) => `page:${page}`
+export const pageOf = (place: string): number | null => Number(/^page:([1-9]\d{0,5})$/.exec(place)?.[1]) || null
 
 /** How a file is shown in the app. `page`: a web page, never run as part of this app. */
 export type ViewKind = 'pdf' | 'picture' | 'video' | 'audio' | 'page' | 'text'

@@ -91,6 +91,9 @@ import { setNoteReadOnly, useNoteReadOnly } from '../lib/readOnly'
 import { bookKey, openBooks, passageToShow, setOpenBook, type Passage } from '../lib/books'
 import { attachmentBlob, attachmentUrl } from '../lib/attachments'
 import { isBookFile } from '../lib/bookFile'
+import { featuresOff } from '../lib/features'
+import { openFile } from '../lib/files'
+import { pageOf, viewKind } from '../lib/fileViewer'
 
 // (its own boundary below: the editor itself must never wait for it, see loadEditor in App.tsx)
 const BookReader = lazy(() => import('../reader/BookReader').then((m) => ({ default: m.BookReader })))
@@ -298,8 +301,43 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       setOpenBook(noteId, null) // (a book over the note would hide it)
       void goToItem(editor, aiId, false)
     }
+    let alive = true
+    /** the PDF in this note, at a page a link points to; false when there's no PDF here (yet) */
+    const pdfAt = async (to: Passage, page: number) => {
+      const pdfs: { attachmentId: string; name: string; mime: string }[] = []
+      editor.state.doc.descendants((n) => {
+        if (n.type.name === 'file' && viewKind(n.attrs.name, n.attrs.mime) === 'pdf') pdfs.push(n.attrs as (typeof pdfs)[number])
+      })
+      if (!pdfs.length) return false
+      // (now, not once it's here: you may have left by then, and it shouldn't open when you come back)
+      passageShown(to)
+      const slow = window.setTimeout(() => alive && showToast('Getting the PDF…'), 700)
+      let missing = false
+      try {
+        for (const f of pdfs) {
+          await attachmentUrl(f.attachmentId).catch(() => null)
+          const file = await attachmentBlob(f.attachmentId).catch(() => null)
+          if (!alive) return true
+          if (!file) missing = true
+          // (told by what's in it: its id changes when the note is encrypted)
+          else if ((await bookKey(file)) === to.book) {
+            const cardsIn = editor.isEditable && !featuresOff.get().off.includes('flashcards') ? noteId : undefined
+            if (alive) await openFile(f.attachmentId, f.name, f.mime, { noteId, cardsIn, page, here: true })
+            return true
+          }
+        }
+        showToast(missing ? 'That PDF hasn’t been downloaded to this device yet – try again when online.' : NO_FILE)
+      } catch (e) {
+        showToast((e as Error).message)
+      } finally {
+        clearTimeout(slow)
+      }
+      return true
+    }
     /** the book in this note, at a passage a link points to; false when there's no book here (yet) */
     const readAt = async (to: Passage) => {
+      const page = pageOf(to.cfi)
+      if (page) return pdfAt(to, page)
       const here = booksIn(editor)
       if (!here.length) return false
       let id = here[0].id
@@ -318,8 +356,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       setOpenBook(noteId, id)
       return true
     }
-    const noBook = () => showToast('That book isn’t in this note any more')
-    const read = (to: Passage) => void readAt(to).then((ok) => ok || noBook())
+    const noBook = (to: Passage) => showToast(pageOf(to.cfi) ? NO_FILE : 'That book isn’t in this note any more')
+    const read = (to: Passage) => void readAt(to).then((ok) => ok || noBook(to))
     /** blocks from the book beside (or over) this note, at its end */
     const add = (blocks: object[], scroll: boolean) => {
       if (readOnlyRef.current || !editor.isEditable) return false
@@ -358,7 +396,6 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     setItemOpener(opener)
     const jump = takeItemJump(noteId)
     let timer = 0
-    let alive = true
     // shown, and left alone long enough to have scrolled there
     let settled = !jump
     if (jump) {
@@ -397,7 +434,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       if (!alive) return
       if (ok || tries >= 25) {
         passageShown(to)
-        if (!ok) noBook()
+        if (!ok) noBook(to)
       } else passageTimer = window.setTimeout(() => void lookForBook(tries + 1), 200)
     }
     // (not at once: a note's editor can be made first with the note before it)

@@ -26,6 +26,13 @@ export function openPdf(data: ArrayBuffer): { doc: Promise<PDFDocumentProxy>; cl
   }
 }
 
+/** Words selected in a PDF, as they read: its lines joined, and words split over two lines made whole. */
+export const pdfWords = (s: string) =>
+  s
+    .replace(/(\p{Ll})[-\u00ad]\s*\n\s*(\p{Ll})/gu, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+
 /** A canvas bigger than this fails on phones and tablets. */
 const MAX_PIXELS = 16_000_000
 

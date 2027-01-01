@@ -38,8 +38,7 @@ import { registerCommands } from '../lib/commands'
 import { buttonName, controller, padButtons, padFocus, padIsIn, registerPad, type PadUser } from '../lib/controller'
 import type { Way } from '../lib/padMove'
 import { jumpTo, noteInUse, pageKeyTaken, setNoteInUse } from '../editor/noteJump'
-import { writeTextClipboard } from '../editor/blockClipboard'
-import { addToOpenNote, noteBeside } from '../lib/itemJump'
+import { addQuote, copyQuote, quoteTarget } from '../lib/quoteInto'
 import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette } from '../drawing/PencilPalette'
 import { inkUi, useInkUi } from '../drawing/toolState'
@@ -48,7 +47,6 @@ import { useSettings } from '../lib/settings'
 import { hideKeyboardIfTyping } from '../lib/keyboard'
 import { useFeature } from '../lib/features'
 import { errorText, trackJob, waitJob } from '../lib/jobs'
-import { encryptedFolder } from '../lib/newItem'
 import { silentModeMutes } from '../lib/speechAudio'
 import { useStore } from '../lib/store'
 import { sync } from '../lib/sync'
@@ -59,7 +57,7 @@ import { collapse, compare } from './foliate/epubcfi.js'
 import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './bookInk'
 import { saveWord } from '../lib/words'
 import { bareWord } from '../lib/wordText'
-import { drawMark, inBookOrder, passageText, sentenceOf, quoteBlocks, quoteHtml, sharedText, type MarkLook, type Quote } from './highlights'
+import { drawMark, inBookOrder, passageText, sentenceOf, sharedText, type MarkLook, type Quote } from './highlights'
 import { infoOf, openBookFile, plain } from './openBook'
 import { recordBook } from '../lib/bookDetails'
 import { asBookFile } from '../lib/bookFile'
@@ -1148,7 +1146,6 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const m = getNotes(workspaceDoc).get(id)
     return m ? readNote(m) : null
   }
-  const locked = (id: string) => getWorkspace().lockedNoteIds.has(id)
   /** `hidden`: it goes where the book's own folder doesn't protect it, so the link doesn't name the book */
   const quoteOf = (p: Picked, note: string, own: boolean, hidden = false): Quote => ({
     text: p.text,
@@ -1160,23 +1157,18 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   })
   const copyPassage = async () => {
     if (!picked || !key) return
-    // from a locked folder: only the words you chose to copy, nothing about the book
-    const ok = await writeTextClipboard(locked(noteId) ? textHtml(picked.text) : quoteHtml(quoteOf(picked, '', false)), picked.text)
+    const ok = await copyQuote(quoteOf(picked, '', false))
     showToast(ok ? 'Copied' : 'Couldn’t copy that')
     if (ok) letGo()
   }
   /** the note open beside the book; else the book's own, under it */
-  const target = picked ? (noteBeside(noteId) ?? noteId) : noteId
-  const targetName = target === noteId ? '' : (noteOf(target)?.title || 'Untitled').replace(/\s+/g, ' ')
+  const into = picked ? quoteTarget(noteId) : null
+  const targetName = into?.name ?? ''
   const addPassage = () => {
     if (!picked || !key) return
-    const own = target === noteId
-    // out of a locked folder; or out of an encrypted one, into one your server can read
-    const sealed = (id: string) => encryptedFolder(noteOf(id)?.folderId ?? null) !== null
-    const from = sealed(noteId) && !sealed(target) ? 'an encrypted' : locked(noteId) && !locked(target) ? 'a locked' : null
-    if (from && !window.confirm(`This book is in ${from} folder, and “${targetName}” isn’t. The passage will be readable there. Add it anyway?`)) return
-    const otherFolder = locked(noteId) && !own && noteOf(target)?.folderId !== noteOf(noteId)?.folderId
-    if (!addToOpenNote(target, quoteBlocks(quoteOf(picked, (picked.id && highlightsOf(doc).get(picked.id)?.note) || '', own, otherFolder)), !own)) return showToast(own ? 'This note is read only' : `“${targetName}” is read only`)
+    const own = !targetName
+    const note = (picked.id && highlightsOf(doc).get(picked.id)?.note) || ''
+    if (!addQuote(noteId, 'book', (ownNote, hidden) => quoteOf(picked, note, ownNote, hidden), !own, showToast)) return
     if (own) {
       const scroller = root.current?.closest('.editor')?.querySelector<HTMLElement>(':scope > .editor-scroll')
       showActionToast('Added to this book’s note', 'Show', () => {
@@ -2107,12 +2099,6 @@ const isWord = (text: string) => {
 
 /** seconds without anything happening before opening a book counts as stuck */
 const SLOW_S = 40
-
-const textHtml = (text: string) => {
-  const box = document.createElement('div')
-  for (const l of text.split('\n')) box.appendChild(document.createElement('p')).textContent = l
-  return box.innerHTML
-}
 
 /** For selected words, or a highlight that was tapped: its colour, its note, and copying it. */
 function PassageBox({
