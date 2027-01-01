@@ -33,6 +33,24 @@ interface Draft {
 /** quizzes begun and not finished: still there after a look at another note, until the app closes */
 const drafts = new Map<string, Draft>()
 
+export const hasDraft = (deckId: string) => drafts.has(deckId)
+export const dropDraft = (deckId: string) => void drafts.delete(deckId)
+export const beginQuiz = (deckId: string, ids: string[]) => void drafts.set(deckId, { ids, at: 0, said: {} })
+
+/** Can your AI mark the answers in this note? */
+export const canMark = (noteId: string) => isSyncConfigured() && !isEncryptedNote(noteId)
+/** Your AI's marks for what has none yet (null: nothing to mark). The server puts them in the note too, when the try is there (`saved`). */
+export async function marksFromYourAi(noteId: string, deckId: string, questions: QuizQuestion[], t: QuizTry) {
+  const items = questions.flatMap((q) => {
+    const x = t.answers[q.id]
+    return x && x.mark === undefined && !q.choices ? [{ id: q.id, q: q.q, answer: q.answer ?? '', said: x.said.join(' ') }] : []
+  })
+  if (!items.length) return null
+  const { jobId } = await api<{ jobId: string }>('POST', '/api/ai/quiz/marks', { deck: { noteId, deckId }, tryId: t.id, items, unlocked: [...unlockedFolders.get().ids] })
+  trackJob(jobId)
+  return ((await waitJob(jobId)).result ?? null) as { marks?: Record<string, { mark: Mark; note?: string }>; saved?: boolean; by?: string } | null
+}
+
 const half = (n: number) => (n % 1 ? `${Math.floor(n) || ''}½` : String(n))
 
 export function QuizView({ node, updateAttributes, editor, getPos }: ReactNodeViewProps) {
@@ -59,7 +77,7 @@ export function QuizView({ node, updateAttributes, editor, getPos }: ReactNodeVi
   const [marking, setMarking] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const noteId = ctx?.noteId ?? null
-  const canAsk = Boolean(noteId) && isSyncConfigured() && !isEncryptedNote(noteId!)
+  const canAsk = Boolean(noteId) && canMark(noteId!)
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -68,20 +86,14 @@ export function QuizView({ node, updateAttributes, editor, getPos }: ReactNodeVi
 
   /** Your AI marks what has no mark yet. The server puts the marks in the note, so they come even if you leave it. */
   const askMarks = async (t: QuizTry) => {
-    const items = questions.flatMap((q) => {
-      const x = t.answers[q.id]
-      return x && x.mark === undefined && !q.choices ? [{ id: q.id, q: q.q, answer: q.answer ?? '', said: x.said.join(' ') }] : []
-    })
-    if (!items.length || !noteId) return
+    if (!noteId) return
     setMarking(true)
     setErr(null)
     try {
-      const { jobId } = await api<{ jobId: string }>('POST', '/api/ai/quiz/marks', { deck: { noteId, deckId: a.deckId }, tryId: t.id, items, unlocked: [...unlockedFolders.get().ids] })
-      trackJob(jobId)
-      const r = (await waitJob(jobId)).result as { marks?: Record<string, { mark: Mark; note?: string }>; saved?: boolean; by?: string } | undefined
-      if (!alive.current) return
+      const r = await marksFromYourAi(noteId, a.deckId, questions, t)
+      if (!alive.current || !r) return
       // (not in the note there: offline a moment ago, or a read-only one)
-      if (!r?.saved && r?.marks) saveTries((all) => withMarks(all, t.id, r.marks!, r.by || 'Your AI'))
+      if (!r.saved && r.marks) saveTries((all) => withMarks(all, t.id, r.marks!, r.by || 'Your AI'))
       announce('Your answers are marked')
     } catch (e) {
       const why = errorText(e)
@@ -92,7 +104,7 @@ export function QuizView({ node, updateAttributes, editor, getPos }: ReactNodeVi
   }
 
   const begin = (only?: string[]) => {
-    drafts.set(a.deckId, { ids: only ?? ready.map((q) => q.id), at: 0, said: {} })
+    beginQuiz(a.deckId, only ?? ready.map((q) => q.id))
     setPanel('take')
   }
   const finish = (d: Draft) => {
@@ -220,7 +232,7 @@ export function QuizView({ node, updateAttributes, editor, getPos }: ReactNodeVi
 }
 
 /** The questions, one at a time; you can go back and change an answer until you finish. */
-function Take({ deckId, questions, finish }: { deckId: string; questions: QuizQuestion[]; finish: (d: Draft) => void }) {
+export function Take({ deckId, questions, finish }: { deckId: string; questions: QuizQuestion[]; finish: (d: Draft) => void }) {
   const [draft, setDraft] = useState<Draft>(() => drafts.get(deckId) ?? { ids: questions.map((q) => q.id), at: 0, said: {} })
   useEffect(() => void drafts.set(deckId, draft), [deckId, draft])
   const box = useRef<HTMLDivElement>(null)
@@ -299,7 +311,7 @@ const MARKS: [Mark, string][] = [
   [0, 'Wrong'],
 ]
 
-function Results({ tries, questions, marking, err, askAi, mark, again, source, cards }: { tries: QuizTry[]; questions: QuizQuestion[]; marking: boolean; err: string | null; askAi: ((t: QuizTry) => void) | null; mark: (t: QuizTry, id: string, m: Mark) => void; again: (only?: string[]) => void; source: (q: QuizQuestion) => void; cards: ((missed: QuizQuestion[]) => void) | null }) {
+export function Results({ tries, questions, marking, err, askAi, mark, again, source, cards }: { tries: QuizTry[]; questions: QuizQuestion[]; marking: boolean; err: string | null; askAi: ((t: QuizTry) => void) | null; mark: (t: QuizTry, id: string, m: Mark) => void; again: (only?: string[]) => void; source: (q: QuizQuestion) => void; cards: ((missed: QuizQuestion[]) => void) | null }) {
   const [pick, setPick] = useState<string | null>(null)
   const t = tries.find((x) => x.id === pick) ?? tries.at(-1)!
   const s = scoreOf(t)

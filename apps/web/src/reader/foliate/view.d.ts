@@ -34,6 +34,8 @@ export interface Place {
   cfi: string
   range?: Range | null
   section?: { current: number; total: number }
+  /** in steps of about 1500 letters: where the page begins and ends */
+  location?: { current: number; next: number; total: number }
   /** minutes left, roughly */
   time?: { section: number; total: number }
   tocItem?: TocItem | null

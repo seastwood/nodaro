@@ -309,8 +309,16 @@ function quizBlocks(doc: Y.Doc): Y.XmlElement[] {
 }
 const blockOf = (doc: Y.Doc, deckId: string) => quizBlocks(doc).find((el) => String(el.getAttribute('deckId') ?? '') === deckId)
 
-export const noteQuizzes = (doc: Y.Doc): { deckId: string; title: string; questions: QuizQuestion[] }[] =>
-  quizBlocks(doc).map((el) => ({ deckId: String(el.getAttribute('deckId') ?? ''), title: String(el.getAttribute('title') ?? ''), questions: readQuestions(el.getAttribute('quiz')) }))
+export const noteQuizzes = (doc: Y.Doc): { deckId: string; title: string; questions: QuizQuestion[]; tries: QuizTry[] }[] =>
+  quizBlocks(doc).map((el) => ({ deckId: String(el.getAttribute('deckId') ?? ''), title: String(el.getAttribute('title') ?? ''), questions: readQuestions(el.getAttribute('quiz')), tries: readTries(el.getAttribute('tries')) }))
+
+/** Change the times a quiz in a note was taken. False when it isn't there any more. */
+export function changeTries(doc: Y.Doc, deckId: string, change: (tries: QuizTry[]) => QuizTry[]): boolean {
+  const el = blockOf(doc, deckId)
+  if (!el) return false
+  doc.transact(() => el.setAttribute('tries', writeTries(change(readTries(el.getAttribute('tries'))))))
+  return true
+}
 
 /** Add questions to a quiz in this note, or to a new one at its end (`deckId` null). Null when that quiz isn't there any more. */
 export function addQuestions(doc: Y.Doc, deckId: string | null, title: string, more: QuizQuestion[]): { deckId: string; added: number; skipped: number } | null {

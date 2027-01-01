@@ -128,6 +128,13 @@ It's built for one person's daily notes, and anyone can run it.
   mark; without an AI, you compare and mark it yourself. Afterwards, take only what you missed again, or make it into flash cards. The
   last ten results stay with the quiz. **For a class:** *Questions* prints the quiz with room to answer, and the answers on a page of their own. A
   note shared by link shows the questions, never the answers. In an encrypted note, AI doesn't see the quiz.
+- **A quiz after each chapter.** While you read a book, Nodaro can check how much of it stuck. Switch on *Offer a quiz after each
+  chapter* under the sparkles button in the book (per book, on all your devices). After the first chapter you read, it asks once whether you want it. When you've read a chapter to its end, a small card under the page
+  offers a short quiz: *Start*, *Later*, or read on and it goes away. Only *Start* asks your AI, which reads that chapter alone;
+  you read on meanwhile, and the card comes back when the quiz is ready. You take it over the page, and it's marked at once. *Contents* shows each chapter's
+  last result, marks what you left for later, and has a quiz for any chapter, also with the offer switched off. The quizzes are ordinary ones, in the
+  book's note. Skipping or leafing through a chapter offers nothing. Needs an AI on your server and a book with a table of contents. In a book with
+  fixed pages the quizzes are there, but aren't offered by themselves; not for books in an encrypted folder.
 - **Presenting.** *Present* in a note's *⋯* menu shows it as slides over the whole screen: the title first, then a new slide at each
   heading, or, if the note has dividers, at each divider. Text is sized to fit. In the *⋯* menu of a folder read in order, it presents all its
   notes, one after the other: a lecture in parts. Go on with the arrows, space, a clicker, a tap or swipe, or a game controller. There's a red dot to point

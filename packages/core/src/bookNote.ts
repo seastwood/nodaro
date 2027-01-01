@@ -81,8 +81,9 @@ export const bookKeyOf = (size: number, head: Uint8Array, tail: Uint8Array) => `
  * What's known of the books in a note is kept in its own document, in the map `books`, so it goes
  * where the note goes and is encrypted with it: per book file its details ("f:<attachment id>"),
  * and per book (its key: what's in the file) your stars ("stars:<key>"), whether you marked it
- * finished ("done:<key>") and which way you read a comic ("rtl:<key>"). The note list has a short
- * copy of it (`books`, see `listBooks`).
+ * finished ("done:<key>"), which way you read a comic ("rtl:<key>"), whether you're asked about each chapter
+ * once you've read it ("check:<key>") and the chapters whose quiz waits for you ("later:<key>:<chapter>").
+ * The note list has a short copy of it (`books`, see `listBooks`).
  *
  * Covers are the note's files (noteFileIds in sealed.ts): they're sealed with it.
  */
@@ -91,6 +92,8 @@ const FILE = 'f:'
 const STARS = 'stars:'
 const DONE = 'done:'
 const RTL = 'rtl:'
+const CHECK = 'check:'
+const LATER = 'later:'
 
 /** The origin of changes to these: they don't count as editing the note. */
 export const BOOK_DETAILS = Symbol('book-details')
@@ -139,6 +142,40 @@ export function readsRightToLeft(doc: Y.Doc, key: string): boolean | null {
   const v = doc.share.has(BOOKS_FIELD) ? booksMap(doc).get(RTL + key) : null
   return typeof v === 'boolean' ? v : null
 }
+
+/** Whether you're offered a quiz after each chapter of a book, and the chapters (their places in its contents) whose quiz waits for you. */
+export function chapterChecks(doc: Y.Doc, key: string): { on: boolean; later: number[] } {
+  if (!doc.share.has(BOOKS_FIELD)) return { on: false, later: [] }
+  const from = `${LATER}${key}:`
+  const later = [...booksMap(doc).entries()].flatMap(([k, v]) => (v === true && k.startsWith(from) ? [Number(k.slice(from.length))] : []))
+  return { on: booksMap(doc).get(CHECK + key) === true, later: later.filter(Number.isInteger).sort((a, b) => a - b) }
+}
+export const checkChapters = (doc: Y.Doc, key: string, on: boolean) => doc.transact(() => booksMap(doc).set(CHECK + key, on), BOOK_DETAILS)
+export function quizLater(doc: Y.Doc, key: string, chapter: number, later: boolean) {
+  const k = `${LATER}${key}:${chapter}`
+  if (booksMap(doc).has(k) === later) return
+  doc.transact(() => (later ? booksMap(doc).set(k, true) : booksMap(doc).delete(k)), BOOK_DETAILS)
+}
+
+/** A name for what's made from a chapter (cards, a quiz), its own in that book: many have a "Chapter 1" in every part. */
+export function chapterDeckTitle(book: { title: string; chapters: { label: string; depth: number }[] }, chapter: number | null, longest = 80): string {
+  const all = book.chapters
+  const c = chapter === null ? undefined : all[chapter]
+  if (chapter === null || !c) return book.title.slice(0, longest)
+  const titled = (name: string) => [name, book.title].filter(Boolean).join(' – ').slice(0, longest)
+  const plain = (i: number) => titled(all[i].label)
+  if (all.every((_, i) => i === chapter || plain(i) !== plain(chapter))) return plain(chapter)
+  const inPart = (i: number) => {
+    const up = all.slice(0, i).reverse().find((x) => x.depth < all[i].depth)
+    return titled(up ? `${up.label.slice(0, 30)} › ${all[i].label}` : all[i].label)
+  }
+  const same = all.map((_, i) => i).filter((i) => inPart(i) === inPart(chapter))
+  if (same.length === 1) return inPart(chapter)
+  const n = ` (${same.indexOf(chapter) + 1})`
+  return inPart(chapter).slice(0, longest - n.length) + n
+}
+/** The name of the quiz about a chapter: it's found again by it. */
+export const chapterQuizTitle = (book: { title: string; chapters: { label: string; depth: number }[] }, chapter: number) => `Quiz: ${chapterDeckTitle(book, chapter, 74)}`
 
 /** Every book in a note, wherever it is in it: the files the reader opens, and others kept as a book (a PDF from Calibre). */
 export function listBooks(doc: Y.Doc): ShelfBook[] {

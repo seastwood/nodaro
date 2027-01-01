@@ -403,7 +403,7 @@ export function cleanNote(raw: unknown, r: Rules): PackNote {
       const list = Array.isArray(b.genres) ? b.genres.filter((g): g is string => typeof g === 'string').slice(0, 20).map((g) => g.slice(0, 100)) : []
       if (files.has(k.slice(2)) && typeof b.key === 'string' && /^[\w-]{1,100}$/.test(b.key))
         put('books', k, { key: b.key, title: line(b.title, 300), author: line(b.author, 300), genres: list, series: line(b.series, 300), seriesNo: num(0, 1e5)(b.seriesNo) ?? null, cover: id(b.cover) ?? null, rating: num(0, 5)(b.rating) ?? null, added: null })
-    } else if (r.progress && /^(stars|done|rtl):[\w-]{1,100}$/.test(k) && (typeof v === 'boolean' || typeof v === 'number')) put('books', k, v)
+    } else if (r.progress && /^((stars|done|rtl|check):[\w-]{1,100}|later:[\w-]{1,100}:\d{1,5})$/.test(k) && (typeof v === 'boolean' || typeof v === 'number')) put('books', k, v)
   }
   const scene = pick(obj(o.scene), { seconds: whole(SCENE_SECONDS.min, SCENE_SECONDS.max), skip: yes })
   if (Object.keys(scene).length) out.scene = scene

@@ -5,11 +5,11 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, noteDocName, updateFolder, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, chapterDeckTitle, chapterQuizTitle, noteQuizzes, createFolder, createNote, getContent, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { pickPassages } from '../src/askBook'
-import { bookTextFrom, chapterDeckTitle, hasBookText, passagesOf, saveBookText, textParts, type BookText } from '../src/bookText'
+import { bookTextFrom, hasBookText, passagesOf, saveBookText, textParts, type BookText } from '../src/bookText'
 import { decksIn } from '../src/flashcardsWrite'
 
 const TOKEN = 'test-token-0123456789abcdef'
@@ -41,7 +41,7 @@ beforeAll(async () => {
     const prompt = JSON.parse(body).messages[0].content.map((c: { text?: string }) => c.text ?? '').join('')
     prompts.push(prompt)
     const n = /\[(\d+)\][^\n]*\nMargaret hid/.exec(prompt)?.[1]
-    const content = /flash cards/.test(prompt) && /An index/.test(prompt) ? '[]' : /flash cards/.test(prompt) ? `[{"front":"Q${prompts.length}","back":"A"}]` : n ? `Under the stairs [${n}].` : 'It is about boats [1].'
+    const content = /quiz questions/.test(prompt) ? `[{"question":"Where is it ${prompts.length}?","choices":["Under the stairs","At sea"],"answer":"Under the stairs"}]` : /flash cards/.test(prompt) && /An index/.test(prompt) ? '[]' : /flash cards/.test(prompt) ? `[{"front":"Q${prompts.length}","back":"A"}]` : n ? `Under the stairs [${n}].` : 'It is about boats [1].'
     res.end(JSON.stringify({ choices: [{ message: { content } }] }))
   })
   await new Promise<void>((r) => llm.listen(0, '127.0.0.1', () => r()))
@@ -189,6 +189,29 @@ describe('flash cards from a chapter', () => {
   })
 })
 
+describe('a quiz on a chapter', () => {
+  it('goes at the end of the book’s note, by a name the app finds it by; asked again, it gets other questions', async () => {
+    await bookNote('booknote0010')
+    await send('booknote0010')
+    const make = async (chapter?: number) => call('POST', '/api/ai/quiz', { noteId: 'booknote0010', book: { key: KEY, chapter } })
+    const title = chapterQuizTitle({ title: 'The Quiet Harbour', chapters: book().chapters }, 2)
+    expect(title).toBe('Quiz: The keeper – The Quiet Harbour')
+    const [one, same] = await Promise.all([make(2), make(2)])
+    expect(same.body.jobId).toBe(one.body.jobId)
+    expect(await wait(one.body.jobId)).toMatchObject({ kind: 'quiz', status: 'done', noteId: 'booknote0010', result: { added: 1 } })
+    expect(prompts[0]).toContain('Margaret hid')
+    expect(prompts[0]).not.toContain('Passage 50')
+    const quizzes = () => noteQuizzes(app.sync.getDoc(noteDocName('booknote0010'))!)
+    expect(quizzes()).toMatchObject([{ title, tries: [], questions: [{ q: 'Where is it 1?', src: { noteId: 'booknote0010', book: KEY, label: 'The keeper' } }] }])
+    await wait((await make(2)).body.jobId)
+    expect(prompts[1]).toContain('- Where is it 1?')
+    expect(quizzes()).toMatchObject([{ questions: [{}, { q: 'Where is it 2?' }] }])
+    expect((await make()).status).toBe(400)
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, 'booknote0010', { readOnly: true }))
+    expect((await make(2)).status).toBe(409)
+  })
+})
+
 describe('who may read a book', () => {
   const folder = async (lock: object) => {
     let id = ''
@@ -204,6 +227,7 @@ describe('who may read a book', () => {
     expect((await send('booknote0003')).status).toBe(403)
     expect((await send('booknote0003', { unlocked: [f] })).status).toBe(200)
     expect((await call('POST', '/api/ai/flashcards', { noteId: 'booknote0003', book: { key: KEY, chapter: 2 } })).status).toBe(403)
+    expect((await call('POST', '/api/ai/quiz', { noteId: 'booknote0003', book: { key: KEY, chapter: 2 } })).status).toBe(403)
     expect((await ask('booknote0003', 'Who?')).status).toBe('failed')
     expect((await ask('booknote0003', 'Who?', { unlocked: [f] })).status).toBe('done')
   })

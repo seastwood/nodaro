@@ -692,6 +692,43 @@
 .book-chapter .icon {
   opacity: 0.65;
 }
+.book-chapter .icon small {
+  font-size: 12px;
+  font-weight: 600;
+}
+/* a quiz left for later */
+.book-chapter .icon.book-quiz-later {
+  opacity: 1;
+  color: var(--page-link);
+  background: color-mix(in srgb, var(--page-link) 14%, transparent);
+}
+.book-study-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 15px;
+}
+/* the quiz on the chapter you read */
+.book-quiz-card {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.book-quiz-card > svg {
+  flex-shrink: 0;
+}
+.book-quiz-card > span {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.book-quiz-card .icon {
+  flex-shrink: 0;
+}
 @media (hover: hover) {
   .book-study button:hover {
     background: color-mix(in srgb, var(--page-text) 8%, transparent);

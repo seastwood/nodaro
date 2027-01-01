@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
-import { besidesBook, getContent, getStrokes, isBookNote, listBooks, markBook, noteFileIds, readsRightToLeft, replaceFileIds, setBookDetails } from '../src'
+import { besidesBook, chapterChecks, checkChapters, getContent, quizLater, getStrokes, isBookNote, listBooks, markBook, noteFileIds, readsRightToLeft, replaceFileIds, setBookDetails } from '../src'
 
 const file = (name = 'dune.epub', mime = '') => ['file', { attachmentId: 'a1', name, mime }] as const
 type Block = readonly [string, (string | Record<string, unknown>)?]
@@ -109,6 +109,21 @@ describe('which way a comic is read', () => {
     expect([readsRightToLeft(doc, 'k1'), readsRightToLeft(doc, 'k2')]).toEqual([true, null])
     markBook(doc, 'k1', { rtl: false })
     expect(readsRightToLeft(doc, 'k1')).toBe(false)
+    expect(listBooks(doc)).toEqual([])
+  })
+})
+
+describe('quizzes after a chapter', () => {
+  it('are switched on per book, and remember the chapters left for later', () => {
+    const doc = new Y.Doc()
+    expect(chapterChecks(doc, 'k1')).toEqual({ on: false, later: [] })
+    checkChapters(doc, 'k1', true)
+    for (const c of [12, 3]) quizLater(doc, 'k1', c, true)
+    quizLater(doc, 'k12', 4, true)
+    expect(chapterChecks(doc, 'k1')).toEqual({ on: true, later: [3, 12] })
+    quizLater(doc, 'k1', 3, false)
+    checkChapters(doc, 'k1', false)
+    expect(chapterChecks(doc, 'k1')).toEqual({ on: false, later: [12] })
     expect(listBooks(doc)).toEqual([])
   })
 })

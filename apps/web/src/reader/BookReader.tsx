@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, Loader2, MessageCircleQuestion, Minus, Pause, PanelLeft, PanelLeftOpen, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, ListChecks, Loader2, MessageCircleQuestion, Minus, Pause, PanelLeft, PanelLeftOpen, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
 import { BOOKS_FIELD, BOOK_INK, getNotes, markBook, newId, noteDocName, readNote, readsRightToLeft } from '@nodaro/core'
 import { announce } from '../lib/announce'
@@ -64,6 +64,8 @@ import { asBookFile } from '../lib/bookFile'
 import { RATES, ReadAloud, canSpeak, sentencesOf, startOn, voiceFor, voicesFor, type AloudState, type Sentence } from './readAloud'
 import { WordCursor } from './pickWords'
 import { hasText } from './words'
+import { ChapterCard, ChapterQuizSheet, useChapterQuiz } from './chapterQuiz'
+import type { Seen } from './chapterWatch'
 import { MARGINS, SIZES, chapterCss, look, resize as resizeText, setLook, sizeNear, type Look } from './look'
 
 /** where to look when nothing is heard: said once each time the app is opened */
@@ -139,6 +141,10 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
 
   /** when a page was last turned here, or another place gone to */
   const turnedAt = useRef(0)
+  /** the next place shown was gone to, not turned to */
+  const jumped = useRef(false)
+  /** tells a page shown to what offers a quiz after a chapter (below) */
+  const seen = useRef<(s: Seen, byVoice: boolean) => void>(() => undefined)
   /** in the middle of something: the page isn't turned to where another device is (below) */
   const busy = useRef<() => boolean>(() => false)
   /** drawn over the pages (below) */
@@ -245,6 +251,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   /** remember where a jump started, for the way back */
   const leaving = useCallback(() => {
     turnedAt.current = Date.now()
+    jumped.current = true
     const at = viewRef.current?.lastLocation
     if (at?.cfi) setBack({ cfi: at.cfi, fraction: at.fraction ?? 0, turns: 0 })
   }, [])
@@ -813,6 +820,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         const { reason } = (e as CustomEvent<{ reason?: string }>).detail
         // (turned by hand meanwhile: that is)
         if (reason === 'page' || reason === 'snap') following = false
+        // (on the way to the next file an empty page shows, whose chapter isn't known)
+        if (view && !view.isFixedLayout && reason !== 'anchor' && reason !== 'selection' && !at.range?.collapsed) {
+          const [loc, r] = [at.location, view.renderer]
+          const more = view.book.sections.some((s, i) => i > (at.section?.current ?? 0) && s.linear !== 'no')
+          const end = !more && (look.get().flow === 'scroll' ? (r.viewSize ?? 0) - (r.end ?? 0) <= 4 : Boolean(r.atEnd))
+          if (loc) seen.current({ toc: at.tocItem?.id, from: loc.current, to: loc.next, end, how: !started || following ? 'opened' : jumped.current ? 'jumped' : 'turned' }, followed.current)
+          jumped.current = false
+        }
         if (!started || following || reason === 'anchor' || reason === 'selection') return
         // turned to another place by hand while it's read aloud: on from there
         if (!followed.current && (reason === 'page' || reason === 'snap' || reason === 'navigation')) aloudFromHere.current()
@@ -1547,6 +1562,28 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     }
   }
 
+  // --- a quiz after a chapter (chapterQuiz.tsx) ---------------------------------------------
+  const quizzes = useChapterQuiz({
+    doc,
+    noteId,
+    bookRef: book ? refOf() : null,
+    toc: book?.toc ?? NO_TOC,
+    readOnly: Boolean(readOnly),
+    able: Boolean(book?.words) && !noAi && !readOnly && cardsOn,
+    why: !book?.words ? 'There’s no text in this book to make a quiz from' : (noAi ?? (readOnly ? 'This note is read only, so a quiz can’t go in it' : 'Flash cards and quizzes are switched off in Settings')),
+  })
+  seen.current = quizzes.see
+  const canQuiz = Boolean(book?.words) && cardsOn && !readOnly && Boolean(book?.toc.length)
+  const quizHere = quizzes.chapterOf(place?.tocItem?.id)
+  const startQuiz = (chapter: { id: number; label: string } | null) => {
+    if (!chapter) return showToast('Go to a chapter first, or choose one in Contents')
+    setStudy(false)
+    setPanel(null)
+    letGo()
+    if (reader.state === 'playing') reader.pause()
+    void quizzes.start(chapter)
+  }
+
   // ⌘K, and what a controller's buttons can be given
   const doHighlight = () => {
     if (!picked) return showToast('Select some text in the book first')
@@ -1561,13 +1598,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     else showToast('Select some text in the book first: the drawing goes with it')
   }
   const toggleAloud = () => (aloud === 'playing' ? reader.pause() : aloud === 'paused' ? reader.resume() : readAloud())
-  const commandRef = useRef({ toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cardsFromPassage, cards: () => {}, stop: () => {} })
+  const commandRef = useRef({ toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cardsFromPassage, cards: () => {}, quiz: () => {}, stop: () => {} })
   commandRef.current = { toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')),
     askHere,
     toggleAloud,
     cardsFromPassage,
     askChapter: () => (chapterHere ? ask(chapterHere) : ask()),
     cards: () => void makeCards(chapterHere),
+    quiz: () => startQuiz(quizHere),
     stop: () => reader.stop(),
   }
   const hasWords = Boolean(book?.words)
@@ -1591,7 +1629,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       { id: 'book-ask', label: 'Ask about this book, or the selected text', section: S, keywords: 'ai question chat explain', run: () => commandRef.current.askHere() },
       { id: 'book-ask-chapter', label: 'Ask about this chapter', section: S, keywords: 'ai question chat summary summarise', run: () => commandRef.current.askChapter() },
       ] : []),
-      ...(cardsOn ? [{ id: 'book-cards', label: 'Flash cards from this chapter', section: S, keywords: 'ai study deck learn', run: () => commandRef.current.cards() }, { id: 'book-cards-passage', label: 'Flash cards from the selected text', section: S, keywords: 'study deck learn cloze anki', run: () => commandRef.current.cardsFromPassage() }] : []),
+      ...(cardsOn ? [{ id: 'book-cards', label: 'Flash cards from this chapter', section: S, keywords: 'ai study deck learn', run: () => commandRef.current.cards() }, { id: 'book-quiz', label: 'Quiz on this chapter', section: S, keywords: 'ai test comprehension understand questions learn', run: () => commandRef.current.quiz() }, { id: 'book-cards-passage', label: 'Flash cards from the selected text', section: S, keywords: 'study deck learn cloze anki', run: () => commandRef.current.cardsFromPassage() }] : []),
       { id: 'book-aloud', label: 'Read aloud, or pause', section: S, keywords: 'speak voice listen audio play', run: () => commandRef.current.toggleAloud() },
       { id: 'book-aloud-stop', label: 'Stop reading aloud', section: S, keywords: 'speak voice audio', run: () => commandRef.current.stop() },
       { id: 'book-close', label: 'Close the book', section: S, keywords: 'back to the note', run: () => commandRef.current.onClose() },
@@ -1827,12 +1865,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
             onClick={() => {
               const to = back.cfi
               setBack(null)
+              jumped.current = true
               void viewRef.current?.goTo(to)
             }}
           >
             <Undo2 size={15} /> {back.from && back.turns === 0 ? `This is where you were on ${yours(back.from)}. Back to ${pct(back.fraction)}` : `Back to ${pct(back.fraction)}`}
           </button>
         )}
+        {quizzes.card && !choosing && !picked && !inking && <ChapterCard card={quizzes.card} start={() => startQuiz(quizzes.card!.chapter)} accept={quizzes.accept} putAway={quizzes.putAway} />}
         {edge.top && (place?.section?.current ?? 0) > 0 && !edge.bottom && shown && (
           <button className="book-pill" onClick={() => void viewRef.current?.renderer.prevSection?.()}>
             Previous chapter
@@ -1926,6 +1966,31 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
                   )}
                 </>
               )}
+              {canQuiz && (
+                <>
+                  {quizHere && (
+                    <button type="button" disabled={quizzes.making !== null} onClick={() => startQuiz(quizHere)}>
+                      {quizzes.making !== null ? <Loader2 className="spin" size={18} /> : <ListChecks size={18} />} <span>{quizzes.making !== null ? 'Making a quiz…' : `Quiz on “${quizHere.label}”`}</span>
+                    </button>
+                  )}
+                  {[...quizzes.later]
+                    .filter((id) => id !== quizHere?.id && id !== quizzes.making && quizzes.labelOf(id))
+                    .slice(0, 3)
+                    .map((id) => (
+                      <button key={id} type="button" onClick={() => startQuiz({ id, label: quizzes.labelOf(id) })}>
+                        <ListChecks size={18} /> <span>For later: quiz on “{quizzes.labelOf(id)}”</span>
+                      </button>
+                    ))}
+                  {/* (a book with fixed pages doesn't say where a chapter ends) */}
+                  {!book.fixed && <label className="book-study-switch">
+                    <span>Offer a quiz after each chapter</span>
+                    <span className="switch">
+                      <input type="checkbox" role="switch" checked={quizzes.on} onChange={(e) => quizzes.setOn(e.target.checked)} />
+                      <span />
+                    </span>
+                  </label>}
+                </>
+              )}
             </>
           )}
           {canRead && (
@@ -1939,6 +2004,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
             </button>
           )}
         </div>
+      )}
+      {quizzes.open && (
+        <Suspense fallback={null}>
+          <ChapterQuizSheet doc={doc} noteId={noteId} title={quizzes.titleOf(quizzes.open.id)} label={quizzes.open.label} onClose={quizzes.close} onDone={quizzes.done} />
+        </Suspense>
       )}
       {looks && <LookPanel l={l} fixed={Boolean(book?.fixed)} onSize={resize} rtl={book?.comic ? book.rtl : null} onRtl={setRtl} />}
       {panel && book && (
@@ -1956,7 +2026,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
               </button>
             </div>
             <div className="book-list">
-              {panel === 'contents' && (book.toc.length ? <Toc items={book.toc} current={place?.tocItem?.id} onGo={(href) => void jump(href)} making={making} {...(book.words && !noAi ? { onAsk: chatOn ? ask : undefined, onCards: readOnly || !cardsOn ? undefined : (c: { id: number; label: string }) => void makeCards(c) } : {})} /> : <p className="hint">This book has no table of contents.</p>)}
+              {panel === 'contents' && (book.toc.length ? <Toc items={book.toc} current={place?.tocItem?.id} onGo={(href) => void jump(href)} making={making} {...(book.words && !noAi ? { onAsk: chatOn ? ask : undefined, onCards: readOnly || !cardsOn ? undefined : (c: { id: number; label: string }) => void makeCards(c), ...(canQuiz ? { onQuiz: startQuiz, quizScores: quizzes.scores(), quizLater: quizzes.later, quizMaking: quizzes.making } : {}) } : {})} /> : <p className="hint">This book has no table of contents.</p>)}
               {panel === 'highlights' &&
                 (highlights.length ? (
                   inBookOrder(highlights).map((h) => (
@@ -2188,6 +2258,7 @@ function samePage(p: { cfi: string; fraction?: number }, page: { cfi: string; fr
 /** "your iPad" */
 const yours = (device: string) => (device.startsWith('another') ? device : `your ${device}`)
 
+const NO_TOC: TocItem[] = []
 const labelOf = (t: TocItem) => t.label?.trim() || 'Untitled'
 
 /** While it's read aloud: back a sentence, pause, on a sentence, how fast, whose voice, stop. */
@@ -2240,9 +2311,14 @@ interface ChapterActions {
   onCards?: (chapter: { id: number; label: string }) => void
   /** the chapter cards are being made from */
   making?: number | null
+  onQuiz?: (chapter: { id: number; label: string }) => void
+  /** how the quiz on a chapter went, in percent; the ones left for later; the one being made */
+  quizScores?: Map<number, number>
+  quizLater?: Set<number>
+  quizMaking?: number | null
 }
 function Toc({ items, current, onGo, depth = 0, ...more }: { items: TocItem[]; current?: number; onGo: (href: string) => void; depth?: number } & ChapterActions) {
-  const { onAsk, onCards, making = null } = more
+  const { onAsk, onCards, making = null, onQuiz, quizScores, quizLater, quizMaking = null } = more
   const at = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     at.current?.scrollIntoView?.({ block: 'center' })
@@ -2263,6 +2339,17 @@ function Toc({ items, current, onGo, depth = 0, ...more }: { items: TocItem[]; c
           {t.id !== undefined && onCards && (
             <button className="icon" aria-label={`Flash cards from “${labelOf(t)}”`} title="Make flash cards from this chapter" disabled={making !== null} onClick={() => onCards({ id: t.id!, label: labelOf(t) })}>
               {making === t.id ? <Loader2 className="spin" size={16} /> : <Layers size={16} />}
+            </button>
+          )}
+          {t.id !== undefined && onQuiz && (
+            <button
+              className={`icon${quizLater?.has(t.id) ? ' book-quiz-later' : ''}`}
+              aria-label={`Quiz on “${labelOf(t)}”${quizScores?.has(t.id) ? `, last time ${quizScores.get(t.id)}%` : quizLater?.has(t.id) ? ', left for later' : ''}`}
+              title={quizScores?.has(t.id) ? 'How the quiz on this chapter went' : 'Quiz on this chapter'}
+              disabled={quizMaking === t.id}
+              onClick={() => onQuiz({ id: t.id!, label: labelOf(t) })}
+            >
+              {quizMaking === t.id ? <Loader2 className="spin" size={16} /> : quizScores?.has(t.id) ? <small>{quizScores.get(t.id)}%</small> : <ListChecks size={16} />}
             </button>
           )}
           </div>

@@ -137,22 +137,3 @@ export function textParts(passages: BookPassage[], max: number): string[] {
   }
   return out
 }
-
-/** A name for the cards from a chapter, its own in that book: many have a "Chapter 1" in every part. */
-export function chapterDeckTitle(book: BookText, chapter: number | null): string {
-  const LONGEST = 80
-  const all = book.chapters
-  const c = chapter === null ? undefined : all[chapter]
-  if (chapter === null || !c) return book.title.slice(0, LONGEST)
-  const titled = (name: string) => [name, book.title].filter(Boolean).join(' – ').slice(0, LONGEST)
-  const plain = (i: number) => titled(all[i].label)
-  if (all.every((_, i) => i === chapter || plain(i) !== plain(chapter))) return plain(chapter)
-  const inPart = (i: number) => {
-    const up = all.slice(0, i).reverse().find((x) => x.depth < all[i].depth)
-    return titled(up ? `${up.label.slice(0, 30)} › ${all[i].label}` : all[i].label)
-  }
-  const same = all.map((_, i) => i).filter((i) => inPart(i) === inPart(chapter))
-  if (same.length === 1) return inPart(chapter)
-  const n = ` (${same.indexOf(chapter) + 1})`
-  return inPart(chapter).slice(0, LONGEST - n.length) + n
-}

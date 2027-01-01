@@ -8,7 +8,7 @@ import https from 'node:https'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { WebSocketServer } from 'ws'
-import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf } from '@nodaro/core'
+import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf, chapterDeckTitle, chapterQuizTitle, noteQuizzes, type QuizQuestion } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { setTimeZone } from './timeZone'
@@ -37,7 +37,7 @@ import { CalibreError, calibreBook, calibreCover, calibrePage, calibreSearch, ca
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
 import { addDeck, addToDeck, deckCards, decksIn, putMarks, putQuestions, type DeckRef } from './flashcardsWrite'
-import { MAX_BOOK_BYTES, bookRefusal, bookTextFrom, chapterDeckTitle, hasBookText, loadBookText, passagesOf, saveBookText, textParts } from './bookText'
+import { MAX_BOOK_BYTES, bookRefusal, bookTextFrom, hasBookText, loadBookText, passagesOf, saveBookText, textParts } from './bookText'
 import { readAnkiPackage } from './ankiImport'
 import type { Caller, Devices } from './devices'
 import { Shares, type PersonRow, type ShareRow } from './shares'
@@ -1358,11 +1358,12 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, { passages: text.passages.length })
   })
 
-  /** Flash cards from a book, or a chapter of it: in a deck of their own, at the end of the book's note. */
-  const bookCards = (req: http.IncomingMessage, b: { noteId?: string; book?: { key?: unknown; chapter?: unknown }; unlocked?: unknown; agentId?: string }): string => {
+  /** A book's text, or a chapter's, for what an AI makes from it (`what`, which goes in the book's note): in the parts it reads at once. */
+  type FromBook = { noteId?: string; book?: { key?: unknown; chapter?: unknown }; unlocked?: unknown; agentId?: string }
+  const bookParts = (b: FromBook, what: 'cards' | 'questions') => {
     const { noteId, book } = bookNote(b.noteId, b.book?.key, Array.isArray(b.unlocked) ? b.unlocked.map(String) : [])
     const ws = sync.getDoc(WORKSPACE_DOC)
-    if (ws && noteReadOnly(sync.noteMeta().get(noteId)!, folderRules(listFolders(ws))).readOnly) throw new HttpError(409, 'The book’s note is read only, so the cards couldn’t go in it.')
+    if (ws && noteReadOnly(sync.noteMeta().get(noteId)!, folderRules(listFolders(ws))).readOnly) throw new HttpError(409, `The book’s note is read only, so the ${what} couldn’t go in it.`)
     const text = loadBookText(store, noteId, book)
     if (!text) throw new HttpError(404, 'Your server doesn’t have this book’s text any more. Open the book and try again.')
     const chapter = Number.isInteger(b.book?.chapter) ? Number(b.book!.chapter) : null
@@ -1370,10 +1371,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     // an AI reads at most 60,000 characters at once: a longer chapter goes in parts
     const parts = textParts(passages, 55_000)
     if (!parts.length) throw new HttpError(400, 'There’s no text in that chapter.')
-    if (parts.length > 10) throw new HttpError(400, 'That’s too much to make cards from at once: choose one of its chapters.')
+    if (parts.length > 10) throw new HttpError(400, `That’s too much to make ${what} from at once: choose one of its chapters.`)
     const size = passages.reduce((n, p) => n + p.text.length, 0)
-    const each = Math.ceil(Math.max(5, Math.min(30, Math.round(size / 1500))) / parts.length)
-    const deckTitle = chapterDeckTitle(text, chapter)
     // studying a card can go back to where the part it's from begins
     const starts: (string | undefined)[] = []
     let at = 0
@@ -1382,6 +1381,20 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       for (let left = part.length; left > 0 && at < passages.length; at++) left -= passages[at].text.length + 2
     }
     const label = (chapter !== null && text.chapters[chapter]?.label) || text.title
+    const srcOf = (part: number) => (starts[part] ? { noteId, book, cfi: starts[part], label } : { noteId, label })
+    return { noteId, book, text, chapter, parts, size, srcOf }
+  }
+  /** (a book's note can have been moved, or deleted, while the AI was writing) */
+  const stillBook = (b: FromBook, noteId: string) => {
+    const no = bookRefusal(sync, noteId, Array.isArray(b.unlocked) ? b.unlocked.map(String) : [])
+    if (no) throw new Error(no)
+  }
+
+  /** Flash cards from a book, or a chapter of it: in a deck of their own, at the end of the book's note. */
+  const bookCards = (req: http.IncomingMessage, b: FromBook): string => {
+    const { noteId, book, text, chapter, parts, size, srcOf } = bookParts(b, 'cards')
+    const each = Math.ceil(Math.max(5, Math.min(30, Math.round(size / 1500))) / parts.length)
+    const deckTitle = chapterDeckTitle(text, chapter)
     let jobId = ''
     jobs
       .run(
@@ -1397,7 +1410,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
             if (parts.length > 1) reportProgress(`Reading part ${i + 1} of ${parts.length}…`)
             try {
               const r = await ai.makeFlashcards({ source, count: each, avoid: [...avoid, ...cards.map((c) => c.front)], agentId: b.agentId, book: text.title || 'Untitled' })
-              const src = starts[i] ? { noteId, book, cfi: starts[i], label } : { noteId, label }
+              const src = srcOf(i)
               cards.push(...r.cards.map((c) => ({ ...c, src })))
               made = r
             } catch (e) {
@@ -1406,9 +1419,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
               if (jobSignal()?.aborted || (!cards.length && (missed > 1 || i === parts.length - 1))) throw e
             }
           }
-          // (it can have been moved, or deleted, while the AI was writing)
-          const no = bookRefusal(sync, noteId, Array.isArray(b.unlocked) ? b.unlocked.map(String) : [])
-          if (no) throw new Error(no)
+          stillBook(b, noteId)
           const put = await addDeck(sync, noteId, deckTitle, cards)
           if (!put) throw new Error('The note with that book was deleted.')
           if (put.added) await refreshMeta({ sync }, noteId, true)
@@ -1431,6 +1442,57 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   /** The block a quiz is in, when its note is there. */
   const quizRef = (d: { noteId?: string; deckId?: string } | undefined): DeckRef | null =>
     d && /^[a-z0-9]{8,64}$/.test(String(d.noteId)) && sync.noteMeta().has(String(d.noteId)) && /^[A-Za-z0-9_-]{4,64}$/.test(String(d.deckId)) ? { noteId: String(d.noteId), deckId: String(d.deckId) } : null
+
+  /**
+   * A short quiz about a chapter that was just read (web: reader/chapterQuiz.tsx), at the end of the book's note, all with
+   * choices: marked at once, also offline. The app finds it again by its title.
+   */
+  const quizzesBeingMade = new Map<string, string>()
+  const bookQuiz = (req: http.IncomingMessage, b: FromBook): string => {
+    const { noteId, book, text, chapter, parts, size, srcOf } = bookParts(b, 'questions')
+    if (chapter === null) throw new HttpError(400, 'Say which chapter.')
+    // asked again while it's being made (the book was closed, another device): the same job
+    const which = `${noteId} ${book} ${chapter}`
+    const going = quizzesBeingMade.get(which)
+    if (going) return going
+    const title = chapterQuizTitle(text, chapter)
+    const count = Math.max(5, Math.min(10, Math.round(size / 4000)))
+    let jobId = ''
+    jobs
+      .run(
+        { kind: 'quiz', title, noteId, input: { noteId, book: { key: book, chapter } }, device: deviceName(req) },
+        async () => {
+          const there = () => {
+            const doc = sync.getDoc(noteDocName(noteId))
+            return doc ? noteQuizzes(doc).find((q) => q.title === title && q.deckId) : undefined
+          }
+          const avoid = there()?.questions.map((q) => q.q) ?? []
+          const questions: QuizQuestion[] = []
+          let made = { agent: '', by: '' }
+          for (const [i, source] of parts.entries()) {
+            if (parts.length > 1) reportProgress(`Reading part ${i + 1} of ${parts.length}…`)
+            try {
+              const r = await ai.makeQuiz({ source, count: Math.ceil(count / parts.length), kind: 'choice', avoid: [...avoid, ...questions.map((q) => q.q)], agentId: b.agentId, book: text.title || 'Untitled' })
+              questions.push(...r.questions.map((q) => ({ ...q, src: srcOf(i) })))
+              made = r
+            } catch (e) {
+              // (one part without questions doesn't lose the others')
+              if (jobSignal()?.aborted || (!questions.length && i === parts.length - 1)) throw e
+            }
+          }
+          stillBook(b, noteId)
+          const put = await putQuestions(sync, noteId, there()?.deckId ?? null, title, questions)
+          if (!put) throw new Error('The note with that book was deleted.')
+          return { ...made, questions, added: put.added }
+        },
+        (r) => ({ result: { count: r.questions.length, questions: r.questions, added: r.added, by: r.by }, agent: r.agent }),
+        (id) => (jobId = id),
+      )
+      .catch(() => {}) // the job keeps its error
+      .finally(() => quizzesBeingMade.delete(which))
+    quizzesBeingMade.set(which, jobId)
+    return jobId
+  }
 
   /**
    * What flash cards or quiz questions are made from: text selected in a note, a book or a file, a note, or a
@@ -1548,10 +1610,12 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   /**
    * Questions from your AI for a quiz (web: editor/quiz.tsx), made from what flash cards are made from. They go
-   * in the quiz `deck`, or with selected text in a new one, `newDeck`, at the end of the note `noteId`.
+   * in the quiz `deck`, or with selected text in a new one, `newDeck`, at the end of the note `noteId`. With `book`,
+   * from a chapter of a book.
    */
   route('POST', '/api/ai/quiz', async (req, res) => {
-    const b = await readJson<StudyFrom & { topic?: string; count?: number; kind?: unknown; avoid?: unknown; deck?: { noteId?: string; deckId?: string }; newDeck?: unknown; agentId?: string; src?: unknown }>(req)
+    const b = await readJson<StudyFrom & { topic?: string; count?: number; kind?: unknown; avoid?: unknown; deck?: { noteId?: string; deckId?: string }; newDeck?: unknown; agentId?: string; src?: unknown; book?: FromBook['book'] }>(req)
+    if (b.book) return json(res, 202, { jobId: bookQuiz(req, b) })
     const topic = String(b.topic ?? '').trim().slice(0, 500)
     const count = Math.max(1, Math.min(40, Math.round(Number(b.count) || 10)))
     const kind = b.kind === 'choice' || b.kind === 'words' ? b.kind : undefined
