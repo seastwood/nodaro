@@ -1,6 +1,6 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { row } from '../lib/keyboardNav'
-import { ArrowUpDown, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
+import { Archive, ArrowUpDown, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
 import { buildTree, effectiveFolderId, folderPaths, foldersNamedIn, type FolderData, type NoteData, type TreeNode } from '@nodaro/core'
 import { localText, searchNotes, type SearchResult } from '../lib/search'
 import { parseQuery, textPasses, type ParsedQuery } from '../lib/searchQuery'
@@ -89,10 +89,10 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
       () =>
         void (
           parsed.text || parsed.has.length
-            ? folderAwareSearch(parsed.text, { folders: scope, unlocked: access.unlockedIds, has: parsed.has }, wsRef.current.folders, wsRef.current.notes)
+            ? folderAwareSearch(parsed.text, { folders: scope, unlocked: access.unlockedIds, has: parsed.has }, wsRef.current.folders, wsRef.current.openNotes)
             : // only filters (#tag, folder:, after:…): every note, the filters pick
               Promise.resolve(
-                wsRef.current.notes
+                wsRef.current.openNotes
                   .filter((n) => !n.trashedAt && !n.template)
                   .sort((a, b) => b.updatedAt - a.updatedAt)
                   .map((n): SearchResult => ({ noteId: n.id, title: n.title, snippet: n.snippet })),
@@ -122,7 +122,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
     for (const name of parsed.folders) for (const id of foldersNamedIn(name, ws.folders).ids) ids.add(id)
     return ids
   }, [parsed.folders, ws.folders])
-  const tree = useMemo(() => buildTree(ws.folders, ws.rootSort, ws.rootSortReverse), [ws.folders, ws.rootSort, ws.rootSortReverse])
+  const tree = useMemo(() => buildTree(ws.activeFolders, ws.rootSort, ws.rootSortReverse), [ws.activeFolders, ws.rootSort, ws.rootSortReverse])
   /** the chosen folders and everything inside them ('none': notes in no folder) */
   const inFolder = useMemo(() => {
     if (!scope.length) return null
@@ -138,11 +138,11 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
     return ids
   }, [scope, tree])
   const tags = useMemo(() => [...new Set(ws.notes.filter((n) => !n.trashedAt).flatMap((n) => n.tags))].sort(), [ws.notes])
-  const books = useMemo(() => new Set(ws.notes.filter(isBook).map((n) => n.id)), [ws.notes])
+  const books = useMemo(() => new Set(ws.openNotes.filter(isBook).map((n) => n.id)), [ws.notes])
   const folderName = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
 
-  const byId = useMemo(() => new Map(ws.notes.map((n) => [n.id, n])), [ws.notes])
-  const results = useMemo(() => {
+  const byId = useMemo(() => new Map(ws.openNotes.map((n) => [n.id, n])), [ws.openNotes])
+  const matches = useMemo(() => {
     if (!found) return null
     const notes = byId
     const startOfDay = new Date().setHours(0, 0, 0, 0)
@@ -177,6 +177,11 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
     else if (opts.sort === 'title') by((n) => n.title || 'Untitled', false)
     return list
   }, [found, byId, opts, liveFolders, inFolder, access, parsed, syntaxFolders])
+  // what's in the archive is only counted, until you ask for it (or search a folder in it)
+  const archived = useMemo(() => new Set(scope.some((id) => ws.archivedFolderIds.has(id)) ? [] : ws.archivedNotes.map((n) => n.id)), [scope, ws.archivedFolderIds, ws.archivedNotes])
+  const [withArchive, setWithArchive] = useState('')
+  const inArchive = useMemo(() => matches?.filter((r) => archived.has(r.noteId)) ?? [], [matches, archived])
+  const results = useMemo(() => matches && [...matches.filter((r) => !archived.has(r.noteId)), ...(withArchive === key ? inArchive : [])], [matches, archived, inArchive, withArchive, key])
   // a long list of results draws in pieces, more as you scroll
   const shown = useProgressive(results?.length ?? 0, key)
 
@@ -300,6 +305,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
             <div className="note-title">
               {books.has(r.noteId) && <NoteIcon note={{ book: true }} size={14} className="file-mark" aria-label="Book" />}{' '}
               {r.title || 'Untitled'}
+              {archived.has(r.noteId) && <span className="related-badge">archive</span>}
               {r.meaning && (
                 <span className="related-badge" title="Found by meaning – no exact word match">
                   related
@@ -329,7 +335,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
         {results && results.length > shown.limit && <li ref={shown.sentinel} role="none" className="empty-hint" />}
         {results && !results.length && (
           <li role="none" className="empty-hint">
-            {found?.length ? (
+            {found?.length && !inArchive.length ? (
               <>
                 No matches with these filters.{' '}
                 <button className="text" onClick={() => (setSearchFolders([]), setOpts({ edited: 'any', tag: '', related: true }))}>
@@ -339,6 +345,14 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
             ) : (
               'No matches'
             )}
+          </li>
+        )}
+        {inArchive.length > 0 && withArchive !== key && (
+          <li {...row()} className="note-row archive-more" onClick={() => setWithArchive(key)}>
+            <div className="note-title">
+              <Archive size={15} /> {inArchive.length} {inArchive.length === 1 ? 'match' : 'matches'} in the archive
+            </div>
+            <div className="note-snippet">Show {inArchive.length === 1 ? 'it' : 'them'}</div>
           </li>
         )}
       </ul>

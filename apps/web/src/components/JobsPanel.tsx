@@ -261,8 +261,8 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
   const [prompt, setPrompt] = useState(j.prompt ?? '')
   const [busy, setBusy] = useState(false)
   const product = productNote(j)
-  const productExists = product ? ws.notes.some((n) => n.id === product && !n.trashedAt) : false
-  const sourceExists = j.noteId ? ws.notes.some((n) => n.id === j.noteId && !n.trashedAt) : false
+  const productExists = product ? ws.openNotes.some((n) => n.id === product && !n.trashedAt) : false
+  const sourceExists = j.noteId ? ws.openNotes.some((n) => n.id === j.noteId && !n.trashedAt) : false
   const replacedBy = j.replacedBy ? jobs.find((x) => x.id === j.replacedBy) : null
   const text = typeof j.result?.text === 'string' ? j.result.text : typeof j.result?.answer === 'string' ? j.result.answer : ''
 
@@ -331,7 +331,7 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                   {sourceExists ? (
                     <button className="text link" onClick={() => onOpenNote(j.noteId!)}>
                       {/* flash cards: the note the deck is in (its title, not what the cards were made from) */}
-                      {(j.kind === 'flashcards' || j.kind === 'quiz') && j.input?.deckNoteId === j.noteId ? ws.notes.find((n) => n.id === j.noteId)?.title || 'Untitled' : j.title}
+                      {(j.kind === 'flashcards' || j.kind === 'quiz') && j.input?.deckNoteId === j.noteId ? ws.openNotes.find((n) => n.id === j.noteId)?.title || 'Untitled' : j.title}
                     </button>
                   ) : (
                     <span className="muted">{j.title} (deleted)</span>
@@ -345,7 +345,7 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                 <dd>
                   {productExists ? (
                     <button className="text link" onClick={() => onOpenNote(product)}>
-                      {j.kind === 'compile' ? 'Open the compiled note' : ws.notes.find((n) => n.id === product)?.title || (typeof j.result?.title === 'string' ? j.result.title : 'Open the note')}
+                      {j.kind === 'compile' ? 'Open the compiled note' : ws.openNotes.find((n) => n.id === product)?.title || (typeof j.result?.title === 'string' ? j.result.title : 'Open the note')}
                     </button>
                   ) : (
                     <span className="muted">{j.kind === 'compile' ? 'The compiled note was deleted' : 'The note was deleted'}</span>

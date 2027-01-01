@@ -4,7 +4,7 @@ import { getContent, getStrokes } from '@nodaro/core'
 import { makeEpub, type EpubBook } from './epub'
 
 vi.mock('./attachments', () => ({ attachmentBlob: async () => null, attachmentUrl: async () => null }))
-vi.mock('./workspace', async () => ({ workspaceDoc: new (await import('yjs')).Doc(), getWorkspace: () => ({ notes: [{ id: 'n2', title: 'Two' }] }) }))
+vi.mock('./workspace', async () => ({ workspaceDoc: new (await import('yjs')).Doc(), getWorkspace: () => ({ openNotes: [{ id: 'n2', title: 'Two' }] }) }))
 const { noteSection } = await import('./printNote')
 
 /** the files in a zip that isn't compressed */

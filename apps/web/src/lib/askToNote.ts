@@ -2,7 +2,7 @@ import { effectiveFolderId, folderPaths, getNotes, listFolders, readNote } from 
 import { newId } from '@nodaro/core'
 import type { JSONContent } from '@tiptap/core'
 import { noteFromMarkdown, type MadeLink } from './markdownNotes'
-import { workspaceDoc } from './workspace'
+import { getWorkspace, workspaceDoc } from './workspace'
 import type { ChatModel } from '../components/ChatModel3d'
 
 /**
@@ -72,7 +72,7 @@ export function chatMarkdown(turns: TurnToSave[]): { markdown: string; links: Ma
  * most of the answer's citations point into. null: not in a folder.
  */
 export function suggestFolder(turns: TurnToSave[], about: { noteId?: string; folderId?: string }): string | null {
-  const live = new Set(listFolders(workspaceDoc).filter((f) => !f.trashedAt).map((f) => f.id))
+  const live = new Set(getWorkspace().activeFolders.filter((f) => !f.trashedAt).map((f) => f.id))
   const notes = getNotes(workspaceDoc)
   const folderOf = (id: string) => {
     const m = notes.get(id)

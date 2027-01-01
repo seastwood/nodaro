@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 const { api, wapi } = vi.hoisted(() => ({ api: vi.fn(), wapi: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api }))
 vi.mock('../../lib/workspaceApi', () => ({ wapi }))
-vi.mock('../../lib/workspace', () => ({ useWorkspace: () => ({ notes: [], folders: [] }) }))
+vi.mock('../../lib/workspace', () => ({ useWorkspace: () => ({ openNotes: [], folders: [] }) }))
 vi.mock('../../lib/jobs', () => ({ useRunningAutomations: () => [] }))
 const openItem = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/itemJump', () => ({ openItem }))

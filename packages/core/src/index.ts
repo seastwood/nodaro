@@ -1,5 +1,6 @@
 export * from './schema'
 export * from './workspace'
+export * from './archive'
 export * from './text'
 export * from './ink'
 export * from './ids'

@@ -4,7 +4,7 @@ import { KindedTaskList as TaskList } from '../editor/checklistKind'
 import { TaskItem } from '@tiptap/extension-task-item'
 import { TableKit } from '@tiptap/extension-table'
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap'
-import { getNotes, readNote } from '@nodaro/core'
+import { folderRules, getNotes, listFolders, noteArchived, readNote } from '@nodaro/core'
 import { DrawingNode } from '../drawing/DrawingNode'
 import { AudioNode, FileNode, ImageNode } from '../editor/nodes'
 import { DueDate } from '../editor/dueDate'
@@ -109,9 +109,10 @@ export async function noteFromMarkdown(markdown: string, fileName: string, folde
     .replace(/<!--\s*for ai\s*-->\s*<ul/gi, '<ul data-kind="ai"')
   const json = generateJSON(html, extensions) as JSONContent
   const titles = new Map<string, string>()
+  const rules = folderRules(listFolders(sync.workspace.doc))
   getNotes(sync.workspace.doc).forEach((m, id) => {
     const n = readNote(m)
-    if (!n.trashedAt && n.title) titles.set(n.title.trim().toLowerCase(), id)
+    if (!n.trashedAt && n.title && !noteArchived(n, rules)) titles.set(n.title.trim().toLowerCase(), id)
   })
   as.titles?.forEach((id, title) => titles.set(title, id))
   const doc = linkNotes(json, titles, made)[0]

@@ -48,6 +48,7 @@ import { saveAsTemplate } from '../lib/templates'
 import { rememberScroll, scrollPlace } from '../lib/scrollMemory'
 import { sliding } from '../lib/keyboardGlide'
 import { placeReader, returnTo } from './holdPlace'
+import { holdTodos } from '../lib/todoHold'
 import { isSyncConfigured, settings } from '../lib/settings'
 import { noteHasContent } from '../lib/workspace'
 import { holdCaretScroll } from '../lib/keyboard'
@@ -156,7 +157,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   const ro = useNoteReadOnly(noteId)
   const ws = useWorkspace()
   const titleLook = useMemo(() => {
-    const color = ws.notes.find((n) => n.id === noteId)?.color
+    const color = ws.openNotes.find((n) => n.id === noteId)?.color
     const plain = colorValue(color)
     if (plain) return { cls: ' has-title-color', style: { '--note-title-color': plain } as React.CSSProperties }
     const ends = shownEnds(color)
@@ -258,6 +259,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     },
     [doc, readOnly],
   )
+  // the to-dos you're in aren't moved by the server's sorting
+  useEffect(() => (editor && !readOnly ? holdTodos(editor, doc) : undefined), [editor, doc, readOnly])
   // a selection (whole blocks, roughly): an Edit in the note's chat changes just that part
   useEffect(() => {
     if (!editor) return
@@ -482,7 +485,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   }, [secondary])
 
   // ⌘K: what can be done to this note
-  const encrypted = Boolean(ws.notes.find((n) => n.id === noteId)?.sealedMeta)
+  const encrypted = Boolean(ws.openNotes.find((n) => n.id === noteId)?.sealedMeta)
   const folderRef = useRef(folderId)
   folderRef.current = folderId
   useEffect(() => {

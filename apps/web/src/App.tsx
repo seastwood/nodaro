@@ -56,7 +56,7 @@ import { SplitResizer } from './components/SplitResizer'
 import { PaneDropLayer } from './components/PaneDrag'
 import { registerCommands, type Command } from './lib/commands'
 import { createFolder, createNote } from '@nodaro/core'
-import { pinNotes, trashNotes } from './lib/noteActions'
+import { archiveNotes, pinNotes, trashNotes } from './lib/noteActions'
 import { newNoteFromTemplate } from './lib/templates'
 import { fillIfLeftEmpty, showToday } from './lib/daily'
 import { isKeptOffline, setKeepOffline } from './lib/offline'
@@ -265,6 +265,12 @@ export function App() {
     }
   }, [])
   const [moving, setMoving] = useState<MoveTarget | null>(null)
+  // (asked from a menu that isn't here: askWhereTo in lib/noteActions)
+  useEffect(() => {
+    const move = (e: Event) => setMoving((e as CustomEvent<MoveTarget>).detail)
+    window.addEventListener('nodaro:move', move)
+    return () => window.removeEventListener('nodaro:move', move)
+  }, [])
 
   const setNav = (n: Nav) => {
     setNavState(n)
@@ -788,7 +794,7 @@ export function App() {
   })
   /** the bar's own tab for what the list shows (Tasks, the calendar, a folder…), if it has one */
   const tabOf = (v: View): PlaceId | null => {
-    const id: PlaceId | null = v.kind === 'tasks' || v.kind === 'jobs' ? v.kind : v.kind === 'due' ? 'calendar' : v.kind === 'folder' ? `folder:${v.folderId}` : null
+    const id: PlaceId | null = v.kind === 'tasks' || v.kind === 'jobs' || v.kind === 'archive' ? v.kind : v.kind === 'due' ? 'calendar' : v.kind === 'folder' ? `folder:${v.folderId}` : null
     return id && bar.includes(id) ? id : null
   }
   const viewTab = tabOf(nav.view)
@@ -823,7 +829,7 @@ export function App() {
     // from the Search screen, Notes is its Cancel: back to where you were (unless that was another tab's)
     if (t === 'notes' && searchShown && !chatOnScreen && !viewTab && !onToday) return cancelSearch()
     const folder = placeFolder(t)
-    const view: View | null = t === 'tasks' || t === 'jobs' ? { kind: t } : t === 'calendar' ? { kind: 'due' } : folder ? { kind: 'folder', folderId: folder } : null
+    const view: View | null = t === 'tasks' || t === 'jobs' || t === 'archive' ? { kind: t } : t === 'calendar' ? { kind: 'due' } : folder ? { kind: 'folder', folderId: folder } : null
     const saved = searches.find((s) => s.id === placeSearch(t))
     // (Chats, the workspace, Books and Flash cards only cover the screen: the search is still there after them)
     if (t === 'notes' || t === 'today' || view) setSearching(null)
@@ -983,11 +989,12 @@ export function App() {
   useEffect(() => setJobNavigator({ openNote: (id) => appRef.current.openNote(id), showJobs: () => appRef.current.showView({ kind: 'jobs' }) }), [])
   const templatesKey = ws.notes.filter((n) => n.template && !n.trashedAt).map((n) => `${n.id}:${n.title}`).join('|')
   // (not those in a locked folder)
-  const projects = isSyncConfigured() ? ws.folders.filter((f) => !f.trashedAt && f.project && !f.project.off && !access.lockedFolder(f.id)) : []
-  const inOrder = ws.folders.filter((f) => !f.trashedAt && f.ordered && !access.lockedFolder(f.id))
+  const projects = isSyncConfigured() ? ws.activeFolders.filter((f) => !f.trashedAt && f.project && !f.project.off && !access.lockedFolder(f.id)) : []
+  const inOrder = ws.activeFolders.filter((f) => !f.trashedAt && f.ordered && !access.lockedFolder(f.id))
   const inOrderKey = inOrder.map((f) => `${f.id}:${f.name}:${Boolean(videoOf(f))}`).join('|')
   const projectsKey = projects.map((f) => `${f.id}:${f.name}`).join('|')
   const openNoteMeta = note && !note.trashedAt ? note : null
+  const openArchived = Boolean(openNoteMeta && ws.archivedNotes.some((n) => n.id === openNoteMeta.id))
   useEffect(() => {
     const a = () => appRef.current
     const G = 'Go to'
@@ -1056,6 +1063,7 @@ export function App() {
       },
       { id: 'due', label: 'Calendar', section: G, keywords: 'due items reminders deadlines calendar month week days daily notes', run: () => a().showView({ kind: 'due' }) },
       { id: 'templates', label: 'Templates', section: G, run: () => a().showView({ kind: 'templates' }) },
+      { id: 'archive', label: 'Archive', section: G, keywords: 'archived old done put away stored retrieve', run: () => a().showView({ kind: 'archive' }) },
       { id: 'trash', label: 'Recently Deleted', section: G, keywords: 'trash bin', run: () => a().showView({ kind: 'trash' }) },
       { id: 'tips', label: 'Show the tips again', section: 'App', keywords: 'help tour welcome how', run: () => setTourOpen(true) },
       { id: 'guide', label: 'What your server can do', section: 'App', keywords: 'help guide features tour welcome extras getting started', run: () => setGuideOpen(true) },
@@ -1120,12 +1128,15 @@ export function App() {
       commands.push(
         { id: 'pin', label: openNoteMeta.pinned ? 'Unpin this note' : 'Pin this note', section: 'This note', keywords: 'top', run: () => pinNotes([id], !openNoteMeta.pinned) },
         { id: 'move', label: 'Move this note to…', section: 'This note', keywords: 'folder', run: () => setMoving({ kind: 'note', id }) },
+        ...(getWorkspace().archivedNotes.some((n) => n.id === id)
+          ? []
+          : [{ id: 'archive-note', label: 'Archive this note', section: 'This note', keywords: 'put away store done', run: () => archiveNotes([id]) }]),
         { id: 'delete', label: 'Delete this note', section: 'This note', keywords: 'trash remove', run: () => trashNotes([id]) },
       )
     }
     return registerCommands('app', commands)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templatesKey, projectsKey, inOrderKey, calibre, nav.view, openNoteMeta?.id, openNoteMeta?.pinned])
+  }, [templatesKey, projectsKey, inOrderKey, calibre, nav.view, openNoteMeta?.id, openNoteMeta?.pinned, openArchived])
 
   // the columns at the left of the note: the folders and the notes list, side by side or stacked
   // (lib/columns); the chat can be stacked in with them. Phones: always the usual screens.
@@ -1205,6 +1216,7 @@ export function App() {
               onMoveNote={(id) => setMoving({ kind: 'note', id })}
               onMoveNotes={(ids) => setMoving({ kind: 'notes', ids })}
               onOpenFolder={(folderId) => showView({ kind: 'folder', folderId })}
+              onOpenArchive={() => showView({ kind: 'archive' })}
               onMoveFolder={(id) => setMoving({ kind: 'folder', id })}
               narrow={narrow}
             />

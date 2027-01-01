@@ -1,11 +1,12 @@
 import * as Y from 'yjs'
-import { descendantFolderIds, emptyTrash, encryptedFolderOf, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, orderedBy, readNote, moveFolder, moveNote, restoreFolder, trashFolder, updateNote, type FolderData } from '@nodaro/core'
+import { descendantFolderIds, emptyTrash, encryptedFolderOf, folderArchived, folderRules, getContent, getFolders, getNotes, isTag, listFolders, noteDocName, orderedBy, readNote, moveFolder, moveNote, restoreFolder, trashFolder, updateFolder, updateNote, type FolderData } from '@nodaro/core'
 import { workspaceDoc } from './workspace'
 import { sync } from './sync'
 import { showToast } from './toast'
 import { isSyncConfigured } from './settings'
 import { keyNeeds, type KeyNeeds } from './keyNeeds'
 import { folderNames, noteNames } from './folderLock'
+import type { MoveTarget } from '../components/MoveDialog'
 
 /**
  * Things done to one or several notes from the list (buttons, swipes,
@@ -14,7 +15,7 @@ import { folderNames, noteNames } from './folderLock'
 
 const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`)
 
-function snapshot(ids: string[], keys: ('folderId' | 'order' | 'trashedAt' | 'pinned')[]) {
+function snapshot(ids: string[], keys: ('folderId' | 'order' | 'trashedAt' | 'archivedAt' | 'pinned')[]) {
   const notes = getNotes(workspaceDoc)
   return ids.flatMap((id) => {
     const m = notes.get(id)
@@ -37,6 +38,38 @@ export function trashNotes(ids: string[]) {
   workspaceDoc.transact(() => ids.forEach((id) => updateNote(workspaceDoc, id, { trashedAt: now })))
   showToast(`${plural(ids.length, 'note')} moved to Recently Deleted`, () => restore(saved))
 }
+
+/** Into the archive (core/archive.ts) – with Undo. */
+export function archiveNotes(ids: string[]) {
+  if (!ids.length) return
+  const saved = snapshot(ids, ['archivedAt'])
+  const now = Date.now()
+  workspaceDoc.transact(() => ids.forEach((id) => updateNote(workspaceDoc, id, { archivedAt: now })))
+  showToast(`${plural(ids.length, 'note')} moved to the archive`, () => restore(saved))
+}
+
+/** Out of the archive, back in the folders they're in – with Undo. (One in an archived folder has to be moved: askWhereTo.) */
+export function takeOutNotes(ids: string[]) {
+  const saved = snapshot(ids, ['archivedAt'])
+  workspaceDoc.transact(() => ids.forEach((id) => updateNote(workspaceDoc, id, { archivedAt: null })))
+  showToast(`${plural(ids.length, 'note')} taken out of the archive`, () => restore(saved))
+}
+
+/** A folder with everything in it. */
+export function archiveFolder(id: string) {
+  const name = listFolders(workspaceDoc).find((f) => f.id === id)?.name
+  updateFolder(workspaceDoc, id, { archivedAt: Date.now() })
+  showToast(`${name ? `“${name}”` : 'Folder'} moved to the archive`, () => updateFolder(workspaceDoc, id, { archivedAt: null }))
+}
+
+export function takeOutFolder(id: string) {
+  const f = listFolders(workspaceDoc).find((x) => x.id === id)
+  updateFolder(workspaceDoc, id, { archivedAt: null })
+  showToast(`${f?.name ? `“${f.name}”` : 'Folder'} taken out of the archive`, () => updateFolder(workspaceDoc, id, { archivedAt: f?.archivedAt ?? null }))
+}
+
+/** Choose a folder to move these to (components/MoveDialog.tsx, opened by App). */
+export const askWhereTo = (target: MoveTarget) => void window.dispatchEvent(new CustomEvent('nodaro:move', { detail: target }))
 
 /** A folder (its subfolders and notes too) to Recently Deleted – with Undo. */
 export function trashFolderUndoable(id: string) {
@@ -146,6 +179,8 @@ export function okToEncrypt(ids: string[], folderId: string | null): boolean {
   )
 }
 
+const inArchive = (folderId: string | null) => folderArchived(folderId, folderRules(listFolders(workspaceDoc)))
+
 /** Move a folder into another one (or to the top level). False: called off. */
 export function moveFolderTo(id: string, parentId: string | null, index?: number): boolean {
   const inside = descendantFolderIds(listFolders(workspaceDoc), id)
@@ -156,17 +191,23 @@ export function moveFolderTo(id: string, parentId: string | null, index?: number
     if (typeof f === 'string' && inside.has(f)) ids.push(noteId)
   })
   if (!okToEncrypt(ids, parentId)) return false
-  moveFolder(workspaceDoc, id, parentId, index)
+  workspaceDoc.transact(() => {
+    moveFolder(workspaceDoc, id, parentId, index)
+    // moved to a folder in use (or the top): out of the archive too
+    if (getFolders(workspaceDoc).get(id)?.get('archivedAt') && !inArchive(parentId)) updateFolder(workspaceDoc, id, { archivedAt: null })
+  })
   return true
 }
 
 export function moveNotes(ids: string[], folderId: string | null) {
-  const saved = snapshot(ids, ['folderId', 'order'])
-  if (saved.every((s) => (s.before.folderId ?? null) === folderId)) return
+  const saved = snapshot(ids, ['folderId', 'order', 'archivedAt'])
+  // moved to a folder in use: out of the archive too
+  const out = !inArchive(folderId)
+  if (saved.every((s) => (s.before.folderId ?? null) === folderId && !(out && s.before.archivedAt))) return
   if (!okToEncrypt(ids, folderId)) return
   // (each goes on top, so the last one first; in a folder read in order, each goes to the end)
   const inOrder = orderedBy(listFolders(workspaceDoc), folderId) ? ids : [...ids].reverse()
-  workspaceDoc.transact(() => inOrder.forEach((id) => moveNote(workspaceDoc, id, folderId)))
+  workspaceDoc.transact(() => inOrder.forEach((id) => (moveNote(workspaceDoc, id, folderId), out && updateNote(workspaceDoc, id, { archivedAt: null }))))
   const name = folderId ? listFolders(workspaceDoc).find((f) => f.id === folderId)?.name : null
   showToast(`${plural(ids.length, 'note')} moved to ${name ? `“${name}”` : 'No folder'}`, () => restore(saved))
 }

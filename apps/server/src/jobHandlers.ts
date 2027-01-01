@@ -54,7 +54,7 @@ import { SPEAKER_THRESHOLD, type AiTask } from './agents'
 import { recogniseVoices, setRecordingVoices, setSeenNames, type Voices } from './voices'
 import { guessedWords } from './vocabulary'
 import { dueDateIn, todayLabel } from './timeRange'
-import { scopeFromInput } from './access'
+import { archivedNotes, scopeFromInput } from './access'
 import type { AskTurn } from './ask'
 import { buildDigest, digestFolder } from './digest'
 import { markdownToNodes, type Ctx } from './importNotes'
@@ -690,9 +690,10 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
     }
     walk(getContent(doc))
     const titles = new Map<string, string>()
+    const archived = archivedNotes(sync)
     getNotes(sync.getDoc(WORKSPACE_DOC) ?? new Y.Doc()).forEach((m, id) => {
       const n = readNote(m)
-      if (!n.trashedAt && n.title) titles.set(n.title.trim().toLowerCase(), id)
+      if (!n.trashedAt && n.title && !archived(id)) titles.set(n.title.trim().toLowerCase(), id)
     })
     // drawings (and ink on pictures) live beside the content: copy their strokes over too
     const inks = new Set<string>()

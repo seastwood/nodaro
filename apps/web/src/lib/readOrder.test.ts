@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { getContent } from '@nodaro/core'
 
 vi.mock('./attachments', () => ({ attachmentBlob: async () => null, attachmentUrl: async (id: string) => `blob:${id}` }))
-vi.mock('./workspace', async () => ({ workspaceDoc: new (await import('yjs')).Doc(), getWorkspace: () => ({ notes: [] }) }))
+vi.mock('./workspace', async () => ({ workspaceDoc: new (await import('yjs')).Doc(), getWorkspace: () => ({ openNotes: [] }) }))
 const { lowerHeadings, sectionMarkdown } = await import('./sectionMarkdown')
 const { documentHtml, noteContent, noteSection, splitTitle } = await import('./printNote')
 

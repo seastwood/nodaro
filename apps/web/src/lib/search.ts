@@ -182,6 +182,8 @@ export async function searchNotes(query: string, where: SearchWhere = {}): Promi
     if (where.folders?.length) params.set('folders', where.folders.join(','))
     if (where.unlocked?.length) params.set('unlocked', where.unlocked.join(','))
     if (has.length) params.set('has', has.join(','))
+    // (SearchResults says which are in the archive)
+    params.set('archived', '1')
     const res = await fetch(apiUrl(`/api/search?${params}`), { headers: authHeaders(), signal: ctl.signal })
     clearTimeout(t)
     if (!res.ok) return local

@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, getFolders, noteDocName, noteToMarkdown, readFolder, updateFolder, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, folderArchived, folderRules, getContent, getFolders, listFolders, noteDocName, noteToMarkdown, readFolder, updateFolder, updateNote } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -134,7 +134,7 @@ export async function seedSetupGuides(config: Config, store: Store, ai: Ai, sync
     let folderId = state.folderId ?? null
     await sync.change(WORKSPACE_DOC, (ws) => {
       const m = folderId ? getFolders(ws).get(folderId) : null
-      if (!m || readFolder(m).trashedAt) folderId = createFolder(ws, { name: GUIDES_FOLDER })
+      if (!m || readFolder(m).trashedAt || folderArchived(folderId, folderRules(listFolders(ws)))) folderId = createFolder(ws, { name: GUIDES_FOLDER })
     })
     const r = await importNotes(
       config,

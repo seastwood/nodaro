@@ -40,6 +40,7 @@ import {
   type NoteData,
   readAiModel,
   type ListedModel,
+  noteArchived,
 } from '@nodaro/core'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
@@ -172,14 +173,14 @@ export function viewFor(sync: SyncEngine, key: AgentKeyRow): View {
   const byId = new Map(all.map((f) => [f.id, f]))
   const rules = folderRules(all)
   const live = new Set(rules.keys())
-  // chosen folders and everything inside them; never a password-protected one
+  // chosen folders and everything inside them; never a password-protected one, or one in the archive
   const allowed = new Set<string>()
   if (key.all) {
-    for (const f of all) if (!rules.get(f.id)?.lockedBy && !rules.get(f.id)?.noSearch) allowed.add(f.id)
+    for (const f of all) if (!rules.get(f.id)?.lockedBy && !rules.get(f.id)?.noSearch && !rules.get(f.id)?.archivedBy) allowed.add(f.id)
   } else {
     const chosen = new Set(key.folders.filter((id) => byId.has(id)))
     for (const f of all) {
-      if (rules.get(f.id)?.lockedBy) continue
+      if (rules.get(f.id)?.lockedBy || rules.get(f.id)?.archivedBy) continue
       const seen = new Set<string>()
       for (let cur: FolderData | undefined = f; cur && !seen.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
         seen.add(cur.id)
@@ -203,7 +204,7 @@ export function viewFor(sync: SyncEngine, key: AgentKeyRow): View {
   }
   const meta = sync.noteMeta()
   const canRead = (n: NoteData) => {
-    if (n.trashedAt || n.template) return false
+    if (n.trashedAt || n.template || noteArchived(n, rules)) return false
     const f = effectiveFolderId(n, live)
     if (!f) return key.all
     return allowed.has(f)

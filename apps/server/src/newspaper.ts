@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { BOOK_KEY_PART, WORKSPACE_DOC, besidesBook, bookKeyOf, createFolder, createNote, deleteNoteForever, encryptedFolderOf, getContent, getFolders, getNotes, isoDate, listBooks, listFolders, newId, noteDocName, readFolder, setBookDetails, updateNote } from '@nodaro/core'
+import { folderArchived, folderRules, BOOK_KEY_PART, WORKSPACE_DOC, besidesBook, bookKeyOf, createFolder, createNote, deleteNoteForever, encryptedFolderOf, getContent, getFolders, getNotes, isoDate, listBooks, listFolders, newId, noteDocName, readFolder, setBookDetails, updateNote } from '@nodaro/core'
 import { noteFilter } from './access'
 import { FeedError, article, feedsInOpml, findFeed, plain, readFeed, type FeedItem } from './feeds'
 import { jobSignal, reportProgress, type Jobs } from './jobs'
@@ -373,7 +373,8 @@ async function paperFolder(store: Store, sync: SyncEngine): Promise<string> {
   const ws = sync.getDoc(WORKSPACE_DOC)
   const id = state(store).folderId
   const m = id && ws ? getFolders(ws).get(id) : undefined
-  if (id && m && !readFolder(m).trashedAt) {
+  // (not in the archive: a new one would never be seen)
+  if (id && m && !readFolder(m).trashedAt && !folderArchived(id, folderRules(listFolders(ws!)))) {
     if (encryptedFolderOf({ folderId: id }, listFolders(ws!))) throw new Error('Your Newspapers folder is encrypted, so your server can’t put a newspaper in it. Move it out of the encrypted folder, or delete it to get a new one.')
     return id
   }
@@ -423,7 +424,7 @@ async function clearOld(store: Store, sync: SyncEngine, keep: number, now: numbe
   const gone: { noteId: string; at: number; file: string }[] = []
   for (const { noteId } of old) {
     const n = meta.get(noteId)
-    if (!n || n.trashedAt || n.sealedMeta || n.pinned || n.folderId !== st.folderId) continue
+    if (!n || n.trashedAt || n.sealedMeta || n.pinned || n.archivedAt || n.folderId !== st.folderId) continue
     const doc = sync.getDoc(noteDocName(noteId))
     if (!doc) continue
     const more = besidesBook(doc)

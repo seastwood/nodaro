@@ -79,7 +79,7 @@ import { JOB_KINDS, compileMarkdown, removeJobResult, flipEditJob } from './jobH
 import { backupNotes, describeBackups, restoreFromBackup } from './restoreBackup'
 import { log } from './log'
 import { aiHealth } from './health'
-import { aiSkips, noteFilter, scopeFromInput, scopeFromQuery, unlockedFilter } from './access'
+import { archivedNotes, aiSkips, noteFilter, scopeFromInput, scopeFromQuery, unlockedFilter } from './access'
 import { definesRule, ruleIds } from './sections'
 import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
@@ -1192,6 +1192,18 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         if (w) h.where = w
       }
     }
+    // archived=1: what's in the archive too, after the rest and marked, so it takes no one's place
+    if (url.searchParams.get('archived') === '1') {
+      const inArchive = noteFilter(sync, { ...scopeFromQuery(url.searchParams), archived: true })
+      const have = new Set(hits.map((h) => h.noteId))
+      const usable = (id: string) => meta.has(id) && !have.has(id) && inArchive(id) && hasAll(id)
+      const more: Hit[] = q.trim()
+        ? store.search(q, 500).filter((h) => usable(h.noteId))
+        : has.length
+          ? [...meta.values()].filter((m) => !m.template && usable(m.id)).sort((a, b) => b.updatedAt - a.updatedAt).map((m) => ({ noteId: m.id, title: m.title, snippet: m.snippet, rank: 0 }))
+          : []
+      hits.push(...more.slice(0, 50))
+    }
     json(res, 200, { hits: hits.map((h) => ({ ...h, trashed: Boolean(meta.get(h.noteId)!.trashedAt) })) })
   })
 
@@ -1697,9 +1709,10 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', '/api/flashcards/decks', (_req, res, _p, url) => {
     const unlocked = (url.searchParams.get('unlocked') ?? '').split(',').filter(Boolean)
     const ok = unlockedFilter(sync, unlocked)
+    const archived = archivedNotes(sync)
     const decks: { noteId: string; noteTitle: string; deckId: string; title: string; count: number }[] = []
     for (const [id, n] of sync.noteMeta()) {
-      if (n.trashedAt || !ok(id)) continue
+      if (n.trashedAt || archived(id) || !ok(id)) continue
       // most notes have no deck: look for the word in the stored bytes before reading the note
       const name = noteDocName(id)
       const state = store.loadDocument(name)
@@ -2387,12 +2400,12 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     res.end(zip)
   })
 
-  /** The folders, for pickers outside the app (the clipper extension): never a password-protected one. */
+  /** The folders, for pickers outside the app (the clipper extension): never a password-protected one, or one in the archive. */
   route('GET', '/api/folders', (_req, res) => {
     const ws = sync.getDoc(WORKSPACE_DOC)
     const all = ws ? listFolders(ws).filter((f) => !f.trashedAt) : []
     const rules = folderRules(all)
-    const folders = all.filter((f) => !rules.get(f.id)?.lockedBy).map((f) => ({ id: f.id, name: f.name, parentId: f.parentId, order: f.order }))
+    const folders = all.filter((f) => !rules.get(f.id)?.lockedBy && !rules.get(f.id)?.archivedBy).map((f) => ({ id: f.id, name: f.name, parentId: f.parentId, order: f.order }))
     json(res, 200, { folders })
   })
 

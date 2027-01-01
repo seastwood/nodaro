@@ -81,7 +81,7 @@ let saving: Promise<unknown> = Promise.resolve()
 export function saveAnswer(c: StudyCard, shown: Flashcard, grade: Grade): Promise<void> {
   const save = saving.then(async () => {
     // (deleted, locked or made read only meanwhile)
-    if (!studyNotes(getWorkspace(), null).some((n) => n.id === c.noteId)) throw new Error('its note can’t be changed now')
+    if (!studyNotes({ ...getWorkspace(), notes: getWorkspace().openNotes }, null).some((n) => n.id === c.noteId)) throw new Error('its note can’t be changed now')
     const { handle, close } = await openNote(c.noteId)
     try {
       const saved = answerInNote(handle.doc, c.deckId, { ...shown, id: c.card.id }, grade)

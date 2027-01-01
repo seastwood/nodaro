@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as Y from 'yjs'
-import { ENCRYPTED_TITLE, effectiveFolderId, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, openMeta, readNote, workspaceFolderId, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
+import { ENCRYPTED_TITLE, effectiveFolderId, folderArchived, folderRules, getFolders, getNotes, getSettings, isTag, listFolders, noteArchived, openMeta, readNote, workspaceFolderId, type FolderData, type NoteData, type OpenMeta, type SortMode } from '@nodaro/core'
 import { showToast } from './toast'
 import { sync } from './sync'
 import { Store } from './store'
@@ -12,11 +12,19 @@ export const unlockedFolders = new Store<{ ids: Set<string> }>({ ids: new Set() 
 /** Snapshot of the workspace for rendering; recomputed on every change. */
 export interface WorkspaceSnapshot {
   folders: FolderData[]
-  /** the notes you can see: not those in password-protected folders that are locked */
+  /** those not in the archive (core/archive.ts): what lists and pickers show */
+  activeFolders: FolderData[]
+  /** the folders in the archive, with the ones inside them */
+  archivedFolderIds: Set<string>
+  /** the notes you can see: not those in password-protected folders that are locked, or in the archive */
   notes: NoteData[]
+  /** the same with the archive's: to look up one note, wherever it is */
+  openNotes: NoteData[]
+  /** just the archive's */
+  archivedNotes: NoteData[]
   /** how many notes locked folders hide */
   hiddenNotes: number
-  /** every note, locked or not – only for things that must keep working while locked (reminders) */
+  /** every note, locked or not, in the archive or not – only for things that must keep working while locked (reminders) */
   allNotes: NoteData[]
   /** notes in a password-protected folder (locked or unlocked) */
   lockedNoteIds: Set<string>
@@ -28,7 +36,7 @@ export interface WorkspaceSnapshot {
   loaded: boolean
 }
 
-let snapshot: WorkspaceSnapshot = { folders: [], notes: [], hiddenNotes: 0, allNotes: [], lockedNoteIds: new Set(), rootSort: 'manual', rootSortReverse: false, workspaceFolder: null, loaded: false }
+let snapshot: WorkspaceSnapshot = { folders: [], activeFolders: [], archivedFolderIds: new Set(), notes: [], openNotes: [], archivedNotes: [], hiddenNotes: 0, allNotes: [], lockedNoteIds: new Set(), rootSort: 'manual', rootSortReverse: false, workspaceFolder: null, loaded: false }
 const listeners = new Set<() => void>()
 const doc = sync.workspace.doc
 
@@ -96,14 +104,20 @@ function recompute() {
   const rules = folderRules(folders)
   const live = new Set(rules.keys())
   const open = unlockedFolders.get().ids
-  const notes = all.filter((n) => {
+  const openNotes = all.filter((n) => {
     const by = rules.get(effectiveFolderId(n, live) ?? '')?.lockedBy
     return !by || open.has(by)
   })
+  const archived = new Set(openNotes.filter((n) => noteArchived(n, rules)))
+  const archivedFolderIds = new Set(folders.filter((f) => folderArchived(f.id, rules)).map((f) => f.id))
   snapshot = {
     folders,
-    notes,
-    hiddenNotes: all.length - notes.length,
+    activeFolders: archivedFolderIds.size ? folders.filter((f) => !archivedFolderIds.has(f.id)) : folders,
+    archivedFolderIds,
+    notes: archived.size ? openNotes.filter((n) => !archived.has(n)) : openNotes,
+    openNotes,
+    archivedNotes: [...archived],
+    hiddenNotes: all.length - openNotes.length,
     allNotes: all,
     lockedNoteIds: new Set(all.filter((n) => rules.get(effectiveFolderId(n, live) ?? '')?.lockedBy).map((n) => n.id)),
     rootSort: (getSettings(doc).get('rootSort') as SortMode) ?? 'manual',

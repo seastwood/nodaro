@@ -150,14 +150,14 @@ async function related(ctx: Ctx, v: ContextView, query: string, words: string[],
   return out
 }
 
-/** What your own AI on the server may see: every note but locked ones and those left out of search. */
+/** What your own AI on the server may see: every note but locked ones, those left out of search and those in the archive. */
 export function ownView(sync: SyncEngine): ContextView {
   const ws = sync.getDoc(WORKSPACE_DOC)
   const all = ws ? listFolders(ws).filter((f) => !f.trashedAt) : []
   const rules = folderRules(all)
   const paths = folderPaths(all)
   const allowed = noteFilter(sync)
-  const folders = new Map(all.filter((f) => !rules.get(f.id)?.lockedBy).map((f) => [f.id, { folder: f, path: (paths.get(f.id) ?? [f.name]).join(' / ') }]))
+  const folders = new Map(all.filter((f) => !rules.get(f.id)?.lockedBy && !rules.get(f.id)?.archivedBy).map((f) => [f.id, { folder: f, path: (paths.get(f.id) ?? [f.name]).join(' / ') }]))
   return { folders, canRead: (n) => allowed(n.id), meta: sync.noteMeta(), liveFolders: new Set(rules.keys()) }
 }
 

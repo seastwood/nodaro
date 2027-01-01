@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createNote, effectiveFolderId, findAiTasks, folderRules, getContent, listFolders, newId, noteDocName, noteReadOnly, taskNodes, type AiTask, type NoteData } from '@nodaro/core'
+import { folderArchived, WORKSPACE_DOC, createNote, effectiveFolderId, findAiTasks, folderRules, getContent, listFolders, newId, noteDocName, noteReadOnly, taskNodes, type AiTask, type NoteData } from '@nodaro/core'
 import { appendTaskItem, newTaskItem, notContext, refreshMeta, writeOutcome } from './aiTaskWrite'
 import { AutomationError } from './automations'
 import { limitLine } from './claudeLimits'
@@ -696,7 +696,8 @@ export class GithubWatch {
     const live = new Set(folders.map((f) => f.id))
     if (p.folderId && !live.has(p.folderId)) throw new Error('This project’s notes folder is gone: choose one in Edit project')
     const rules = folderRules(folders)
-    const usable = (n: NoteData | undefined): n is NoteData => Boolean(n && !n.trashedAt && !n.template && !n.sealedMeta && !noteReadOnly(n, rules).readOnly && (effectiveFolderId(n, live) ?? null) === (p.folderId ?? null))
+    if (folderArchived(p.folderId, rules)) throw new Error('This project’s notes folder is in the archive: take it out, or choose another in Edit project')
+    const usable = (n: NoteData | undefined): n is NoteData => Boolean(n && !n.trashedAt && !n.archivedAt && !n.template && !n.sealedMeta && !noteReadOnly(n, rules).readOnly && (effectiveFolderId(n, live) ?? null) === (p.folderId ?? null))
     const kept = sync.noteMeta().get(this.of(p.id).noteId ?? '')
     const have = usable(kept) ? kept : [...sync.noteMeta().values()].filter((n) => n.title.trim() === NOTE_TITLE && usable(n)).sort((a, b) => a.createdAt - b.createdAt)[0]
     let id = have?.id ?? ''

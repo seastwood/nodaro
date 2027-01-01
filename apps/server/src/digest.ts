@@ -1,4 +1,4 @@
-import { WORKSPACE_DOC, effectiveFolderId, folderPaths, getFolders, getSettings, listFolders, readFolder, noteDocName, noteToMarkdown } from '@nodaro/core'
+import { folderArchived, folderRules, WORKSPACE_DOC, effectiveFolderId, folderPaths, getFolders, getSettings, listFolders, readFolder, noteDocName, noteToMarkdown } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Jobs } from './jobs'
 import type { Store } from './store'
@@ -212,10 +212,10 @@ Notes:${context}`,
   return { title, markdown: md.join('\n').trim(), noteFor: (t) => idOf.get(t) ?? null, agent }
 }
 
-/** Where digests go: the Daily notes folder, when there is one (and it hasn't been deleted). */
+/** Where digests go: the Daily notes folder, when there is one (and it isn't deleted or in the archive). */
 export function digestFolder(sync: SyncEngine): string | null {
   const ws = sync.getDoc(WORKSPACE_DOC)
   const id = ws ? ((getSettings(ws).get('dailyFolder') as string | undefined) ?? null) : null
   const m = id && ws ? getFolders(ws).get(id) : undefined
-  return m && !readFolder(m).trashedAt ? id : null
+  return m && !readFolder(m).trashedAt && !folderArchived(id, folderRules(listFolders(ws!))) ? id : null
 }

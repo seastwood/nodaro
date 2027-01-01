@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { descendantFolderIds, effectiveFolderId, folderRules, noteReadOnly, type NoteData } from '@nodaro/core'
+import { folderArchived, descendantFolderIds, effectiveFolderId, folderRules, noteReadOnly, type NoteData } from '@nodaro/core'
 import { isFeatureOn, useFeature } from './features'
 import { cardTimesIn, cardTimesStore } from './search'
 import { Store, safeLocalGet, safeLocalSet, useStore } from './store'
@@ -24,11 +24,12 @@ export const closeStudy = () => studying.set({ open: false, folderId: null })
 export const NEW_A_DAY = 20
 
 /** The notes whose cards can be studied: seen here now (not locked), and answers can be saved in them. */
-export function studyNotes(ws: Pick<WorkspaceSnapshot, 'folders' | 'notes'>, folderId: string | null): NoteData[] {
+export function studyNotes(ws: Pick<WorkspaceSnapshot, 'folders' | 'notes' | 'openNotes'>, folderId: string | null): NoteData[] {
   const rules = folderRules(ws.folders)
   const live = new Set(rules.keys())
   const inside = folderId ? descendantFolderIds(ws.folders, folderId) : null
-  return ws.notes.filter((n) => !n.trashedAt && !n.template && !noteReadOnly(n, rules).readOnly && (!inside || inside.has(effectiveFolderId(n, live) ?? '')))
+  // (an archived folder studied on purpose: its own)
+  return (folderArchived(folderId, rules) ? ws.openNotes : ws.notes).filter((n) => !n.trashedAt && !n.template && !noteReadOnly(n, rules).readOnly && (!inside || inside.has(effectiveFolderId(n, live) ?? '')))
 }
 
 const TODAY = 'nodaro.flashcards.today'

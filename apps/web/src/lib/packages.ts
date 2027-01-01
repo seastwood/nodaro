@@ -24,6 +24,9 @@ import {
   videoOf,
   type NoteData,
   type TreeNode,
+  folderArchived,
+  foldersInUse,
+  noteArchived,
 } from '@nodaro/core'
 import {
   MAX_PACK_NOTES,
@@ -74,10 +77,13 @@ export interface PackageOptions {
 /** The folders and notes a package of this folder has, and how many notes stay out: in a folder with a password. */
 export function packageContents(folderId: string): { folders: PackFolder[]; notes: NoteData[]; locked: number } {
   const ws = sync.workspace.doc
-  const all = listFolders(ws).filter((f) => !f.trashedAt)
-  const rules = folderRules(all)
+  const had = listFolders(ws)
+  const rules = folderRules(had)
+  // (what's in the archive stays out, unless it's an archived folder you pack)
+  const packing = folderArchived(folderId, rules)
+  const all = packing ? had.filter((f) => !f.trashedAt) : foldersInUse(had, rules)
   const live = new Set(all.map((f) => f.id))
-  const mine = listNotes(ws).filter((n) => !n.trashedAt && !n.template)
+  const mine = listNotes(ws).filter((n) => !n.trashedAt && !n.template && (packing || !noteArchived(n, rules)))
   const out = { folders: [] as PackFolder[], notes: [] as NoteData[], locked: 0 }
   const walk = (node: TreeNode, parent: string | null) => {
     const f = node.folder

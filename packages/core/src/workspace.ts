@@ -296,6 +296,10 @@ export function updateFolder(doc: Y.Doc, id: string, patch: Partial<Omit<FolderD
   })
 }
 
+/** What a folder's list shows of these, which an index counts in: not those in the archive, unless the folder is in it itself. */
+const asShown = <T extends { archivedAt: number | null }>(siblings: T[], folders: FolderData[], folderId: string | null): T[] =>
+  folderId && folderRules(folders).get(folderId)?.archivedBy ? siblings : siblings.filter((x) => !x.archivedAt)
+
 /**
  * Move a folder under a new parent at the given position. Refuses moves that
  * would put a folder inside itself.
@@ -304,7 +308,8 @@ export function moveFolder(doc: Y.Doc, id: string, parentId: string | null, inde
   const all: FolderData[] = []
   getFolders(doc).forEach((m) => all.push(readFolder(m)))
   if (parentId && descendantFolderIds(all, id).has(parentId)) return false
-  const siblings = all.filter((f) => !f.trashedAt && f.id !== id && (f.parentId ?? null) === parentId)
+  const there = all.filter((f) => !f.trashedAt && f.id !== id && (f.parentId ?? null) === parentId)
+  const siblings = index === undefined ? there : asShown(there, all, parentId)
   const order = index === undefined ? orderAtEnd(siblings) : orderAtIndex(siblings, index)
   doc.transact(() => {
     if (orderedBy(all, parentId)) keepShownOrder(doc, id)
@@ -389,7 +394,7 @@ export function moveNote(doc: Y.Doc, id: string, folderId: string | null, index?
     const n = readNote(m)
     if (n.id !== id && !n.trashedAt && (n.folderId ?? null) === folderId) siblings.push(n)
   })
-  const order = index === undefined ? newNoteOrder(doc, folderId, siblings) : orderAtIndex(siblings, index)
+  const order = index === undefined ? newNoteOrder(doc, folderId, siblings) : orderAtIndex(asShown(siblings, [...getFolders(doc).values()].map(readFolder), folderId), index)
   updateNote(doc, id, { folderId, order })
 }
 
@@ -426,9 +431,11 @@ export interface FolderRule {
   readOnlyBy: string | null
   /** it, or a folder it's in, came in a package from someone else */
   fromPackage: boolean
+  /** the archived folder it's in (itself or one it's in: the outermost), or null – see archive.ts */
+  archivedBy: string | null
 }
 
-/** Locks and "leave out of search" apply to subfolders too. */
+/** Locks, "leave out of search" and the archive apply to subfolders too. */
 export function folderRules(folders: FolderData[]): Map<string, FolderRule> {
   const byId = new Map(folders.filter((f) => !f.trashedAt).map((f) => [f.id, f]))
   const out = new Map<string, FolderRule>()
@@ -437,6 +444,7 @@ export function folderRules(folders: FolderData[]): Map<string, FolderRule> {
     let noSearch = false
     let readOnlyBy: string | null = null
     let fromPackage = false
+    let archivedBy: string | null = null
     const seen = new Set<string>()
     for (let cur: FolderData | undefined = f; cur && !seen.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
       seen.add(cur.id)
@@ -444,9 +452,10 @@ export function folderRules(folders: FolderData[]): Map<string, FolderRule> {
       if (cur.lock) lockedBy = cur.id
       if (cur.noSearch) noSearch = true
       if (cur.fromPackage) fromPackage = true
+      if (cur.archivedAt) archivedBy = cur.id
       if (cur.readOnly && !readOnlyBy) readOnlyBy = cur.id
     }
-    out.set(f.id, { lockedBy, noSearch, readOnlyBy, fromPackage })
+    out.set(f.id, { lockedBy, noSearch, readOnlyBy, fromPackage, archivedBy })
   }
   return out
 }

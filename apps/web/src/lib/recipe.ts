@@ -4,7 +4,7 @@ import * as Y from 'yjs'
 import { getContent, getNotes, noteDocName, readNote } from '@nodaro/core'
 import { noteFromMarkdown } from './markdownNotes'
 import { sync } from './sync'
-import { workspaceDoc } from './workspace'
+import { getWorkspace, workspaceDoc } from './workspace'
 
 /**
  * Recipe notes
@@ -147,9 +147,11 @@ export async function addToShoppingList(editor: Editor, recipeTitle: string): Pr
   const items = ingredientsOf(editor).filter((i) => !i.checked)
   const notes = getNotes(workspaceDoc)
   let id: string | null = null
+  // (not one in the archive: what's added would go out of sight)
+  const archived = new Set(getWorkspace().archivedNotes.map((n) => n.id))
   notes.forEach((m, k) => {
     const n = readNote(m)
-    if (!id && !n.trashedAt && /^shopping list$/i.test(n.title.trim())) id = k
+    if (!id && !n.trashedAt && !archived.has(k) && /^shopping list$/i.test(n.title.trim())) id = k
   })
   const heading = `For ${recipeTitle || 'a recipe'}`
   if (!id) {

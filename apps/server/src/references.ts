@@ -1,4 +1,5 @@
 import { noteDocName, noteToMarkdown } from '@nodaro/core'
+import { archivedNotes } from './access'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { RULE_ID, definesRule } from './sections'
@@ -138,7 +139,8 @@ export function findReferences(store: Store, sync: SyncEngine, noteId: string): 
   const md = doc ? noteToMarkdown(doc) : ''
   const own = meta.get(noteId)
   // not this note, nor a copy of it (imported from the same place)
-  const others = [...meta.values()].filter((m) => m.id !== noteId && !m.trashedAt && !m.template && !(own?.source && m.source && sameAddress(m.source) === sameAddress(own.source)))
+  const archived = archivedNotes(sync)
+  const others = [...meta.values()].filter((m) => m.id !== noteId && !m.trashedAt && !archived(m.id) && !m.template && !(own?.source && m.source && sameAddress(m.source) === sameAddress(own.source)))
   const live = new Set(others.map((o) => o.id))
   const imports = listImports(store)
   const titleOf = (id: string) => meta.get(id)?.title || 'Untitled'
@@ -231,7 +233,7 @@ export function findReferences(store: Store, sync: SyncEngine, noteId: string): 
     const hits = store
       .searchAny([id.toLowerCase()], 20)
       .map((h) => h.noteId)
-      .filter((n) => n !== noteId && meta.get(n) && !meta.get(n)!.trashedAt)
+      .filter((n) => n !== noteId && meta.get(n) && !meta.get(n)!.trashedAt && !archived(n))
     return { id, definedIn: hits.filter((n) => definesRule(textOf(n), id)).map((n) => ({ noteId: n, title: titleOf(n) })) }
   }).filter((r) => r.definedIn.length || shapes.has(shape(r.id)) || (families.has(r.id.replace(/\d+$/, '')) && cited(r.id)))
 

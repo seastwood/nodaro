@@ -27,7 +27,9 @@ export function useOrderedBy(folderId: string | null | undefined): FolderData | 
 export function useReadingOrder(folderId: string | null | undefined): OrderEntry[] {
   const ws = useWorkspace()
   const access = useFolderAccess()
-  return useMemo(() => (folderId && !access.lockedFolder(folderId) ? readingOrder(ws.folders, ws.notes, folderId, (id) => Boolean(access.lockedFolder(id))) : []), [ws.folders, ws.notes, access, folderId])
+  // (read in the archive: with what's archived in it)
+  const inArchive = Boolean(folderId && ws.archivedFolderIds.has(folderId))
+  return useMemo(() => (folderId && !access.lockedFolder(folderId) ? readingOrder(inArchive ? ws.folders : ws.activeFolders, inArchive ? ws.openNotes : ws.notes, folderId, (id) => Boolean(access.lockedFolder(id))) : []), [ws, inArchive, access, folderId])
 }
 
 export function switchOrdered(folderId: string, on: boolean) {

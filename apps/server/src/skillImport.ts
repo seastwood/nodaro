@@ -256,7 +256,7 @@ function skillsFolder(ws: Y.Doc): string {
   const rules = folderRules(all)
   const ok = all.find((f) => {
     const r = rules.get(f.id)
-    return !f.parentId && !f.trashedAt && isSkillsName(f.name) && !r?.lockedBy && !r?.noSearch && !r?.fromPackage && !encryptedFolderOf({ folderId: f.id }, all, rules)
+    return !f.parentId && !f.trashedAt && isSkillsName(f.name) && !r?.lockedBy && !r?.noSearch && !r?.archivedBy && !r?.fromPackage && !encryptedFolderOf({ folderId: f.id }, all, rules)
   })
   return ok?.id ?? createFolder(ws, { name: 'Skills' })
 }

@@ -37,6 +37,7 @@ import { cleanUpSelection, compileNote, convertAllHandwriting, noteAction } from
 import { workspaceDoc } from '../lib/workspace'
 import { duplicateNote, newNoteFromTemplate, saveAsTemplate } from '../lib/templates'
 import { trashNotes } from '../lib/noteActions'
+import { ArchiveNoteItem } from '../components/ArchiveMenuItem'
 import { scanIntoNote, scannerAvailable } from '../lib/scanner'
 import { useStore } from '../lib/store'
 import { askChat, closeAskChat, openAskChat } from '../lib/askChat'
@@ -829,6 +830,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               )}
             </MenuGroup>
             <div className="menu-sep" />
+            <ArchiveNoteItem noteId={noteId} onDone={() => setMenu(null)} />
             <button className="danger" onClick={() => trashNotes([noteId])}>
               <Trash2 size={16} /> Move to Trash
             </button>

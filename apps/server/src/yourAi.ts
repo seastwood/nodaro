@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { FROM_NOTES, WORKSPACE_DOC, YOUR_AI, YOUR_AI_NAME, asksFor3dModel, effectiveFolderId, findAiTasks, folderRules, listFolders, noteDocName, noteToMarkdown, setAiAttrs, taskNodes, type AiTask } from '@nodaro/core'
+import { archivedNotes } from './access'
 import type { Store } from './store'
 import { currentRef } from './itemLinks'
 import type { SyncEngine } from './sync'
@@ -242,10 +243,36 @@ export class YourAi {
     if (taskNodes(doc).some((t) => t.done)) this.releaseSoon()
     const waiting = findAiTasks(doc, now).filter((t) => t.for === YOUR_AI && (t.status === 'ready' || t.stale))
     if (!waiting.length || this.locked(noteId)) return
+    if (archivedNotes(this.sync)(noteId)) return this.restInArchive(noteId)
     // those that come after unfinished to-dos wait (releaseSoon queues them when they're free)
     const graph = waiting.some((t) => t.after.length) ? TaskGraph.build(this.sync) : null
     // one an AI app passed on carries its key (while it waits): it runs as that app's work
     for (const t of waiting) if (!graph?.blocked(`${noteId}:${t.id}`)) this.queue(noteId, t, t.status === 'ready' ? t.key : null)
+  }
+
+  /** notes in the archive with to-dos that wait for your AI: queued once they're taken out (that doesn't save the note itself) */
+  private resting = new Set<string>()
+  private restTimer: NodeJS.Timeout | null = null
+  private restInArchive(noteId: string) {
+    this.resting.add(noteId)
+    if (this.restTimer) return
+    this.restTimer = setInterval(() => {
+      try {
+        const archived = archivedNotes(this.sync)
+        for (const id of [...this.resting]) {
+          if (archived(id)) continue
+          this.resting.delete(id)
+          const doc = this.sync.getDoc(noteDocName(id))
+          if (doc) this.noticeTasks(id, doc)
+        }
+      } catch (e) {
+        log.warn(`your AI: looking for to-dos taken out of the archive failed: ${(e as Error).message}`)
+      }
+      if (this.resting.size || !this.restTimer) return
+      clearInterval(this.restTimer)
+      this.restTimer = null
+    }, 30_000)
+    this.restTimer.unref()
   }
 
   private releaseTimer: NodeJS.Timeout | null = null
@@ -309,6 +336,7 @@ export class YourAi {
     const note = this.sync.noteMeta().get(noteId)
     if (!note || note.trashedAt) return { result: { skipped: 'The note is gone.' } }
     if (this.locked(noteId)) return { result: { skipped: 'The note is in a password-protected folder.' } }
+    if (archivedNotes(this.sync)(noteId)) return (this.restInArchive(noteId), { result: { skipped: 'The note is in the archive.' } })
     const now = Date.now()
     const waitsFor = TaskGraph.build(this.sync).blockers(`${noteId}:${aiId}`)
     if (waitsFor.length) return { result: { skipped: `It comes after ${waitsFor.length === 1 ? 'a to-do' : `${waitsFor.length} to-dos`} not finished yet: “${waitsFor[0].text.slice(0, 80)}”` } }

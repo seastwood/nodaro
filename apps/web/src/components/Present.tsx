@@ -27,7 +27,7 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
   const ws = useWorkspace()
   const access = useFolderAccess()
   const entries = useReadingOrder(of.kind === 'folder' ? of.id : null)
-  const note = of.kind === 'note' ? ws.notes.find((n) => n.id === of.id && !n.trashedAt) : undefined
+  const note = of.kind === 'note' ? ws.openNotes.find((n) => n.id === of.id && !n.trashedAt) : undefined
   const folder = of.kind === 'folder' ? ws.folders.find((f) => f.id === of.id && !f.trashedAt) : undefined
   const gone = note ? access.noteHidden(note) : !folder || access.lockedFolder(folder.id)
   const name = note?.title || folder?.name || 'Untitled'

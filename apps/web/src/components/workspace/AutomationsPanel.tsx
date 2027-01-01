@@ -305,7 +305,7 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
   /** the notes a run's to-dos are in: [id, title], each once */
   const notesOf = (tasks: { ref: string }[]) =>
     [...new Set(tasks.map((t) => t.ref.split(':')[0]))].flatMap((id) => {
-      const n = ws.notes.find((x) => x.id === id)
+      const n = ws.openNotes.find((x) => x.id === id)
       return n ? [[id, n.title || 'New Note'] as const] : []
     })
   /** a to-do's text, which goes to it in its note */

@@ -18,11 +18,17 @@ It's built for one person's daily notes, and anyone can run it.
 - **Folders inside folders.** Drag and drop to nest and reorder them. Each folder can sort by
   manual order, title, date created or date edited. All Notes can also sort by last viewed (on this
   device) or by folder.
+- **Archive.** For notes and folders you're done with but want to keep: *Archive* in their ⋯ menus (or select several
+  notes, or drag them there). A folder goes with everything in it. They leave your lists, tasks, calendar, reminders, flash
+  cards, books, Ask and AI apps (Ask still reads one you chose as a note's reference), links you shared to them stop working,
+  and to-dos that came after one in the archive no longer wait for it, until you take them out. *Archive*, below your
+  folders (and a place for the phone's bar), lists what's in it, with a box to find words in those notes, and search says how many
+  matches are in the archive and shows them when you tap. *Take out of the archive* puts things back where they were.
 - **Recent notes.** The last few notes you had open sit at the foot of the notes list (under its title
   on a phone), so you can go back and forth between them. Tap *Recent* to fold them away.
 - **Your own bottom bar.** On a phone, choose the up to five places in the bar along the bottom, and their order:
   hold a finger on it, or go to *Settings › General › Bottom bar*. Besides Notes, Tasks, Search, Chats and the
-  Workspace there are Today, Calendar, Books, Flash cards, Jobs, any folder and your saved searches. Each phone keeps
+  Workspace there are Today, Calendar, Books, Flash cards, Jobs, Archive, any folder and your saved searches. Each phone keeps
   its own choice.
 - **Where a note is.** A frosted glass bar over the top of the note shows its folders; the note blurs
   behind it as you scroll. Tap a folder to go there, or fold the bar away.

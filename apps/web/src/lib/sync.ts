@@ -415,6 +415,11 @@ export class SyncManager {
     return Boolean(f?.trashedAt && f.lock?.seal && !f.lock.seal.off)
   }
 
+  /** An open note's connection to the server, if it has one – without keeping the note open. */
+  providerOf(doc: Y.Doc) {
+    return [...this.handles.values()].find((h) => h.doc === doc)?.provider ?? null
+  }
+
   /** Is this open note in an encrypted folder? (what it says stays off the server) */
   isEncrypted(doc: Y.Doc): boolean {
     return [...this.handles.values()].some((h) => h.doc === doc && h.mode.kind === 'sealed')

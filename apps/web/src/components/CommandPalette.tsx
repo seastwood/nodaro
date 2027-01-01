@@ -49,7 +49,7 @@ export function CommandPalette({ onClose, onOpenNote, onOpenFolder, onOpenTag, o
         const score = matchScore(n.title || 'Untitled', q)
         if (score) out.push({ key: `n:${n.id}`, label: n.title || 'Untitled', detail: n.template ? 'Template' : 'Note', kind: 'note', icon: noteIcon(n), score, run: () => onOpenNote(n.id) })
       }
-      for (const f of ws.folders) {
+      for (const f of ws.activeFolders) {
         if (f.trashedAt) continue
         const score = matchScore(f.name, q)
         if (score) out.push({ key: `f:${f.id}`, label: f.name, detail: 'Folder', kind: 'folder', score, run: () => onOpenFolder(f.id) })

@@ -4,7 +4,7 @@ import { findTextFor } from './findText'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { onWorkspaceChange, type WorkspaceSnapshot } from './workspace'
 import { settings } from './settings'
-import { formatTime } from '@nodaro/core'
+import { folderRules, formatTime, noteArchived } from '@nodaro/core'
 
 /**
  * Reminders for due items (iOS app): a notification at 9:00 on the day an
@@ -26,8 +26,10 @@ function numId(id: string): number {
 function wanted(ws: WorkspaceSnapshot) {
   const now = Date.now()
   // notes in locked folders still remind you – without saying what's in them
+  // (the archive's don't)
+  const rules = folderRules(ws.folders)
   return ws.allNotes
-    .filter((n) => !n.trashedAt && !n.template)
+    .filter((n) => !n.trashedAt && !n.template && !noteArchived(n, rules))
     .flatMap((n) =>
       n.due
         .filter((d) => !d.done)

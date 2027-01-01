@@ -25,7 +25,7 @@ export function MoveToNoteDialog({
   const [why, setWhy] = useState("");
   const [dest, setDest] = useState<MoveDest | null>(null);
   const [busy, setBusy] = useState(false);
-  const from = ws.notes.find((n) => n.id === fromId);
+  const from = ws.openNotes.find((n) => n.id === fromId);
   const folderName = (id: string | null) =>
     id ? (ws.folders.find((f) => f.id === id)?.name ?? "") : "";
   const choices = useMemo(() => {

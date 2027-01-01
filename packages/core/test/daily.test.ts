@@ -17,6 +17,7 @@ const note = (id: string, due: NoteData['due'], extra: Partial<NoteData> = {}): 
   updatedAt: 0,
   pinned: false,
   trashedAt: null,
+  archivedAt: null,
   tags: [],
   template: false,
   links: [],

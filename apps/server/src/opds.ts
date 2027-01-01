@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import type http from 'node:http'
 import { WORKSPACE_DOC, bookType, encryptedFolderOf, listFolders, type ShelfBook } from '@nodaro/core'
-import { unlockedFilter } from './access'
+import { archivedNotes, unlockedFilter } from './access'
 import { escape } from './feeds'
 import { PAPER_GENRE } from './newspaper'
 import type { Store } from './store'
@@ -36,9 +36,10 @@ function shelf(store: Store, sync: SyncEngine): Shelved[] {
   if (!ws) return []
   const folders = listFolders(ws)
   const allowed = unlockedFilter(sync)
+  const archived = archivedNotes(sync)
   const out = new Map<string, Shelved>()
   for (const n of sync.noteMeta().values()) {
-    if (!n.books.length || n.trashedAt || n.sealedMeta || n.template || !allowed(n.id) || encryptedFolderOf(n, folders)) continue
+    if (!n.books.length || n.trashedAt || n.sealedMeta || n.template || !allowed(n.id) || archived(n.id) || encryptedFolderOf(n, folders)) continue
     for (const book of n.books) {
       // (the same book in two notes is listed once; a file still on its way isn't)
       const key = book.key ?? book.file

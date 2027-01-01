@@ -7,6 +7,7 @@ import { Popover } from './Popover'
 import { SortChoices } from './SortChoices'
 import { ErrorBoundary } from './ErrorBoundary'
 import {
+  Archive,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -61,7 +62,7 @@ import {
 } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
-import { moveFolderTo, moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
+import { archiveFolder, archiveNotes, moveFolderTo, moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
 import { showBooks } from '../lib/booksPage'
@@ -82,6 +83,7 @@ import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { StudyMenuItem } from './StudyMenuItem'
 import { PackageMenuItem } from './PackageMenuItem'
+import { ArchiveFolderItem } from './ArchiveMenuItem'
 import { openStudy, useDueCards } from '../lib/studyCount'
 import { askChat, browseChats, closeAskChat, openAskChat } from '../lib/askChat'
 import { useUnreadChats } from '../lib/chatList'
@@ -104,6 +106,8 @@ export type View =
   /** notes in no folder */
   | { kind: 'unfiled' }
   | { kind: 'trash' }
+  /** what's in the archive (core/archive.ts) */
+  | { kind: 'archive' }
   | { kind: 'folder'; folderId: string }
   | { kind: 'tag'; tag: string }
   | { kind: 'templates' }
@@ -191,7 +195,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
   const scope = useSearchScope()
   const scopeName = (id: string) => (id === 'none' ? 'Not in a folder' : (ws.folders.find((f) => f.id === id)?.name ?? 'Folder'))
   const scopeLabel = scope.length === 1 ? `Search in ${scopeName(scope[0])}` : scope.length ? `Search in ${scope.length} folders` : 'Search everything'
-  const tree = useMemo(() => buildTree(ws.folders, ws.rootSort, ws.rootSortReverse, false), [ws.folders, ws.rootSort, ws.rootSortReverse])
+  const tree = useMemo(() => buildTree(ws.activeFolders, ws.rootSort, ws.rootSortReverse, false), [ws.activeFolders, ws.rootSort, ws.rootSortReverse])
   const saved = useStore(folds, (s) => s.saved)
   const searchBox = useRef<HTMLTextAreaElement>(null)
   /** the search box has the cursor: show saved and recent searches under it */
@@ -271,6 +275,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
   // open due items, and how many are due today or overdue
   const dueOpen = ws.notes.filter((n) => !n.trashedAt && !n.template).flatMap((n) => n.due.filter((d) => !d.done))
   const dueNow = dueOpen.filter((d) => daysUntil(d.date) <= 0).length
+  const inArchive = view.kind === 'archive' || (view.kind === 'folder' && ws.archivedFolderIds.has(view.folderId))
   const trashCount = ws.notes.filter((n) => n.trashedAt).length
   // #tags used in notes, with how many notes use each
   const tags = useMemo(() => {
@@ -662,6 +667,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                     </button>
                   )
                 )}
+                <ArchiveFolderItem folderId={f.id} onDone={() => setMenuFor(null)} />
                 <button className="danger" onClick={() => trashFolderUndoable(f.id)}>
                   Delete folder
                 </button>
@@ -691,7 +697,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
     id: 'calendar',
     icon: CalendarDays,
     name: 'Calendar',
-    active: view.kind === 'due' || Boolean(dailyOn && activeNoteId && ws.notes.find((n) => n.id === activeNoteId)?.daily),
+    active: view.kind === 'due' || Boolean(dailyOn && activeNoteId && ws.openNotes.find((n) => n.id === activeNoteId)?.daily),
     onClick: () => onView({ kind: 'due' }),
     title: dailyOn ? 'Every day: what’s due, and each day’s note – today’s at the top' : 'Every day and what’s due on it',
     count: dueNow || dueOpen.length,
@@ -955,6 +961,25 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
           <div {...row()} aria-current={view.kind === 'templates' || undefined} className={`folder-row special${view.kind === 'templates' ? ' active' : ''}`} onClick={() => onView({ kind: 'templates' })}>
             <LayoutTemplate size={16} /> <span className="folder-name">Templates</span>
             <span className="count">{templateCount}</span>
+          </div>
+        )}
+        {/* once something is in it (or you're looking at it) */}
+        {(ws.archivedNotes.length > 0 || ws.archivedFolderIds.size > 0 || inArchive) && (
+          <div
+            {...row()}
+            aria-current={inArchive || undefined}
+            className={`folder-row special${inArchive ? ' active' : ''}`}
+            onClick={() => onView({ kind: 'archive' })}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              const p = getDrag(e)
+              if (p?.kind === 'folder') archiveFolder(p.id)
+              else if (p?.kind === 'note') archiveNotes(p.ids ?? [p.id])
+            }}
+            title="Notes and folders you keep out of the way"
+          >
+            <Archive size={16} /> <span className="folder-name">Archive</span>
+            <span className="count">{ws.archivedNotes.length || ''}</span>
           </div>
         )}
         <div

@@ -30,7 +30,7 @@ async function complete(noteId: string, dueId: string) {
  */
 export function DailyAgenda({ noteId, onOpen }: { noteId: string; onOpen: (noteId: string, find?: string) => void }) {
   const ws = useWorkspace()
-  const day = ws.notes.find((n) => n.id === noteId)?.daily ?? null
+  const day = ws.openNotes.find((n) => n.id === noteId)?.daily ?? null
   const today = isoDate(new Date())
   const items = useMemo(() => (day ? dailyAgenda(ws.notes, day, today, noteId) : []), [ws.notes, day, today, noteId])
   const [folded, setFolded] = useState(() => safeLocalGet(FOLDED, false))

@@ -18,9 +18,10 @@ export function noteBesideInList(current: string | null, dir: 1 | -1): string | 
   let ids = listed.filter((id) => id === current || live(id))
   if (!current || !ids.includes(current)) {
     // opened some other way: the notes of its folder, as edited last
-    const all = getWorkspace().notes
-    const folder = all.find((n) => n.id === current)?.folderId ?? null
-    ids = all
+    const ws = getWorkspace()
+    const folder = ws.openNotes.find((n) => n.id === current)?.folderId ?? null
+    // (one in the archive: among the archive's)
+    ids = (ws.archivedNotes.some((n) => n.id === current) ? ws.archivedNotes : ws.notes)
       .filter((n) => n.id === current || ((n.folderId ?? null) === folder && live(n.id)))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map((n) => n.id)

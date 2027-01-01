@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { dailyFolder, dailyTitle, findDailyNote, getContent, getFolders, getNotes, getSealed, isoDate, listNotes, noteDocName, openMeta, readNote } from '@nodaro/core'
+import { dailyFolder, dailyTitle, findDailyNote, folderRules, getContent, getFolders, getNotes, getSealed, isoDate, listFolders, listNotes, noteArchived, noteDocName, openMeta, readNote } from '@nodaro/core'
 import { folderKey } from './folderKeys'
 import { DayTaken, encryptedFolder, fillNewNote, placeFor, type SealedPlace } from './newItem'
 import { isSyncConfigured } from './settings'
@@ -22,8 +22,9 @@ import { workspaceDoc } from './workspace'
 
 /** A template called "Daily note" or "Daily" (any case) to use there. One from an encrypted folder is never copied into a readable one. */
 async function dailyTemplate(place: SealedPlace): Promise<string | null> {
+  const rules = folderRules(listFolders(workspaceDoc))
   for (const n of listNotes(workspaceDoc)) {
-    if (!n.template || n.trashedAt) continue
+    if (!n.template || n.trashedAt || noteArchived(n, rules)) continue
     const sealedIn = n.sealedMeta?.k ?? encryptedFolder(n.folderId)
     const key = folderKey(sealedIn)
     if (sealedIn && (!place || !key)) continue

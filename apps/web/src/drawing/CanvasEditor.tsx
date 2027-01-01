@@ -153,7 +153,7 @@ const SIZE_CHOICES = [
 const BACKGROUNDS = ['#ffffff', '#f6f0e2', '#dbeafe', '#1f2937', '#000000']
 
 export default function CanvasEditor({ doc, drawingId, noteId, editable, noteUndo, onClose, onInsert }: { doc: Y.Doc; drawingId: string; noteId: string; editable: boolean; noteUndo: Y.UndoManager | null; onClose: () => void; /** put a file in the note, under this drawing */ onInsert: (file: File) => Promise<boolean> }) {
-  const title = useWorkspace().notes.find((n) => n.id === noteId)?.title ?? ''
+  const title = useWorkspace().openNotes.find((n) => n.id === noteId)?.title ?? ''
   /** what the toolbar calls this drawing, so the one in the note doesn't take its buttons too */
   const uiId = `canvas:${drawingId}`
   const root = useRef<HTMLDivElement>(null)

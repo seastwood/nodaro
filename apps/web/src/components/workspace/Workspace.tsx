@@ -773,7 +773,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
           info={info}
           editing={editing}
           onComputers={() => setMachinesOpen(true)}
-          folders={ws.folders.filter((f) => !f.trashedAt)}
+          folders={ws.folders.filter((f) => !f.trashedAt && (!ws.archivedFolderIds.has(f.id) || f.id === editing?.folderId))}
           onChanged={() => void load()}
           onCancel={projects?.length ? () => (setNewOpen(false), setEditing(null)) : onClose}
           onMade={(p, messages) => {

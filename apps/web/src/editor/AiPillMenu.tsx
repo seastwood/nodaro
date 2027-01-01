@@ -40,6 +40,7 @@ import {
   noteDocName,
   type AiStatus,
   type ListedModel,
+  noteArchived,
 } from "@nodaro/core";
 import { Popover } from "../components/Popover";
 import { refreshAiApps, useYourAi } from "../lib/aiApps";
@@ -160,13 +161,13 @@ export function AiPillMenu({
   const [moving, setMoving] = useState<string | null>(null);
   // "Save for later…": the to-do, and the reason it has
   const [saving, setSaving] = useState<{ aiId: string; why: string } | null>(null);
-  // a note in a folder left out of search isn't in Tasks › AI (the server's noteFilter)
+  // a note in the archive or in a folder left out of search isn't in Tasks › AI (the server's noteFilter)
   const ws = useWorkspace();
   const unlisted = useMemo(() => {
-    const note = ws.notes.find((n) => n.id === noteId);
+    const note = ws.openNotes.find((n) => n.id === noteId);
     const rules = folderRules(ws.folders);
     const folder = note && effectiveFolderId(note, new Set(rules.keys()));
-    return Boolean(folder && rules.get(folder)?.noSearch);
+    return Boolean((note && noteArchived(note, rules)) || (folder && rules.get(folder)?.noSearch));
   }, [ws, noteId]);
   const [, redraw] = useState(0);
   const yourAi = useYourAi();

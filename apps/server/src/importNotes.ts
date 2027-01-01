@@ -143,7 +143,7 @@ export async function importNotes(
       let id: string | null = null
       getFolders(ws).forEach((m) => {
         const f = readFolder(m)
-        if (!id && !f.trashedAt && f.parentId === parent && f.name.toLowerCase() === name.toLowerCase()) id = f.id
+        if (!id && !f.trashedAt && !f.archivedAt && f.parentId === parent && f.name.toLowerCase() === name.toLowerCase()) id = f.id
       })
       id ??= createFolder(ws, { name, parentId: parent })
       folderIds.set(dir, id)

@@ -11,7 +11,7 @@ import { readOnlyNote, refuseIfReadOnly } from '../lib/readOnly'
 import { dayLoad, minutesText } from '../lib/dayLoad'
 import { addDueItem, completeDue, createNote, daysUntil, extractDue, formatDue, formatTime, getContent, getNotes, newId, noteDocName, readNote, setDueDate } from '@nodaro/core'
 import { showToast } from '../lib/toast'
-import { useWorkspace, workspaceDoc } from '../lib/workspace'
+import { getWorkspace, useWorkspace, workspaceDoc } from '../lib/workspace'
 import { sync } from '../lib/sync'
 import { useFeature } from '../lib/features'
 import { showDay } from '../lib/daily'
@@ -499,9 +499,11 @@ async function moveAllDue(rows: Row[], date: string) {
 async function addTodo(text: string, date: string) {
   const notes = getNotes(workspaceDoc)
   let id: string | null = null
+  // (not one in the archive: what's added would go out of sight)
+  const archived = new Set(getWorkspace().archivedNotes.map((n) => n.id))
   notes.forEach((m, k) => {
     const n = readNote(m)
-    if (!id && !n.trashedAt && !n.template && /^to-?dos$/i.test(n.title.trim())) id = k
+    if (!id && !n.trashedAt && !archived.has(k) && !n.template && /^to-?dos$/i.test(n.title.trim())) id = k
   })
   const made = !id
   if (!id) id = createNote(workspaceDoc, { folderId: null, title: 'To-dos' })

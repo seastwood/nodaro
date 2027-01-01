@@ -12,13 +12,16 @@ import { ProjectMenuItems } from './ProjectMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { StudyMenuItem } from './StudyMenuItem'
 import { PackageMenuItem } from './PackageMenuItem'
+import { ArchiveFolderItem, ArchiveNoteItem } from './ArchiveMenuItem'
+import { localText } from '../lib/search'
 import { openReading, useOrderedBy, useReadingOrder } from '../lib/readOrder'
-import { PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette, BookOpenText, ListPlus } from 'lucide-react'
+import { Archive, ArchiveRestore, Search, PenOff, ArrowUpDown, Folder, Lock, ChevronRight, ChevronLeft, Copy, Import, FolderInput, PanelLeft, Pin, SquarePen, RotateCcw, Trash2, LayoutTemplate, Sparkles, Paperclip, CircleCheck, Hash, Users, BookOpen, MoreHorizontal, PinOff, MessageCircleQuestion, CheckSquare, PanelLeftClose, Link2, Loader2, ListTodo, NotebookTabs, Pencil, PanelTop, Columns2, FolderPlus, Palette, BookOpenText, ListPlus } from 'lucide-react'
 import {
   createFolder,
   createNote,
   compareByOrder,
   effectiveFolderId,
+  folderArchived,
   getNotes,
   getSettings,
   moveNote,
@@ -49,7 +52,7 @@ import { isLocalSort, setLocalSort, sortByFolder, sortByViewed, useLocalSort, ty
 import { useNoteViews, viewedAt } from '../lib/recentNotes'
 import { type NoteWork, noteWork, useProjectWork, useRunningAutomations } from '../lib/jobs'
 import { watchAutomation } from '../lib/terminal'
-import { deleteNotesForever, emptyTrashUndoable, moveNotes, okToEncrypt, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
+import { archiveNotes, askWhereTo, deleteNotesForever, emptyTrashUndoable, takeOutNotes, moveNotes, okToEncrypt, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
 import { duplicateNote, saveAsTemplate } from '../lib/templates'
 import { openAskChat } from '../lib/askChat'
 import { useStore } from '../lib/store'
@@ -88,6 +91,8 @@ interface Props {
   onMoveNotes: (ids: string[]) => void
   /** a subfolder was tapped */
   onOpenFolder?: (folderId: string) => void
+  /** back to the archive, from a folder in it */
+  onOpenArchive?: () => void
   onMoveFolder: (folderId: string) => void
   /** a phone: one screen at a time */
   narrow?: boolean
@@ -105,7 +110,7 @@ function formatDate(ts: number) {
 /** in the "Last viewed" order, a note's date is when it was opened on this device */
 const viewedText = (at: number | null, known: boolean) => (at ? `Viewed ${formatDate(at)}` : known ? 'Viewed earlier' : 'Not viewed here')
 
-export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide, expanded, onToggleExpand, onMoveNote, onMoveNotes, onOpenFolder, onMoveFolder, narrow }: Props) {
+export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide, expanded, onToggleExpand, onMoveNote, onMoveNotes, onOpenFolder, onOpenArchive, onMoveFolder, narrow }: Props) {
   const chatOn = useFeature('chat')
   // how many references each note has (the notes Ask reads with it)
   const allRefs = useStore(refsStore, (s) => s.all)
@@ -132,7 +137,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
   const [dropAt, setDropAt] = useState<string | null>(null)
   // a note a to-do picked up by its ⋯ button can be dropped on (lib/todoGrab.ts)
   const canTakeTodo = (n: NoteData) =>
-    view.kind !== 'trash' && n.id !== noteId && !n.template && !n.file && !n.sealedMeta && !noteReadOnly(n, folderRuleMap).readOnly
+    view.kind !== 'trash' && view.kind !== 'archive' && n.id !== noteId && !n.template && !n.file && !n.sealedMeta && !noteReadOnly(n, folderRuleMap).readOnly
   /** select mode: several notes at once */
   const [selecting, setSelecting] = useState(false)
   // the ••• menu of a note in the list
@@ -156,6 +161,13 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
 
   const liveFolders = useMemo(() => new Set(ws.folders.filter((f) => !f.trashedAt).map((f) => f.id)), [ws.folders])
   const folder = view.kind === 'folder' ? ws.folders.find((f) => f.id === view.folderId) : undefined
+  // a folder in the archive shows what's in it; elsewhere the archive's notes and folders stay out
+  const inArchive = view.kind === 'archive' || (view.kind === 'folder' && ws.archivedFolderIds.has(view.folderId))
+  const allHere = inArchive ? ws.openNotes : ws.notes
+  const foldersHere = inArchive ? ws.folders : ws.activeFolders
+  /** words to find in the archive */
+  const [find, setFind] = useState('')
+  useEffect(() => setFind(''), [view.kind])
   const access = useFolderAccess()
   const lockedBy = view.kind === 'folder' && access.lockedFolder(view.folderId) ? access.lockOwner(view.folderId) : null
   // a folder read in order (core/order.ts): its notes and parts numbered, always in the order they were dragged into
@@ -182,16 +194,28 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     const inOrder = (list: NoteData[]) =>
       sort === 'viewed' ? sortByViewed(list, sortViews ?? {}, reverse) : sort === 'folder' ? sortByFolder(list, folderName, reverse) : sortNotes(list, sort, reverse)
     if (view.kind === 'trash') return sortNotes(ws.notes.filter((n) => n.trashedAt), 'updated')
+    if (view.kind === 'archive') {
+      const words = find.toLowerCase().split(/\s+/).filter(Boolean)
+      const by = (a: NoteData, b: NoteData) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0) || b.updatedAt - a.updatedAt
+      // (looking for something: in the archived folders too)
+      if (!words.length) return ws.archivedNotes.filter((n) => !folderArchived(n.folderId, folderRuleMap)).sort(by)
+      return ws.archivedNotes
+        .filter((n) => {
+          const text = `${n.title}\n${n.snippet}\n${n.tags.map((t) => `#${t}`).join(' ')}\n${localText(n.id) ?? ''}`.toLowerCase()
+          return words.every((w) => text.includes(w))
+        })
+        .sort(by)
+    }
     if (view.kind === 'templates') return sortNotes(ws.notes.filter((n) => !n.trashedAt && n.template), 'title')
     if (view.kind === 'folder') {
-      const here = ws.notes.filter((n) => !n.trashedAt && !n.template && effectiveFolderId(n, liveFolders) === view.folderId)
+      const here = allHere.filter((n) => !n.trashedAt && !n.template && effectiveFolderId(n, liveFolders) === view.folderId)
       return ordered ? here.sort(compareByOrder) : inOrder(here)
     }
     if (view.kind === 'all') return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template))
     if (view.kind === 'unfiled') return inOrder(ws.notes.filter((n) => !n.trashedAt && !n.template && !effectiveFolderId(n, liveFolders)))
     if (view.kind === 'tag') return sortNotes(ws.notes.filter((n) => !n.trashedAt && !n.template && n.tags.includes(view.tag)), 'updated')
     return []
-  }, [ws.notes, view, sort, reverse, liveFolders, sortViews, folderName, ordered])
+  }, [ws.notes, ws.archivedNotes, allHere, folderRuleMap, find, view, sort, reverse, liveFolders, sortViews, folderName, ordered])
 
   // a folder's own folders, listed above its notes
   // the folder this one is in (a subfolder's way back up)
@@ -201,24 +225,30 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     return parentId ? (ws.folders.find((f) => f.id === parentId && !f.trashedAt) ?? null) : null
   }, [view, ws.folders])
   const subfolders = useMemo(() => {
+    if (view.kind === 'archive') {
+      const words = find.toLowerCase().split(/\s+/).filter(Boolean)
+      return ws.folders
+        .filter((f) => ws.archivedFolderIds.has(f.id) && (words.length ? words.every((w) => f.name.toLowerCase().includes(w)) : !(f.parentId && ws.archivedFolderIds.has(f.parentId))))
+        .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
+    }
     if (view.kind !== 'folder') return []
     return sortFolders(
-      ws.folders.filter((f) => !f.trashedAt && f.parentId === view.folderId),
+      foldersHere.filter((f) => !f.trashedAt && f.parentId === view.folderId),
       ordered ? 'manual' : (folder?.sort ?? 'manual'),
       folder?.sortReverse,
     )
-  }, [ws.folders, view, folder?.sort, folder?.sortReverse, ordered])
+  }, [ws.folders, ws.archivedFolderIds, foldersHere, find, view, folder?.sort, folder?.sortReverse, ordered])
   const inFolder = useMemo(() => {
     const count = new Map<string, number>()
     if (!subfolders.length) return count
-    for (const n of ws.notes) {
+    for (const n of allHere) {
       if (n.trashedAt || n.template) continue
       const f = effectiveFolderId(n, liveFolders)
       if (f) count.set(f, (count.get(f) ?? 0) + 1)
     }
-    for (const f of ws.folders) if (!f.trashedAt && f.parentId) count.set(`/${f.parentId}`, (count.get(`/${f.parentId}`) ?? 0) + 1)
+    for (const f of foldersHere) if (!f.trashedAt && f.parentId) count.set(`/${f.parentId}`, (count.get(`/${f.parentId}`) ?? 0) + 1)
     return count
-  }, [ws.notes, ws.folders, subfolders.length, liveFolders])
+  }, [allHere, foldersHere, subfolders.length, liveFolders])
   const [dropOn, setDropOn] = useState<string | null>(null)
 
   const title =
@@ -228,6 +258,8 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         ? 'Not in a folder'
       : view.kind === 'trash'
         ? 'Recently Deleted'
+      : view.kind === 'archive'
+        ? 'Archive'
         : view.kind === 'tag'
             ? `#${view.tag}`
             : view.kind === 'templates'
@@ -409,7 +441,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
             <CircleCheck size={19} />
           </button>
         )}
-        {view.kind !== 'trash' && view.kind !== 'templates' && view.kind !== 'tag' && view.kind !== 'due' && view.kind !== 'tasks' && !ordered && (
+        {view.kind !== 'trash' && view.kind !== 'archive' && view.kind !== 'templates' && view.kind !== 'tag' && view.kind !== 'due' && view.kind !== 'tasks' && !ordered && (
           <div className="menu-anchor">
             <button ref={sortBtn} className="icon" onClick={() => setSortMenu(!sortMenu)} aria-label="Sort" title={`Sorted by ${SORT_LABELS[sort]}${sort === 'manual' ? '' : ` (${sortDirection(sort, reverse).toLowerCase()})`}`}>
               <ArrowUpDown size={18} />
@@ -428,7 +460,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               Empty
             </button>
           )
-        ) : (
+        ) : view.kind === 'archive' ? null : (
           <>
             {templates.length > 0 && view.kind !== 'templates' && (
               <div className="menu-anchor lh-extra">
@@ -510,6 +542,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                     {folder && !lockedBy && <StudyMenuItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {folder && !lockedBy && <OrderMenuItems folder={folder} onDone={() => setMoreMenu(false)} />}
                     {folder && !lockedBy && <PackageMenuItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
+                    {folder && !lockedBy && <ArchiveFolderItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {view.kind !== 'templates' && (
                       <button onClick={() => setWebImport(true)}>
                         <Import size={16} /> Import
@@ -541,7 +574,12 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         )}
       </header>
       {/* in a subfolder: back up to the folder it's in (drop notes on it to move them up) */}
-      {parentFolder && !selecting && (
+      {folder && inArchive && !selecting && !(parentFolder && ws.archivedFolderIds.has(parentFolder.id)) && (
+        <button className="list-up" onClick={onOpenArchive} title="Back to the archive">
+          <ChevronLeft size={16} /> <Archive size={14} /> Archive
+        </button>
+      )}
+      {parentFolder && !selecting && (!inArchive || ws.archivedFolderIds.has(parentFolder.id)) && (
         <button
           className={`list-up${dropOn === parentFolder.id ? ' drop-into' : ''}`}
           onClick={() => onOpenFolder?.(parentFolder.id)}
@@ -564,6 +602,12 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         <TintText color={titleTint}>{selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}</TintText>
       </h2>
 
+      {view.kind === 'archive' && !selecting && (ws.archivedNotes.length > 0 || Boolean(find)) && (
+        <label className="archive-find">
+          <Search size={15} aria-hidden />
+          <input type="search" placeholder="Find in the archive" aria-label="Find in the archive" value={find} onChange={(e) => setFind(e.target.value)} />
+        </label>
+      )}
       {ordered && folder && !lockedBy && !selecting && (notes.length > 0 || subfolders.length > 0) && (
         <button className="order-read" onClick={() => openReading(folder.id)} title="Its notes one after the other, on one page">
           <BookOpenText size={16} aria-hidden /> Read as one page
@@ -737,7 +781,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
         ))}
         {shown.limit < notes.length && <li ref={shown.sentinel} role="none" className="empty-hint">Loading more notes…</li>}
         {view.kind !== 'due' && view.kind !== 'tasks' && !notes.length && !trashedFolders.length && !subfolders.length && (
-          <li className="empty-hint">{view.kind === 'trash' ? 'Nothing here.' : 'No notes yet.'}</li>
+          <li className="empty-hint">{view.kind === 'archive' ? (find.trim() ? 'No matches in the archive.' : 'Nothing here. To keep a note or folder out of the way, choose Archive in its ⋯ menu.') : view.kind === 'trash' ? 'Nothing here.' : 'No notes yet.'}</li>
         )}
         {/* a new, empty library: what the server adds, until it's put away (lib/guide) */}
         {firstRun && (
@@ -774,6 +818,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <OrderMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <PackageMenuItem folderId={b.id} onDone={() => setFolderMenu(null)} />
+              <ArchiveFolderItem folderId={b.id} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (
                 <button
                   onClick={act(() => {
@@ -865,6 +910,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 <CheckSquare size={16} /> Select notes…
               </button>
               <div className="menu-sep" />
+              <ArchiveNoteItem noteId={n.id} onDone={() => setMenuFor(null)} />
               <button className="danger" onClick={act(() => trashNotes([n.id]))}>
                 <Trash2 size={16} /> Move to Trash
               </button>
@@ -920,6 +966,20 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button disabled={!ids.length} onClick={() => void Promise.all(ids.map(duplicateNote)).then(stopSelecting, (e: Error) => showToast(e.message))} title="Make a copy of each">
                 <Copy size={16} /> Duplicate
               </button>
+              {inArchive ? (
+                <button
+                  disabled={!ids.length}
+                  // (one in an archived folder can't come out by itself: choose where they go)
+                  onClick={() => (notes.some((n) => selected.has(n.id) && folderArchived(n.folderId, folderRuleMap)) ? askWhereTo({ kind: 'notes', ids }) : takeOutNotes(ids), stopSelecting())}
+                  title="Take out of the archive"
+                >
+                  <ArchiveRestore size={16} /> Take out
+                </button>
+              ) : (
+                <button disabled={!ids.length} onClick={() => (archiveNotes(ids), stopSelecting())} title="Keep them, out of the way">
+                  <Archive size={16} /> Archive
+                </button>
+              )}
               <button className="danger" disabled={!ids.length} onClick={() => (trashNotes(ids), stopSelecting())}>
                 <Trash2 size={16} /> Delete
               </button>

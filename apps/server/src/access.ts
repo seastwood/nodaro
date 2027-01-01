@@ -1,4 +1,4 @@
-import { WORKSPACE_DOC, effectiveFolderId, folderRules, listFolders } from '@nodaro/core'
+import { WORKSPACE_DOC, effectiveFolderId, folderArchived, folderRules, listFolders, noteArchived } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -11,6 +11,7 @@ import type { SyncEngine } from './sync'
  *   purpose (`folders`).
  * - With `folders`, only notes in those folders and their subfolders
  *   ('none' = notes in no folder).
+ * - Notes in the archive (core/archive.ts) only when asked for: `archived`, a folder in it, or the note itself.
  */
 /** The weekly digest's notes are titled "Week in review – …". */
 export const DIGEST_PREFIX = 'Week in review'
@@ -26,6 +27,8 @@ export interface Scope {
   unlocked?: string[]
   /** only these notes ("Ask about this note") */
   notes?: string[]
+  /** only what's in the archive */
+  archived?: boolean
 }
 
 export function noteFilter(sync: SyncEngine, scope: Scope = {}): (noteId: string) => boolean {
@@ -36,6 +39,7 @@ export function noteFilter(sync: SyncEngine, scope: Scope = {}): (noteId: string
   const meta = sync.noteMeta()
   const unlocked = new Set(scope.unlocked ?? [])
   const only = scope.notes?.length ? new Set(scope.notes) : null
+  const inArchive = scope.folders?.some((id) => folderArchived(id, rules)) ?? false
   let inScope: Set<string> | null = null
   if (scope.folders?.length) {
     inScope = new Set(scope.folders)
@@ -53,6 +57,8 @@ export function noteFilter(sync: SyncEngine, scope: Scope = {}): (noteId: string
     const rule = f ? rules.get(f) : undefined
     if (rule?.lockedBy && !unlocked.has(rule.lockedBy)) return false
     if (only) return only.has(noteId)
+    const archived = noteArchived(n, rules)
+    if (scope.archived ? !archived : archived && !inArchive) return false
     if (inScope) return inScope.has(f ?? 'none')
     return !rule?.noSearch
   }
@@ -74,6 +80,17 @@ export function unlockedFilter(sync: SyncEngine, unlocked: string[] = []): (note
     const f = effectiveFolderId(n, live)
     const lockedBy = f ? rules.get(f)?.lockedBy : undefined
     return !lockedBy || open.has(lockedBy)
+  }
+}
+
+/** Is this note in the archive? (core/archive.ts; for what doesn't go by noteFilter) */
+export function archivedNotes(sync: SyncEngine): (noteId: string) => boolean {
+  const ws = sync.getDoc(WORKSPACE_DOC)
+  const rules = folderRules(ws ? listFolders(ws) : [])
+  const meta = sync.noteMeta()
+  return (noteId) => {
+    const n = meta.get(noteId)
+    return Boolean(n && noteArchived(n, rules))
   }
 }
 

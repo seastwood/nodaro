@@ -87,7 +87,7 @@ export function resultsFolder(ws: Y.Doc, folderId: string | null): string | null
   // a day's binder in "AI results" (a to-do in a result note): that "AI results"
   const up = here?.kind === 'binder' && here.parentId ? folders.find((f) => f.id === here.parentId) : null
   if (up?.name === RESULTS_FOLDER) return up.id
-  const found = folders.find((f) => (f.parentId ?? null) === folderId && f.name === RESULTS_FOLDER)
+  const found = folders.find((f) => !f.archivedAt && (f.parentId ?? null) === folderId && f.name === RESULTS_FOLDER)
   if (found) return found.id
   const id = createFolder(ws, { name: RESULTS_FOLDER, parentId: folderId })
   // its day binders, newest first
@@ -104,7 +104,7 @@ const startOfDay = (at: number) => {
 /** The binder for the day of `at` in this folder ("Wed, Dec 23, 2026"), made the first time. */
 export function dayBinder(ws: Y.Doc, parentId: string, at: number): string {
   const name = dayLabel(at)
-  const found = listFolders(ws).find((f) => !f.trashedAt && f.parentId === parentId && f.kind === 'binder' && f.name === name)
+  const found = listFolders(ws).find((f) => !f.trashedAt && !f.archivedAt && f.parentId === parentId && f.kind === 'binder' && f.name === name)
   return found ? found.id : createFolder(ws, { name, parentId, kind: 'binder', createdAt: startOfDay(at) })
 }
 

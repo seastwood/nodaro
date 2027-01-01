@@ -38,12 +38,12 @@ export interface Skill {
 
 export const isSkillsName = (name: string | undefined) => (name ?? '').trim().toLowerCase() === SKILLS_FOLDER
 
-/** Top-level “Skills” folders (and the folders inside them), shared with every app; locked ones never. */
+/** Top-level “Skills” folders (and the folders inside them), shared with every app; locked and archived ones never. */
 function sharedSkillFolders(sync: SyncEngine): Set<string> {
   const ws = sync.getDoc(WORKSPACE_DOC)
   const all = ws ? listFolders(ws).filter((f) => !f.trashedAt) : []
   const rules = folderRules(all)
-  const hidden = (id: string) => Boolean(rules.get(id)?.lockedBy || rules.get(id)?.noSearch)
+  const hidden = (id: string) => Boolean(rules.get(id)?.lockedBy || rules.get(id)?.noSearch || rules.get(id)?.archivedBy)
   const out = new Set(all.filter((f) => !f.parentId && isSkillsName(f.name) && !hidden(f.id)).map((f) => f.id))
   let grew = true
   while (grew) {
@@ -104,7 +104,7 @@ export function skillsFor(sync: SyncEngine, v: ContextView): Skill[] {
   const foreign = packageFolders(sync)
   const out: Skill[] = []
   for (const n of v.meta.values()) {
-    if (n.trashedAt || n.template) continue
+    if (n.trashedAt || n.template || n.archivedAt) continue
     const f = effectiveFolderId(n, v.liveFolders)
     if (f && foreign.has(f)) continue
     const readable = v.canRead(n)

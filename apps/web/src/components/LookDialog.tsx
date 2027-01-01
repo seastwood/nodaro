@@ -19,7 +19,7 @@ const asHex = (color: string) => {
 export function LookDialog({ target, onClose }: { target: LookTarget; onClose: () => void }) {
   const ws = useWorkspace()
   const folder = target.kind === 'folder' ? ws.folders.find((f) => f.id === target.id) : undefined
-  const note = target.kind === 'note' ? ws.notes.find((n) => n.id === target.id) : undefined
+  const note = target.kind === 'note' ? ws.openNotes.find((n) => n.id === target.id) : undefined
   const isNote = target.kind === 'note'
   const isWorkspace = Boolean(folder && folder.id === ws.workspaceFolder)
   const [name, setName] = useState(folder?.name ?? '')

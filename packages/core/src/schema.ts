@@ -53,6 +53,8 @@ export interface FolderData {
   /** that order turned around: oldest first, Z to A */
   sortReverse: boolean
   trashedAt: number | null
+  /** put in the archive then, with everything in it, or null – see archive.ts */
+  archivedAt: number | null
   /** a password is needed to open it (and its subfolders) – see folderRules */
   lock: FolderLock | null
   /** left out of search and "Ask your notes" (with its subfolders), unless searched on purpose */
@@ -111,6 +113,8 @@ export interface NoteData {
   updatedAt: number
   pinned: boolean
   trashedAt: number | null
+  /** put in the archive then, or null (a note in an archived folder is in the archive too) – see archive.ts */
+  archivedAt: number | null
   /** #tags found in the note (lower case, without #) */
   tags: string[]
   /** a template for new notes (listed under Templates, not with the notes) */
@@ -170,6 +174,7 @@ export function readFolder(m: FolderMap): FolderData {
     sort: (m.get('sort') as SortMode) ?? 'manual',
     sortReverse: Boolean(m.get('sortReverse')),
     trashedAt: (m.get('trashedAt') as number | null) ?? null,
+    archivedAt: (m.get('archivedAt') as number | null | undefined) ?? null,
     lock: (m.get('lock') as FolderLock | null | undefined) ?? null,
     noSearch: Boolean(m.get('noSearch')),
     readOnly: Boolean(m.get('readOnly')),
@@ -196,6 +201,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     updatedAt: (m.get('updatedAt') as number) ?? 0,
     pinned: Boolean(m.get('pinned')),
     trashedAt: (m.get('trashedAt') as number | null) ?? null,
+    archivedAt: (m.get('archivedAt') as number | null | undefined) ?? null,
     tags: (m.get('tags') as string[] | undefined) ?? [],
     template: Boolean(m.get('template')),
     links: (m.get('links') as string[] | undefined) ?? [],

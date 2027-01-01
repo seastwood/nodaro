@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, compareByOrder, extractNote, folderRules, getFolders, getNotes, noteDocName, orderedBy, readFolder, readNote, type FolderData, type NoteData } from '@nodaro/core'
+import { foldersInUse, noteArchived, WORKSPACE_DOC, compareByOrder, extractNote, folderRules, getFolders, getNotes, noteDocName, orderedBy, readFolder, readNote, type FolderData, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { COOK_SCRIPT, cookPage, recipeIn } from './shareCook'
@@ -82,7 +82,8 @@ interface Reach {
 function reach(ws: Y.Doc, shared: { folders: string[]; notes: string[] }): Reach {
   const all = [...getFolders(ws).values()].map(readFolder)
   const rules = folderRules(all)
-  const live = new Map(all.filter((f) => !f.trashedAt).map((f) => [f.id, f]))
+  // (what's put in the archive isn't shown to anyone until it's taken out)
+  const live = new Map(foldersInUse(all, rules).map((f) => [f.id, f]))
   const roots = shared.folders.filter((id) => live.has(id) && !rules.get(id)?.lockedBy)
   const folders = new Map<string, FolderData>(roots.map((id) => [id, live.get(id)!]))
   for (let added = true; added; ) {
@@ -100,7 +101,7 @@ function reach(ws: Y.Doc, shared: { folders: string[]; notes: string[] }): Reach
     const m = metas.get(id)
     if (!m || notes.has(id)) continue
     const n = readNote(m)
-    if (n.trashedAt || n.template || (n.folderId && rules.get(n.folderId)?.lockedBy)) continue
+    if (n.trashedAt || n.template || noteArchived(n, rules) || (n.folderId && rules.get(n.folderId)?.lockedBy)) continue
     notes.set(id, n)
     loose.push(id)
   }
@@ -113,12 +114,12 @@ const isInside = (folders: Map<string, FolderData>, id: string, ancestor: string
   return false
 }
 
-/** The notes in these folders that a link shows (not deleted, not templates). */
+/** The notes in these folders that a link shows (not deleted or archived, not templates). */
 function notesIn(ws: Y.Doc, folders: Map<string, FolderData>): Map<string, NoteData> {
   const out = new Map<string, NoteData>()
   getNotes(ws).forEach((m) => {
     const n = readNote(m)
-    if (n.folderId && folders.has(n.folderId) && !n.trashedAt && !n.template) out.set(n.id, n)
+    if (n.folderId && folders.has(n.folderId) && !n.trashedAt && !n.archivedAt && !n.template) out.set(n.id, n)
   })
   return out
 }

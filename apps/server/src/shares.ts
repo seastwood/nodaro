@@ -16,6 +16,9 @@ import { isQuizBlock, quizHtml, readQuestions,
   getCanvasData,
   getGrid,
   isCanvas,
+  folderRules,
+  listFolders,
+  noteArchived,
 } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -365,14 +368,15 @@ export class Shares {
   }
 }
 
-/** The shared note, if the link is live and the note isn't deleted. */
+/** The shared note, if the link is live and the note isn't deleted or in the archive. */
 export function sharedNote(shares: Shares, sync: SyncEngine, id: string): { noteId: string; doc: Y.Doc; title: string; updatedAt: number } | null {
   const share = /^[A-Za-z0-9_-]{16,40}$/.test(id) ? shares.get(id) : null
   if (!share || share.kind !== 'note') return null
-  const meta = getNotes(sync.getDoc(WORKSPACE_DOC) ?? new Y.Doc()).get(share.noteId)
+  const ws = sync.getDoc(WORKSPACE_DOC) ?? new Y.Doc()
+  const meta = getNotes(ws).get(share.noteId)
   if (!meta) return null
   const note = readNote(meta)
-  if (note.trashedAt) return null
+  if (note.trashedAt || noteArchived(note, folderRules(listFolders(ws)))) return null
   const doc = sync.getDoc(noteDocName(share.noteId))
   if (!doc) return null
   return { noteId: share.noteId, doc, title: note.title || extractNote(doc).title || 'Note', updatedAt: note.updatedAt }

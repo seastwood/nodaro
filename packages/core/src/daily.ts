@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { getFolders, getNotes, getSettings, readFolder, readNote, type NoteData } from './schema'
-import { createFolder } from './workspace'
+import { createFolder, folderRules } from './workspace'
+import { folderArchived } from './archive'
 import { occurrences } from './due'
 
 /**
@@ -43,15 +44,17 @@ export function dailyFolder(doc: Y.Doc): string {
   const settings = getSettings(doc)
   const folders = getFolders(doc)
   const saved = settings.get(SETTING) as string | undefined
+  // (not one in the archive: new days would go out of sight)
+  const rules = folderRules([...folders.values()].map(readFolder))
   const live = (id: string | undefined) => {
     const m = id ? folders.get(id) : undefined
-    return m && !readFolder(m).trashedAt ? id! : null
+    return m && !readFolder(m).trashedAt && !folderArchived(id!, rules) ? id! : null
   }
   if (live(saved)) return saved!
   let found: string | null = null
   folders.forEach((m, id) => {
     const f = readFolder(m)
-    if (!found && !f.trashedAt && !f.parentId && f.name === DAILY_FOLDER_NAME) found = id
+    if (!found && !f.trashedAt && !f.archivedAt && !f.parentId && f.name === DAILY_FOLDER_NAME) found = id
   })
   const id = found ?? createFolder(doc, { name: DAILY_FOLDER_NAME })
   settings.set(SETTING, id)

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ChevronUp, Folder, FolderMinus, Inbox } from 'lucide-react'
+import { Archive, ChevronDown, ChevronRight, ChevronUp, Folder, FolderMinus, Inbox } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { keyboardPlaced } from '../lib/keyboardGlide'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
@@ -31,6 +31,7 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
   }, [ws.folders, folderId])
   const note = ws.allNotes.find((n) => n.id === noteId)
   const title = note?.title.trim() || 'Untitled'
+  const archived = ws.archivedNotes.some((n) => n.id === noteId)
   const [open, setOpenState] = useState(() => safeLocalGet<boolean>(OPEN, true))
   const setOpen = (v: boolean) => {
     setOpenState(v)
@@ -105,9 +106,15 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
     <div className="crumb-bar-hang">
       <nav ref={bar} className={`crumb-bar${away ? ' away' : ''}`} aria-label="Where this note is" aria-hidden={away || undefined} inert={away || undefined}>
         <div className="crumb-bar-crumbs" ref={crumbs}>
-          <button title="Show all notes" onClick={() => onShow({ kind: 'all' })}>
-            <Inbox size={13} aria-hidden /> All Notes
-          </button>
+          {archived ? (
+            <button title="This note is in the archive: show what’s in it" onClick={() => onShow({ kind: 'archive' })}>
+              <Archive size={13} aria-hidden /> Archive
+            </button>
+          ) : (
+            <button title="Show all notes" onClick={() => onShow({ kind: 'all' })}>
+              <Inbox size={13} aria-hidden /> All Notes
+            </button>
+          )}
           {sep}
           {path.length ? (
             path.map((f) => (

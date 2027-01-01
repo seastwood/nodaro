@@ -450,7 +450,7 @@ export class Projects {
 
   /** The Workspace folder, where projects' notes folders go: the one used before, one by that name at the top, or a new one. */
   async parentFolder(): Promise<string> {
-    const folders = listFolders(this.ctx.sync.getDoc(WORKSPACE_DOC)!).filter((f) => !f.trashedAt)
+    const folders = listFolders(this.ctx.sync.getDoc(WORKSPACE_DOC)!).filter((f) => !f.trashedAt && !f.archivedAt)
     const known = this.ctx.store.getSetting<string>(PARENT_SETTING)
     const found = folders.find((f) => f.id === known) ?? folders.find((f) => !f.parentId && f.name === PROJECTS_FOLDER)
     let id = found?.id ?? ''

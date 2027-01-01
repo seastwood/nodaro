@@ -201,7 +201,7 @@ async function node(n: JSONContent, doc: Y.Doc, media: Media): Promise<string> {
       return n.attrs?.date ? `<span class="due">${esc(longDate(String(n.attrs.date)))}</span>` : ''
     case 'noteLink': {
       // (as the note shows it: a locked note only by the title kept in the link)
-      const to = getWorkspace().notes.find((x) => x.id === n.attrs?.noteId)
+      const to = getWorkspace().openNotes.find((x) => x.id === n.attrs?.noteId)
       const name = esc(n.attrs?.label || to?.title || n.attrs?.title || 'note')
       if (media === 'book') return `<a data-note="${esc(n.attrs?.noteId ?? '')}">${name}</a>`
       return media === 'screen' && n.attrs?.noteId ? `<button type="button" class="link" data-note="${esc(n.attrs.noteId)}">${name}</button>` : `<span class="link">↗ ${name}</span>`

@@ -17,7 +17,7 @@ const MAKER_KEY = 'nodaro.flashcards.maker'
  * part of its name. Locked folders stay out until they're unlocked on this device.
  */
 function Browse({ pick, onPick, hideNote }: { pick: 'note' | 'folder'; onPick: (id: string) => void; hideNote: string | null }) {
-  const { folders, notes } = useWorkspace()
+  const { activeFolders: folders, notes } = useWorkspace()
   const live = useMemo(() => folders.filter((f) => !f.trashedAt), [folders])
   const liveIds = useMemo(() => new Set(live.map((f) => f.id)), [live])
   const [at, setAt] = useState<string | null>(null)
@@ -98,7 +98,7 @@ function Browse({ pick, onPick, hideNote }: { pick: 'note' | 'folder'; onPick: (
  */
 export function MakeWithAi({ what, add, deck, avoid, title, setTitle, done }: { what: 'cards' | 'questions'; add: (made: unknown[]) => number; deck: { noteId: string; deckId: string } | null; avoid: string[]; title: string; setTitle: (t: string) => void; done: () => void }) {
   const ctx = useContext(NoteContext)
-  const { folders, notes } = useWorkspace()
+  const { activeFolders: folders, notes } = useWorkspace()
   const live = folders.filter((f) => !f.trashedAt)
   const [from, setFrom] = useState<'topic' | 'note' | 'other' | 'folder'>(title ? 'topic' : 'note')
   /** "Other note": the one chosen */

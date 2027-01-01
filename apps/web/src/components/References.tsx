@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BookOpen, Check, ChevronDown, ChevronRight, CornerLeftUp, Download, Eye, EyeOff, FileText, Folder, Loader2, Plus, RotateCcw, Sparkles, X } from 'lucide-react'
-import { getNotes, listFolders, readNote } from '@nodaro/core'
+import { folderRules, foldersInUse, noteArchived, getNotes, listFolders, readNote } from '@nodaro/core'
 import { api } from '../lib/api'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isFinished, submitJob, useJobs } from '../lib/jobs'
@@ -300,8 +300,9 @@ export function ReferencesPanel({
  */
 function RefPicker({ noteId, chosen, onToggle }: { noteId: string; chosen: string[]; onToggle: (id: string) => void }) {
   useWorkspace()
-  const notes = [...getNotes(workspaceDoc).entries()].map(([id, m]) => ({ id, n: readNote(m) })).filter(({ id, n }) => id !== noteId && !n.trashedAt && !n.template)
-  const folders = listFolders(workspaceDoc).filter((f) => !f.trashedAt)
+  const rules = folderRules(listFolders(workspaceDoc))
+  const notes = [...getNotes(workspaceDoc).entries()].map(([id, m]) => ({ id, n: readNote(m) })).filter(({ id, n }) => id !== noteId && !n.trashedAt && !n.template && !noteArchived(n, rules))
+  const folders = foldersInUse(listFolders(workspaceDoc), rules)
   const live = new Map(folders.map((f) => [f.id, f]))
   const folderOf = (folderId: string | null) => (folderId && live.has(folderId) ? folderId : null)
   const own = getNotes(workspaceDoc).get(noteId)

@@ -1,4 +1,4 @@
-import { fullRef, inQueueOrder, noteDocName, taskNodes, type NoteData, type QueueKey, type TaskNode } from '@nodaro/core'
+import { WORKSPACE_DOC, folderRules, fullRef, inQueueOrder, listFolders, noteArchived, noteDocName, taskNodes, type NoteData, type QueueKey, type TaskNode } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -61,7 +61,7 @@ export class TaskGraph {
     }
   }
 
-  /** Every to-do with an id in the notes (not trashed ones). Only notes saved since the last time are read again. */
+  /** Every to-do with an id in the notes (not deleted or archived ones). Only notes saved since the last time are read again. */
   static build(sync: SyncEngine, notes: Iterable<NoteData> = sync.noteMeta().values()): TaskGraph {
     let cache = caches.get(sync)
     if (!cache) caches.set(sync, (cache = new Map()))
@@ -70,8 +70,10 @@ export class TaskGraph {
     )
     const out: GraphItem[] = []
     const there = new Set<string>()
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    const rules = folderRules(ws ? listFolders(ws) : [])
     for (const n of notes) {
-      if (n.trashedAt) continue
+      if (n.trashedAt || noteArchived(n, rules)) continue
       there.add(n.id)
       const name = noteDocName(n.id)
       // a note open right now may be ahead of its saved copy

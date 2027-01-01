@@ -20,7 +20,7 @@ export function RecordingPill({ shownNoteId, onOpen }: { shownNoteId: string | n
   if (!active || active.noteId === shownNoteId) return null
   const secs = Math.max(0, Math.floor((Date.now() - active.startedAt) / 1000))
   // (a locked folder's notes aren't in `notes`: no title then)
-  const note = ws.notes.find((n) => n.id === active.noteId)
+  const note = ws.openNotes.find((n) => n.id === active.noteId)
   const title = note ? note.title || 'Untitled' : 'Locked note'
   return (
     <div className="recording-pill" role="status">

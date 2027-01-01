@@ -410,3 +410,29 @@
   list-style: none;
 }
 
+
+/* Archive: words to find in it */
+.archive-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin: 0 12px 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--muted);
+}
+.archive-find:focus-within {
+  border-color: var(--accent);
+}
+.archive-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text);
+}

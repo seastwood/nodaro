@@ -176,7 +176,7 @@ export function planLine(plan: PlanRecord): string {
 
 /** The "AI Plans" folder inside the project's folder, made the first time. */
 function plansFolder(ws: Y.Doc, parentId: string | null): string {
-  const found = listFolders(ws).find((f) => !f.trashedAt && f.kind !== 'binder' && f.name === PLANS_FOLDER && (f.parentId ?? null) === parentId)
+  const found = listFolders(ws).find((f) => !f.trashedAt && !f.archivedAt && f.kind !== 'binder' && f.name === PLANS_FOLDER && (f.parentId ?? null) === parentId)
   if (found) return found.id
   const id = createFolder(ws, { name: PLANS_FOLDER, parentId })
   // its day binders, newest first

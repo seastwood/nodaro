@@ -41,6 +41,8 @@
     "e2e:screen-reader": "node scripts/e2e-screen-reader.mjs",
     "e2e:forgot-password": "node scripts/e2e-forgot-password.mjs",
     "e2e:put-away": "node scripts/e2e-put-away.mjs",
+    "e2e:keep-sorted": "node scripts/e2e-keep-sorted.mjs",
+    "e2e:archive": "node scripts/e2e-archive.mjs",
     "e2e:order": "node scripts/e2e-read-order.mjs",
     "e2e:writing": "node scripts/e2e-writing.mjs",
     "e2e:video": "node scripts/e2e-video.mjs",

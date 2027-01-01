@@ -44,7 +44,7 @@ function isResultSource({ editor, getPos }: Pick<ReactNodeViewProps, 'editor' | 
 function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   const ws = useWorkspace()
   const id = node.attrs.noteId as string
-  const note = ws.notes.find((n) => n.id === id)
+  const note = ws.openNotes.find((n) => n.id === id)
   // in a locked folder: not listed, but still there (opening it asks for the password)
   const hidden = note ? undefined : ws.allNotes.find((n) => n.id === id)
   const title = note?.title || (node.attrs.title as string) || (hidden ? 'Locked note' : 'Untitled')
