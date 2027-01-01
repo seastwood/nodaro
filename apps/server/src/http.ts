@@ -91,6 +91,9 @@ import { TaskGraph, forgetNote } from './taskGraph'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
 import { FeedError } from './feeds'
+import { announced, skillsFor } from './mcpSkills'
+import { ownView } from './taskBrief'
+import { SkillError, addSkill, foundSkill, lookForSkills } from './skillImport'
 import { addFeed, addOpml, changeFeed, paperView, removeFeed, savePaper } from './newspaper'
 import { notePieces, whereMatched } from './notePieces'
 import type { Samples } from './bench'
@@ -2229,6 +2232,27 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 201, { job: jobs.submit({ kind: 'newspaper', title: paperView(store, sync).name, input: {}, device: deviceName(req), dedupeKey: 'newspaper' }) })
   })
 
+  // --- skills: the notes AI apps follow (mcpSkills.ts), and adding some from GitHub (skillImport.ts)
+  const mySkills = () => skillsFor(sync, ownView(sync))
+  route('GET', '/api/skills', (_req, res) => {
+    const list = mySkills()
+    json(res, 200, { skills: list.map((s) => ({ id: s.note.id, title: s.note.title, summary: s.summary })), announced: announced(list) })
+  })
+  route('POST', '/api/skills/look', async (req, res) => {
+    const b = await readJson<{ url?: unknown } | null>(req)
+    if (typeof b?.url !== 'string' || !b.url.trim()) throw new HttpError(400, 'Enter the address of a GitHub repository.')
+    const found = await lookForSkills(b.url)
+    json(res, 200, { ...found, skills: found.skills.map(({ text: _, files, ...s }) => ({ ...s, files: files.length })) })
+  })
+  route('POST', '/api/skills/read', async (req, res) => {
+    const b = await readJson<{ key?: unknown; path?: unknown } | null>(req)
+    json(res, 200, { text: foundSkill(String(b?.key ?? ''), String(b?.path ?? '')).skill.text })
+  })
+  route('POST', '/api/skills/add', async (req, res) => {
+    const b = await readJson<{ key?: unknown; path?: unknown } | null>(req)
+    json(res, 201, { noteId: await addSkill(sync, String(b?.key ?? ''), String(b?.path ?? ''), mySkills().map((s) => s.note)) })
+  })
+
   // --- your Calibre library (calibre.ts): Import browses it and takes books from it
   const calibre = () => {
     const s = calibreSettings(store)
@@ -2932,7 +2956,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       const status =
         err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError || err instanceof MachineError || err instanceof SshError
           ? err.status
-          : err instanceof AgentValidationError || err instanceof CalibreError || err instanceof KoreaderError || err instanceof FeedError
+          : err instanceof AgentValidationError || err instanceof CalibreError || err instanceof KoreaderError || err instanceof FeedError || err instanceof SkillError
             ? 400
             : err instanceof EmptyDrawingError
               ? 409

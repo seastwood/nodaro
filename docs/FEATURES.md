@@ -291,6 +291,12 @@ It's built for one person's daily notes, and anyone can run it.
   does it in the background the same way. Connected apps can ask your AI about your notes and hand it routine
   work, so it costs them none of their tokens. See
   [`docs/setup/AI apps (MCP).md`](setup/AI%20apps%20(MCP).md).
+- **Skills.** A skill is a note that tells AI how to do one kind of work: its title is the name, its first line says
+  when to use it, the rest are the steps. Put it in a folder called “Skills” (at the top level, for every AI app; in a project's folder, for that
+  project), or tag it `#ai-skill` in its first line or on a line of its own. AI sees only names and first lines until the work calls for one.
+  *Settings › AI agents › Skills* lists yours and adds more from GitHub: enter a repository's address, read a
+  skill, and add it. What's added is the text you read; its scripts and other files stay on GitHub, linked and never run. Your own AI
+  on the server uses skills too: the one a to-do names, or the one it finds fitting.
 - **A workspace for your code, with Claude connected to your notes.** *Workspace* in the sidebar puts a
   project's files (browse, find, edit), terminal tabs that keep running (tmux), git's changes and
   pull request, and the project's notes on one screen, on a computer, iPad or phone. Claude in a

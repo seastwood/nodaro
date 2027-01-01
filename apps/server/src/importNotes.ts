@@ -249,6 +249,8 @@ const baseTitle = (p: string) => path.posix.basename(p).replace(MD, '').trim() |
 export interface Ctx {
   attach(href: string): { id: string; name: string; mime: string; size: number } | null
   noteFor(target: string): string | null
+  /** <tags> that aren't Markdown stay, as the text they are (otherwise only what's between them does) */
+  keepTags?: boolean
   /** a paragraph that is only this text becomes this block instead (e.g. ⟦AUDIO:id⟧) */
   blockFor?(text: string): Y.XmlElement | null
   /** "!2026-10-14" → a due date's attributes */
@@ -386,7 +388,7 @@ function inlines(tokens: Token[] | undefined, ctx: Ctx, marks: Marks = {}): (Inl
         push((tok as Tokens.Generic).text)
         break
       case 'html':
-        push((tok as Tokens.HTML).text.replace(/<[^>]+>/g, ''))
+        push(ctx.keepTags ? (tok as Tokens.HTML).text : (tok as Tokens.HTML).text.replace(/<[^>]+>/g, ''))
         break
       default:
         if ('text' in tok && typeof tok.text === 'string') push(decode(tok.text))
@@ -472,6 +474,10 @@ function blocks(tokens: Token[], ctx: Ctx): Y.XmlElement[] {
         break
       }
       case 'html': {
+        if (ctx.keepTags) {
+          for (const l of (tok as Tokens.HTML).text.split('\n')) if (l.trim()) out.push(para([text(l.trim())]))
+          break
+        }
         if (/<!--\s*list\s*-->/i.test((tok as Tokens.HTML).text)) plain = 'list'
         else if (/<!--\s*for ai\s*-->/i.test((tok as Tokens.HTML).text)) plain = 'ai'
         const t = (tok as Tokens.HTML).text.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').trim()

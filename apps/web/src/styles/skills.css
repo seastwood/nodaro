@@ -1,0 +1,71 @@
+/* Settings › AI agents › Skills */
+.skills form.row {
+  align-items: stretch;
+}
+.skills form.row input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.skills .skills-ideas {
+  margin-top: 8px;
+}
+.skills-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.skills-list li {
+  border-bottom: 1px solid var(--line);
+}
+.dialog .skills-list .skills-row {
+  display: block;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.skills-row small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+}
+.skills-row[aria-expanded='true'] small {
+  display: block;
+}
+.skills-have {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 400;
+}
+.skills-open {
+  padding-bottom: 12px;
+}
+.skills-open pre {
+  max-height: 50vh;
+  margin: 0 0 10px;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dialog .skills .row button,
+.dialog .skills-open button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

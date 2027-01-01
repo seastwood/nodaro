@@ -705,6 +705,15 @@ describe('skills', () => {
     const allInit = (await rpc(all, 'initialize', {})).body.result.instructions as string
     expect(allInit).toContain('- Water the garden (id: notemcpskill0003) – Use when it is dry.')
     expect(allInit).not.toContain('#ai-skill')
+    // a note that only tells about the tag isn't one
+    await addNote('notemcpskill0005', F.home, 'What we did', [para('Added skills.'), para('A note tagged #ai-skill is a skill.'), para('You can tag it (#ai-skill) too.'), para('Tested.')])
+    await addNote('notemcpskill0006', F.home, 'Prune the roses', [para('Use in March.'), para('#ai-skill #garden'), para('Cut low.')])
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      for (const id of ['notemcpskill0005', 'notemcpskill0006']) updateNote(ws, id, { tags: ['ai-skill'] })
+    })
+    const listed = text(await tool(all, 'use_skill'))
+    expect(listed).toContain('Prune the roses')
+    expect(listed).not.toContain('What we did')
     const missing = await tool(key, 'use_skill', { skill: 'Secret skill' })
     expect(text(missing)).toMatch(/No skill/)
   })

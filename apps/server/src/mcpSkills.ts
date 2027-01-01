@@ -1,4 +1,4 @@
-import { WORKSPACE_DOC, effectiveFolderId, folderRules, listFolders, noteDocName, noteToMarkdown, type NoteData } from '@nodaro/core'
+import { WORKSPACE_DOC, effectiveFolderId, findTags, folderRules, listFolders, noteDocName, noteToMarkdown, type NoteData } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 import { packageFolders, type ContextView } from './mcpContext'
 
@@ -14,7 +14,8 @@ import { packageFolders, type ContextView } from './mcpContext'
  *
  * A note is a skill when it is
  *  - in a folder called “Skills” (or one inside it) that the app may see, or
- *  - tagged #ai-skill, or
+ *  - tagged #ai-skill (in its title or first line, on a line of its own, or as the very
+ *    last word: a note that only mentions the tag in a sentence isn't one), or
  *  - in a “Skills” folder at the top level: those are for every AI app, even
  *    one whose key sees only a project's folder (never a locked one, or one
  *    kept out of search).
@@ -35,7 +36,7 @@ export interface Skill {
   summary: string
 }
 
-const isSkillsName = (name: string | undefined) => (name ?? '').trim().toLowerCase() === SKILLS_FOLDER
+export const isSkillsName = (name: string | undefined) => (name ?? '').trim().toLowerCase() === SKILLS_FOLDER
 
 /** Top-level “Skills” folders (and the folders inside them), shared with every app; locked ones never. */
 function sharedSkillFolders(sync: SyncEngine): Set<string> {
@@ -60,6 +61,24 @@ function inSkillsFolder(v: ContextView, folderId: string | null): boolean {
     if (isSkillsName(v.folders.get(id)!.folder.name)) return true
   }
   return false
+}
+
+const hasTag = (text: string) => findTags(text).some((t) => t.tag.toLowerCase() === SKILL_TAG)
+
+/** Is the tag there to say "this is a skill", and not just mentioned in what the note tells? */
+function markedAsSkill(sync: SyncEngine, n: NoteData): boolean {
+  if (hasTag(n.title)) return true
+  const doc = sync.getDoc(noteDocName(n.id))
+  if (!doc) return false
+  const lines = noteToMarkdown(doc, { attachmentText: false })
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:#+\s+|[-*>]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)/, '').trim())
+    .filter(Boolean)
+  const tagged = lines.filter((l) => hasTag(l))
+  // (not in its typed text: read from handwriting, where it was written to be a tag)
+  if (!tagged.length) return true
+  const first = lines[0]?.replace(/\\/g, '') === n.title.trim() ? lines.slice(0, 2) : lines.slice(0, 1)
+  return first.some((l) => hasTag(l)) || tagged.some((l) => /^(?:#[\p{L}][\p{L}\p{N}_-]*\s*)+$/u.test(l)) || new RegExp(`\\s#${SKILL_TAG}$`, 'i').test(lines[lines.length - 1])
 }
 
 function summaryOf(sync: SyncEngine, n: NoteData): string {
@@ -89,7 +108,7 @@ export function skillsFor(sync: SyncEngine, v: ContextView): Skill[] {
     const f = effectiveFolderId(n, v.liveFolders)
     if (f && foreign.has(f)) continue
     const readable = v.canRead(n)
-    const isSkill = (f !== null && shared.has(f)) || (readable && (n.tags.includes(SKILL_TAG) || inSkillsFolder(v, f)))
+    const isSkill = (f !== null && shared.has(f)) || (readable && (inSkillsFolder(v, f) || (n.tags.includes(SKILL_TAG) && markedAsSkill(sync, n))))
     if (isSkill) out.push({ note: n, summary: '' })
   }
   out.sort((a, b) => a.note.title.localeCompare(b.note.title))
@@ -113,6 +132,13 @@ export function skillsIndex(list: Skill[], max = INDEX_CHARS): string {
     used += l.length + 1
   }
   return lines.join('\n')
+}
+
+/** How many of them an app hears about as it connects (the rest it finds with use_skill). */
+export function announced(list: Skill[], max = INDEX_CHARS): number {
+  let used = 0
+  const at = list.findIndex((s) => (used += line(s).length + 1) - 1 > max)
+  return at < 0 ? list.length : at
 }
 
 /** A skill by id or title (exact, then a unique part of a title). */

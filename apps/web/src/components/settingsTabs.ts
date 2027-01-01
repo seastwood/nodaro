@@ -64,7 +64,7 @@ export const SETTINGS_TABS: SettingsTabInfo[] = [
     id: 'ai',
     label: 'AI agents',
     icon: Bot,
-    blurb: 'The models your server uses, which one does what, and the AI apps that may read your notes.',
+    blurb: 'The models your server uses, which one does what, the AI apps that may read your notes, and the skills they follow.',
     advanced: true,
   },
   {
@@ -134,6 +134,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { tab: 'data', title: 'Calibre library', keywords: 'calibre books ebooks epub opds catalogue calibre-web reader import' },
   { tab: 'ai', keywords: 'models ollama openai anthropic claude llm agent which agent does what api key' },
   { tab: 'ai', title: 'AI apps that read your notes', keywords: 'mcp claude code claude desktop connector key permission' },
+  { tab: 'ai', title: 'Skills', keywords: 'skill skills skill.md github plugins superpowers how-to steps instructions claude add import' },
   { tab: 'ai', title: 'Test models on your handwriting', keywords: 'benchmark test bench compare' },
   { tab: 'prompts', keywords: 'system prompt instructions ai told default' },
   { tab: 'workspace', title: 'Terminal', keywords: 'shell ssh console workspace projects code git password' },

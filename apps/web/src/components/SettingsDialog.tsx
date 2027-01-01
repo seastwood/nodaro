@@ -52,6 +52,7 @@ const ExportImportSection = lazy(() => import('./ExportImportSection').then((m) 
 const ClipperSection = lazy(() => import('./ClipperSection').then((m) => ({ default: m.ClipperSection })))
 const DevicesSection = lazy(() => import('./DevicesSection').then((m) => ({ default: m.DevicesSection })))
 const AiAppsSection = lazy(() => import('./AiAppsSection').then((m) => ({ default: m.AiAppsSection })))
+const SkillsSection = lazy(() => import('./SkillsSection').then((m) => ({ default: m.SkillsSection })))
 const ServerVersionSection = lazy(() => import('./ServerVersionSection').then((m) => ({ default: m.ServerVersionSection })))
 const AddonsSection = lazy(() => import('./AddonsSection').then((m) => ({ default: m.AddonsSection })))
 const TierSection = lazy(() => import('./TierSection').then((m) => ({ default: m.TierSection })))
@@ -381,6 +382,10 @@ export function SettingsDialog({ onClose, tab: initial, section }: { onClose: ()
               <section>
                 <h3>AI apps that read your notes</h3>
                 <AiAppsSection key={key} />
+              </section>
+              <section>
+                <h3>Skills</h3>
+                <SkillsSection key={`skills${key}`} onLeave={onClose} />
               </section>
               <TestBenchSection />
             </>

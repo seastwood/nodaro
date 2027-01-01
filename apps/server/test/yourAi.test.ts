@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, getNotes, listFolders, noteDocName, readNote } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, getContent, getNotes, listFolders, noteDocName, readNote, updateFolder } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { NOTHING_RAN, claimsAction, parseTaskReply } from '../src/yourAi'
@@ -26,6 +26,8 @@ const answer = (p: string) => {
     if (/fix the roof/i.test(item)) return 'CANNOT: Someone has to get up on the roof.'
     return 'SUMMARY: Done.'
   }
+  // (choosing a skill: the list is by title)
+  if (/Which one is clearly meant/.test(p)) return /bake bread/.test(p) ? '1' : '0'
   if (/List every person/.test(p)) return '- Dana (lead)\n- Lee (design)'
   return 'The launch is on Friday [1].'
 }
@@ -201,6 +203,27 @@ describe('to-dos for your AI', () => {
     expect(refused.isError).toBe(true)
     expect(text(refused)).toContain('for the user’s own AI')
     expect(text(await tool(key, 'claim_task', { task: 'noteyouraitrip01:yourai000004' }))).toContain('Claimed')
+  })
+})
+
+describe('a skill for your AI', () => {
+  it('is given with the work it’s meant for: named in the to-do, or chosen by your AI', async () => {
+    await app.sync.change(WORKSPACE_DOC, (ws) => void createFolder(ws, { id: 'folderyouraiskil', name: 'Skills' }))
+    await addNote('noteyouraiskil01', 'folderyouraiskil', 'Thank-you letters', [para('Use when thanking someone.'), para('Sign with quokka.')])
+    await addNote('noteyouraiskil02', 'folderyouraiskil', 'Recipes', [para('Use when writing a recipe.'), para('Weigh in wombats.')])
+    const list = new Y.XmlElement('taskList')
+    list.insert(0, [
+      todo('Write to Dana, like in thank you letters', { aiId: 'youraiskill1', aiStatus: 'ready', aiFor: 'your-ai' }),
+      todo('Write down how to bake bread', { aiId: 'youraiskill2', aiStatus: 'ready', aiFor: 'your-ai' }),
+      todo('Name three rivers', { aiId: 'youraiskill3', aiStatus: 'ready', aiFor: 'your-ai' }),
+    ])
+    await addNote('noteyouraiskil03', F.trip, 'Chores', [list])
+    await until(() => ['youraiskill1', 'youraiskill2', 'youraiskill3'].every((i) => items('noteyouraiskil03')[i]?.aiStatus === 'done'))
+    const given = (t: string) => prompts.find((p) => p.includes('Reply in exactly this format') && p.includes(`\n\n- [ ] ${t}`))!
+    expect(given('Write to Dana')).toContain('Sign with quokka.')
+    expect(given('Write down how')).toContain('Weigh in wombats.')
+    expect(given('Name three')).not.toMatch(/quokka|wombats/)
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, 'folderyouraiskil', { trashedAt: Date.now() }))
   })
 })
 

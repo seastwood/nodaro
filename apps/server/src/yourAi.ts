@@ -15,6 +15,7 @@ import { todayLabel } from './timeRange'
 import { log } from './log'
 import { TaskGraph } from './taskGraph'
 import { ownView, taskBrief } from './taskBrief'
+import { linesOf, skillText, skillsFor, type Skill } from './mcpSkills'
 
 /**
  * Your AI, working for you and for your AI apps
@@ -40,6 +41,10 @@ const LEASE_MS = 60 * 60_000
 /** how much of the to-do's own note goes in */
 const NOTE_CHARS = 12_000
 const RELATED_NOTES = 3
+/** how much of a skill goes in (a model at home reads only so much) */
+const SKILL_CHARS = 8_000
+/** how many skills it chooses from */
+const MAX_SKILLS = 60
 /** the to-do's brief (taskBrief.ts): where it sits, its links, your context, linked and related notes */
 const BRIEF_CHARS = 10_000
 
@@ -336,12 +341,13 @@ export class YourAi {
         log.info(`your AI passed a to-do in “${note.title}” to the 3D builder (job ${jobId})`)
         return { result: { status: 'done', summary: words, model3dJob: jobId } }
       }
-      const prompt = await this.taskPrompt(noteId, aiId, task)
-      const { text, agent } = await (fromApp ? this.asApp(() => this.ai.chat(prompt)) : this.ai.chat(prompt))
+      const chat = (prompt: string) => (fromApp ? this.asApp(() => this.ai.chat(prompt)) : this.ai.chat(prompt))
+      const skill = await this.skillFor(asked, chat)
+      const { text, agent } = await chat(await this.taskPrompt(noteId, aiId, task, skill))
       const out = parseTaskReply(text)
       const { link } = await writeOutcome(this.ctx(), note, aiId, { ...out, by: YOUR_AI_NAME, key: YOUR_AI, guard: ours })
       log.info(`your AI (${agent}) ${out.status} a to-do in “${note.title}”`)
-      return { result: { status: out.status, summary: out.words, ...(link ? { resultNote: link.id } : {}) }, agent }
+      return { result: { status: out.status, summary: out.words, ...(link ? { resultNote: link.id } : {}), ...(skill ? { skill: skill.note.title } : {}) }, agent }
     } catch (e) {
       if (e instanceof TaskError) return { result: { skipped: e.message } }
       const msg = (e as Error).message
@@ -358,7 +364,38 @@ export class YourAi {
     }
   }
 
-  private async taskPrompt(noteId: string, aiId: string, task: { text: string; details: string[] }): Promise<string> {
+  /**
+   * The skill (mcpSkills.ts) this work calls for, if you have one: the one the to-do names, else the one your AI
+   * picks by their names and first lines. An AI app reads skills itself; yours answers in one go, so it's given one.
+   */
+  private async skillFor(asked: string, chat: (prompt: string) => Promise<{ text: string }>): Promise<Skill | null> {
+    const list = skillsFor(this.sync, ownView(this.sync)).slice(0, MAX_SKILLS)
+    if (!list.length) return null
+    const plain = (s: string) => ` ${s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `
+    const words = plain(asked)
+    const named = list.filter((s) => plain(s.note.title).trim().length > 3 && words.includes(plain(s.note.title)))
+    if (named.length) return named.sort((a, b) => b.note.title.length - a.note.title.length)[0]
+    try {
+      const { text } = await chat(`Here are ways of working the user wrote down, each with when to use it:
+
+${list.map((s, i) => `${i + 1}. ${linesOf([s]).replace(/^- /, '').replace(` (id: ${s.note.id})`, '')}`).join('\n')}
+
+The work to do:
+<<<
+${asked.slice(0, 2000)}
+>>>
+
+Which one is clearly meant for this work? Reply with its number only, or 0 if none is.`)
+      const n = /^\W*(\d+)\W*$/.exec(stripThinking(text).trim())
+      return (n && list[Number(n[1]) - 1]) || null
+    } catch (e) {
+      // the work itself can do without (and says so itself if your AI can't be reached)
+      log.warn(`your AI: choosing a skill failed: ${(e as Error).message}`)
+      return null
+    }
+  }
+
+  private async taskPrompt(noteId: string, aiId: string, task: { text: string; details: string[] }, skill: Skill | null = null): Promise<string> {
     const meta = this.sync.noteMeta()
     const note = meta.get(noteId)!
     const doc = this.sync.getDoc(noteDocName(noteId))
@@ -373,6 +410,8 @@ export class YourAi {
       return f ? (v.folders.get(f)?.path ?? 'a folder') : 'no folder'
     })()
     const brief = doc && el ? await taskBrief({ sync: this.sync, store: this.store }, v, TaskGraph.build(this.sync), { note, doc, el, aiId, item, folder }, { budget: BRIEF_CHARS, context: true, related: RELATED_NOTES }) : item
+    let steps = skill ? skillText(this.sync, skill.note) : ''
+    if (steps.length > SKILL_CHARS) steps = steps.slice(0, SKILL_CHARS) + '\n…'
     return `You are the user's own AI assistant, built into their notes app. They handed you this to-do from their note “${note.title || 'Untitled'}”:
 
 ${brief}
@@ -387,7 +426,7 @@ The whole note it's in:
 <<<
 ${md}
 >>>
-
+${steps ? `\nHow the user wants this kind of work done (their skill “${skill!.note.title}”). Follow what you can of it in text; your reply still has the format below:\n<<<\n${steps}\n>>>\n` : ''}
 Today is ${todayLabel(Date.now(), new Date().getTimezoneOffset())}.
 
 Reply in exactly this format:
