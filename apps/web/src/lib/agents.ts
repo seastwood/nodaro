@@ -111,10 +111,18 @@ export const DEFAULT_URLS: Record<AgentKind, string> = {
 /** OpenAI's own address, for its image models. */
 export const OPENAI_URL = 'https://api.openai.com/v1'
 
+/** Services with an OpenAI-style address, to fill in with a tap. */
+export const SERVICES: { name: string; url: string; keys: string }[] = [
+  { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', keys: 'openrouter.ai/keys' },
+  { name: 'DeepSeek', url: 'https://api.deepseek.com', keys: 'platform.deepseek.com/api_keys' },
+  { name: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'aistudio.google.com/apikey' },
+  { name: 'OpenAI', url: OPENAI_URL, keys: 'platform.openai.com/api-keys' },
+]
+
 export const KIND_LABELS: Record<AgentKind, string> = {
   anthropic: 'Claude (Anthropic API)',
   ollama: 'Ollama (local model)',
-  openai: 'OpenAI-compatible (LM Studio, vLLM, OpenRouter, Whisper servers…)',
+  openai: 'OpenAI-compatible (OpenRouter, DeepSeek, Gemini, LM Studio, vLLM, Whisper…)',
   wyoming: 'Wyoming speech-to-text (Home Assistant Whisper)',
   gemini: 'Google Gemini – makes pictures (Nano Banana)',
 }

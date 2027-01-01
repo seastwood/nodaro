@@ -4,6 +4,7 @@ import {
   ApiError,
   DEFAULT_URLS,
   OPENAI_URL,
+  SERVICES,
   KIND_LABELS,
   TASK_HELP,
   rereadAll,
@@ -438,6 +439,7 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
   const changeKind = (choice: AgentKind | typeof OPENAI_PICTURES | typeof GEMINI_VIDEOS) => {
     const forPictures = choice === OPENAI_PICTURES || choice === GEMINI_VIDEOS || choice === 'gemini'
     const k: AgentKind = choice === OPENAI_PICTURES ? 'openai' : choice === GEMINI_VIDEOS ? 'gemini' : choice
+    setApiKey('') // (a key typed for another service)
     set({
       kind: k,
       baseUrl: choice === OPENAI_PICTURES ? OPENAI_URL : DEFAULT_URLS[k],
@@ -522,6 +524,12 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
     }
   }
 
+  const service = SERVICES.find((s) => s.url === form.baseUrl)
+  const fillIn = (s: (typeof SERVICES)[number]) => {
+    if (s === service) return
+    setApiKey('') // (a key typed for another service)
+    set({ baseUrl: s.url, model: '', vision: true, name: !form.name || SERVICES.some((x) => x.name === form.name) ? s.name : form.name })
+  }
   const needsKey = kind === 'anthropic' || pictures
 
   return (
@@ -563,6 +571,18 @@ function AgentForm({ agent, onCancel, onSaved }: { agent?: Agent; onCancel: () =
                 : 'Usually ends in /v1, e.g. http://192.168.1.50:1234/v1 or https://openrouter.ai/api/v1'}
           </span>
         </label>
+      )}
+      {/* (not with a saved key: it would go to another company) */}
+      {kind === 'openai' && !pictures && !agent?.hasApiKey && (
+        <div className="hint">
+          Fill in the address of:{' '}
+          {SERVICES.map((s) => (
+            <button key={s.url} type="button" className="link" style={{ marginRight: 12 }} onClick={() => fillIn(s)}>
+              {s.name}
+            </button>
+          ))}
+          {service && <div>Make a key at {service.keys}. What you ask, and the notes it needs, are sent to {service.name}, and it may cost money.</div>}
+        </div>
       )}
       {(needsKey || kind === 'openai') && (
         <label>

@@ -124,7 +124,7 @@ AI runs on the server and is configured in the app: **Settings › AI agents**. 
 on the server and never sent back to your devices.
 
 - **Add as many agents as you like:** Claude (Anthropic API key), Ollama models on your network,
-  or anything that speaks the OpenAI API (LM Studio, vLLM, llama.cpp server, OpenRouter, OpenAI).
+  or anything that speaks the OpenAI API (LM Studio, vLLM, llama.cpp server, OpenRouter, DeepSeek, Google Gemini, OpenAI).
 - **Test connection** checks the address and model, lists the installed models to pick from,
   and explains common problems.
 - **Enable or disable** an agent with its switch.

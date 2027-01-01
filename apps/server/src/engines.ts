@@ -6,7 +6,7 @@ import type { Engine, RunUsage } from './automations'
  * ===============================
  *
  * Claude Code can work on any server that speaks Anthropic's Messages API (`/v1/messages`): Ollama, and also
- * OpenRouter, LM Studio (0.4.1 or newer) and vLLM. Those three are "OpenAI-compatible" agents in Settings › AI
+ * OpenRouter, DeepSeek, LM Studio (0.4.1 or newer) and vLLM. Those four are "OpenAI-compatible" agents in Settings › AI
  * agents. Not every such server has that API, and not every model there can call tools, so a model is tried once
  * (one small request with a tool) before an automation may use it.
  */
@@ -36,15 +36,21 @@ export function isPublic(url: string): boolean {
 }
 export const isOpenRouter = (url: string) => /(^|\.)openrouter\.ai$/.test(hostOf(url))
 
+const isDeepSeek = (url: string) => hostOf(url) === 'api.deepseek.com'
+
 /** The address without /v1 (Claude Code adds it), as the terminal's user reaches it: a Docker-only name means this machine. */
-const apiRoot = (url: string) => trimSlash(url).replace(/\/v1$/, '')
+const apiRoot = (url: string) => {
+  const root = trimSlash(url).replace(/\/v1$/, '')
+  // (DeepSeek has Claude Code's API beside its OpenAI one, at an address of its own)
+  return isDeepSeek(root) ? `${new URL(root).origin}/anthropic` : root
+}
 const outsideDocker = (url: string) => url.replace(/\/\/(host\.docker\.internal|gateway\.docker\.internal)(?=[:/]|$)/, '//127.0.0.1')
 
-/** Your AI agents an automation can run on: Ollama's, OpenAI-compatible ones that write text, and Claude API keys. */
+/** Your AI agents an automation can run on: Ollama's, OpenAI-compatible ones that write text (OpenAI and Google themselves don't have Claude Code's API), and Claude API keys. */
 export function enginesOf(agents: AgentConfig[]): Engine[] {
   return agents
     .filter((a) => a.enabled && a.model)
-    .filter((a) => a.kind === 'ollama' || (a.kind === 'anthropic' && a.apiKey) || (a.kind === 'openai' && !maker(a) && !SPEECH_MODEL.test(a.model) && !EMBED_MODEL.test(a.model) && !/(^|\.)openai\.com$/.test(hostOf(a.baseUrl))))
+    .filter((a) => a.kind === 'ollama' || (a.kind === 'anthropic' && a.apiKey) || (a.kind === 'openai' && !maker(a) && !SPEECH_MODEL.test(a.model) && !EMBED_MODEL.test(a.model) && !/(^|\.)(openai|googleapis)\.com$/.test(hostOf(a.baseUrl))))
     .map((a) => {
       const apiUrl = apiRoot(a.baseUrl)
       const e: Engine = { id: a.id, name: a.name, model: a.model, apiUrl, baseUrl: outsideDocker(apiUrl) }
@@ -75,7 +81,8 @@ export class EngineChecks {
     const have = this.lists.get(k)
     if (have && Date.now() - have.at < FACTS_FOR) return have.models
     try {
-      const r = await this.f(`${e.apiUrl ?? e.baseUrl}/v1/models`, { headers: this.headers(e), signal: AbortSignal.timeout(10_000) })
+      const api = e.apiUrl ?? e.baseUrl
+      const r = await this.f(isDeepSeek(api) ? `${new URL(api).origin}/models` : `${api}/v1/models`, { headers: this.headers(e), signal: AbortSignal.timeout(10_000) })
       if (!r.ok) return new Map()
       const body = (await r.json()) as { data?: ServerModel[] }
       const models = new Map((body.data ?? []).map((m) => [m.id, m]))
@@ -89,7 +96,7 @@ export class EngineChecks {
   /** How many tokens fit in a model, where its server says. */
   async context(e: Engine, model: string): Promise<number | null> {
     const m = (await this.models(e)).get(model)
-    const n = Number(m?.context_length ?? m?.max_model_len ?? 0)
+    const n = Number(m?.context_length ?? m?.max_model_len ?? m?.context_window ?? 0)
     if (n > 0) return n
     // (one that isn't loaded yet says only what it could have, not what it will)
     const lm = isOpenRouter(e.baseUrl) ? undefined : (await lmStudioModels(e.apiUrl ?? e.baseUrl, e.key, this.f)).get(model)

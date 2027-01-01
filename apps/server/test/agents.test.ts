@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getStrokes, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
-import { describeListed } from '../src/agents'
+import { describeListed, makeBackend, validateAgent } from '../src/agents'
 
 const TOKEN = 'test-token-0123456789abcdef'
 let app: App
@@ -176,5 +176,43 @@ describe('model picker', () => {
     const { body } = await api('POST', '/api/ai/models', { kind: 'ollama', baseUrl: deadUrl })
     expect(body.models).toEqual([])
     expect(body.error).toMatch(/connection refused/)
+  })
+})
+
+describe('models that refuse some settings', () => {
+  it('fail when they ran out of room before answering, so the next agent is tried', async () => {
+    const server = http.createServer((_req, res) => res.end(JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'length' }] })))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    try {
+      const agent = validateAgent({ kind: 'openai', name: 'x', model: 'm', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` })
+      await expect(makeBackend(agent).generate([{ text: 'Hi' }], 100)).rejects.toThrow('token limit')
+    } finally {
+      server.close()
+    }
+  })
+
+  it('are asked again without them', async () => {
+    const asked: Record<string, unknown>[] = []
+    const server = http.createServer(async (req, res) => {
+      let body = ''
+      for await (const c of req) body += c
+      const o = JSON.parse(body)
+      asked.push(o)
+      const bad = 'frequency_penalty' in o ? 'Unsupported parameter: frequency_penalty' : 'max_tokens' in o ? "Use 'max_completion_tokens' instead of 'max_tokens'" : ''
+      res.writeHead(bad ? 400 : 200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(bad ? { error: { message: bad } } : { choices: [{ message: { content: 'Hello' } }] }))
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    try {
+      const agent = validateAgent({ kind: 'openai', name: 'x', model: 'm', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` })
+      expect(await makeBackend(agent).generate([{ text: 'Hi' }], 100)).toBe('Hello')
+      expect(asked).toHaveLength(3)
+      expect(asked[2].model).toBe('m')
+      // (with room to think on top)
+      expect(asked[2].max_completion_tokens).toBeGreaterThan(1000)
+      expect(asked[2]).not.toHaveProperty('temperature')
+    } finally {
+      server.close()
+    }
   })
 })

@@ -562,7 +562,7 @@ function Editor({
         {!claudeModels && !onCodex && !provider && (
           <small>Your model needs to call tools: qwen3, qwen3-coder, gpt-oss and devstral can. qwen2.5-coder and gemma can’t (they only answer in words, so nothing gets done).</small>
         )}
-        {!engines.length && <small>Other AI can run Claude Code too: add a Claude API key, an Ollama agent (0.14 or newer), or an OpenAI-compatible one for OpenRouter, LM Studio (0.4.1 or newer) or vLLM, in Settings › AI agents.</small>}
+        {!engines.length && <small>Other AI can run Claude Code too: add a Claude API key, an Ollama agent (0.14 or newer), or an OpenAI-compatible one for OpenRouter, DeepSeek, LM Studio (0.4.1 or newer) or vLLM, in Settings › AI agents.</small>}
       </label>
       {/* (not in the label: it has buttons of its own) */}
       {provider && <EngineModels key={provider.id} engine={provider} models={a.models ?? []} main={a.engineModel ?? ''} onChange={set} />}

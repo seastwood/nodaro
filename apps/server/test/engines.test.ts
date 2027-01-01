@@ -52,6 +52,7 @@ describe('other providers for automations', () => {
       agent({ model: 'whisper-1' }),
       agent({ model: 'gpt-image-1' }),
       agent({ baseUrl: 'https://api.openai.com/v1' }),
+      agent({ baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' }),
       agent({ enabled: false }),
       validateAgent({ kind: 'ollama', baseUrl: 'http://ollama:11434', model: 'qwen3:8b' }),
       validateAgent({ kind: 'anthropic', apiKey: 'k' }),
@@ -65,6 +66,20 @@ describe('other providers for automations', () => {
     expect(isLoopback('http://localhost:1/v1')).toBe(true)
     expect(['http://192.168.1.2', 'http://box', 'http://a.local', 'http://100.101.1.1', 'http://[::1]:1'].some(isPublic)).toBe(false)
     expect(isPublic('https://openrouter.ai/api')).toBe(true)
+  })
+
+  it('uses DeepSeek’s own address for Claude Code, and its list for what fits', async () => {
+    for (const baseUrl of ['https://api.deepseek.com', 'https://api.deepseek.com/v1/', 'https://api.deepseek.com/anthropic']) {
+      const [e] = enginesOf([validateAgent({ kind: 'openai', name: 'DeepSeek', model: 'deepseek-flash', baseUrl, apiKey: KEY })])
+      expect(e).toMatchObject({ baseUrl: 'https://api.deepseek.com/anthropic', paid: true })
+      const asked: string[] = []
+      const checks = new EngineChecks((async (url: string) => {
+        asked.push(url)
+        return url.endsWith('/models') ? Response.json({ data: [{ id: 'deepseek-flash', context_window: 1048576 }] }) : Response.json({ content: [{ type: 'tool_use' }] })
+      }) as unknown as typeof fetch)
+      expect(await checks.check(e, 'deepseek-flash')).toMatchObject({ ok: true, context: 1048576 })
+      expect(asked).toEqual(['https://api.deepseek.com/models', 'https://api.deepseek.com/anthropic/v1/messages'])
+    }
   })
 
   it('points every model name at the chosen one, and keeps the key out of the command', () => {

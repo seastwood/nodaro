@@ -26,6 +26,12 @@ Then in **Settings › AI agents**, add an **Ollama** agent with the address `ht
 
 Add a **Claude** agent with an Anthropic API key. Set a monthly spending limit on its card if you like. Automations can run on this key too, but only when it has a limit: see [[Workspace]].
 
+## DeepSeek, Gemini, OpenAI and OpenRouter
+
+Add an **OpenAI-compatible** agent, tap the service's name to fill in its address, paste your key from its website, and choose a model. OpenRouter has models of many companies on one key. Your questions and the notes they need are sent to that company, and it may cost money: set a limit there.
+
+OpenRouter and DeepSeek can also run automations: see [[Workspace]]. For OpenAI's models in automations, use Codex.
+
 ## Who does what
 
 Each task has its own list of agents: the first enabled one is tried first, and if it fails the next takes over. An agent's card shows its last error. A GPU with 8 GB holds one vision model at a time; Nodaro unloads and loads models as jobs need them, and the **Jobs** view shows what's running.

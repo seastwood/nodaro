@@ -194,7 +194,7 @@ An automation can run on an Anthropic API key, paid per token, instead of your C
 
 A run is stopped when it reaches its amount or what's left of the month, whichever is less. What it changed stays in the files. Everything else Nodaro uses that key for counts towards the same monthly limit. When the cost of a run isn't known, because it was cut off for example, all it was allowed to cost is counted. That goes for every run on a computer without Node.js, so install it there. While runs going now may still need all that's left of the month, the next one waits. Your chats and other uses of the key don't wait for them, so a month can still end a little over. Costs are estimates too: set a limit in the Anthropic Console as well if it matters.
 
-The key is handed over as described under *OpenRouter, LM Studio and vLLM*. It's kept out of the commands Claude runs, but hooks in the project's own Claude settings do get it, and a run that may do *anything* can still find it. Use it only in projects you trust.
+The key is handed over as described under *OpenRouter, DeepSeek, LM Studio and vLLM*. It's kept out of the commands Claude runs, but hooks in the project's own Claude settings do get it, and a run that may do *anything* can still find it. Use it only in projects you trust.
 
 ## Claude Code on your own AI
 
@@ -205,11 +205,12 @@ Claude Code can run on your own models instead of Anthropic's, at no cost per us
 
 Everything else works the same: the project's notes, its memory, its to-dos and its hooks. Use a model made for coding (`qwen3-coder`, for example), and give Ollama a context window of at least 32k tokens (`OLLAMA_CONTEXT_LENGTH=32768`), because Claude Code sends long instructions. Smaller models are slower and make more mistakes than Claude.
 
-### OpenRouter, LM Studio and vLLM
+### OpenRouter, DeepSeek, LM Studio and vLLM
 
 Automations can also run on an *OpenAI-compatible* agent, if its server speaks the API Claude Code uses:
 
 - **OpenRouter:** address `https://openrouter.ai/api/v1` and your key.
+- **DeepSeek:** address `https://api.deepseek.com` and your key. Runs use its own address for Claude Code by themselves. Nodaro doesn't know what they cost: see DeepSeek's own usage page.
 - **LM Studio:** 0.4.1 or newer, address `http://<computer>:1234/v1`. Load the model with a context of 32k tokens or more.
 - **vLLM:** start it with `--enable-auto-tool-choice`, the `--tool-call-parser` for your model, and a `--served-model-name` without a "/".
 

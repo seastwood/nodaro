@@ -1064,31 +1064,48 @@ class OpenAiBackend implements Backend {
     return data
   }
 
-  async generate(parts: Part[], maxTokens: number): Promise<string> {
+  async generate(parts: Part[], maxTokens: number, opts?: { think?: boolean; thinkRoom?: number }): Promise<string> {
     if (parts.some((p) => 'pdf' in p)) throw new Error('PDF input is not supported for OpenAI-compatible agents')
     const content = parts.map((p) =>
       'text' in p
         ? { type: 'text', text: p.text }
         : { type: 'image_url', image_url: { url: `data:${(p as { mime: string }).mime};base64,${(p as { image: Buffer }).image.toString('base64')}` } },
     )
-    const res = await fetchWithHints(trimSlash(this.agent.baseUrl) + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(this.agent.apiKey ? { Authorization: `Bearer ${this.agent.apiKey}` } : {}),
-      },
-      signal: timeoutSignal(this.agent.timeoutSec * 1000),
-      body: JSON.stringify({
-        model: this.agent.model,
-        max_tokens: maxTokens,
-        temperature: 0,
-        frequency_penalty: 0.3, // discourages repetition loops
-        messages: [{ role: 'user', content }],
-      }),
-    })
-    if (!res.ok) throw new Error(`server returned ${res.status}: ${(await res.text()).slice(0, 300)}`)
-    const body = (await res.json()) as { choices?: { message?: { content?: string } }[] }
-    return stripThinking(body.choices?.[0]?.message?.content ?? '')
+    const signal = timeoutSignal(this.agent.timeoutSec * 1000)
+    const ask = (options: object) =>
+      fetchWithHints(trimSlash(this.agent.baseUrl) + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(this.agent.apiKey ? { Authorization: `Bearer ${this.agent.apiKey}` } : {}),
+        },
+        signal,
+        body: JSON.stringify({ model: this.agent.model, ...options, messages: [{ role: 'user', content }] }),
+      })
+    // models that think first count that towards the limit: room for it on top, or nothing is left for the answer
+    const host = new URL(this.agent.baseUrl).hostname
+    const think = opts?.think ?? this.agent.think
+    const roomy = maxTokens + (opts?.thinkRoom ?? THINK_ROOM_ASKED)
+    // (DeepSeek thinks unless told not to)
+    const deepSeek = host === 'api.deepseek.com' ? { thinking: { type: think ? 'enabled' : 'disabled' } } : {}
+    const limit = host === 'generativelanguage.googleapis.com' || (host === 'api.deepseek.com' && think) ? roomy : maxTokens
+    // (the penalty discourages repetition loops)
+    let res = await ask({ max_tokens: limit, temperature: 0, frequency_penalty: 0.3, ...deepSeek })
+    let refused = res.ok ? '' : await res.text()
+    // some models (those that think first, mostly) refuse these settings: again without them. They name one
+    // setting at a time, so the limit's other name may come only the second time
+    for (let renamed = false, tries = 0; res.status === 400 && !renamed && tries < 2 && /max_tokens|temperature|penalty/i.test(refused); tries++) {
+      renamed = /max_completion_tokens/.test(refused)
+      if (tries && !renamed) break
+      res = await ask({ ...(renamed ? { max_completion_tokens: roomy } : { max_tokens: limit }), ...deepSeek })
+      refused = res.ok ? '' : await res.text()
+    }
+    if (!res.ok) throw new Error(`server returned ${res.status}: ${refused.slice(0, 300)}`)
+    const body = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] }
+    const answer = stripThinking(body.choices?.[0]?.message?.content ?? '')
+    // (so the next agent is tried, and the card says what went wrong)
+    if (!answer.trim() && body.choices?.[0]?.finish_reason === 'length') throw new EmptyReplyError('cut off by the token limit before it answered')
+    return answer
   }
   /**
    * OpenAI's /audio/transcriptions API, which self-hosted Whisper servers
@@ -1288,21 +1305,24 @@ export interface ServerModel {
   id: string
   architecture?: { input_modalities?: unknown } | null
   pricing?: { prompt?: unknown; completion?: unknown; request?: unknown; input_cache_read?: unknown; input_cache_write?: unknown } | null
-  /** OpenRouter: what a request may use ("tools"), and the context size (vLLM calls it max_model_len) */
+  /** DeepSeek: what it reads */
+  input_modalities?: unknown
+  /** OpenRouter: what a request may use ("tools"), and the context size (vLLM calls it max_model_len, DeepSeek context_window) */
   supported_parameters?: unknown
   context_length?: unknown
   max_model_len?: unknown
+  context_window?: unknown
   owned_by?: unknown
 }
 /** priced: its prices are OpenRouter's, in US$ per token (others use the same fields for other units). */
 export function describeListed(m: ServerModel, priced: boolean): ModelInfo {
-  const reads = m.architecture?.input_modalities
+  const reads = m.architecture?.input_modalities ?? m.input_modalities
   const perMillion = (v: unknown) => (v === undefined || v === null || v === '' ? NaN : Number(v) * 1e6)
   const [inP, outP] = [perMillion(m.pricing?.prompt), perMillion(m.pricing?.completion)]
   const usd = (n: number) => `$${Number(n.toFixed(2))}`
   // (a negative price: it depends on the model it's passed on to)
   const detail = !priced || !(inP >= 0 && outP >= 0) ? '' : inP + outP === 0 ? (Number(m.pricing?.request ?? 0) > 0 ? '' : 'free') : `${usd(inP)} in, ${usd(outP)} out per million tokens`
-  const context = Number(m.context_length ?? m.max_model_len ?? 0)
+  const context = Number(m.context_length ?? m.max_model_len ?? m.context_window ?? 0)
   return {
     id: m.id,
     detail,
@@ -1330,6 +1350,12 @@ export async function lmStudioModels(root: string, apiKey = '', f: typeof fetch 
   } catch {
     return new Map()
   }
+}
+
+/** Google answers 404 without a key and 400 to a wrong one, where others say 401. '' when it isn't that. */
+function googleKey(agent: AgentConfig, status: number): string {
+  if (new URL(agent.baseUrl).hostname !== 'generativelanguage.googleapis.com' || (status !== 400 && status !== 404)) return ''
+  return agent.apiKey ? 'Google didn’t accept the API key.' : 'Enter a Gemini API key (aistudio.google.com/apikey).'
 }
 
 /** List the models an agent's server offers, for the model picker. */
@@ -1384,6 +1410,7 @@ export async function listModels(agent: AgentConfig): Promise<{ models: ModelInf
         headers: agent.apiKey ? { Authorization: `Bearer ${agent.apiKey}` } : {},
       })
       if (res.status === 401 || res.status === 403) return { models: [], error: 'The server rejected the API key.' }
+      if (googleKey(agent, res.status)) return { models: [], error: googleKey(agent, res.status) }
       if (!res.ok) return { models: [], error: `The server answered ${res.status}. The base URL usually ends in /v1.` }
       const body = (await res.json()) as { data?: ServerModel[] }
       const listed = new Map((body.data ?? []).map((m) => [m.id, m]))
@@ -1471,6 +1498,7 @@ export async function probeAgent(agent: AgentConfig): Promise<ProbeResult> {
         headers: agent.apiKey ? { Authorization: `Bearer ${agent.apiKey}` } : {},
       })
       if (res.status === 401 || res.status === 403) return { ok: false, message: 'The server rejected the API key.', models: [], warnings }
+      if (googleKey(agent, res.status)) return { ok: false, message: googleKey(agent, res.status), models: [], warnings }
       if (!res.ok) return { ok: false, message: `The server answered ${res.status}. The base URL usually ends in /v1.`, models: [], warnings }
       const body = (await res.json()) as { data?: { id: string }[] }
       const models = (body.data ?? []).map((m) => m.id)
