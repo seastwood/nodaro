@@ -50,6 +50,7 @@ export interface Automation {
   /** how hard Claude thinks ('' = Claude Code's default) */
   effort?: Effort
   /** steps in when the chosen model is overloaded or unavailable ('' = none) */
+  switchAtLimit?: boolean
   fallback?: ClaudeModel
   /** a fresh subagent reviews its changes before the to-do is completed and committed */
   review?: boolean
@@ -311,7 +312,7 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
               )}
               {a.enabled && !a.running && a.limitUntil && a.limitUntil > Date.now() ? <p className="ws-auto-brief">⏸ {a.capped ? 'Your usage cap is reached (Run now goes past it)' : 'Limit reached'}, continues {resets(a.limitUntil / 1000)}</p> : null}
               {a.enabled && !a.running && a.capTrouble ? <p className="ws-auto-brief">⏸ {a.capTrouble}. Run now starts it anyway.</p> : null}
-              {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}: tap Run now once it resets</p> : null}
+              {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}. {a.switchAtLimit ? 'Nodaro will check again and use Claude if it has room.' : 'Tap Run now once it resets.'}</p> : null}
               {a.enabled && !a.running && a.creditOut ? <p className="ws-auto-brief">{data!.engines?.find((e) => e.id === a.engine)?.kind === 'anthropic' ? `⏸ Its API key was out of credit or at its monthly limit ${ago(a.creditOut)}: add credit or raise the limit, then tap Run now` : `⏸ Its provider was out of credit ${ago(a.creditOut)}: add some, then tap Run now`}</p> : null}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
               {open && (
@@ -573,6 +574,15 @@ function Editor({
         )}
         {!engines.length && <small>Other AI can run Claude Code too: add a Claude API key, an Ollama agent (0.14 or newer), or an OpenAI-compatible one for OpenRouter, DeepSeek, LM Studio (0.4.1 or newer) or vLLM, in Settings › AI agents.</small>}
       </label>
+      {(onClaude || onCodex) && (
+        <>
+          <label className="ws-check">
+            <input type="checkbox" checked={a.switchAtLimit ?? false} onChange={(e) => set({ switchAtLimit: e.target.checked })} />
+            Use {onCodex ? 'Claude' : 'Codex'} when I reach my plan limit or cap
+          </label>
+          <small>This shares notes and code with {onCodex ? 'Anthropic' : 'OpenAI'} and uses the account signed in on this computer. New runs switch back after the reset.</small>
+        </>
+      )}
       {/* (not in the label: it has buttons of its own) */}
       {provider && <EngineModels key={provider.id} engine={provider} models={a.models ?? []} main={a.engineModel ?? ''} onChange={set} />}
       {onCodex && codexListed && <CodexModels known={codexListed} models={a.models ?? []} onChange={set} />}

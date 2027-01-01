@@ -176,7 +176,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                 pill={<span className="ai-pill working">Working</span>}
                 meta={
                   <span>
-                    {r.name} · {r.agent ?? 'Claude'} · {r.step ?? 'Working'} · since {time(r.since)}
+                    {r.name} · {r.agent ?? 'Claude'}{r.tasks?.length && r.why?.includes(' because ') ? ` · ${r.why.split(' · ')[0]}` : ''} · {r.step ?? 'Working'} · since {time(r.since)}
                   </span>
                 }
                 foot={
@@ -309,6 +309,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                     <span>
                       {time(f.at)} · took {took(f.run.at, f.at)} · {f.run.automation}
                       {f.run.agent ? ` · ${f.run.agent}` : ''}
+                      {f.run.tasks.length && f.run.why.includes(' because ') ? ` · ${f.run.why.split(' · ')[0]}` : ''}
                     </span>
                   }
                 />

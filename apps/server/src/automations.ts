@@ -18,7 +18,7 @@ import { LEASE_MS, STARTING_NOTE, viewFor } from './mcp'
 import { PULL, runLog } from './projects'
 import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
-import { CLAUDE, CODEX, codexCommand, codexLimit, codexPrepare, codexTitle, isCodexModel, type CodingAgent, type NotesConnection, NO_NOTES } from './codingAgents'
+import { CLAUDE, CODEX, CODEX_MODELS, codexOfSize, codexCommand, codexLimit, codexPrepare, codexTitle, isCodexModel, type CodingAgent, type NotesConnection, NO_NOTES } from './codingAgents'
 import { changeTask, writeOutcome } from './aiTaskWrite'
 import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, tryAfterCommit, type AutoCommit, type SavedSnapshot, type Snapshot, type Waiting } from './autoCommit'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
@@ -251,6 +251,7 @@ export interface Automation {
   effort?: Effort
   /** the model that steps in when the chosen one is overloaded or unavailable ('' = none). Not for a reached limit: Claude Code doesn't switch then */
   fallback?: ClaudeModel
+  switchAtLimit?: boolean
   /** a second look at what it changed, by a fresh subagent, before its to-do is completed (and so before the commit) */
   review?: boolean
   /** low-priority to-dos wait for spare limit: the last hour before the 5-hour limit resets (spareLimit) */
@@ -377,6 +378,7 @@ const MAX_REMEMBERED = 50
  */
 const PENDING = 'automationPending'
 interface PendingRun {
+  switchReason?: string
   at: number
   /** the run's id, also in its folder on its computer (none: started before ids were kept) */
   id?: string
@@ -754,6 +756,7 @@ export class Automations {
       /** an automation started or finished (the jobs list shows what's running) */
       onChange?: () => void
       /** a run found Claude not signed in there ("server" or a machine's id): the Workspace says so at once */
+      signedInPlan?: (where: string, agent: CodingAgent['id']) => boolean
       signedOut?: (where: string, agent: CodingAgent['id']) => void
       /** commits what a run changed once its to-do is done (autoCommit.ts); none: never */
       commits?: AutoCommit
@@ -1015,7 +1018,8 @@ export class Automations {
     const skip: unknown = o.skipModels ?? base?.skipModels ?? []
     const skipModels = AI_MODELS.filter((m) => Array.isArray(skip) && skip.includes(m))
     if (skipModels.length === AI_MODELS.length) throw new AutomationError(400, 'Leave at least one model for Claude to choose from.')
-    return { projectId, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, models, engineModel, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, skipModels, codexModel, codexEffort, runBudget, enabled: o.enabled ?? base?.enabled ?? true }
+    const switchAtLimit = (engine === 'claude' || engine === 'codex') && (o.switchAtLimit ?? base?.switchAtLimit) === true
+    return { projectId, switchAtLimit, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, models, engineModel, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, skipModels, codexModel, codexEffort, runBudget, enabled: o.enabled ?? base?.enabled ?? true }
   }
 
   create(o: Partial<Automation>): Automation {
@@ -1225,9 +1229,50 @@ export class Automations {
     return ready.length && ready.every((x) => seen?.has(x.ref)) ? { at: t.at, reason: t.reason } : null
   }
 
-  /** Of these to-dos, those whose model isn't held back by your Claude plan's limit (one model can have a limit of its own). */
+  /** A temporary choice for one automatic run. Never change the saved engine or the task's model. */
+  private route(a: Automation, now: number, task?: Named): Automation | null {
+    const model = this.modelFor(a, task)
+    const codex = a.engine === 'codex'
+    const unknownReset = a.switchAtLimit && codex && this.full(a) !== null
+    if (!unknownReset && this.limitUntil({ ...a, model }, now) === null) return a
+    if (!a.switchAtLimit || (!codex && !this.onClaude(a))) return null
+    const machine = this.ctx.projects.get(a.projectId).machineId ?? null
+    const engine = codex ? 'claude' : 'codex'
+    if (!this.ctx.signedInPlan?.(machine ?? 'server', engine)) return null
+    const other = { ...a, engine, autoModel: false }
+    if (codex) {
+      const size = this.sizeOf({ ...a, models: [...(a.models ?? []), ...CODEX_MODELS] }, model)
+      const mapped = size === 'strong' ? 'opus' : size === 'small' ? 'haiku' : 'sonnet'
+      other.model = allowedPick(mapped, a.skipModels ?? [])
+      other.model = this.modelFor(other) as ClaudeModel
+      if (this.lacksCredits(a.projectId, other.model)) return null
+    } else {
+      other.codexModel = codexOfSize(model === 'opus' || model === 'fable' ? 'strong' : model === 'haiku' ? 'small' : 'medium')
+      if (this.limitUntil(other, now) !== null) this.recheckHeld(other, now)
+    }
+    return this.limitUntil(other, now) === null ? other : null
+  }
+
+  /** Only probe usage when there is work. Claude's probe costs a one-word reply. */
+  private backupReady(other: Automation, now: number): boolean {
+    const machine = this.ctx.projects.get(other.projectId).machineId ?? null
+    if (other.engine === 'codex') {
+      const full = this.full(other)
+      if (full && now - full < CODEX_FRESH) return false
+      if (!this.codexSeen(other, now, true) || !this.codexLimits(machine)?.windows.length) return false
+      if (full) this.setFull(other.id, null)
+      return true
+    }
+    const limits = this.limits(machine)
+    if (!limits?.windows.length || Date.now() - limits.at > 10 * 60_000) {
+      this.lookForSpare(other.projectId, now)
+      return false
+    }
+    return true
+  }
+
   private unblocked<T extends QueuedTask>(a: Automation, tasks: T[], now: number): T[] {
-    return tasks.filter((t) => this.limitUntil({ ...a, model: this.modelFor(a, t) }, now) === null)
+    return tasks.filter((t) => this.route(a, now, t) !== null)
   }
 
   /** Does it run on Claude's own models: on your plan, or on a Claude API key ('' is then the model of that agent)? */
@@ -1354,13 +1399,13 @@ export class Automations {
     const handled = new Set<string>()
     for (const a of all) {
       if (!a.enabled || this.agentGone(a)) continue
-      // Claude's limit is reached: it (and its project's to-dos) wait for the reset, then start by themselves. Nothing is
-      // sent to Claude to find out; you can still start it yourself
-      // (a to-do with a model of its own goes by that model's limits, below)
-      const held = !again && this.limitUntil({ ...a, model: this.modelFor(a) }, now) !== null
-      if (held && a.engine === 'codex') this.recheckHeld(a, now)
+      // Each task may have a model with its own limit. Start now still overrides a hold.
+      if (!again && a.engine === 'codex' && a.limitUntil !== null) this.recheckHeld(a, now)
+      const unknownReset = !again && a.engine === 'codex' && a.switchAtLimit && this.full(a)
+      if (unknownReset && this.limitUntil(a, now) === null) this.backupReady(a, now)
+      const held = !again && !this.route(a, now)
       if (held && !a.onReady) continue
-      const full = again ? null : this.full(a)
+      const full = again || (a.switchAtLimit && a.engine === 'codex') ? null : this.full(a)
       let why: string | null = null
       let fresh: (RunTask & QueuedTask)[] = []
       let plan: RunTask[] | null = null
@@ -1411,9 +1456,12 @@ export class Automations {
       // (the same while other runs may still need all that's left of its API key's month)
       if (why && this.waitsForMoney(a)) continue
       // (Codex's cap: only on limits seen a moment ago)
-      if (why && !again && a.engine === 'codex' && !this.codexSeen(a, now)) continue
+      const route = why && !again ? this.route(a, now, plan ? undefined : fresh[0]) : a
+      if (!route || (why && !again && route === a && route.engine === 'codex' && !this.codexSeen(route, now))) continue
+      const backup = route === a ? undefined : route
+      if (backup && !this.backupReady(backup, now)) continue
       if (why && plan) {
-        void this.run(a.id, why, [], { plan }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+        void this.run(a.id, why, [], { plan, backup }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
         started.push(a.name)
         continue
       }
@@ -1421,7 +1469,7 @@ export class Automations {
       if (why && fresh.length) fresh = fresh.slice(0, 1)
       if (why && fresh.length) this.seen.set(a.projectId, new Set([...(this.seen.get(a.projectId) ?? []), ...fresh.map((t) => t.ref)]))
       if (why) {
-        void this.run(a.id, why, fresh).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+        void this.run(a.id, why, fresh, { backup }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
         started.push(a.name)
       }
     }
@@ -2021,8 +2069,8 @@ export class Automations {
    * May a run on Codex start by itself, as far as its cap goes? Not before its limits were seen a moment ago: they're asked
    * for in the background, and the to-dos start after that (limitUntil then says whether the cap holds them back).
    */
-  private codexSeen(a: Automation, now: number): boolean {
-    if (!this.capFor('codex')) return true
+  private codexSeen(a: Automation, now: number, requirePlan = false): boolean {
+    if (!requirePlan && !this.capFor('codex')) return true
     const where = this.ctx.projects.get(a.projectId).machineId ?? 'server'
     if (this.codexFresh(where)) return true
     const last = this.codexLooked.get(where)
@@ -2353,8 +2401,9 @@ export class Automations {
     }
   }
 
-  async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean; plan?: RunTask[] } = {}): Promise<AutomationRun> {
-    const a = this.get(id)
+  async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean; plan?: RunTask[]; backup?: Automation } = {}): Promise<AutomationRun> {
+    const saved = this.get(id)
+    const a = opts.backup ?? saved
     if (this.running.has(id)) throw new AutomationError(409, 'It’s running already.')
     const p = this.ctx.projects.get(a.projectId)
     // what an earlier run of it (going when Nodaro restarted) was for, in case this one turns out to be picking it up
@@ -2362,6 +2411,10 @@ export class Automations {
     // (picked up: what it was started on, also when you chose another since)
     const on = (opts.adoptOnly && earlier?.engine) || a.engine || 'claude'
     const agent = on === 'codex' ? CODEX : CLAUDE
+    const primary = { ...saved, model: this.modelFor(saved, opts.plan ? undefined : tasks[0]) }
+    const reason = this.capped(primary) ? 'reached your cap' : 'reached its plan limit'
+    const switched = opts.backup ? `${on === 'codex' ? 'Claude' : 'Codex'} ${reason}` : opts.adoptOnly ? earlier?.switchReason : undefined
+    if (switched) why = agent.name + ' because ' + switched + ' · ' + why
     let chosen = this.engineOf({ engine: on })
     /** a provider with models of its own (OpenRouter, LM Studio, vLLM…), not Ollama */
     const own = chosen?.kind === 'openai'
@@ -2376,8 +2429,8 @@ export class Automations {
     if (short) throw new AutomationError(409, short)
     const codex = agent === CODEX
     // the to-do it's for may have a model of its own (not on Ollama)
-    let model = this.modelFor(a, opts.plan ? undefined : tasks[0])
-    const wantedModel = this.chosenModel(a, opts.plan ? undefined : tasks[0])
+    let model = this.modelFor(a, opts.plan || opts.backup ? undefined : tasks[0])
+    const wantedModel = this.chosenModel(a, opts.plan || opts.backup ? undefined : tasks[0])
     if (chosen && own) chosen = { ...chosen, model }
     const agentModel = chosen?.model ?? ''
     if (chosen && api) chosen = { ...chosen, model: model || agentModel }
@@ -2395,6 +2448,7 @@ export class Automations {
       ...(tasks.length ? { tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) } : {}),
     }
     this.running.set(id, run)
+    if (switched && !opts.adoptOnly) this.ctx.notifier.alert({ title: `${agent.name} is taking over: ${a.name}`, message: `${p.name}: ${switched}.`, link: null, failed: false })
     // (only looking for one that's going: nothing to spoil)
     if (!opts.adoptOnly) this.delicate.set(id, 'starting')
     if (!opts.adoptOnly) {
@@ -2444,7 +2498,7 @@ export class Automations {
     // kept free from the start, so another run starting meanwhile doesn't count on the same money
     const money = chosen && api && !opts.adoptOnly ? this.budgetFor(a, chosen) : null
     if (money && money.budget >= MIN_BUDGET) budget = money.budget
-    const about = { ...(budget ? { budget } : {}), at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) }
+    const about = { ...(switched ? { switchReason: switched } : {}), ...(budget ? { budget } : {}), at: run.at, id: run.id, engine: on, tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) }
     // kept before anything is waited for: closed during that, the next start knows its to-dos never got to start (pickUp)
     if (!opts.adoptOnly) this.setPending(id, { ...about, ...kept, before: null })
     // (before anything slow: git over SSH, a model loading)
@@ -2472,7 +2526,7 @@ export class Automations {
     if (firstTry || carried) this.remember()
     // with nothing taken before it, a to-do it finishes can't be committed: said under the to-do (see commitRun)
     let noBefore = commits && !opts.adoptOnly && tasks.length && !before && !beforeRepos.size ? 'Nodaro couldn’t read the project’s git before the run started, so it can’t tell which changes are this run’s' : ''
-    if (!opts.adoptOnly) this.setFull(id, null)
+    if (!opts.adoptOnly && !opts.backup && !(saved.switchAtLimit && this.onClaude(saved))) this.setFull(id, null)
     if (!opts.adoptOnly) this.setPending(id, { ...about, ...kept, before: before && saveSnapshot(before), ...(beforeRepos.size ? { repos: saveRepos(beforeRepos) } : {}) })
     // plan first: its note is made now (in "AI Plans"), and the session fills it in; a to-do's run is told to read the plan covering it
     let prompt = a.prompt
@@ -2791,7 +2845,8 @@ export class Automations {
     // when it resets couldn't be asked: it's only in Codex's words, in that computer's time zone, so said, not waited for
     const codexFull = limited ? null : codexHit
     if (codexFull || broke) this.setFull(id, run.ended)
-    if (codexFull) run.output += `\n\n⏸ Your ChatGPT plan’s limit for Codex is reached, and this doesn’t go on by itself: tap Run now (or Start now on the to-do) once it resets. Codex said: ${codexFull}`
+    if (codexFull && saved.switchAtLimit) run.output += `\n\n⏸ Codex reached its plan limit. Nodaro will check again and use Claude if it has room.`
+    else if (codexFull) run.output += `\n\n⏸ Your ChatGPT plan’s limit for Codex is reached, and this doesn’t go on by itself: tap Run now (or Start now on the to-do) once it resets. Codex said: ${codexFull}`
     // cut off by the limit: its to-dos aren't marked as started for, so they start by themselves after the reset (see tick).
     // failed: the next to-do is tried, as it may be this one's fault. Two in a row, or when Claude never got to work
     // (signed out, offline): the project's other ready to-dos don't each start a run that fails the same way; "Start
@@ -2807,7 +2862,7 @@ export class Automations {
       try {
         const ready = this.startable(a, this.readyItems(a.projectId))
         const seen = this.seen.get(a.projectId) ?? new Set<string>()
-        if (limited) for (const t of run.tasks ?? []) seen.delete(t.ref)
+        if (limited || (codexFull && saved.switchAtLimit)) for (const t of run.tasks ?? []) seen.delete(t.ref)
         else if (stronger) for (const t of run.tasks ?? []) seen.delete(t.ref)
         else if (moved) for (const t of run.tasks ?? []) seen.delete(t.ref)
         else if (!run.ok) {
@@ -2852,7 +2907,8 @@ export class Automations {
     const goesOn = a.enabled && a.onReady && Boolean(run.tasks?.length || planning)
     const refused = model ? claudeName(model) : 'Claude Code’s default model'
     if (moved) run.output += `\n\n↻ ${refused} needs usage credits, and yours are used up. ${goesOn ? 'This goes on' : 'The next run is'} on ${claudeName(moved)}. ${refused} is tried again in a day, or when you tap Start now.`
-    if (limited) run.output += `\n\n⏸ ${agent.name}’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
+    if (limited && saved.switchAtLimit && a.enabled) run.output += `\n\n⏸ ${agent.name} reached its limit. The next run can use ${codex ? 'Claude' : 'Codex'} if it has room.`
+    else if (limited) run.output += `\n\n⏸ ${agent.name}’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
     this.remember()
     this.running.delete(id)
     this.delicate.delete(id)
@@ -2866,7 +2922,7 @@ export class Automations {
     }
     if (limited) {
       const wait = `resets in about ${waitText(limited - run.ended)}`
-      this.ctx.notifier.alert({ title: `${agent.name}’s limit is reached: ${a.name}`, message: `${p.name}: ${wait}${a.enabled ? ', then this goes on by itself' : ''}.`, link: null, failed: false })
+      this.ctx.notifier.alert({ title: `${agent.name}’s limit is reached: ${a.name}`, message: `${p.name}: ${wait}${a.enabled ? saved.switchAtLimit ? '. The other AI can take over if it has room' : ', then this goes on by itself' : ''}.`, link: null, failed: false })
       return run
     }
     if (moved) {

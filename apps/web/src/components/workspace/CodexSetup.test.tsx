@@ -104,3 +104,14 @@ it('shows whose ChatGPT plan it is, what’s left of it, and changes its cap', a
   })
   expect(wapi).toHaveBeenCalledWith('POST', '/api/automations/caps', { agent: 'codex', cap: { fiveHour: 75, week: 50 } })
 })
+
+it('asks before sharing an automation with the other plan and saves the choice', async () => {
+  await act(async () => root.render(<AutomationsPanel project="p" onWatch={() => {}} onOpenNote={() => {}} />))
+  await act(async () => button('Work on Ready for AI to-dos by itself').click())
+  const toggle = [...host.querySelectorAll('label')].find((label) => label.textContent?.includes('Use Codex when'))!.querySelector('input')!
+  expect(toggle.checked).toBe(false)
+  expect(host.textContent).toContain('shares notes and code with OpenAI')
+  await act(async () => toggle.click())
+  await act(async () => button('Save').click())
+  expect(wapi.mock.lastCall![2]).toMatchObject({ switchAtLimit: true })
+})

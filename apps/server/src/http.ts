@@ -226,7 +226,15 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   }
   const commits = new AutoCommit({ store, sync })
   let reviews: ReviewChanges | null = null
-  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, checks: engineChecks, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() || Boolean(reviews?.busy()) })
+  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, checks: engineChecks, commits, onChange: () => jobs.poke(), signedInPlan: (where, agent) => {
+    const signIn = agent === 'codex' ? codexSignIn : claudeSignIn
+    const status = signIn.status(where)
+    if (!status || Date.now() - status.at > 90_000) {
+      void signIn.check(where).catch(() => {})
+      return false
+    }
+    return !status.error && status.installed && status.loggedIn && (agent === 'codex' ? status.method === 'chatgpt' : status.method === 'claude.ai' || status.method === 'oauth_token')
+  }, signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() || Boolean(reviews?.busy()) })
   // a finished to-do's diffs, your comments on them, and the push that waits for your approval
   const review = (reviews = new ReviewChanges({
     sync,

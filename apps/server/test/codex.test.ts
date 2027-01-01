@@ -30,7 +30,7 @@ function make(answer: { code: number; stdout: string } = { code: 0, stdout: '✓
   const alerts: string[] = []
   const signedOut: string[] = []
   /** what Codex says of its limits (by default: none, an API key) */
-  const limits = { said: API_KEY, asked: 0 }
+  const limits = { said: API_KEY, asked: 0, signedIn: false }
   const a = new Automations({
     store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: unknown) => settings.set(k, v) } as never,
     sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never,
@@ -39,6 +39,7 @@ function make(answer: { code: number; stdout: string } = { code: 0, stdout: '✓
     projects: { get: (id: string) => ({ id, name: 'Site', dir: '/srv/site' }), notesConnection: () => notes } as never,
     notifier: { alert: (n: { title: string }) => alerts.push(n.title) } as never,
     ready: () => true,
+    signedInPlan: (where) => where === 'server' && limits.signedIn,
     signedOut: (where, agent) => signedOut.push(`${agent} ${where}`),
   })
   let ready: string[] = []
@@ -300,6 +301,70 @@ describe('automations on Codex', () => {
     a.forgetCodexLimits('server')
     await going
     expect(a.codexLimits()).toBeNull()
+  })
+
+  it('uses a signed-in Codex only with consent and room, then returns to Claude', async () => {
+    const { a, commands, settings, setReady, limits, alerts } = make()
+    settings.set('claudeLimits', { at: Date.now(), status: 'allowed', windows: [{ name: 'five_hour', status: 'allowed', utilization: 0.4, resetsAt: soon(2) }] })
+    a.setCap('claude', { fiveHour: 40, week: null })
+    const x = a.create({ projectId: 'p1', engine: 'claude' })
+    setReady(['n1:t1'])
+    limits.said = told(5, 10)
+    await a.checkCodexLimits('p1')
+    expect(await a.tick()).toEqual([])
+    a.update(x.id, { switchAtLimit: true })
+    expect(await a.tick()).toEqual([])
+    limits.signedIn = true
+    limits.said = told(100, 10)
+    await a.checkCodexLimits('p1')
+    expect(await a.tick()).toEqual([])
+    limits.said = told(5, 10)
+    await a.checkCodexLimits('p1')
+    await a.tick()
+    await settle()
+    expect(commands[0]).toContain('gpt-6.3-astra')
+    expect(a.runs()[0].why).toContain('Codex because Claude reached your cap')
+    expect(alerts[0]).toContain('Codex')
+    expect(a.get(x.id).engine).toBe('claude')
+    setReady(['n1:t2'])
+    await a.tick(Date.now() + 3 * 3600_000)
+    await settle()
+    expect(commands[1]).toContain('opus')
+  })
+
+  it('keeps the task available to Claude when backup Codex reports no reset time', async () => {
+    const { a, commands, settings, limits, setReady } = make({ code: 1, stdout: `Codex\n\n✗ ${LIMIT}` })
+    a.create({ projectId: 'p1', engine: 'claude', switchAtLimit: true })
+    settings.set('claudeLimits', { at: Date.now(), status: 'rejected', windows: [{ name: 'five_hour', status: 'rejected', utilization: 1, resetsAt: soon(2) }] })
+    limits.signedIn = true
+    limits.said = told(5, 10)
+    await a.checkCodexLimits('p1')
+    setReady(['n1:t1'])
+    await a.tick()
+    await settle()
+    expect(a.runs()[0].output).toContain('Nodaro will check again')
+    expect(await a.tick()).toEqual([])
+    await a.tick(Date.now() + 3 * 3600_000)
+    await settle()
+    expect(commands[1]).toContain('opus')
+  })
+
+  it('uses Claude at a Codex limit and maps the chosen model by size', async () => {
+    const { a, commands, limits, settings } = make()
+    limits.signedIn = true
+    limits.said = told(100, 10)
+    await a.checkCodexLimits('p1')
+    const x = a.create({ projectId: 'p1', switchAtLimit: true, engine: 'codex', models: [{ id: 'gpt-5', size: 'small' }] })
+    a.readyItems = () => [{ ref: 'n1:t1', text: 't', model: 'gpt-5', at: 0 }] as never
+    a.setCap('claude', { fiveHour: 40, week: null })
+    a.checkLimits = async () => null
+    expect(await a.tick()).toEqual([])
+    settings.set('claudeLimits', { at: Date.now(), status: 'allowed', windows: [{ name: 'five_hour', status: 'allowed', utilization: 0.1, resetsAt: soon(2) }] })
+    await a.tick()
+    await settle()
+    expect(a.runs()[0].why).toContain('Claude because Codex reached its plan limit')
+    expect(commands[0]).toContain('haiku')
+    expect(a.get(x.id).engine).toBe('codex')
   })
 
   it('a cap on Claude holds it back too, without taking a failed run for a reached limit', async () => {
