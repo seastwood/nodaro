@@ -295,7 +295,7 @@ export interface AutomationRun {
 export interface RunTask {
   ref: string
   text: string
-  /** after the run: done, question, dropped, working, ready… (null while running, or gone) */
+  /** Live while running, then frozen at the end of the run */
   status?: string | null
   /** who has it (claimed or finished it) */
   by?: string | null
@@ -957,7 +957,13 @@ export class Automations {
 
   runs(automationId?: string): AutomationRun[] {
     const done = this.ctx.store.getSetting<AutomationRun[]>(RUNS) ?? []
-    return [...this.running.values(), ...done].filter((r) => !automationId || r.automationId === automationId)
+    const matches = (r: AutomationRun) => !automationId || r.automationId === automationId
+    return [...Array.from(this.running.values()).filter(matches).map((r) => ({ ...r, tasks: this.displayTasks(r.tasks) })), ...done.filter(matches)]
+  }
+
+  // A to-do can finish before the terminal exits. Keep the original list for retries and commits.
+  private displayTasks(tasks?: RunTask[]) {
+    return tasks?.map((task) => ({ ...task, ...this.taskState(task.ref) }))
   }
 
   private clean(o: Partial<Automation>, base?: Automation): Omit<Automation, 'id' | 'createdAt' | 'lastRun'> {
@@ -2141,27 +2147,33 @@ export class Automations {
   runningNow(): { id: string; name: string; projectId: string; projectName: string; session: string; since: number; why: string; tasks: string[]; refs: string[]; agent: string; step: string | null; stepAt: number | null; detail: string | null }[] {
     return this.list()
       .filter((a) => a.running)
-      .map((a) => ({
-        id: a.id,
-        name: a.name,
-        projectId: a.projectId,
-        projectName: (() => {
-          try {
-            return this.ctx.projects.get(a.projectId).name
-          } catch {
-            return ''
-          }
-        })(),
-        session: a.session,
-        since: this.running.get(a.id)?.at ?? Date.now(),
-        why: this.running.get(a.id)?.why ?? '',
-        tasks: (this.running.get(a.id)?.tasks ?? []).map((t) => t.text),
-        refs: (this.running.get(a.id)?.tasks ?? []).map((t) => t.ref),
-        agent: this.running.get(a.id)?.agent ?? 'Claude',
-        step: this.running.get(a.id)?.step ?? null,
-        stepAt: this.running.get(a.id)?.stepAt ?? null,
-        detail: this.running.get(a.id)?.detail ?? null,
-      }))
+      .map((a) => {
+        const run = this.running.get(a.id)
+        const tasks = this.displayTasks(run?.tasks) ?? []
+        const active = tasks.filter((t) => t.status === 'working')
+        const phase = !tasks.length || active.length ? null : tasks.some((t) => t.status === 'ready') ? 'Waiting to start' : 'Finishing up'
+        return {
+          id: a.id,
+          name: a.name,
+          projectId: a.projectId,
+          projectName: (() => {
+            try {
+              return this.ctx.projects.get(a.projectId).name
+            } catch {
+              return ''
+            }
+          })(),
+          session: a.session,
+          since: run?.at ?? Date.now(),
+          agent: run?.agent ?? 'Claude',
+          stepAt: run?.stepAt ?? null,
+          tasks: active.map((t) => t.text),
+          refs: active.map((t) => t.ref),
+          why: phase ?? run?.why ?? '',
+          step: phase ?? run?.step ?? null,
+          detail: phase ? null : run?.detail ?? null,
+        }
+      })
   }
 
   /**

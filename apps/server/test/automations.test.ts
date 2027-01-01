@@ -470,6 +470,35 @@ describe('automations', () => {
     expect(a.busyOnReady()).toEqual([])
   })
 
+  it('stops advertising a finished task while its terminal is still open', async () => {
+    let finish = () => {}
+    const { a, setReady } = make([], [], new Promise<void>((resolve) => (finish = resolve)))
+    a.create({ projectId: 'p1', onReady: true })
+    setReady(['note0001:aitask1'])
+    await a.tick()
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    const sync = (a as unknown as { ctx: { sync: Record<string, unknown> } }).ctx.sync
+    sync.getDoc = () => doc
+    setAiAttrs(item, { id: 'aitask1', status: 'ready' })
+    expect(a.runningNow()).toMatchObject([{ step: 'Waiting to start', tasks: [], refs: [] }])
+    setAiAttrs(item, { status: 'done' })
+    list.delete(0, 1)
+    expect(a.runs()[0].tasks?.[0].status).toBeNull()
+    expect(a.runningNow()[0].refs).toEqual([])
+    const restored = new Y.XmlElement('taskItem')
+    list.insert(0, [restored])
+    setAiAttrs(restored, { id: 'aitask1', status: 'done' })
+    expect(a.runningNow()).toMatchObject([{ step: 'Finishing up', tasks: [], refs: [] }])
+    expect(a.runs()[0].tasks).toMatchObject([{ ref: 'note0001:aitask1', status: 'done' }])
+    finish()
+    await settle()
+    expect(a.runs()[0].tasks?.[0].status).toBe('done')
+  })
+
   it('starts one automation per to-do – the first – and the others stand in while it’s off', async () => {
     let finish = () => {}
     const { a, setReady } = make([], [], new Promise<void>((r) => (finish = r)))
@@ -478,6 +507,14 @@ describe('automations', () => {
     expect(a.list().map((x) => x.todosGoTo)).toEqual([null, 'Claude'])
     setReady(['n1:t1'])
     expect(await a.tick()).toEqual(['Claude'])
+    const doc = new Y.Doc()
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    getContent(doc).insert(0, [list])
+    list.insert(0, [item])
+    setAiAttrs(item, { id: 't1', status: 'working', lease: Date.now() + 60_000 })
+    const sync = (a as unknown as { ctx: { sync: Record<string, unknown> } }).ctx.sync
+    sync.getDoc = () => doc
     expect(a.runningNow()).toMatchObject([{ name: 'Claude', why: '1 to-do marked Ready for AI', tasks: ['to-do n1:t1'] }])
     // a new to-do while Claude is at work: nobody else starts (Claude may take it; else it starts once Claude ends)
     setReady(['n1:t1', 'n1:t2'])

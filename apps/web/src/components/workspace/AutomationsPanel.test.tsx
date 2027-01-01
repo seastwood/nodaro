@@ -99,3 +99,21 @@ it('goes from a run to its to-do in the note', async () => {
   act(() => root.unmount())
   host.remove()
 })
+
+it('shows the remaining to-do in a batch and keeps the finished one in the run', async () => {
+  const auto = { id: 'a1', projectId: 'p1', name: 'Work', prompt: 'x', onReady: true, permission: 'edit', enabled: true, running: true }
+  const tasks = [{ ref: 'n1:t1', text: 'Wire it', status: 'done' }, { ref: 'n1:t2', text: 'Paint it', status: 'working' }]
+  const run = { id: 'r1', automationId: 'a1', at: Date.now(), ok: null, why: '2 to-dos', output: '', tasks }
+  api.mockResolvedValue({ automations: [auto], runs: [run], projects: [], defaultPrompt: 'x' })
+  localStorage.clear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
+  expect(host.querySelector('.ws-auto-now')?.textContent).toContain('Paint it')
+  expect(host.querySelector('.ws-auto-now')?.textContent).not.toContain('Wire it')
+  if (!host.querySelector('.ws-auto-runs')) await act(async () => host.querySelector<HTMLElement>('.ws-auto-fold')!.click())
+  expect(host.querySelector('.ws-auto-runs')?.textContent).toContain('“Wire it” – ✓ done')
+  act(() => root.unmount())
+  host.remove()
+})

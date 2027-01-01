@@ -126,7 +126,7 @@ export interface AutomationRun {
 const clip = (t: string, n = 60) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 /** What became of a to-do a run was started for. */
 const outcome = (t: NonNullable<AutomationRun['tasks']>[number], running: boolean) =>
-  running
+  running && (t.status === undefined || t.status === 'working')
     ? 'working on it'
     : t.status === 'done'
       ? '✓ done'
@@ -286,6 +286,8 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
         {mine.map((a) => {
           const runs = data!.runs.filter((r) => r.automationId === a.id).slice(0, 5)
           const now = runs.find((r) => r.ok === null)
+          const active = now?.tasks?.filter((t) => t.status === undefined || t.status === 'working')
+          const phase = now?.tasks?.some((t) => t.status === 'ready') ? 'Waiting to start' : 'Finishing up'
           const whenText = a.onReady && a.todosGoTo ? [`Stands in for “${a.todosGoTo}”: takes Ready for AI to-dos only while that one is off`, when({ onReady: false, everyMinutes: a.everyMinutes })].filter(Boolean).join(', and ') : when(a)
           const takesTodos = a.onReady && !a.todosGoTo && a.enabled && mine.some((x) => x.id !== a.id && x.onReady)
           const open = opened.includes(a.id)
@@ -323,9 +325,9 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
               )}
               {a.running && (
                 <p className="ws-auto-now">
-                  ⏳ Running now{now?.tasks?.length ? <>: working on “{todoLink(now.tasks[0])}”{now.tasks.length > 1 ? ` and ${now.tasks.length - 1} more` : ''}</> : now ? ` (${now.why})` : '…'}
-                  {now?.tasks?.length
-                    ? notesOf(now.tasks).map(([id, title], i) => (
+                  ⏳ Running now{active?.length ? <>: working on “{todoLink(active[0])}”{active.length > 1 ? ` and ${active.length - 1} more` : ''}</> : now?.tasks?.length ? ` · ${phase}` : now ? ` (${now.why})` : '…'}
+                  {active?.length
+                    ? notesOf(active).map(([id, title], i) => (
                         <span key={id}>
                           {i === 0 ? ' in ' : ', '}
                           <button className="ws-auto-note" onClick={() => onOpenNote(id)} title="Open this note">
