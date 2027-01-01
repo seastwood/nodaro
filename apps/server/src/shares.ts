@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import {
+import { isQuizBlock, quizHtml, readQuestions,
   WORKSPACE_DOC,
   drawingToSvg,
   extractNote,
@@ -530,6 +530,9 @@ export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: nu
       }
       case 'file':
         return att ? `<div class="attachment">📎 <a href="${base}/a/${esc(att)}" download="${esc(String(el.getAttribute('name') || 'file'))}">${esc(String(el.getAttribute('name') || 'File'))}</a></div>` : ''
+      case 'flashcards':
+        // a quiz: its questions, never their answers
+        return isQuizBlock(el) ? quizHtml(String(el.getAttribute('title') ?? ''), readQuestions(el.getAttribute('quiz'))) : ''
       default:
         return children(el)
     }

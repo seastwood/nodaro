@@ -121,6 +121,17 @@ It's built for one person's daily notes, and anyone can run it.
   *More formatting* on a phone), choose *Cards* for selected words in a book, or *Flash cards* on a file whose text has been read, like
   a PDF, and select the part. Write the card, hide words in the text, or have your AI make some from just that text. While you
   study, *Where it's from* goes back to that text, page of the book or file. Left out of a session: locked folders until you unlock them, read-only notes, templates and Recently Deleted.
+- **Quizzes.** Test yourself right in a note, and get graded. Add a quiz with ⌘K, *Add a quiz*, or *More formatting* on a phone;
+  or press *Quiz* on a deck to make one of its cards, which needs no AI. Questions have choices, one or more of them right, or are answered in your own
+  words. Write them yourself, or have your AI make them from a topic, a note, a folder, or text you select in a note or a book (*Flash cards*, or *Cards* in a book, then *Quiz*).
+  Choices are marked at once, also offline. Your AI marks what you wrote, with a word on what was missing, and you can always change a
+  mark; without an AI, you compare and mark it yourself. Afterwards, take only what you missed again, or make it into flash cards. The
+  last ten results stay with the quiz. **For a class:** *Questions* prints the quiz with room to answer, and the answers on a page of their own. A
+  note shared by link shows the questions, never the answers. In an encrypted note, AI doesn't see the quiz.
+- **Presenting.** *Present* in a note's *⋯* menu shows it as slides over the whole screen: the title first, then a new slide at each
+  heading, or, if the note has dividers, at each divider. Text is sized to fit. In the *⋯* menu of a folder read in order, it presents all its
+  notes, one after the other: a lecture in parts. Go on with the arrows, space, a clicker, a tap or swipe, or a game controller. There's a red dot to point
+  with (*L*, or the controller's right stick), a pen to draw on the slide (*D*; it isn't kept), and a dark screen (*B*). *Esc* stops.
 - **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left
   stick moves a ring from button to button (up and down stay in the column you're in), A presses, B goes back, the right stick scrolls, the
   shoulder buttons go to the next page, note or tab, and the triggers zoom. Flash cards and books can

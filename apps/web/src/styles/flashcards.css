@@ -612,3 +612,144 @@
 .fc-deck button.study-src {
   align-self: center;
 }
+
+/* quizzes (editor/quiz.tsx) */
+.quiz .fc-progress {
+  align-items: center;
+  gap: 12px;
+}
+.quiz progress {
+  flex: 0 1 160px;
+  height: 6px;
+  appearance: none;
+  border: none;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--line);
+}
+.quiz progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.quiz progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.quiz progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.quiz-q {
+  margin: 4px 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.quiz-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fc-deck .quiz-choices button {
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 46px;
+  padding: 8px 12px;
+  font-size: 16px;
+  text-align: left;
+}
+.quiz-choices b {
+  flex: none;
+  width: 1.4em;
+  color: var(--muted);
+}
+.quiz-choices .on b {
+  color: inherit;
+}
+.quiz-choices span {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quiz-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.quiz-score strong {
+  font-size: 30px;
+  line-height: 1.1;
+}
+.quiz-score select {
+  max-width: 100%;
+  margin-left: auto;
+}
+.fc-deck .quiz-review,
+.fc-deck .quiz-edit {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.quiz-review > li {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.quiz-review > li.right {
+  border-left-color: var(--success);
+}
+.quiz-review > li.partly {
+  border-left-color: var(--warning-text);
+}
+.quiz-review > li.wrong {
+  border-left-color: var(--danger);
+}
+.quiz-review p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.quiz-review .quiz-asked {
+  display: flex;
+  gap: 8px;
+  font-weight: 600;
+}
+.quiz-mark {
+  flex: none;
+  width: 18px;
+  text-align: center;
+}
+.quiz-mark svg {
+  vertical-align: -3px;
+}
+.right > p > .quiz-mark {
+  color: var(--success);
+}
+.partly > p > .quiz-mark {
+  color: var(--warning-text);
+}
+.wrong > p > .quiz-mark {
+  color: var(--danger);
+}
+.quiz-edit > li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.quiz-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.quiz-row textarea {
+  flex: 1;
+}
+.fc-deck .quiz-more {
+  align-self: flex-start;
+}

@@ -63,6 +63,7 @@ import { isKeptOffline, setKeepOffline } from './lib/offline'
 import { openItem } from './lib/itemJump'
 import { board, closeBoard, openBoard } from './lib/board'
 import { closeReading, openReading, reading } from './lib/readOrder'
+import { presenting } from './lib/present'
 import { filming, openVideo } from './lib/videos'
 import { countSettings } from './lib/wordCount'
 import { booksPage, closeBooks, showBooks } from './lib/booksPage'
@@ -124,6 +125,7 @@ const TerminalView = lazy(() => import('./components/TerminalView').then((m) => 
 const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ default: m.MoveDialog })))
 const VideoScenes = lazy(() => import('./components/VideoScenes').then((m) => ({ default: m.VideoScenes })))
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
+const Present = lazy(() => import('./components/Present').then((m) => ({ default: m.Present })))
 const WordGoal = lazy(() => import('./components/WordGoal').then((m) => ({ default: m.WordGoal })))
 const BooksPage = lazy(() => import('./components/BooksPage').then((m) => ({ default: m.BooksPage })))
 const ReferencesDialog = lazy(() => import('./components/References').then((m) => ({ default: m.ReferencesDialog })))
@@ -664,6 +666,7 @@ export function App() {
   }, [])
   const boardOf = useStore(board, (s) => s.target)
   const readingOf = useStore(reading, (s) => s)
+  const presented = useStore(presenting, (s) => s.of)
   const filmOf = useStore(filming, (s) => s.folderId)
   const counting = useStore(countSettings, (s) => s.of)
   const study = useStore(studying, (s) => s)
@@ -1387,6 +1390,7 @@ export function App() {
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
         {/* (after the pages it can be opened over: it lies on top, and its note over them) */}
         {study.open && <StudyAll key={study.folderId ?? ''} folderId={study.folderId} onOpenNote={(id, find) => (closeReading(), closeBoard(), openNote(id, find))} />}
+        {presented && <Present key={presented.id} onOpenNote={(id) => (closeReading(), openNote(id))} />}
         {counting && <WordGoal key={counting.id} of={counting} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>

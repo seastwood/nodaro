@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { appendDeck, getContent, noteDocName, readCards, writeCards, mergeCards, type Flashcard } from '@nodaro/core'
+import { addQuestions, appendDeck, getContent, isQuizBlock, noteDocName, readCards, saveMarks, writeCards, mergeCards, type Flashcard, type Mark, type QuizQuestion } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -23,7 +23,7 @@ export interface DeckRef {
 function findDeck(node: Y.XmlFragment | Y.XmlElement, deckId: string): Y.XmlElement | null {
   for (const c of node.toArray()) {
     if (!(c instanceof Y.XmlElement)) continue
-    if (c.nodeName === 'flashcards' && c.getAttribute('deckId') === deckId) return c
+    if (c.nodeName === 'flashcards' && c.getAttribute('deckId') === deckId) return isQuizBlock(c) ? null : c
     const inner = findDeck(c, deckId)
     if (inner) return inner
   }
@@ -43,6 +43,7 @@ export function decksIn(doc: Y.Doc): { deckId: string; title: string; count: num
   const walk = (node: Y.XmlFragment | Y.XmlElement) => {
     for (const c of node.toArray()) {
       if (!(c instanceof Y.XmlElement)) continue
+      if (isQuizBlock(c)) continue
       if (c.nodeName === 'flashcards' && c.getAttribute('deckId')) {
         out.push({ deckId: String(c.getAttribute('deckId')), title: String(c.getAttribute('title') ?? ''), count: readCards(c.getAttribute('cards') as unknown).length })
       } else walk(c)
@@ -93,4 +94,25 @@ export async function addDeck(sync: SyncEngine, noteId: string, title: string, c
   if (!added) return { added, skipped }
   await sync.change(name, (d) => void appendDeck(d, title, all))
   return { added, skipped }
+}
+
+/**
+ * Questions your AI made, in their quiz – or in a new one at the end of the note (`deckId` null). Null when
+ * the note or the quiz is gone, or the server can't read it: the app then adds them itself if it's still open.
+ */
+export async function putQuestions(sync: SyncEngine, noteId: string, deckId: string | null, title: string, questions: QuizQuestion[]): Promise<{ added: number; skipped: number } | null> {
+  const name = noteDocName(noteId)
+  if (!sync.getDoc(name)) return null
+  let out: { added: number; skipped: number } | null = null
+  await sync.change(name, (d) => void (out = addQuestions(d, deckId, title, questions)))
+  return out
+}
+
+/** Your AI's marks, on the answers they're for. False when those aren't here (yet): the app puts them there itself. */
+export async function putMarks(sync: SyncEngine, deck: DeckRef, tryId: string, marks: Record<string, { mark: Mark; note?: string }>, by: string): Promise<boolean> {
+  const name = noteDocName(deck.noteId)
+  if (!sync.getDoc(name)) return false
+  let ok = false
+  await sync.change(name, (d) => void (ok = saveMarks(d, deck.deckId, tryId, marks, by)))
+  return ok
 }

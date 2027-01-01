@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { updateFolder, createFolder, updateNote, WORKSPACE_DOC, createNote, getContent, getNotes, getStrokes, getTranscripts, noteDocName, readNote } from '@nodaro/core'
+import { updateFolder, createFolder, updateNote, WORKSPACE_DOC, createNote, getContent, getNotes, getStrokes, getTranscripts, newTry, noteDocName, readNote, readQuestions, readTries, writeTries } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import type { Job } from '../src/jobs'
@@ -35,7 +35,7 @@ beforeAll(async () => {
     prompts.push(prompt)
     if (delay) await new Promise((r) => setTimeout(r, delay))
     // answer differently when given extra instructions, so a redo is visible
-    const content = /flash cards/.test(prompt) ? '[{"front": "What to buy?", "back": "Milk"}]' : /LOUDER/.test(prompt) ? 'BUY MILK' : /Summarise/.test(prompt) ? '- Milk is needed' : 'Buy milk'
+    const content = /Mark these quiz answers/.test(prompt) ? '[{"n": 1, "mark": "partly", "note": "And eggs."}]' : /quiz questions/.test(prompt) ? '[{"question": "What to buy?", "choices": ["Milk", "Ink", "Rope"], "answer": "Milk"}, {"question": "Why?", "answer": "For breakfast"}]' : /flash cards/.test(prompt) ? '[{"front": "What to buy?", "back": "Milk"}]' : /LOUDER/.test(prompt) ? 'BUY MILK' : /Summarise/.test(prompt) ? '- Milk is needed' : 'Buy milk'
     if (res.destroyed) return
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(req.url === '/api/generate' ? { response: content, done_reason: 'stop', eval_count: 5 } : { message: { role: 'assistant', content }, done_reason: 'stop', eval_count: 5 }))
@@ -295,6 +295,53 @@ describe('converting part of a drawing (lasso selection)', () => {
     const part = await waitFor((await api('POST', '/api/jobs', { kind: 'convert-drawing', noteId: NOTE, input: { drawingId: DRAWING, strokeIds: ['s1'] } })).body.job.id)
     expect(part.status).toBe('done')
     expect(getTranscripts(app.sync.getDoc(noteDocName(NOTE))!).get(DRAWING)).toBe(before)
+  })
+})
+
+describe('a quiz from your AI', () => {
+  const ID = 'notejobsquiz00000001'
+  const block = () => getContent(app.sync.getDoc(noteDocName(ID))!).get(1) as Y.XmlElement
+
+  it('is made from selected text in a new block at the end of its note, and added to after that', async () => {
+    await app.sync.change(WORKSPACE_DOC, (ws) => createNote(ws, { id: ID, title: 'Shop' }))
+    await app.sync.change(noteDocName(ID), (doc) => getContent(doc).insert(0, [new Y.XmlElement('heading')]))
+    const src = { noteId: ID, find: 'Buy milk' }
+    const ask = (more: object) => api('POST', '/api/ai/quiz', { noteId: ID, count: 2, text: 'Buy milk', src, ...more })
+    expect(await waitFor((await ask({ newDeck: 'Shop' })).body.jobId)).toMatchObject({ kind: 'quiz', status: 'done', noteId: ID, result: { added: 2 } })
+    expect(prompts.at(-1)).toContain('Buy milk')
+    expect(block().nodeName).toBe('flashcards')
+    const questions = readQuestions(block().getAttribute('quiz'))
+    expect(questions).toMatchObject([{ q: 'What to buy?', src }, { q: 'Why?', answer: 'For breakfast' }])
+    // asked again: nothing it has already
+    const deckId = block().getAttribute('deckId')
+    expect(await waitFor((await ask({ deck: { noteId: ID, deckId }, avoid: ['Why?'] })).body.jobId)).toMatchObject({ result: { added: 0 } })
+    expect(prompts.at(-1)).toContain('- Why?')
+    // it's no deck to move cards to
+    expect((await api('GET', '/api/flashcards/decks')).body.decks.filter((d: { noteId: string }) => d.noteId === ID)).toEqual([])
+    // no such quiz: the app is told to add them itself
+    expect(await waitFor((await ask({ deck: { noteId: ID, deckId: 'gone0001' } })).body.jobId)).toMatchObject({ result: { added: null, count: 2 } })
+    expect((await ask({ text: ' ' })).status).toBe(400)
+    expect((await api('POST', '/api/ai/quiz', {})).status).toBe(400)
+  })
+
+  it('has written answers marked, on the try they are from; never in an encrypted note', async () => {
+    const questions = readQuestions(block().getAttribute('quiz'))
+    const t = newTry(questions, { [questions[1].id]: ['Because'] })
+    await app.sync.change(noteDocName(ID), () => block().setAttribute('tries', writeTries([t])))
+    const deck = { noteId: ID, deckId: block().getAttribute('deckId') }
+    const mark = (more: object = {}) => api('POST', '/api/ai/quiz/marks', { deck, tryId: t.id, items: [{ id: questions[1].id, q: 'Why?', answer: 'For breakfast', said: 'Because' }], ...more })
+    expect(await waitFor((await mark()).body.jobId)).toMatchObject({ status: 'done', result: { saved: true } })
+    expect(readTries(block().getAttribute('tries'))[0].answers).toMatchObject({ [questions[0].id]: { mark: 0 }, [questions[1].id]: { mark: 0.5, note: 'And eggs.' } })
+    expect(await waitFor((await mark({ tryId: 'other' })).body.jobId)).toMatchObject({ result: { saved: false, marks: { [questions[1].id]: { mark: 0.5 } } } })
+    expect((await mark({ items: [] })).status).toBe(400)
+    let f = ''
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      f = createFolder(ws, { name: 'Private quiz' })
+      updateFolder(ws, f, { lock: { salt: '00', hash: '00', iter: 1, seal: { key: 'x' } } as never })
+      updateNote(ws, ID, { folderId: f })
+    })
+    expect((await mark()).status).toBe(403)
+    expect((await mark({ unlocked: [f] })).status).toBe(403)
   })
 })
 

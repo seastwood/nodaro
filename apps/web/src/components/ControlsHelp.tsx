@@ -50,6 +50,15 @@ const KEYS: [string, [string, string][]][] = [
       ['Esc', 'Stop studying'],
     ],
   ],
+  [
+    'Presenting',
+    [
+      ['← →', 'Previous and next slide (so do space, Page Up / Down and a clicker)'],
+      ['L D E', 'Red dot to point with, draw, wipe the drawing'],
+      ['B', 'Dark screen'],
+      ['Esc', 'Stop'],
+    ],
+  ],
 ]
 
 /** What the keys and a controller's buttons do: the ? key, ⌘K, or the controller's own help button. */
@@ -113,6 +122,13 @@ export function ControlsHelp({ onClose }: { onClose: () => void }) {
         <dd>Turn the card over</dd>
         <dt>← ↓ → ↑</dt>
         <dd>Then: Again, Hard, Good, Easy</dd>
+      </dl>
+      <h4>Presenting</h4>
+      <dl>
+        <dt>← →</dt>
+        <dd>Previous and next slide (so do {b('previous')} {b('next')})</dd>
+        <dt>Right stick</dt>
+        <dd>Moves a red dot to point with; {b('more')} puts it away</dd>
       </dl>
     </section>
   )

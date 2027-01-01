@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { answer, isDue, mergeCards, readCards, writeCards, type Flashcard, type Grade } from './flashcards'
 import { newId } from './ids'
+import { isQuizBlock } from './quiz'
 import { getContent } from './schema'
 
 /**
@@ -13,13 +14,13 @@ export interface NoteDeck {
   cards: Flashcard[]
 }
 
-/** The deck blocks in a note, wherever they sit (a list, a column…). */
+/** The deck blocks in a note, wherever they sit (a list, a column…). Quizzes are kept in the same kind of block: not those. */
 function deckElements(doc: Y.Doc): Y.XmlElement[] {
   const out: Y.XmlElement[] = []
   const walk = (node: Y.XmlFragment | Y.XmlElement) => {
     for (const c of node.toArray()) {
       if (!(c instanceof Y.XmlElement)) continue
-      if (c.nodeName === 'flashcards') out.push(c)
+      if (c.nodeName === 'flashcards') isQuizBlock(c) || out.push(c)
       else walk(c)
     }
   }

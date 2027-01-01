@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUpDown, Layers, Loader2, Plus, Sparkles, X } from 'lucide-react'
-import { addCards, clozeCard, clozeWords, noteDecks, type Flashcard } from '@nodaro/core'
+import { ArrowUpDown, Layers, ListChecks, Loader2, Plus, Sparkles, X } from 'lucide-react'
+import { addCards, clozeCard, clozeWords, noteDecks, noteQuizzes, type Flashcard } from '@nodaro/core'
 import type * as Y from 'yjs'
 import { api } from '../lib/api'
 import { isEncryptedNote } from '../lib/bookText'
@@ -18,7 +18,7 @@ import { unlockedFolders } from '../lib/workspace'
  * side, with words of it left out, or by your AI. They go in a deck in the same note, each with a link back.
  */
 
-type Way = 'write' | 'blank' | 'ai'
+type Way = 'write' | 'blank' | 'ai' | 'quiz'
 const COUNTS = [3, 5, 10, 15, 25]
 /** more words than this aren't one card */
 const MOST_WORDS = 250
@@ -50,6 +50,9 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
   /** a deck made here since this opened */
   const [made, setMade] = useState<{ deckId: string; title: string } | null>(null)
   const [way, setWay] = useState<Way>('write')
+  const quizzes = useMemo(() => noteQuizzes(doc).filter((d) => d.deckId), [doc])
+  /** the quiz the questions go in: '' for a new one */
+  const [quizId, setQuizId] = useState('')
   const [front, setFront] = useState('')
   const [back, setBack] = useState(making.choose ? '' : making.text.trim())
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set())
@@ -105,9 +108,9 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
   const tooLong = words.length > MOST_WORDS * 2 || text.length > MOST_SIDE
   const blank = useMemo(() => clozeCard(text, hidden), [text, hidden])
   const noAi = isEncryptedNote(noteId)
-    ? 'This note is encrypted, so your AI can’t read it. You can still write cards, or hide words.'
+    ? `This note is encrypted, so your AI can’t read it. You can still ${way === 'quiz' ? 'add a quiz to the note and write its questions' : 'write cards, or hide words'}.`
     : !isSyncConfigured()
-      ? 'Making cards with AI uses your Nodaro server – connect one in Settings. You can still write cards, or hide words.'
+      ? `This uses the AI on your Nodaro server – connect one in Settings. You can still ${way === 'quiz' ? 'add a quiz to the note and write its questions' : 'write cards, or hide words'}.`
       : null
 
   const add = (card: { front: string; back: string }) => {
@@ -171,6 +174,45 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
     }
   }
 
+  const askQuiz = async () => {
+    setBusy(true)
+    setMsg(null)
+    const into = quizzes.find((d) => d.deckId === quizId)
+    const before = new Set(quizzes.map((d) => d.deckId))
+    let jobId: string
+    try {
+      jobId = (
+        await api<{ jobId: string }>('POST', '/api/ai/quiz', {
+          noteId,
+          text: text.slice(0, MOST_AI),
+          src,
+          count,
+          ...(into ? { deck: { noteId, deckId: into.deckId }, avoid: into.questions.map((q) => q.q) } : { newDeck: making.title }),
+          unlocked: [...unlockedFolders.get().ids],
+        })
+      ).jobId
+    } catch (e) {
+      setBusy(false)
+      return setMsg(errorText(e))
+    }
+    trackJob(jobId)
+    closeCardMaker()
+    showToast('Making a quiz. It goes in this note; you can go on reading.')
+    try {
+      const added = (await waitJob(jobId)).result?.added
+      if (typeof added !== 'number') return showToast('The questions couldn’t go in the note: the quiz may have been deleted. Jobs still has them.')
+      if (!added) return showToast('Your AI only came up with questions that quiz already has')
+      showActionToast(`A quiz with ${added} new question${added === 1 ? '' : 's'} is ready`, 'Show', () => {
+        const at = into?.deckId ?? noteQuizzes(doc).filter((d) => !before.has(d.deckId)).pop()?.deckId
+        if (at) showDeck(noteId, at)
+        else navigateToNote(noteId)
+      })
+    } catch (e) {
+      const why = errorText(e)
+      if (why) showToast(`No quiz was made: ${why}`)
+    }
+  }
+
   const toggle = (i: number) =>
     setHidden((h) => {
       const next = new Set(h)
@@ -180,9 +222,9 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
 
   return createPortal(
     <div className="dialog-backdrop" onClick={closeCardMaker}>
-      <div ref={box} tabIndex={-1} className="dialog make-cards" role="dialog" aria-modal="true" aria-label="Make flash cards" onClick={(e) => e.stopPropagation()}>
+      <div ref={box} tabIndex={-1} className="dialog make-cards" role="dialog" aria-modal="true" aria-label="Make flash cards or a quiz" onClick={(e) => e.stopPropagation()}>
         <header>
-          <h2>Make flash cards</h2>
+          <h2>Flash cards or a quiz</h2>
           <button type="button" className="icon" onClick={closeCardMaker} aria-label="Close">
             <X size={20} />
           </button>
@@ -206,6 +248,7 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
                   ['write', 'Write one'],
                   ['blank', 'Hide words'],
                   ['ai', 'With AI'],
+                  ['quiz', 'Quiz'],
                 ] as const
               ).map(([k, label]) => (
                 <button key={k} role="radio" aria-checked={way === k} className={way === k ? 'on' : ''} onClick={() => (setWay(k), setMsg(null))}>
@@ -243,7 +286,7 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
                   </div>
                 </>
               ))}
-            {way === 'ai' && (
+            {(way === 'ai' || way === 'quiz') && (
               <>
                 <blockquote className="make-cards-text">{text.length > 600 ? `${text.slice(0, 600)}…` : text}</blockquote>
                 {noAi ? (
@@ -261,7 +304,20 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
                 {!noAi && text.length > MOST_AI && <p className="fc-muted">That’s a lot of text: your AI reads the first {MOST_AI.toLocaleString()} characters.</p>}
               </>
             )}
-            <label className="fc-muted make-cards-count">
+            {way === 'quiz' && quizzes.length > 0 && (
+              <label className="fc-muted make-cards-count">
+                In
+                <select value={quizId} onChange={(e) => setQuizId(e.target.value)}>
+                  <option value="">New quiz: {making.title}</option>
+                  {quizzes.map((d) => (
+                    <option key={d.deckId} value={d.deckId}>
+                      {d.title || 'Quiz'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {way !== 'quiz' && <label className="fc-muted make-cards-count">
               Deck
               <select value={deckId ?? ''} onChange={(e) => setDeckId(e.target.value || null)}>
                 {all.map((d) => (
@@ -271,7 +327,7 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
                 ))}
                 <option value="">New deck: {making.title}</option>
               </select>
-            </label>
+            </label>}
             <div className="fc-tools">
               {way === 'write' && (
                 <button className="fc-primary" disabled={!front.trim() || !back.trim()} onClick={() => add({ front, back })}>
@@ -286,6 +342,11 @@ export function MakeCards({ making, doc }: { making: CardMaking; doc: Y.Doc }) {
               {way === 'ai' && (
                 <button className="fc-primary" disabled={busy || Boolean(noAi)} onClick={() => void askAi()}>
                   {busy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />} Make cards
+                </button>
+              )}
+              {way === 'quiz' && (
+                <button className="fc-primary" disabled={busy || Boolean(noAi)} onClick={() => void askQuiz()}>
+                  {busy ? <Loader2 size={14} className="spin" /> : <ListChecks size={14} />} Make a quiz
                 </button>
               )}
               {added > 0 && <button onClick={closeCardMaker}>Done</button>}

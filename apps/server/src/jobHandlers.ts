@@ -102,6 +102,8 @@ export const JOB_KINDS: Record<string, string> = {
   scene: 'Scene of a video',
   video: 'Video from scenes',
   flashcards: 'Flash cards',
+  quiz: 'Quiz',
+  'quiz-marks': 'Marking a quiz',
 }
 
 type Parent = Y.XmlFragment | Y.XmlElement

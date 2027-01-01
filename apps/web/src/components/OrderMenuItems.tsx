@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp, BookOpenText, Clapperboard } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpenText, Clapperboard, Presentation } from 'lucide-react'
 import { countingOf, encryptedFolderOf, stepInOrder, videoOf, type FolderData } from '@nodaro/core'
 import { announce } from '../lib/announce'
 import { useFolderAccess } from '../lib/folderLock'
 import { openReading, switchOrdered, useOrderedBy } from '../lib/readOrder'
 import { useFeature } from '../lib/features'
+import { openPresent } from '../lib/present'
 import { openVideo, switchVideo } from '../lib/videos'
 import { openCount } from '../lib/wordCount'
 import { getWorkspace, workspaceDoc } from '../lib/workspace'
@@ -22,6 +23,11 @@ export function OrderMenuItems({ folder: f, onDone }: { folder: FolderData; onDo
       {root && (
         <button onClick={() => (onDone(), openReading(f.id))} title="Its notes one after the other, on one page">
           <BookOpenText size={14} /> Read as one page
+        </button>
+      )}
+      {root && (
+        <button onClick={() => (onDone(), openPresent('folder', f.id))} title="Its notes as slides, one after the other, over the whole screen">
+          <Presentation size={14} /> Present
         </button>
       )}
       {video && (

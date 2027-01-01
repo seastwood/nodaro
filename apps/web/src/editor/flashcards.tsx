@@ -2,24 +2,26 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { Check, CheckSquare, ImagePlus, ChevronRight, Copy, Download, FileText, FileUp, Folder, FolderInput, Layers, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Sparkles, Trash2, X } from 'lucide-react'
-import { answer, cardsToTsv, isDue, mergeCards, newId, parseCards, readCards, resetCards, writeCards, type Flashcard } from '@nodaro/core'
+import { CheckSquare, ImagePlus, Copy, Download, FileUp, FolderInput, Layers, ListChecks, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Sparkles, Trash2, X } from 'lucide-react'
+import { answer, cardsToTsv, isDue, mergeCards, newId, parseCards, quizFromCards, readCards, resetCards, writeCards, writeQuestions, type Flashcard } from '@nodaro/core'
 import { api } from '../lib/api'
-import { errorText, trackJob, waitJob } from '../lib/jobs'
+import { errorText } from '../lib/jobs'
 import { saveBlob } from '../lib/files'
 import { apiUrl, authHeaders, isSyncConfigured } from '../lib/settings'
 import { addAttachment, unsealAttachment } from '../lib/attachments'
-import { unlockedFolders, useWorkspace } from '../lib/workspace'
+import { unlockedFolders } from '../lib/workspace'
 import { NoteContext } from '../drawing/DrawingNode'
 import { tap } from './nodes'
 import { useDragFromHandle } from './nodeCommon'
 import { cardsLeaving, makeCards } from '../lib/cardMaker'
 import { firstWords } from '../lib/findText'
 import { openCardSource } from '../lib/itemJump'
-import { useMakers } from '../lib/makers'
 import { announce } from '../lib/announce'
 import { copyBlock } from './blockClipboard'
 import { CardImg, Study } from './flashcardStudy'
+import { MakeWithAi } from './makeWithAi'
+import { QuizView } from './quiz'
+import { showToast } from '../lib/toast'
 
 /**
  * A flash card deck in a note (core: flashcards.ts; server: POST /api/ai/flashcards)
@@ -42,6 +44,9 @@ export const FlashcardsNode = Node.create({
       deckId: { default: null },
       title: { default: '' },
       cards: { default: '[]' },
+      // a quiz instead of cards (core: quiz.ts says why it's the same kind of block): its questions, and the times it was taken
+      quiz: { default: null },
+      tries: { default: null },
     }
   },
   // copied and pasted: a deck of its own (a new id), cards and progress along with it
@@ -51,17 +56,17 @@ export const FlashcardsNode = Node.create({
         tag: 'div[data-flashcards]',
         getAttrs: (el) => {
           const d = (el as HTMLElement).dataset
-          return { deckId: newId(), title: d.title ?? '', cards: d.cards ?? '[]' }
+          return { deckId: newId(), title: d.title ?? '', cards: d.cards ?? '[]', quiz: d.quiz ?? null, tries: d.tries ?? null }
         },
       },
     ]
   },
   renderHTML({ HTMLAttributes: h }) {
-    return ['div', mergeAttributes({ 'data-flashcards': h.deckId, 'data-title': h.title, 'data-cards': h.cards })]
+    return ['div', mergeAttributes({ 'data-flashcards': h.deckId, 'data-title': h.title, 'data-cards': h.cards, 'data-quiz': h.quiz, 'data-tries': h.tries })]
   },
   addNodeView() {
-    return ReactNodeViewRenderer(FlashcardsView, {
-      stopEvent: ({ event }) => event.target instanceof Element && Boolean(event.target.closest('button, input, textarea, select, .fc-card, .fc-study')),
+    return ReactNodeViewRenderer(DeckOrQuiz, {
+      stopEvent: ({ event }) => event.target instanceof Element && Boolean(event.target.closest('button, input, textarea, select, label, .fc-card, .fc-study')),
     })
   },
 })
@@ -72,6 +77,15 @@ export function insertFlashcards(editor: Editor) {
     .chain()
     .focus()
     .insertContent([{ type: 'flashcards', attrs: { deckId: newId(), title: '', cards: '[]' } }, { type: 'paragraph' }])
+    .run()
+}
+
+/** A new quiz where the cursor is. */
+export function insertQuiz(editor: Editor) {
+  editor
+    .chain()
+    .focus()
+    .insertContent([{ type: 'flashcards', attrs: { deckId: newId(), title: '', cards: '[]', quiz: '[]' } }, { type: 'paragraph' }])
     .run()
 }
 
@@ -89,6 +103,10 @@ export function cardsFromSelection(editor: Editor, noteId: string) {
 }
 
 type Panel = 'study' | 'cards' | 'import' | 'ai' | null
+
+function DeckOrQuiz(props: ReactNodeViewProps) {
+  return props.node.attrs.quiz === null ? <FlashcardsView {...props} /> : <QuizView {...props} />
+}
 
 function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeViewProps) {
   const ctx = useContext(NoteContext)
@@ -108,6 +126,17 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
     const r = mergeCards(cards, more, { sameFront })
     if (r.added) save(r.cards)
     return r.added
+  }
+
+  /** a quiz of these cards, under the deck; an empty deck becomes one itself */
+  const quiz = () => {
+    if (!cards.length) return updateAttributes({ quiz: '[]' })
+    const questions = quizFromCards(cards)
+    const pos = getPos()
+    if (!questions.length || typeof pos !== 'number') return showToast('A quiz needs cards with words on both sides')
+    const deckId = newId()
+    editor.commands.insertContentAt(pos + node.nodeSize, { type: 'flashcards', attrs: { deckId, title: a.title ? `${a.title.slice(0, 70)}: quiz` : 'Quiz', cards: '[]', quiz: writeQuestions(questions) } }, { updateSelection: false })
+    requestAnimationFrame(() => document.querySelector(`.fc-deck[data-deck="${deckId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   }
 
   return (
@@ -146,13 +175,16 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
               <button className={panel === 'ai' ? 'on' : ''} {...tap(() => toggle('ai'))}>
                 <Sparkles size={14} /> Make with AI
               </button>
+              <button title={cards.length ? 'A graded quiz of these cards, under this deck' : 'Questions to answer and get graded on, instead of cards'} {...tap(quiz)}>
+                <ListChecks size={14} /> {cards.length ? 'Quiz' : 'Make it a quiz'}
+              </button>
             </>
           )}
         </div>
         {panel === 'study' && <Study cards={cards} save={editable ? save : null} done={() => setPanel(null)} go={(src) => openCardSource(src, ctx?.noteId)} />}
         {panel === 'cards' && <CardList cards={cards} save={save} editable={editable} title={a.title} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} />}
         {panel === 'import' && editable && <Import add={add} setTitle={(t) => !a.title && t && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
-        {panel === 'ai' && editable && <MakeWithAi add={add} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
+        {panel === 'ai' && editable && <MakeWithAi what="cards" add={(made) => add(readCards(made), true)} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
       </div>
     </NodeViewWrapper>
   )
@@ -494,238 +526,6 @@ function Import({ add, setTitle, done }: { add: (c: Flashcard[]) => number; setT
       </div>
       {text.trim() && !found.length && <p className="fc-error">No cards found in that – put a tab, “::” or “ - ” between each front and back.</p>}
       {msg && <p className="fc-muted">{msg}</p>}
-    </div>
-  )
-}
-
-const COUNTS = [10, 15, 25, 40]
-const MAKER_KEY = 'nodaro.flashcards.maker'
-
-/**
- * Pick a note or a folder by going through your folders (tap a folder to open it), or by typing
- * part of its name. Locked folders stay out until they're unlocked on this device.
- */
-function Browse({ pick, onPick, hideNote }: { pick: 'note' | 'folder'; onPick: (id: string) => void; hideNote: string | null }) {
-  const { folders, notes } = useWorkspace()
-  const live = useMemo(() => folders.filter((f) => !f.trashedAt), [folders])
-  const liveIds = useMemo(() => new Set(live.map((f) => f.id)), [live])
-  const [at, setAt] = useState<string | null>(null)
-  const [find, setFind] = useState('')
-  const byId = useMemo(() => new Map(live.map((f) => [f.id, f])), [live])
-  const trail = (id: string | null) => {
-    const out: { id: string; name: string }[] = []
-    for (let f = id ? byId.get(id) : undefined; f; f = f.parentId ? byId.get(f.parentId) : undefined) out.unshift({ id: f.id, name: f.name })
-    return out
-  }
-  const path = (id: string | null) => trail(id).map((f) => f.name).join(' › ')
-  const usable = notes.filter((n) => !n.trashedAt && !n.template && n.id !== hideNote)
-  const folderOf = (n: (typeof notes)[number]) => (n.folderId && liveIds.has(n.folderId) ? n.folderId : null)
-  const q = find.trim().toLowerCase()
-  const subfolders = live.filter((f) => (f.parentId && liveIds.has(f.parentId) ? f.parentId : null) === at).sort((a, b) => a.name.localeCompare(b.name))
-  const here = pick === 'note' ? usable.filter((n) => folderOf(n) === at).sort((a, b) => b.updatedAt - a.updatedAt) : []
-  // how many notes a folder has, with its subfolders
-  const inside = (id: string): number => usable.filter((n) => folderOf(n) === id).length + live.filter((f) => f.parentId === id).reduce((t, f) => t + inside(f.id), 0)
-  const foundFolders = q ? live.filter((f) => f.name.toLowerCase().includes(q)).slice(0, 12) : []
-  const foundNotes = q && pick === 'note' ? usable.filter((n) => (n.title || 'Untitled').toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12) : []
-
-  return (
-    <div className="fc-pick fc-browse">
-      <input value={find} onChange={(e) => setFind(e.target.value)} placeholder={pick === 'note' ? 'Find a note or folder…' : 'Find a folder…'} aria-label={pick === 'note' ? 'Find a note' : 'Find a folder'} />
-      {!q && (
-        <div className="fc-crumbs">
-          <button className="fc-icon" {...tap(() => setAt(null))}>
-            All notes
-          </button>
-          {trail(at).map((f) => (
-            <span key={f.id}>
-              <ChevronRight size={12} />
-              <button className="fc-icon" {...tap(() => setAt(f.id))}>
-                {f.name}
-              </button>
-            </span>
-          ))}
-          {pick === 'folder' && at && (
-            <button className="fc-primary fc-use" {...tap(() => onPick(at))}>
-              <Check size={14} /> Use this folder
-            </button>
-          )}
-        </div>
-      )}
-      <ul role="listbox" aria-label={pick === 'note' ? 'Notes and folders' : 'Folders'}>
-        {(q ? foundFolders : subfolders).map((f) => (
-          <li key={f.id} className="fc-folder">
-            <button role="option" aria-selected={false} {...tap(() => (setAt(f.id), setFind('')))} title="Open this folder">
-              <Folder size={14} /> <span>{q ? path(f.id) : f.name}</span>
-              <span className="fc-muted">{inside(f.id)}</span>
-              <ChevronRight size={14} />
-            </button>
-            {pick === 'folder' && (
-              <button className="fc-icon fc-use" title={`Make cards from everything in ${f.name}`} {...tap(() => onPick(f.id))}>
-                Use
-              </button>
-            )}
-          </li>
-        ))}
-        {(q ? foundNotes : here).map((n) => (
-          <li key={n.id}>
-            <button role="option" aria-selected={false} {...tap(() => onPick(n.id))}>
-              <FileText size={14} /> <span>{n.title || 'Untitled'}</span>
-              {q && folderOf(n) && <span className="fc-muted">{path(folderOf(n))}</span>}
-            </button>
-          </li>
-        ))}
-        {q && !foundFolders.length && !foundNotes.length && <li className="fc-muted">Nothing called that.</li>}
-        {!q && !subfolders.length && !here.length && <li className="fc-muted">{pick === 'note' ? 'No notes here.' : 'No folders in here.'}</li>}
-      </ul>
-    </div>
-  )
-}
-
-function MakeWithAi({ add, deck, avoid, title, setTitle, done }: { add: (c: Flashcard[], sameFront?: boolean) => number; deck: { noteId: string; deckId: string } | null; avoid: string[]; title: string; setTitle: (t: string) => void; done: () => void }) {
-  const ctx = useContext(NoteContext)
-  const { folders, notes } = useWorkspace()
-  const live = folders.filter((f) => !f.trashedAt)
-  const [from, setFrom] = useState<'topic' | 'note' | 'other' | 'folder'>(title ? 'topic' : 'note')
-  /** "Other note": the one chosen */
-  const [otherId, setOtherId] = useState('')
-  const other = notes.find((n) => n.id === otherId && !n.trashedAt) ?? null
-  /** which AI makes them: '' as Settings › AI says, or one agent (kept for next time) */
-  const makers = useMakers()?.filter((m) => m.id !== 'claude') ?? null
-  const [maker, setMakerState] = useState(() => localStorage.getItem(MAKER_KEY) ?? '')
-  const setMaker = (id: string) => (setMakerState(id), localStorage.setItem(MAKER_KEY, id))
-  const makerOk = !maker || !makers || makers.some((m) => m.id === maker)
-  const [topic, setTopic] = useState(title)
-  const [folderId, setFolderId] = useState('')
-  const [count, setCount] = useState(15)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  // a folder's name with the folders it sits in ("School › Biology")
-  const path = (id: string): string => {
-    const f = live.find((x) => x.id === id)
-    return f ? (f.parentId && live.some((x) => x.id === f.parentId) ? `${path(f.parentId)} › ${f.name}` : f.name) : ''
-  }
-  const choices = live.map((f) => ({ id: f.id, label: path(f.id) })).sort((x, y) => x.label.localeCompare(y.label))
-  const ready = from === 'topic' ? Boolean(topic.trim()) : from === 'folder' ? Boolean(folderId) : from === 'other' ? Boolean(other) : Boolean(ctx?.noteId)
-
-  const go = async () => {
-    setErr(null)
-    setBusy(true)
-    try {
-      // the server starts a job and answers at once; waiting on the job (polls up to 50 s each)
-      // means a long note on a slow model can't outlast a proxy's timeout (a 504)
-      const { jobId } = await api<{ jobId: string }>('POST', '/api/ai/flashcards', {
-        topic: topic.trim(),
-        count,
-        avoid,
-        ...(from === 'note' ? { noteId: ctx?.noteId } : from === 'other' ? { noteId: other?.id } : from === 'folder' ? { folderId } : {}),
-        unlocked: [...unlockedFolders.get().ids],
-        background: true,
-        ...(maker && makerOk ? { agentId: maker } : {}),
-        // the server puts the cards in this deck itself, so they arrive even if you leave the note
-        // (or the phone sleeps) while a slow model works; the job's "Open note" comes here too
-        deck,
-      })
-      trackJob(jobId)
-      const job = await waitJob(jobId)
-      // `added`: how many the server put in the deck (they sync in); null/absent (an older server,
-      // or the deck was gone): add them here
-      const added = job.result?.added
-      const n = typeof added === 'number' ? added : add(Array.isArray(job.result?.cards) ? (job.result.cards as Flashcard[]) : [], true)
-      if (!n) setErr('Your AI only came up with cards the deck already has – try “Only about…” to point it somewhere new, or another model.')
-      else if (typeof added === 'number') done()
-      else {
-        if (from === 'topic' && topic.trim()) setTitle(topic.trim().slice(0, 80))
-        else if (from === 'folder') setTitle(choices.find((c) => c.id === folderId)?.label.split(' › ').pop() ?? '')
-        else if (from === 'other' && other) setTitle(other.title || '')
-        done()
-      }
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (!isSyncConfigured()) return <p className="fc-muted">Making cards with AI uses your Nodaro server – connect one in Settings first. You can still write or import cards.</p>
-  return (
-    <div className="fc-ai">
-      <div className="fc-seg" role="radiogroup" aria-label="Make cards from">
-        {(
-          [
-            ['note', 'This note'],
-            ['other', 'Other note'],
-            ['folder', 'Folder'],
-            ['topic', 'Topic'],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} role="radio" aria-checked={from === k} className={from === k ? 'on' : ''} {...tap(() => setFrom(k))}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {from === 'folder' &&
-        (folderId ? (
-          <div className="fc-picked">
-            <Folder size={14} />
-            <span>{choices.find((c) => c.id === folderId)?.label ?? 'Folder'}</span>
-            <button aria-label="Choose a different folder" title="Choose a different folder" {...tap(() => setFolderId(''))}>
-              <X size={14} />
-            </button>
-          </div>
-        ) : (
-          <Browse pick="folder" onPick={setFolderId} hideNote={null} />
-        ))}
-      {from === 'other' &&
-        (other ? (
-          <div className="fc-picked">
-            <FileText size={14} />
-            <span>{other.title || 'Untitled'}</span>
-            <button aria-label="Choose a different note" title="Choose a different note" {...tap(() => setOtherId(''))}>
-              <X size={14} />
-            </button>
-          </div>
-        ) : (
-          <Browse pick="note" onPick={setOtherId} hideNote={ctx?.noteId ?? null} />
-        ))}
-      <input
-        value={topic}
-        onChange={(e) => setTopic(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && ready && !busy && void go()}
-        placeholder={from === 'topic' ? 'What about? e.g. “Spanish verbs for travel”' : 'Only about… (optional, e.g. “the dates”)'}
-        aria-label={from === 'topic' ? 'Topic' : 'What to make cards about'}
-      />
-      <div className="fc-tools">
-        <label className="fc-muted">
-          How many{' '}
-          <select value={count} onChange={(e) => setCount(Number(e.target.value))}>
-            {COUNTS.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        {makers && makers.length > 1 && (
-          <label className="fc-muted">
-            Made by{' '}
-            <select value={makerOk ? maker : ''} onChange={(e) => setMaker(e.target.value)} aria-label="Which AI makes the cards">
-              <option value="">Your AI (as in Settings › AI)</option>
-              {makers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.model ? ` · ${m.model}` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button className="fc-primary" disabled={!ready || busy} {...tap(() => void go())}>
-          {busy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />} {busy ? 'Making cards…' : 'Make cards'}
-        </button>
-      </div>
-      {avoid.length > 0 && <p className="fc-muted">New cards are added to the {avoid.length} already here; your AI is told what they are, and a question the deck already asks isn’t added again.</p>}
-      {busy && <p className="fc-muted">You can leave this note – the cards go into this deck when your AI is done (see Jobs).</p>}
-      {err && <p className="fc-error">❌ {err}</p>}
     </div>
   )
 }

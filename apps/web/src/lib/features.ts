@@ -27,7 +27,7 @@ export const FEATURES: { id: Feature; label: string; icon: LucideIcon; blurb: st
   { id: 'model3d', label: '3D models', icon: Box, blurb: 'Describe an object and your AI designs it (for 3D printing).' },
   { id: 'pictures', label: 'Make pictures', icon: Brush, blurb: 'Describe a picture in a note and Google Gemini or OpenAI makes it.' },
   { id: 'video', label: 'Videos from notes', icon: Clapperboard, blurb: '“Make a video” in the ⋯ menu of a folder read in order: each note is a scene, made by Google Gemini.' },
-  { id: 'flashcards', label: 'Flash cards', icon: Layers, blurb: 'Decks of cards to study in a note.' },
+  { id: 'flashcards', label: 'Flash cards and quizzes', icon: Layers, blurb: 'Decks of cards to study in a note, and quizzes that are graded.' },
   { id: 'trackers', label: 'Trackers', icon: TrendingUp, blurb: 'Log workouts, habits or anything else, with a graph.' },
   { id: 'workspace', label: 'Workspace & terminal', icon: FolderCode, blurb: 'Your projects’ code, terminals, git and automations, and the server’s terminal.' },
 ]

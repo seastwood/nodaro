@@ -36,7 +36,7 @@ import { listBackups, runBackup } from './backup'
 import { CalibreError, calibreBook, calibreCover, calibrePage, calibreSearch, calibreSettings, calibreView, forgetCalibre, saveCalibre } from './calibre'
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
-import { addDeck, addToDeck, deckCards, decksIn, type DeckRef } from './flashcardsWrite'
+import { addDeck, addToDeck, deckCards, decksIn, putMarks, putQuestions, type DeckRef } from './flashcardsWrite'
 import { MAX_BOOK_BYTES, bookRefusal, bookTextFrom, chapterDeckTitle, hasBookText, loadBookText, passagesOf, saveBookText, textParts } from './bookText'
 import { readAnkiPackage } from './ankiImport'
 import type { Caller, Devices } from './devices'
@@ -1382,24 +1382,30 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     return jobId
   }
 
+  /** In an encrypted folder: nothing of it goes to an AI, not even which questions it has. */
+  const sealedNote = (id: string | undefined) => {
+    const m = id ? sync.noteMeta().get(id) : undefined
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    return Boolean(m && ws && encryptedFolderOf(m, listFolders(ws)))
+  }
+
+  /** The block a quiz is in, when its note is there. */
+  const quizRef = (d: { noteId?: string; deckId?: string } | undefined): DeckRef | null =>
+    d && /^[a-z0-9]{8,64}$/.test(String(d.noteId)) && sync.noteMeta().has(String(d.noteId)) && /^[A-Za-z0-9_-]{4,64}$/.test(String(d.deckId)) ? { noteId: String(d.noteId), deckId: String(d.deckId) } : null
+
   /**
-   * Flash cards from your AI (web: editor/flashcards.tsx): about a topic, from a note, or from a
-   * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
-   * Or from `text` selected in a note, a book or a file (web: components/MakeCards.tsx), with `src`: where
-   * that is. Those go in `deck`, or in the deck called `newDeck` at the end of the note `noteId`.
+   * What flash cards or quiz questions are made from: text selected in a note, a book or a file, a note, or a
+   * folder's notes. Refused: a locked note, an encrypted one, and selected text whose note can't be written in.
    */
-  route('POST', '/api/ai/flashcards', async (req, res) => {
-    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string }; agentId?: string; book?: { key?: unknown; chapter?: unknown }; text?: unknown; src?: unknown; newDeck?: unknown }>(req)
-    if (b.book) return json(res, 202, { jobId: bookCards(req, b) })
-    const topic = String(b.topic ?? '').trim().slice(0, 500)
-    const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
+  type StudyFrom = { noteId?: string; folderId?: string; unlocked?: unknown; text?: unknown }
+  const studySource = (b: StudyFrom, what: 'cards' | 'questions') => {
     const unlocked = Array.isArray(b.unlocked) ? b.unlocked.map(String) : []
     const meta = sync.noteMeta()
     let source = ''
     let from = ''
     const readNotes: string[] = []
     const selected = typeof b.text === 'string' ? b.text.trim().slice(0, 60_000) : null
-    if (selected !== null && (!selected || !b.noteId)) throw new HttpError(400, 'Select the text to make cards from.')
+    if (selected !== null && (!selected || !b.noteId)) throw new HttpError(400, `Select the text to make ${what} from.`)
     const add = (id: string) => {
       const doc = sync.getDoc(noteDocName(id))
       if (!doc) return
@@ -1418,7 +1424,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         const m = meta.get(b.noteId)!
         const folders = ws ? listFolders(ws) : []
         if (encryptedFolderOf(m, folders)) throw new HttpError(403, 'That note is in an encrypted folder, so your AI can’t read it.')
-        if (noteReadOnly(m, folderRules(folders)).readOnly) throw new HttpError(409, 'That note is read only, so the cards couldn’t go in it.')
+        if (noteReadOnly(m, folderRules(folders)).readOnly) throw new HttpError(409, `That note is read only, so the ${what} couldn’t go in it.`)
         source = selected
       }
       from = meta.get(b.noteId)?.title || 'Untitled'
@@ -1435,7 +1441,23 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       const folder = ws ? listFolders(ws).find((f) => f.id === b.folderId) : undefined
       if (folder?.name) from = folder.name
     }
-    if ((b.noteId || b.folderId) && !source.trim()) throw new HttpError(400, 'There is no text in those notes to make cards from.')
+    if ((b.noteId || b.folderId) && !source.trim()) throw new HttpError(400, `There is no text in those notes to make ${what} from.`)
+    return { source, from, readNotes, selected }
+  }
+
+  /**
+   * Flash cards from your AI (web: editor/flashcards.tsx): about a topic, from a note, or from a
+   * folder's notes (and its subfolders). Locked folders stay out unless unlocked on this device.
+   * Or from `text` selected in a note, a book or a file (web: components/MakeCards.tsx), with `src`: where
+   * that is. Those go in `deck`, or in the deck called `newDeck` at the end of the note `noteId`.
+   */
+  route('POST', '/api/ai/flashcards', async (req, res) => {
+    const b = await readJson<{ topic?: string; noteId?: string; folderId?: string; count?: number; avoid?: unknown; unlocked?: unknown; background?: boolean; deck?: { noteId?: string; deckId?: string }; agentId?: string; book?: { key?: unknown; chapter?: unknown }; text?: unknown; src?: unknown; newDeck?: unknown }>(req)
+    if (b.book) return json(res, 202, { jobId: bookCards(req, b) })
+    const topic = String(b.topic ?? '').trim().slice(0, 500)
+    const count = Math.max(1, Math.min(50, Math.round(Number(b.count) || 15)))
+    const { source, from, readNotes, selected } = studySource(b, 'cards')
+    const meta = sync.noteMeta()
     if (!source && !topic) throw new HttpError(400, 'Say what the cards should be about.')
     let avoid = Array.isArray(b.avoid) ? b.avoid.map((f) => String(f)).filter(Boolean) : []
     // one model picked in the deck ('' or absent: as Settings › AI says)
@@ -1453,7 +1475,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     // where each card is from, when that's one note (not a folder's)
     const src = selected !== null ? cardSource(b.src) : b.noteId ? cardSource({ noteId: b.noteId }) : undefined
     // what the deck has now (it may have more than the app knew of): the AI is told, so it makes different cards
-    if (deck) avoid = [...new Set([...(deckCards(sync, deck)?.map((c) => c.front) ?? []), ...avoid])]
+    if (sealedNote(deck?.noteId)) avoid = []
+    else if (deck) avoid = [...new Set([...(deckCards(sync, deck)?.map((c) => c.front) ?? []), ...avoid])]
     let jobId = ''
     const running = jobs.run(
       {
@@ -1482,6 +1505,86 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       return json(res, 202, { jobId })
     }
     json(res, 200, await running)
+  })
+
+  /**
+   * Questions from your AI for a quiz (web: editor/quiz.tsx), made from what flash cards are made from. They go
+   * in the quiz `deck`, or with selected text in a new one, `newDeck`, at the end of the note `noteId`.
+   */
+  route('POST', '/api/ai/quiz', async (req, res) => {
+    const b = await readJson<StudyFrom & { topic?: string; count?: number; kind?: unknown; avoid?: unknown; deck?: { noteId?: string; deckId?: string }; newDeck?: unknown; agentId?: string; src?: unknown }>(req)
+    const topic = String(b.topic ?? '').trim().slice(0, 500)
+    const count = Math.max(1, Math.min(40, Math.round(Number(b.count) || 10)))
+    const kind = b.kind === 'choice' || b.kind === 'words' ? b.kind : undefined
+    const { source, from, readNotes, selected } = studySource(b, 'questions')
+    if (!source && !topic) throw new HttpError(400, 'Say what the quiz should be about.')
+    const agentId = typeof b.agentId === 'string' && b.agentId ? b.agentId : undefined
+    if (agentId && !ai.agents.writers().some((a) => a.id === agentId)) throw new HttpError(400, 'The AI picked for this quiz is gone or switched off: pick another.')
+    const deck = quizRef(b.deck)
+    const title = b.folderId ? from : b.noteId ? (b.noteId !== deck?.noteId ? from : '') : topic
+    const newDeck = selected !== null && !deck ? String(b.newDeck ?? '').trim().slice(0, 80) || from : ''
+    const src = selected !== null ? cardSource(b.src) : b.noteId ? cardSource({ noteId: b.noteId }) : undefined
+    const avoid = Array.isArray(b.avoid) && !sealedNote(deck?.noteId) ? b.avoid.map(String).filter(Boolean) : []
+    let jobId = ''
+    jobs
+      .run(
+        {
+          kind: 'quiz',
+          title: topic || from || 'Quiz',
+          noteId: deck?.noteId ?? b.noteId ?? null,
+          input: { topic, fromNoteId: b.noteId, folderId: b.folderId, readNotes, count, ...(deck ? { deckNoteId: deck.noteId, deckId: deck.deckId } : {}) },
+          device: deviceName(req),
+        },
+        async () => {
+          const r = await ai.makeQuiz({ topic, source: source.trim(), count, kind, avoid, agentId })
+          const questions = src ? r.questions.map((q) => ({ ...q, src })) : r.questions
+          const put = deck ? await putQuestions(sync, deck.noteId, deck.deckId, title, questions) : newDeck ? await putQuestions(sync, b.noteId!, null, newDeck, questions) : null
+          return { ...r, questions, added: put?.added ?? null }
+        },
+        // (kept with the job too: the app adds them itself when `added` is null)
+        (r) => ({ result: { count: r.questions.length, questions: r.questions, added: r.added, by: r.by }, agent: r.agent }),
+        (id) => (jobId = id),
+      )
+      .catch(() => {}) // the job keeps its error
+    json(res, 202, { jobId })
+  })
+
+  /** Marks from your AI for quiz answers in your own words (`items`), put on the try they're from. */
+  route('POST', '/api/ai/quiz/marks', async (req, res) => {
+    const b = await readJson<{ deck?: { noteId?: string; deckId?: string }; tryId?: unknown; items?: unknown; unlocked?: unknown }>(req)
+    const deck = quizRef(b.deck)
+    if (!deck) throw new HttpError(404, 'note not found')
+    if (!unlockedFilter(sync, Array.isArray(b.unlocked) ? b.unlocked.map(String) : [])(deck.noteId)) throw new HttpError(403, 'That note is in a locked folder: unlock it first.')
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    const m = sync.noteMeta().get(deck.noteId)!
+    if (sealedNote(deck.noteId)) throw new HttpError(403, 'That note is in an encrypted folder, so your AI can’t read it.')
+    const readOnly = noteReadOnly(m, folderRules(ws ? listFolders(ws) : [])).readOnly
+    const items = (Array.isArray(b.items) ? (b.items as Record<string, unknown>[]) : [])
+      .slice(0, 200)
+      .map((x) => ({ id: String(x?.id ?? '').slice(0, 64), q: String(x?.q ?? '').slice(0, 2000), answer: String(x?.answer ?? '').slice(0, 2000), said: String(x?.said ?? '').slice(0, 2000) }))
+      .filter((x) => x.id && x.q && x.said)
+    if (!items.length) throw new HttpError(400, 'There are no answers to mark.')
+    const tryId = String(b.tryId ?? '').slice(0, 64)
+    let jobId = ''
+    jobs
+      .run(
+        { kind: 'quiz-marks', title: m.title || 'Quiz', noteId: deck.noteId, input: { deckId: deck.deckId, tryId, count: items.length }, device: deviceName(req) },
+        async () => {
+          const marks: Awaited<ReturnType<typeof ai.markAnswers>>['marks'] = {}
+          let made = { agent: '', by: '' }
+          // (a few at a time: a small model loses count of a long list)
+          for (let i = 0; i < items.length; i += 10) {
+            const r = await ai.markAnswers(items.slice(i, i + 10))
+            Object.assign(marks, r.marks)
+            made = r
+          }
+          return { ...made, marks, saved: !readOnly && (await putMarks(sync, deck, tryId, marks, made.by)) }
+        },
+        (r) => ({ result: { marks: r.marks, saved: r.saved, by: r.by, count: Object.keys(r.marks).length }, agent: r.agent }),
+        (id) => (jobId = id),
+      )
+      .catch(() => {}) // the job keeps its error
+    json(res, 202, { jobId })
   })
 
   /**

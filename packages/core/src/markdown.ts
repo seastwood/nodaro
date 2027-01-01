@@ -2,6 +2,7 @@ import * as Y from 'yjs'
 import { getContent, getTranscripts } from './schema'
 import { dueMarkdown } from './due'
 import { readCards } from './flashcards'
+import { isQuizBlock, readQuestions, shownChoices } from './quiz'
 
 /**
  * Convert a note's rich text to Markdown. Used for human-readable backups,
@@ -195,6 +196,17 @@ export function noteToMarkdown(
         // AI edits and compiling: a marker that becomes this very block again (its progress kept)
         if (opts.attachmentPlaceholder && el.getAttribute('deckId')) {
           out.push(opts.attachmentPlaceholder('flashcards', el.getAttribute('deckId') as string, title))
+          break
+        }
+        if (isQuizBlock(el)) {
+          const flat = (s: string) => s.replace(/\s*\n\s*/g, ' ')
+          const questions = readQuestions(el.getAttribute('quiz'))
+          out.push(`${indent}📝 **Quiz: ${(el.getAttribute('title') as string) || 'Quiz'}** (${questions.length} question${questions.length === 1 ? '' : 's'})`)
+          questions.forEach((q, i) => {
+            out.push(`${indent}${i + 1}. ${flat(q.q)}`)
+            if (q.choices) shownChoices(q).forEach((c) => out.push(`${indent}   - ${flat(c.text)}${c.right ? ' ✓' : ''}`))
+            else out.push(`${indent}   - Answer: ${flat(q.answer ?? '')}`)
+          })
           break
         }
         out.push(`${indent}🃏 **Flash cards: ${title}** (${cards.length} card${cards.length === 1 ? '' : 's'})`)

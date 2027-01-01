@@ -34,7 +34,7 @@ import { AudioNode, FileNode, ImageNode, insertFiles } from './nodes'
 import { RememberPlace } from './lastPlace'
 import { Model3dNode, insertModel3d } from './model3d'
 import { PictureNode, insertPicture } from './picture'
-import { FlashcardsNode, cardsFromSelection, insertFlashcards } from './flashcards'
+import { FlashcardsNode, cardsFromSelection, insertFlashcards, insertQuiz } from './flashcards'
 import { TrackerNode, insertTracker } from './tracker'
 import { VideoNode } from './video'
 import { UndoContext } from './undo'
@@ -61,6 +61,7 @@ import { MeetingSetup } from './MeetingSetup'
 import { DailyAgenda } from './DailyAgenda'
 import { useStore } from '../lib/store'
 import { meetingSetup } from '../lib/meeting'
+import { openPresent } from '../lib/present'
 import { cardMaker, closeCardMaker } from '../lib/cardMaker'
 import { MakeCards } from '../components/MakeCards'
 import { notePart } from '../lib/askChat'
@@ -496,6 +497,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       run: () => setNoteReadOnly(noteId, ro, !readOnly),
     }
     const jumps = [
+      { id: 'present', label: 'Present this note as slides', section: S, keywords: 'presentation slideshow powerpoint keynote lecture full screen talk', run: () => openPresent('note', noteId) },
       { id: 'contents', label: 'Contents of this note', section: S, keywords: 'outline headings table of contents toc sections chapters jump go to', run: () => setContentsOpen(true) },
       { id: 'to-bottom', label: 'Go to the bottom of the note', section: S, shortcut: '⌘↓', keywords: 'end last scroll down jump', run: () => jumpInUse(scrollRef.current, 'bottom') },
       { id: 'to-top', label: 'Go to the top of the note', section: S, shortcut: '⌘↑', keywords: 'start beginning first scroll up jump', run: () => jumpInUse(scrollRef.current, 'top') },
@@ -525,7 +527,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       // (the server can't read an encrypted note, or put a picture in it)
       ...(encrypted ? [] : [{ id: 'make-picture', feature: 'pictures' as const, label: 'Make a picture with AI', section: S, keywords: 'image generate draw illustration gemini nano banana openai', run: () => insertPicture(editor) }]),
       { id: 'flashcards', feature: 'flashcards' as const, label: 'Add flash cards', section: S, keywords: 'deck study quiz anki quizlet learn memorize revise', run: () => insertFlashcards(editor) },
-      { id: 'cards-from-text', feature: 'flashcards' as const, label: 'Make flash cards from the selected text', section: S, keywords: 'deck study anki cloze learn ai highlight selection', run: () => (editor.state.selection.empty ? showToast('Select some text in the note first') : cardsFromSelection(editor, noteId)) },
+      { id: 'quiz', feature: 'flashcards' as const, label: 'Add a quiz', section: S, keywords: 'test exam questions multiple choice graded study learn teacher', run: () => insertQuiz(editor) },
+      { id: 'cards-from-text', feature: 'flashcards' as const, label: 'Make flash cards or a quiz from the selected text', section: S, keywords: 'deck study anki cloze learn ai highlight selection', run: () => (editor.state.selection.empty ? showToast('Select some text in the note first') : cardsFromSelection(editor, noteId)) },
       { id: 'tracker', feature: 'trackers' as const, label: 'Add tracker', section: S, keywords: 'track log workout gym sets reps weight exercise habit sleep reading progress graph chart stats', run: () => insertTracker(editor) },
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
       { id: 'link', label: 'Link to a note or to-do', section: S, keywords: '[[ reference another', run: () => openLinkPicker(null) },

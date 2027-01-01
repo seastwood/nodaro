@@ -1,0 +1,146 @@
+/* a note as slides (components/Present.tsx) */
+.present {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* (the part that scrolls needs it itself: it doesn't pass through one) */
+.present,
+.present-slide {
+  touch-action: pan-y;
+}
+.present.still,
+.present.with-dot {
+  cursor: none;
+}
+.present.with-pen {
+  cursor: crosshair;
+}
+.present:is(.with-pen, .with-dot),
+.present:is(.with-pen, .with-dot) .present-slide {
+  touch-action: none;
+}
+.present-slide {
+  position: absolute;
+  inset: calc(4vh + env(safe-area-inset-top)) calc(6vw + env(safe-area-inset-right)) calc(9vh + env(safe-area-inset-bottom)) calc(6vw + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.present .present-page {
+  width: 100%;
+  margin: auto 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.present .present-page :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0 0 0.5em;
+  font-size: 1.5em;
+  line-height: 1.2;
+}
+.present .present-page :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.15em;
+}
+.present .present-page .present-title {
+  font-size: 2.2em;
+  text-align: center;
+}
+.present .present-page .present-title ~ p {
+  text-align: center;
+  color: var(--muted);
+}
+.present .present-page :is(p, ul, ol) {
+  margin-bottom: 0.5em;
+}
+.present .present-page :is(pre, table) {
+  font-size: 0.8em;
+}
+.present .present-page figure img,
+.present .present-page figure.drawing svg,
+.present .present-page video {
+  max-height: 62vh;
+}
+.present .present-page figure.image {
+  margin-inline: auto;
+}
+.present .present-page figure.natural img {
+  width: auto;
+}
+.present-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.present-ink polyline {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.present-dot {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 14px 5px color-mix(in srgb, var(--danger) 55%, transparent);
+  pointer-events: none;
+}
+.present-dark {
+  position: absolute;
+  inset: 0;
+  background: black;
+}
+.present-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100vw - 16px);
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--text);
+  cursor: default;
+  transition: opacity 0.25s;
+}
+.present-bar span {
+  min-width: 3.6em;
+  text-align: center;
+  font-size: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.present-bar .icon {
+  min-width: 40px;
+  min-height: 40px;
+}
+.present-bar .icon.on {
+  color: var(--accent-text);
+  background: var(--active);
+}
+.present.still .present-bar:not(:focus-within) {
+  opacity: 0;
+  /* (unseen, it isn't pressed by mistake) */
+  pointer-events: none;
+}
+@media (max-width: 420px) {
+  .present-bar .icon {
+    min-width: 36px;
+  }
+}

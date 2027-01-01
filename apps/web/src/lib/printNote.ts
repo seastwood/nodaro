@@ -2,8 +2,9 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import type * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, readCards, readNote, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas } from '@nodaro/core'
+import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, quizHtml, readCards, readNote, readQuestions, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas, type QuizQuestion } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from './attachments'
+import { cutSlides } from './slides'
 import { getWorkspace, workspaceDoc } from './workspace'
 
 /**
@@ -186,6 +187,8 @@ async function node(n: JSONContent, doc: Y.Doc, media: Media): Promise<string> {
       return img ? `<figure class="image natural"><img src="${esc(img.url)}" alt="${esc(title)}"${img.size}></figure>` : `<div class="attachment">🧊 ${esc(title)}</div>`
     }
     case 'flashcards': {
+      // (a quiz: the questions; its own Print makes the page with the answers)
+      if (typeof n.attrs?.quiz === 'string') return quizHtml(String(n.attrs.title ?? ''), readQuestions(n.attrs.quiz), { lines: media === 'paper' })
       const cards = readCards(n.attrs?.cards)
       return `<div class="attachment">🃏 ${esc(n.attrs?.title || 'Flash cards')}<ul>${cards.map((c) => `<li>${esc(c.front)} – ${esc(c.back)}</li>`).join('')}</ul></div>`
     }
@@ -277,6 +280,15 @@ export async function noteSection(doc: Y.Doc, fallbackTitle: string, media: Medi
   return { title: title ? await render(title, doc, media) : esc(fallbackTitle), body: await render(rest, doc, media) }
 }
 
+/** A note as slides to present: its title, then its parts (lib/slides.ts), as HTML. */
+export async function noteSlides(doc: Y.Doc, fallbackTitle: string): Promise<string[]> {
+  const { title, rest } = splitTitle(noteContent(doc))
+  const { intro, slides } = cutSlides(rest)
+  const out = [`<h1 class="present-title">${title ? await render(title, doc, 'screen') : esc(fallbackTitle)}</h1>${await render(intro, doc, 'screen')}`]
+  for (const s of slides) out.push(await render(s, doc, 'screen'))
+  return out
+}
+
 /** Notes read in order as one document to print: a title, then parts (headings) and notes. */
 export function documentHtml(title: string, sections: { title: string; body?: string; depth: number }[]): string {
   const body = sections.map((s) => (s.body === undefined ? `<h1 class="part">${esc(s.title)}</h1>` : `<section><p class="title">${s.title}</p>${s.body}</section>`)).join('')
@@ -285,6 +297,13 @@ export function documentHtml(title: string, sections: { title: string; body?: st
 .part { font-size: 24pt; margin: 24pt 0 12pt; }
 section { margin-bottom: 20pt; }
 .part, .title, h1, h2, h3 { break-after: avoid; }</style></head><body><h1 class="whole">${esc(title)}</h1>${body}</body></html>`
+}
+
+/** A quiz by itself to print: the questions with room to answer, or the answers. */
+export async function printQuiz(title: string, questions: QuizQuestion[], key: boolean) {
+  const name = `${title || 'Quiz'}${key ? ' – answers' : ''}`
+  const top = key ? '' : '<p>Name: ______________________________ &nbsp; Date: ________________</p>'
+  await printHtml(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(name)}</title><style>${STYLE}\n.quiz > ol > li { margin-bottom: 10pt; break-inside: avoid; }</style></head><body>${top}${quizHtml(name, questions, { key, lines: !key })}</body></html>`, name)
 }
 
 interface PdfSharePlugin {

@@ -11,12 +11,13 @@ import { headingsIn } from './headings'
 import { useContext, Suspense, lazy, useEffect, useRef, useState, type RefObject } from 'react'
 import { insertModel3d } from './model3d'
 import { insertPicture } from './picture'
-import { cardsFromSelection } from './flashcards'
+import { cardsFromSelection, insertQuiz } from './flashcards'
+import { openPresent } from '../lib/present'
 import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban, WholeWord, Workflow } from 'lucide-react'
+import { TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban, WholeWord, Workflow, Presentation } from 'lucide-react'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { countingOf, getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -425,7 +426,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Camera', icon: Camera, run: () => cameraRef.current?.click() },
               ...(model3dOn ? [{ label: '3D model', icon: Box, run: () => insertModel3d(editor) }] : []),
               ...(picturesOn ? [{ label: 'Make picture', icon: Brush, run: () => insertPicture(editor) }] : []),
-              ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => cardsFromSelection(editor, noteId) }] : []),
+              ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => cardsFromSelection(editor, noteId) }, { label: 'Quiz', icon: ListTodo, run: () => insertQuiz(editor) }] : []),
               ...(trackersOn ? [{ label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) }] : []),
             ].map((b: { label: string; icon: typeof Box; on?: boolean; disabled?: boolean; run: () => void }) => (
               <button
@@ -552,7 +553,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
         </button>
       )}
       {flashcardsOn && (
-        <button className="tb hide-md" onClick={() => cardsFromSelection(editor, noteId)} aria-label="Flash cards" title="Flash cards: from the selected text, or a new deck">
+        <button className="tb hide-md" onClick={() => cardsFromSelection(editor, noteId)} aria-label="Flash cards" title="Flash cards or a quiz: from the selected text, or new">
           <Layers size={20} />
         </button>
       )}
@@ -649,6 +650,9 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                 <ChartGantt size={16} /> Timeline…
               </button>
             )}
+            <button onClick={() => (setMenu(null), openPresent('note', noteId))} title="This note as slides, over the whole screen: a new one at each heading, or at each divider">
+              <Presentation size={16} /> Present
+            </button>
             <button onClick={() => updateNote(workspaceDoc, noteId, { pinned: !pinned })}>
               {pinned ? <PinOff size={16} /> : <Pin size={16} />} {pinned ? 'Unpin' : 'Pin to top'}
             </button>

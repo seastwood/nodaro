@@ -26,7 +26,7 @@ export type On = 'note' | Place
 
 export const EASE = '220ms cubic-bezier(0.2, 0.8, 0.2, 1)'
 // these have gestures of their own (the tab bar scrolls sideways)
-const NOT_FROM = '.note-tabs, .ink-knob, .image-viewer, .canvas-editor, .cook-mode, .dialog, .menu'
+const NOT_FROM = '.note-tabs, .ink-knob, .image-viewer, .present, .canvas-editor, .cook-mode, .dialog, .menu'
 const onOf = (el: Element): On | null =>
   el.closest(NOT_FROM) ? null : el.closest('.ws-overlay:not(.ws-docked)') ? 'workspace' : el.closest('.ask-chat:not(.docked)') ? 'chat' : el.closest('.app.narrow > .panel-editor') ? 'note' : null
 

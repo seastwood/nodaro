@@ -4,7 +4,7 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import * as Y from 'yjs'
-import { getTranscripts, newId, readCards, writeCards, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
+import { getTranscripts, newId, readCards, readQuestions, writeCards, writeQuestions, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
 import { blocksToText } from './checklistCopy'
 import { withNoteLinks } from './noteAddresses'
 import { showToast } from '../lib/toast'
@@ -278,6 +278,12 @@ export function copyRich(view: EditorView, slice: Slice, doc: Y.Doc, fallback = 
   }
 }
 
+/** A deck's cards or a quiz's questions for another note, without where they're from if that's encrypted. */
+const leaving = (attrs: Record<string, unknown>, to: string | null) => ({
+  cards: writeCards(cardsLeaving(readCards(attrs.cards), to)),
+  ...(typeof attrs.quiz === 'string' ? { quiz: writeQuestions(cardsLeaving(readQuestions(attrs.quiz), to)) } : {}),
+})
+
 /** Paste a payload: fresh drawing ids with their ink copied into this note. */
 function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
   const ids = new Map<string, string>()
@@ -291,7 +297,7 @@ function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
       if (n.type === 'dueDate' && n.attrs.id) n.attrs = { ...n.attrs, id: newId() }
       // a picture still to be made: one of its own, not the job of the one it was copied from
       if (n.type === 'picture') n.attrs = { ...n.attrs, pictureId: newId(), status: '', job: '', error: '' }
-      if (n.type === 'flashcards' && n.attrs.deckId) n.attrs = { ...n.attrs, deckId: newId(), cards: writeCards(cardsLeaving(readCards(n.attrs.cards), (view.dom as HTMLElement).dataset.noteId ?? null)) }
+      if (n.type === 'flashcards' && n.attrs.deckId) n.attrs = { ...n.attrs, deckId: newId(), ...leaving(n.attrs, (view.dom as HTMLElement).dataset.noteId ?? null) }
     }
     ;(n.content as (typeof n)[] | undefined)?.forEach(remap)
   }
@@ -349,11 +355,11 @@ function decksLeaving(slice: Slice, to: string | null): Slice {
     const out: PMNode[] = []
     f.forEach((n) => {
       if (n.type.name === 'flashcards') {
-        const cards = readCards(n.attrs.cards)
-        const kept = cardsLeaving(cards, to)
-        if (kept.some((c, i) => c !== cards[i])) {
+        const all = [...readCards(n.attrs.cards), ...readQuestions(n.attrs.quiz)]
+        const kept = cardsLeaving<(typeof all)[number]>(all, to)
+        if (kept.some((c, i) => c !== all[i])) {
           changed = true
-          return void out.push(n.type.create({ ...n.attrs, cards: writeCards(kept) }))
+          return void out.push(n.type.create({ ...n.attrs, ...leaving(n.attrs, to) }))
         }
       }
       out.push(n.content.size ? n.copy(walk(n.content)) : n)

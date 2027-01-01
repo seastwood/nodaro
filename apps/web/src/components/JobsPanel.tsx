@@ -331,7 +331,7 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                   {sourceExists ? (
                     <button className="text link" onClick={() => onOpenNote(j.noteId!)}>
                       {/* flash cards: the note the deck is in (its title, not what the cards were made from) */}
-                      {j.kind === 'flashcards' && j.input?.deckNoteId === j.noteId ? ws.notes.find((n) => n.id === j.noteId)?.title || 'Untitled' : j.title}
+                      {(j.kind === 'flashcards' || j.kind === 'quiz') && j.input?.deckNoteId === j.noteId ? ws.notes.find((n) => n.id === j.noteId)?.title || 'Untitled' : j.title}
                     </button>
                   ) : (
                     <span className="muted">{j.title} (deleted)</span>
@@ -351,6 +351,12 @@ function JobRow({ job: j, label, pos, open, onToggle, onOpenNote, jobs }: { job:
                     <span className="muted">{j.kind === 'compile' ? 'The compiled note was deleted' : 'The note was deleted'}</span>
                   )}
                 </dd>
+              </>
+            )}
+            {j.kind === 'quiz' && j.status === 'done' && typeof (j.result?.added ?? j.result?.count) === 'number' && (
+              <>
+                <dt>Questions</dt>
+                <dd>{typeof j.result?.added === 'number' ? `${j.result.added} added to the quiz` : `${j.result!.count} made`}</dd>
               </>
             )}
             {j.kind === 'flashcards' && j.status === 'done' && (typeof j.result?.added === 'number' || typeof j.result?.count === 'number') && (

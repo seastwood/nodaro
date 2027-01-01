@@ -1,4 +1,5 @@
 import { readCards, writeCards } from './flashcards'
+import { readQuestions, writeQuestions } from './quiz'
 import * as Y from 'yjs'
 import { bookCovers, swapBookFiles, type ShelfBook } from './bookNote'
 import { sceneFiles, swapSceneFiles } from './scene'
@@ -663,6 +664,9 @@ export function replaceFileIds(doc: Y.Doc, swaps: ReadonlyMap<string, string>, o
     walkElements(doc.getXmlFragment(CONTENT_FIELD), (el) => {
       swapBlockFiles(el, (id) => swaps.get(id) ?? id)
       if (el.nodeName !== 'flashcards') return
+      // the file a question was made from
+      const questions = readQuestions(el.getAttribute('quiz'))
+      if (questions.some((q) => q.src?.file && swaps.has(q.src.file))) el.setAttribute('quiz', writeQuestions(questions.map((q) => (q.src?.file ? { ...q, src: { ...q.src, file: swaps.get(q.src.file) ?? q.src.file } } : q))))
       // the file a card was made from (not one of the deck's own: noteFileIds leaves it out)
       const cards = readCards(el.getAttribute('cards') as unknown)
       if (!cards.some((c) => c.src?.file && swaps.has(c.src.file))) return
