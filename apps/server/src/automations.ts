@@ -197,7 +197,7 @@ export const COMMITS_NOTE =
  * (checkAlone in autoCommit.ts), so anything else CI checks would fail after the push, for every commit that follows.
  */
 export const CHECKS_NOTE =
-  '\n\nIf the project has automatic checks that run on a push (.github/workflows, .gitlab-ci.yml), a commit that fails them leaves the main branch broken. So before complete_task, if you changed any files, read what they run and run the same checks here (all of them, not just the unit tests: also the build, size limits and browser checks), with the project’s own command for that if it has one. Fix what your change broke, without weakening a check. If a check can’t run here or failed before your change too, say which in the summary.'
+  '\n\nIf the project has automatic checks that run on a push (.github/workflows, .gitlab-ci.yml), a commit that fails them leaves the main branch broken. So before complete_task, if you changed any files, read what they run and run the same checks here (all of them, not just the unit tests: also the build, size limits and browser checks), with the project’s own command for that if it has one. Fix what your change broke, without weakening a check. If a test fails that seems to have nothing to do with your change, run it three times on its own. Passes and failures mixed: it fails now and then, so say so in the summary. Fails all three: see whether it also fails without your change; if not, your change broke it. Passes all three: run the whole set it’s in once more, and if it fails there again, treat it as real. If a check can’t run here or failed before your change too, say which in the summary.'
 
 /** Said to a run in a project that waits for the user's review before pushing (Project.reviewFirst). */
 export const REVIEW_FIRST_NOTE =

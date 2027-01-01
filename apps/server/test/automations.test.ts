@@ -12,6 +12,7 @@ function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promis
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { CODEX } from '../src/codingAgents'
 import { notesConfig, ADOPTED, REVIEW_NOTE, Automations, CHECKS_NOTE, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import * as Y from 'yjs'
 import { findAiTasks, getContent, setAiAttrs } from '@nodaro/core'
@@ -148,6 +149,11 @@ describe('automations', () => {
       await settle()
       expect(commands.some((c) => c.includes(start))).toBe(says)
     }
+    // nothing the review finds may be dropped in silence
+    expect(REVIEW_NOTE).toMatch(/every one an answer: fixed; not a problem, and why;/)
+    // Codex starts its reviewer with a tool of its own
+    expect(CODEX.reviewNote).toContain('spawn_agent')
+    expect(CODEX.reviewNote).not.toContain('the Agent tool')
   })
 
   it('is told to run the project’s CI checks itself, when its work gets pushed and it may run commands', async () => {

@@ -667,7 +667,7 @@ function Editor({
             <input type="checkbox" checked={a.review ?? false} onChange={(e) => set({ review: e.target.checked })} />
             <span>
               Review before it commits
-              <small> – a second {onCodex ? 'Codex' : provider ? 'session' : 'Claude'} with fresh eyes looks through the changes for each to-do, and what it finds is fixed first. {provider ? 'Costs more, and is skipped on models marked small.' : apiKey ? 'Costs more.' : 'Uses more of your limit.'}</small>
+              <small> – a second {onCodex ? 'Codex' : provider ? 'session' : 'Claude'} with fresh eyes looks through the changes for each to-do, and what they broke is fixed first. {provider ? 'Costs more, and is skipped on models marked small.' : apiKey ? 'Costs more.' : 'Uses more of your limit.'}</small>
             </span>
           </label>
         )}
