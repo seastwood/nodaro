@@ -590,6 +590,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* (on a line of its own when there's no room left for its name) */
+.book-does:has(.word) {
+  flex-wrap: wrap;
+}
+.book-does:has(.word) .wide {
+  flex-basis: 130px;
+}
 .book-does button:not(.wide) {
   flex-shrink: 0;
 }

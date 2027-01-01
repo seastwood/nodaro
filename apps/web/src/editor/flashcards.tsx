@@ -47,6 +47,8 @@ export const FlashcardsNode = Node.create({
       // a quiz instead of cards (core: quiz.ts says why it's the same kind of block): its questions, and the times it was taken
       quiz: { default: null },
       tries: { default: null },
+      // the deck of words saved while reading (core: words.ts)
+      words: { default: null },
     }
   },
   // copied and pasted: a deck of its own (a new id), cards and progress along with it
@@ -56,13 +58,13 @@ export const FlashcardsNode = Node.create({
         tag: 'div[data-flashcards]',
         getAttrs: (el) => {
           const d = (el as HTMLElement).dataset
-          return { deckId: newId(), title: d.title ?? '', cards: d.cards ?? '[]', quiz: d.quiz ?? null, tries: d.tries ?? null }
+          return { deckId: newId(), title: d.title ?? '', cards: d.cards ?? '[]', quiz: d.quiz ?? null, tries: d.tries ?? null, words: d.words ?? null }
         },
       },
     ]
   },
   renderHTML({ HTMLAttributes: h }) {
-    return ['div', mergeAttributes({ 'data-flashcards': h.deckId, 'data-title': h.title, 'data-cards': h.cards, 'data-quiz': h.quiz, 'data-tries': h.tries })]
+    return ['div', mergeAttributes({ 'data-flashcards': h.deckId, 'data-title': h.title, 'data-cards': h.cards, 'data-quiz': h.quiz, 'data-tries': h.tries, 'data-words': h.words })]
   },
   addNodeView() {
     return ReactNodeViewRenderer(DeckOrQuiz, {

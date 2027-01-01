@@ -36,6 +36,7 @@ describe('packages', () => {
       el('image', { attachmentId: 'pic1', alt: 'A heart' }),
       el('model3d', { modelId: 'm1', title: 'Heart', script: 'sphere(1)', glb: 'glb1', png: 'png1', versions: '[{"glb":"old","png":null,"request":"private words"}]', asked: 'private words' }),
       el('flashcards', { deckId: 'deck1', title: 'Deck', cards: JSON.stringify([{ id: 'c1', front: 'Q', back: 'A', box: 3, due: 99, frontImgs: ['cardpic01'], src: { noteId: 'notehere1', find: 'x' } }, { id: 'c2', front: 'Q2', back: 'A2', src: { noteId: 'elsewhere1' } }]) }),
+      el('flashcards', { deckId: 'deck3', title: 'German', words: '1', cards: JSON.stringify([{ id: 'w1', front: 'Ebbe', back: 'ebb' }]) }),
       el('flashcards', { deckId: 'deck2', cards: '[]', quiz: JSON.stringify([{ id: 'q1', q: 'Why?', answer: 'Because' }]), tries: '[{"at":1,"answers":{}}]' }),
       el('tracker', { trackerId: 'tracker1', name: 'Pulse' }),
       el('drawing', { drawingId: 'draw1' }),
@@ -54,20 +55,21 @@ describe('packages', () => {
     const p = pack(d)
     expect(JSON.stringify(p)).not.toMatch(/private words|a secret|deleted1|"tries"|"due"/)
     expect(packFileIds(p).sort()).toEqual(['cardpic01', 'glb1', 'pic1', 'png1'])
-    expect(countPack([p])).toEqual({ cards: 2, questions: 1, models: 1, drawings: 1 })
+    expect(countPack([p])).toEqual({ cards: 3, questions: 1, models: 1, drawings: 1 })
 
     const r = made(taken(p), new Map([['pic1', 'newpic'], ['glb1', 'newglb'], ['png1', 'newpng'], ['cardpic01', 'newcardpic']]))
     expect(noteFileIds(r.doc).sort()).toEqual(['newcardpic', 'newglb', 'newpic', 'newpng'])
     expect(r.hadOrders).toBe(false)
     const blocks = getContent(r.doc).toArray() as Y.XmlElement[]
-    expect(blocks.map((b) => b.nodeName)).toEqual(['heading', 'paragraph', 'table', 'image', 'model3d', 'flashcards', 'flashcards', 'tracker', 'drawing'])
+    expect(blocks.map((b) => b.nodeName)).toEqual(['heading', 'paragraph', 'table', 'image', 'model3d', 'flashcards', 'flashcards', 'flashcards', 'tracker', 'drawing'])
     expect(blocks[0].getAttribute('level')).toBe(2)
     expect((blocks[1].get(0) as Y.XmlText).toDelta()).toEqual([{ insert: 'bold', attributes: { bold: {} } }, { insert: ' link', attributes: { link: { href: 'https://a.example/' } } }])
     expect((blocks[1].get(1) as Y.XmlElement).getAttribute('noteId')).toBe('newnote00001')
     expect(blocks[5].getAttribute('deckId')).not.toBe('deck1')
     const cards = readCards(blocks[5].getAttribute('cards'))
     expect(cards.map((c) => c.src?.noteId)).toEqual(['newnote00001', undefined])
-    expect(blocks[7].getAttribute('trackerId')).toBe('newtracker1')
+    expect(blocks.slice(5, 8).map((b) => b.getAttribute('words'))).toEqual([undefined, '1', undefined])
+    expect(blocks[8].getAttribute('trackerId')).toBe('newtracker1')
     expect(getStrokes(r.doc, 'draw1').length).toBe(1)
     expect(r.doc.getArray('ink:draw1/layer2/0').length).toBe(1)
     expect(getTranscripts(r.doc).get('att:newpic')).toBe('aorta')

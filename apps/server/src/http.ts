@@ -1702,6 +1702,82 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 202, { jobId })
   })
 
+  /** Refuses a note whose text may not go to your AI from this device: gone, locked there, or encrypted. */
+  const readableNote = (noteId: unknown, ok: (id: string) => boolean) => {
+    const id = String(noteId ?? '')
+    const m = /^[a-z0-9]{8,64}$/.test(id) ? sync.noteMeta().get(id) : undefined
+    if (!m) throw new HttpError(404, 'note not found')
+    if (!ok(id)) throw new HttpError(403, 'That note is in a locked folder: unlock it first.')
+    if (sealedNote(id)) throw new HttpError(403, 'That note is in an encrypted folder, so your AI can’t read it.')
+    return m
+  }
+  const unlockedIn = (v: unknown) => unlockedFilter(sync, Array.isArray(v) ? v.map(String) : [])
+
+  /** What words saved in a note mean (web: lib/words.ts), by their place in `words`. The app puts them on their cards. */
+  route('POST', '/api/ai/words', async (req, res) => {
+    const b = await readJson<{ noteId?: unknown; words?: unknown; unlocked?: unknown }>(req)
+    const m = readableNote(b.noteId, unlockedIn(b.unlocked))
+    const words = (Array.isArray(b.words) ? (b.words as Record<string, unknown>[]) : []).slice(0, 100).map((x) => ({ word: String(x?.word ?? '').trim().slice(0, 200), sentence: String(x?.sentence ?? '').trim().slice(0, 600) }))
+    if (!words.length || words.some((w) => !w.word)) throw new HttpError(400, 'Say which words.')
+    let jobId = ''
+    jobs
+      .run(
+        { kind: 'words', title: words.length === 1 ? words[0].word.slice(0, 80) : m.title || 'Words', noteId: String(b.noteId), input: { count: words.length }, device: deviceName(req) },
+        async () => {
+          const meanings: Record<number, string> = {}
+          let made = { agent: '', by: '' }
+          // (a few at a time: a small model loses count of a long list)
+          for (let i = 0; i < words.length; i += 10) {
+            try {
+              const r = await ai.defineWords(words.slice(i, i + 10))
+              for (const [n, meaning] of Object.entries(r.meanings)) meanings[i + Number(n)] = meaning
+              made = r
+            } catch (e) {
+              // (ten that couldn't be had don't lose the others)
+              if (jobSignal()?.aborted || (!made.agent && i + 10 >= words.length)) throw e
+            }
+          }
+          return { ...made, meanings }
+        },
+        (r) => ({ result: { meanings: r.meanings, by: r.by, count: Object.keys(r.meanings).length }, agent: r.agent }),
+        (id) => (jobId = id),
+      )
+      .catch(() => {}) // the job keeps its error
+    json(res, 202, { jobId })
+  })
+
+  /** A summary of highlights (web: components/MarksPage.tsx). It names them [1], [2]… in the order sent; `used`: how many fitted. */
+  route('POST', '/api/ai/highlights', async (req, res) => {
+    const b = await readJson<{ items?: unknown; unlocked?: unknown }>(req)
+    const ok = unlockedIn(b.unlocked)
+    const items = (Array.isArray(b.items) ? (b.items as Record<string, unknown>[]) : []).slice(0, 2000)
+    const notes = new Map<string, string>()
+    let source = ''
+    let used = 0
+    for (const x of items) {
+      const id = String(x?.noteId ?? '')
+      if (!notes.has(id)) notes.set(id, readableNote(id, ok).title || 'Untitled')
+      const text = String(x?.text ?? '').trim().slice(0, 4000)
+      const from = [notes.get(id), String(x?.label ?? '').trim().slice(0, 200)].filter(Boolean).join(', ')
+      const note = String(x?.note ?? '').trim().slice(0, 2000)
+      const part = `=== ${used + 1} === ${from}\n${text}${note ? `\n(Their note: ${note})` : ''}\n\n`
+      if (source.length + part.length > 60_000) break
+      source += part
+      used++
+    }
+    if (!used) throw new HttpError(400, 'There are no highlights to sum up.')
+    let jobId = ''
+    jobs
+      .run(
+        { kind: 'highlights', title: notes.size === 1 ? [...notes.values()][0] : 'Highlights', noteId: notes.size === 1 ? [...notes.keys()][0] : null, input: { count: used, readNotes: [...notes.keys()] }, device: deviceName(req) },
+        () => ai.summarizeHighlights(source.trim()),
+        (r) => ({ result: { answer: r.answer, used }, agent: r.agent }),
+        (id) => (jobId = id),
+      )
+      .catch(() => {}) // the job keeps its error
+    json(res, 202, { jobId })
+  })
+
   /**
    * The flash card decks in your notes, for "Move to another deck" (web: editor/flashcards.tsx).
    * Only notes this device may see (locked folders: once unlocked there).

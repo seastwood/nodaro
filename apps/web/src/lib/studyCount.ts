@@ -17,9 +17,9 @@ import { getWorkspace, onWorkspaceChange, unlockedFolders, useWorkspace, type Wo
  * Cards to repeat all count; of cards never studied, at most 20 a day (a big import would bury the
  * rest). How many you had today is kept on this device.
  */
-export const studying = new Store<{ open: boolean; folderId: string | null }>({ open: false, folderId: null })
-export const openStudy = (folderId: string | null = null) => studying.set({ open: true, folderId })
-export const closeStudy = () => studying.set({ open: false, folderId: null })
+export const studying = new Store<{ open: boolean; folderId: string | null; /** only the words you saved */ words: boolean }>({ open: false, folderId: null, words: false })
+export const openStudy = (folderId: string | null = null, words = false) => studying.set({ open: true, folderId, words })
+export const closeStudy = () => studying.set({ open: false, folderId: null, words: false })
 
 export const NEW_A_DAY = 20
 

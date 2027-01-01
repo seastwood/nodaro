@@ -28,7 +28,7 @@ It's built for one person's daily notes, and anyone can run it.
   on a phone), so you can go back and forth between them. Tap *Recent* to fold them away.
 - **Your own bottom bar.** On a phone, choose the up to five places in the bar along the bottom, and their order:
   hold a finger on it, or go to *Settings › General › Bottom bar*. Besides Notes, Tasks, Search, Chats and the
-  Workspace there are Today, Calendar, Books, Flash cards, Jobs, Archive, any folder and your saved searches. Each phone keeps
+  Workspace there are Today, Calendar, Books, Flash cards, Highlights, Jobs, Archive, any folder and your saved searches. Each phone keeps
   its own choice.
 - **Where a note is.** A frosted glass bar over the top of the note shows its folders; the note blurs
   behind it as you scroll. Tap a folder to go there, or fold the bar away.
@@ -127,6 +127,14 @@ It's built for one person's daily notes, and anyone can run it.
   *More formatting* on a phone), choose *Cards* for selected words in a book, or *Flash cards* on a file whose text has been read, like
   a PDF, and select the part. Write the card, hide words in the text, or have your AI make some from just that text. While you
   study, *Where it's from* goes back to that text, page of the book or file. Left out of a session: locked folders until you unlock them, read-only notes, templates and Recently Deleted.
+- **Highlights & words.** Everything you highlighted, in every note and book, on one page: *Highlights* in the side panel (once
+  you have some), ⌘K, or a place in the phone's bar. Search it, show one colour, or *Shuffle* it to come across what you'd forgotten; tap
+  a highlight to go back to its place. Make flash cards or a quiz from one, or from all of a note's or a book's. *Sum up with AI* makes a
+  summary of the highlights shown, each point linked to its passage, to keep as a note if you like.
+  **Words to remember:** select a word in a note (or put the cursor in it) or in a book and press *Save word*. It's kept with the
+  sentence it was in, and your AI says what it means there. The *Words* tab lists them, to study, change or remove. Each is a flash card in a deck
+  called *Words* in the note or book's note it's from, so words come up with your other cards too. Without an AI, and in encrypted
+  folders, you write the meaning yourself. Archived notes, templates and locked folders are left out.
 - **Quizzes.** Test yourself right in a note, and get graded. Add a quiz with ⌘K, *Add a quiz*, or *More formatting* on a phone;
   or press *Quiz* on a deck to make one of its cards, which needs no AI. Questions have choices, one or more of them right, or are answered in your own
   words. Write them yourself, or have your AI make them from a topic, a note, a folder, or text you select in a note or a book (*Flash cards*, or *Cards* in a book, then *Quiz*).

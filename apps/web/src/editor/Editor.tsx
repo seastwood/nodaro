@@ -35,6 +35,7 @@ import { AudioNode, FileNode, ImageNode, insertFiles } from './nodes'
 import { RememberPlace } from './lastPlace'
 import { Model3dNode, insertModel3d } from './model3d'
 import { PictureNode, insertPicture } from './picture'
+import { saveWordHere } from './saveWord'
 import { FlashcardsNode, cardsFromSelection, insertFlashcards, insertQuiz } from './flashcards'
 import { TrackerNode, insertTracker } from './tracker'
 import { VideoNode } from './video'
@@ -64,7 +65,7 @@ import { DailyAgenda } from './DailyAgenda'
 import { useStore } from '../lib/store'
 import { meetingSetup } from '../lib/meeting'
 import { openPresent } from '../lib/present'
-import { cardMaker, closeCardMaker } from '../lib/cardMaker'
+import { cardMaker, showsCardMaker } from '../lib/cardMaker'
 import { MakeCards } from '../components/MakeCards'
 import { notePart } from '../lib/askChat'
 import { SuggestTitleBar, suggestAfterPaste, suggestTitle } from './SuggestTitle'
@@ -533,6 +534,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'flashcards', feature: 'flashcards' as const, label: 'Add flash cards', section: S, keywords: 'deck study quiz anki quizlet learn memorize revise', run: () => insertFlashcards(editor) },
       { id: 'quiz', feature: 'flashcards' as const, label: 'Add a quiz', section: S, keywords: 'test exam questions multiple choice graded study learn teacher', run: () => insertQuiz(editor) },
       { id: 'cards-from-text', feature: 'flashcards' as const, label: 'Make flash cards or a quiz from the selected text', section: S, keywords: 'deck study anki cloze learn ai highlight selection', run: () => (editor.state.selection.empty ? showToast('Select some text in the note first') : cardsFromSelection(editor, noteId)) },
+      { id: 'save-word', feature: 'flashcards' as const, label: 'Save word', section: S, keywords: 'vocabulary vocab dictionary meaning definition remember learn', run: () => saveWordHere(editor, noteId, doc) },
       { id: 'tracker', feature: 'trackers' as const, label: 'Add tracker', section: S, keywords: 'track log workout gym sets reps weight exercise habit sleep reading progress graph chart stats', run: () => insertTracker(editor) },
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
       { id: 'link', label: 'Link to a note or to-do', section: S, keywords: '[[ reference another', run: () => openLinkPicker(null) },
@@ -673,12 +675,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
 
   // flash cards being made from this note's text, or a book or file in it
   const making = useStore(cardMaker, (s) => (s.making?.noteId === noteId ? s.making : null))
-  useEffect(
-    () => () => {
-      if (cardMaker.get().making?.noteId === noteId) closeCardMaker()
-    },
-    [noteId],
-  )
+  useEffect(() => showsCardMaker(noteId), [noteId])
 
   const isEmpty = useEditorState({ editor, selector: (s) => s.editor?.isEmpty ?? true })
   // a new meeting: its setup first (who's there, the agenda), then it records

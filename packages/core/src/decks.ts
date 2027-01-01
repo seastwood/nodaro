@@ -12,10 +12,12 @@ export interface NoteDeck {
   deckId: string
   title: string
   cards: Flashcard[]
+  /** it holds the words you saved (words.ts) */
+  words?: boolean
 }
 
 /** The deck blocks in a note, wherever they sit (a list, a column…). Quizzes are kept in the same kind of block: not those. */
-function deckElements(doc: Y.Doc): Y.XmlElement[] {
+export function deckElements(doc: Y.Doc): Y.XmlElement[] {
   const out: Y.XmlElement[] = []
   const walk = (node: Y.XmlFragment | Y.XmlElement) => {
     for (const c of node.toArray()) {
@@ -28,10 +30,15 @@ function deckElements(doc: Y.Doc): Y.XmlElement[] {
   return out
 }
 
-const cardsOf = (el: Y.XmlElement) => readCards(el.getAttribute('cards') as unknown)
-const idOf = (el: Y.XmlElement) => String(el.getAttribute('deckId') ?? '')
+export const cardsOf = (el: Y.XmlElement) => readCards(el.getAttribute('cards') as unknown)
+export const deckIdOf = (el: Y.XmlElement) => String(el.getAttribute('deckId') ?? '')
+const titleOf = (el: Y.XmlElement) => String(el.getAttribute('title') ?? '')
 
-export const noteDecks = (doc: Y.Doc): NoteDeck[] => deckElements(doc).map((el) => ({ deckId: idOf(el), title: String(el.getAttribute('title') ?? ''), cards: cardsOf(el) }))
+/** What a deck of saved words is called. An app from before them can lose the block's `words` attribute, so the name counts too. */
+export const WORDS_TITLE = 'Words'
+export const hasWords = (el: Y.XmlElement) => Boolean(el.getAttribute('words')) || titleOf(el) === WORDS_TITLE
+
+export const noteDecks = (doc: Y.Doc): NoteDeck[] => deckElements(doc).map((el) => ({ deckId: deckIdOf(el), title: titleOf(el), cards: cardsOf(el), ...(hasWords(el) ? { words: true } : {}) }))
 
 /** When each card in a note is due (0: new) – enough to count them without opening the note. */
 export const cardTimes = (doc: Y.Doc): number[] => deckElements(doc).flatMap((el) => cardsOf(el).map((c) => c.due ?? 0))
@@ -46,7 +53,7 @@ export const isNewCard = (c: Flashcard) => !c.box && !c.due
  */
 export function answerInNote(doc: Y.Doc, deckId: string, shown: Flashcard, grade: Grade, now = Date.now()): 'saved' | 'gone' | 'elsewhere' {
   for (const el of deckElements(doc)) {
-    if (idOf(el) !== deckId) continue
+    if (deckIdOf(el) !== deckId) continue
     const cards = cardsOf(el)
     const card = cards.find((c) => c.id === shown.id)
     if (!card) continue
@@ -58,13 +65,14 @@ export function answerInNote(doc: Y.Doc, deckId: string, shown: Flashcard, grade
 }
 
 /** A new deck at the end of a note, before an empty last line, which stays there to write on. Returns its id. */
-export function appendDeck(doc: Y.Doc, title: string, cards: Flashcard[]): string {
+export function appendDeck(doc: Y.Doc, title: string, cards: Flashcard[], words = false): string {
   const root = getContent(doc)
   const deck = new Y.XmlElement('flashcards')
   const deckId = newId()
   deck.setAttribute('deckId', deckId)
   deck.setAttribute('title', title)
   deck.setAttribute('cards', writeCards(cards))
+  if (words) deck.setAttribute('words', '1')
   const last = root.length ? root.get(root.length - 1) : null
   const blank = last instanceof Y.XmlElement && last.nodeName === 'paragraph' && !last.toArray().some((c) => !(c instanceof Y.XmlText) || c.length)
   if (blank) root.insert(root.length - 1, [deck])
@@ -84,7 +92,7 @@ export function addCards(doc: Y.Doc, deckId: string | null, title: string, more:
     doc.transact(() => (id = appendDeck(doc, title, r.cards)))
     return { deckId: id, added: r.added, skipped: r.skipped }
   }
-  const el = deckElements(doc).find((e) => idOf(e) === deckId)
+  const el = deckElements(doc).find((e) => deckIdOf(e) === deckId)
   if (!el) return null
   const r = mergeCards(cardsOf(el), more)
   if (r.added) doc.transact(() => el.setAttribute('cards', writeCards(r.cards)))

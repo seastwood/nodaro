@@ -42,6 +42,18 @@ function setWords(id: string, words: number | undefined) {
   wordsStore.set((s) => ({ n: s.n + 1 }))
 }
 
+/** note → how many highlights and saved words it has, as last seen here (lib/marks.ts); not there: not counted yet */
+const marksIn = new Map<string, [highlights: number, words: number]>()
+/** goes up when any note's count changes */
+export const marksStore = new Store<{ n: number }>({ n: 0 })
+export const marksOf = (id: string) => marksIn.get(id)
+function setMarks(id: string, marks: [number, number] | undefined) {
+  if (marksIn.get(id)?.join() === marks?.join()) return
+  if (marks === undefined) marksIn.delete(id)
+  else marksIn.set(id, marks)
+  marksStore.set((s) => ({ n: s.n + 1 }))
+}
+
 /** The notes this device last saw this to-do in. */
 export async function localNotesWithItem(aiId: string): Promise<string[]> {
   await ready
@@ -59,7 +71,9 @@ const ready = (async () => {
       if (t.items?.length) itemsIn.set(t.id, t.items)
       if (t.cards) cardsIn.set(t.id, t.cards)
       if (t.words !== undefined) wordsIn.set(t.id, t.words)
+      if (t.marks !== undefined) marksIn.set(t.id, t.marks)
     }
+    if (marksIn.size) marksStore.set({ n: 1 })
     if (wordsIn.size) wordsStore.set({ n: 1 })
     if (cardsIn.size) cardTimesStore.set({ n: 1 })
     index.addAll(all)
@@ -69,7 +83,7 @@ const ready = (async () => {
 })()
 
 /** `memoryOnly`: an encrypted note's text – searchable while the app is open, never stored on the device. */
-export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean; items?: string[]; cards?: number[]; words?: number } = {}) {
+export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean; items?: string[]; cards?: number[]; words?: number; marks?: [number, number] } = {}) {
   await ready
   const doc = { id, title, text }
   if (index.has(id)) index.replace(doc)
@@ -78,10 +92,11 @@ export async function saveNoteText(id: string, title: string, text: string, opts
   else itemsIn.delete(id)
   setCards(id, opts.cards)
   setWords(id, opts.words)
+  setMarks(id, opts.marks)
   if (opts.memoryOnly) return (memoryOnly.add(id), forgetStored(id))
   memoryOnly.delete(id)
   try {
-    await (await metaDb()).put('texts', { ...doc, ...(opts.items?.length ? { items: opts.items } : {}), ...(opts.cards ? { cards: opts.cards } : {}), ...(opts.words !== undefined ? { words: opts.words } : {}) })
+    await (await metaDb()).put('texts', { ...doc, ...(opts.items?.length ? { items: opts.items } : {}), ...(opts.cards ? { cards: opts.cards } : {}), ...(opts.words !== undefined ? { words: opts.words } : {}), ...(opts.marks !== undefined ? { marks: opts.marks } : {}) })
   } catch {
     /* ignore */
   }
@@ -97,6 +112,7 @@ export function forgetMemoryOnly() {
     itemsIn.delete(id)
     setCards(id, undefined)
     setWords(id, undefined)
+    setMarks(id, undefined)
   }
   memoryOnly.clear()
 }
@@ -117,6 +133,7 @@ export async function forgetNoteText(id: string) {
     itemsIn.delete(id)
     setCards(id, undefined)
     setWords(id, undefined)
+    setMarks(id, undefined)
   }
   await forgetStored(id)
 }

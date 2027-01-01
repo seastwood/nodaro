@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, ListChecks, Loader2, MessageCircleQuestion, Minus, Pause, PanelLeft, PanelLeftOpen, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
+import { ArrowLeft, BookA, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, ListChecks, Loader2, MessageCircleQuestion, Minus, Pause, PanelLeft, PanelLeftOpen, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
 import { BOOKS_FIELD, BOOK_INK, getNotes, markBook, newId, noteDocName, readNote, readsRightToLeft } from '@nodaro/core'
 import { announce } from '../lib/announce'
@@ -57,7 +57,9 @@ import { getWorkspace, unlockedFolders, workspaceDoc } from '../lib/workspace'
 import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
 import { collapse, compare } from './foliate/epubcfi.js'
 import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './bookInk'
-import { drawMark, inBookOrder, passageText, quoteBlocks, quoteHtml, sharedText, type MarkLook, type Quote } from './highlights'
+import { saveWord } from '../lib/words'
+import { bareWord } from '../lib/wordText'
+import { drawMark, inBookOrder, passageText, sentenceOf, quoteBlocks, quoteHtml, sharedText, type MarkLook, type Quote } from './highlights'
 import { infoOf, openBookFile, plain } from './openBook'
 import { recordBook } from '../lib/bookDetails'
 import { asBookFile } from '../lib/bookFile'
@@ -1527,6 +1529,14 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     makeCardsFrom({ noteId, text: picked.text, src: { noteId, book: key, cfi: picked.cfi, label }, title: [picked.chapter, book?.title || name].filter(Boolean).join(' – ').slice(0, 80) })
     letGo()
   }
+  /** the selected word goes to the words to remember, with its sentence (lib/words.ts) */
+  const keepWord = () => {
+    if (!picked || !key) return showToast('Select a word in the book first')
+    if (readOnly) return showToast('This note is read only, so words can’t be saved in it')
+    const label = picked.chapter || book?.title || name
+    saveWord(doc, noteId, { text: picked.text, sentence: sentenceOf(picked.range), src: { noteId, book: key, cfi: picked.cfi, label } })
+    letGo()
+  }
   const [making, setMaking] = useState<number | null>(null)
   const makeCards = async (chapter: { id: number; label: string } | null) => {
     if (!key || !book) return
@@ -1598,11 +1608,12 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     else showToast('Select some text in the book first: the drawing goes with it')
   }
   const toggleAloud = () => (aloud === 'playing' ? reader.pause() : aloud === 'paused' ? reader.resume() : readAloud())
-  const commandRef = useRef({ toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cardsFromPassage, cards: () => {}, quiz: () => {}, stop: () => {} })
+  const commandRef = useRef({ toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage, askHere, toggleAloud, askChapter: () => {}, cardsFromPassage, keepWord, cards: () => {}, quiz: () => {}, stop: () => {} })
   commandRef.current = { toggleBookmark, onClose, select: startChoosing, highlight: doHighlight, draw, addPassage: () => (picked ? addPassage() : showToast('Select some text in the book first')),
     askHere,
     toggleAloud,
     cardsFromPassage,
+    keepWord,
     askChapter: () => (chapterHere ? ask(chapterHere) : ask()),
     cards: () => void makeCards(chapterHere),
     quiz: () => startQuiz(quizHere),
@@ -1629,7 +1640,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       { id: 'book-ask', label: 'Ask about this book, or the selected text', section: S, keywords: 'ai question chat explain', run: () => commandRef.current.askHere() },
       { id: 'book-ask-chapter', label: 'Ask about this chapter', section: S, keywords: 'ai question chat summary summarise', run: () => commandRef.current.askChapter() },
       ] : []),
-      ...(cardsOn ? [{ id: 'book-cards', label: 'Flash cards from this chapter', section: S, keywords: 'ai study deck learn', run: () => commandRef.current.cards() }, { id: 'book-quiz', label: 'Quiz on this chapter', section: S, keywords: 'ai test comprehension understand questions learn', run: () => commandRef.current.quiz() }, { id: 'book-cards-passage', label: 'Flash cards from the selected text', section: S, keywords: 'study deck learn cloze anki', run: () => commandRef.current.cardsFromPassage() }] : []),
+      ...(cardsOn ? [{ id: 'book-cards', label: 'Flash cards from this chapter', section: S, keywords: 'ai study deck learn', run: () => commandRef.current.cards() }, { id: 'book-quiz', label: 'Quiz on this chapter', section: S, keywords: 'ai test comprehension understand questions learn', run: () => commandRef.current.quiz() }, { id: 'book-cards-passage', label: 'Flash cards from the selected text', section: S, keywords: 'study deck learn cloze anki', run: () => commandRef.current.cardsFromPassage() }, { id: 'book-word', label: 'Save the selected word', section: S, keywords: 'vocabulary vocab dictionary meaning definition remember learn', run: () => commandRef.current.keepWord() }] : []),
       { id: 'book-aloud', label: 'Read aloud, or pause', section: S, keywords: 'speak voice listen audio play', run: () => commandRef.current.toggleAloud() },
       { id: 'book-aloud-stop', label: 'Stop reading aloud', section: S, keywords: 'speak voice audio', run: () => commandRef.current.stop() },
       { id: 'book-close', label: 'Close the book', section: S, keywords: 'back to the note', run: () => commandRef.current.onClose() },
@@ -1912,6 +1923,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           ink={open && passageOpen && (drawingOf(doc, open) || activeInk === passageOpen) ? <PassageInk key={l.page} doc={doc} drawingId={passageOpen} editable={!readOnly} /> : null}
           onAsk={book?.words && !noAi && chatOn ? () => ask(undefined, picked.text) : undefined}
           onCards={cardsOn && !readOnly ? cardsFromPassage : undefined}
+          onWord={cardsOn && !readOnly && isWord(picked.text) ? keepWord : undefined}
           onAloud={canRead ? readAloud : undefined}
           onCopy={() => void copyPassage()}
           onAdd={addPassage}
@@ -2087,6 +2099,12 @@ interface Picked {
   write?: boolean
 }
 
+/** short enough to be a word or a phrase to remember */
+const isWord = (text: string) => {
+  const word = bareWord(text)
+  return word.length > 0 && word.length <= 60 && word.split(' ').length <= 5
+}
+
 /** seconds without anything happening before opening a book counts as stuck */
 const SLOW_S = 40
 
@@ -2111,6 +2129,7 @@ function PassageBox({
   ink,
   onAsk,
   onCards,
+  onWord,
   onAloud,
   onCopy,
   onAdd,
@@ -2135,6 +2154,8 @@ function PassageBox({
   /** none: your AI can't read this book (an encrypted folder) */
   onAsk?: () => void
   onCards?: () => void
+  /** none: more than a word or a phrase is selected */
+  onWord?: () => void
   onAloud?: () => void
   onCopy: () => void
   onAdd: () => void
@@ -2219,6 +2240,11 @@ function PassageBox({
         {onCards && (
           <button type="button" onClick={() => (keep(), onCards())} title="Make flash cards from it, with a link back to its place">
             <Layers size={16} /> Cards
+          </button>
+        )}
+        {onWord && (
+          <button type="button" className="word" onClick={() => (keep(), onWord())} title="Save it to your words to remember, with its sentence and what it means">
+            <BookA size={16} /> Save word
           </button>
         )}
         <button type="button" onClick={onCopy} title="Copy the text, with a link back to its place">

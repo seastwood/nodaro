@@ -27,6 +27,7 @@ export * from './intent'
 export * from './flashcards'
 export * from './decks'
 export * from './quiz'
+export * from './marks'
 export * from './trackers'
 export * from './sealed'
 export * from './order'
@@ -34,4 +35,4 @@ export * from './scene'
 export * from './writing'
 export * from './pixels'
 export * from './bookNote'
-// (packages.ts isn't here but at '@nodaro/core/packages': it would be in the code every start loads)
+// (packages.ts and words.ts aren't here but at '@nodaro/core/packages' and '@nodaro/core/words': they would be in the code every start loads)

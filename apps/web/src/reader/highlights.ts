@@ -1,4 +1,5 @@
 import type { Highlight, Passage } from '../lib/books'
+import { sentenceAround } from '../lib/wordText'
 import { compare } from './foliate/epubcfi.js'
 
 /** Highlights in a book: how they're drawn over a page, the words in them, and as a quote in a note. */
@@ -138,4 +139,16 @@ export function quoteHtml(q: Quote): string {
   for (const [k, v] of Object.entries(linkAttrs(q))) if (k !== 'noteId') link.setAttribute(k, v)
   link.textContent = q.label
   return box.innerHTML
+}
+
+/** The sentence some selected words of a chapter are in. */
+export function sentenceOf(range: Range): string {
+  const at = range.commonAncestorContainer
+  const block = (at.nodeType === 1 ? (at as Element) : at.parentElement)?.closest('p, li, blockquote, dd, dt, td, h1, h2, h3, h4, h5, h6, div')
+  if (!block) return ''
+  const before = range.cloneRange()
+  before.selectNodeContents(block)
+  before.setEnd(range.startContainer, range.startOffset)
+  const from = before.toString().length
+  return sentenceAround(block.textContent ?? '', from, from + range.toString().length)
 }

@@ -1,3 +1,4 @@
+import type * as Y from 'yjs'
 import { answerInNote, isDue, isNewCard, noteDecks, noteDocName, shuffled, type Flashcard, type Grade, type NoteData } from '@nodaro/core'
 import { cardTimesIn } from './search'
 import { countNew, newLeft, newToday, studyNotes } from './studyCount'
@@ -21,7 +22,7 @@ const within = <T,>(p: Promise<T>, ms = 20_000) => {
 }
 
 /** An open note's document; an encrypted one's only while its folder is unlocked. */
-async function openNote(id: string) {
+export async function openNote(id: string) {
   const { handle, close } = sync.open(noteDocName(id))
   try {
     await within(handle.loaded)
@@ -33,34 +34,42 @@ async function openNote(id: string) {
   }
 }
 
-/**
- * Every card in these notes, up to date with the server when it can be reached. Notes known to have
- * none aren't opened. `failed`: how many notes couldn't be read.
- */
-export async function readDecks(notes: NoteData[], onStep: (done: number, of: number) => void, stopped: () => boolean): Promise<{ cards: StudyCard[]; failed: number }> {
+/** Reads something out of each of these notes, a few at a time, up to date with the server when it can be reached. `failed`: how many couldn't be read. */
+export async function eachNote<T>(notes: NoteData[], read: (doc: Y.Doc, noteId: string) => T, onStep: (done: number, of: number) => void, stopped: () => boolean): Promise<{ found: Map<string, T>; failed: number }> {
   await saving
-  const todo = notes.filter((n) => cardTimesIn(n.id)?.length !== 0)
-  const found = new Map<string, StudyCard[]>()
+  const found = new Map<string, T>()
   let failed = 0
   let done = 0
-  const queue = [...todo]
+  const queue = [...notes]
   const worker = async () => {
     for (let n = queue.shift(); n && !stopped(); n = queue.shift()) {
       try {
         const { handle, close } = await openNote(n.id)
         try {
           await handle.settle(3000)
-          found.set(n.id, noteDecks(handle.doc).flatMap((d) => d.cards.map((card) => ({ key: `${n!.id}/${d.deckId}/${card.id}`, noteId: n!.id, deckId: d.deckId, deck: d.title, card }))))
+          found.set(n.id, read(handle.doc, n.id))
         } finally {
           close()
         }
       } catch {
         failed++
       }
-      onStep(++done, todo.length)
+      onStep(++done, notes.length)
     }
   }
   await Promise.all([worker(), worker(), worker(), worker()])
+  return { found, failed }
+}
+
+/** Every card in these notes (`words`: only saved words). Notes known to have none aren't opened. */
+export async function readDecks(notes: NoteData[], onStep: (done: number, of: number) => void, stopped: () => boolean, words = false): Promise<{ cards: StudyCard[]; failed: number }> {
+  const todo = notes.filter((n) => cardTimesIn(n.id)?.length !== 0)
+  const { found, failed } = await eachNote(
+    todo,
+    (doc, noteId) => noteDecks(doc).flatMap((d) => (words && !d.words ? [] : d.cards.map((card) => ({ key: `${noteId}/${d.deckId}/${card.id}`, noteId, deckId: d.deckId, deck: d.title, card })))),
+    onStep,
+    stopped,
+  )
   // (a copied deck in the same note can have the same ids too: one of them)
   const cards = new Map(todo.flatMap((n) => found.get(n.id) ?? []).map((c) => [c.key, c]))
   return { cards: [...cards.values()], failed }

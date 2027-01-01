@@ -1,4 +1,4 @@
-import { Archive, CalendarCheck, CalendarDays, FolderCode, Layers, LibraryBig, ListChecks, Loader, MessagesSquare, NotebookText, Search, type LucideIcon } from 'lucide-react'
+import { Archive, CalendarCheck, CalendarDays, FolderCode, Highlighter, Layers, LibraryBig, ListChecks, Loader, MessagesSquare, NotebookText, Search, type LucideIcon } from 'lucide-react'
 import { featuresOff, type Feature } from './features'
 import { useSavedSearches } from './searchHistory'
 import { useSettings } from './settings'
@@ -13,7 +13,7 @@ import { useWorkspace } from './workspace'
  * the bar). It's kept on this device. Notes is always one of them: it's the way back to your folders.
  * A new place for the bar goes in PLACES, and what its tab does in App's onPhoneTab.
  */
-type FixedPlace = 'notes' | 'tasks' | 'search' | 'chats' | 'workspace' | 'today' | 'calendar' | 'books' | 'flashcards' | 'jobs' | 'archive'
+type FixedPlace = 'notes' | 'tasks' | 'search' | 'chats' | 'workspace' | 'today' | 'calendar' | 'books' | 'flashcards' | 'highlights' | 'jobs' | 'archive'
 /** one of the app's places, a folder, or a saved search */
 export type PlaceId = FixedPlace | `folder:${string}` | `search:${string}`
 
@@ -27,6 +27,7 @@ export const PLACES: { id: FixedPlace; label: string; icon: LucideIcon; feature?
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'books', label: 'Books', icon: LibraryBig },
   { id: 'flashcards', label: 'Flash cards', icon: Layers, feature: 'flashcards' },
+  { id: 'highlights', label: 'Highlights', icon: Highlighter },
   { id: 'jobs', label: 'Jobs', icon: Loader, server: true },
   { id: 'archive', label: 'Archive', icon: Archive },
 ]

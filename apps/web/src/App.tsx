@@ -69,6 +69,7 @@ import { reviewing } from './lib/review'
 import { filming, openVideo } from './lib/videos'
 import { countSettings } from './lib/wordCount'
 import { booksPage, closeBooks, showBooks } from './lib/booksPage'
+import { closeMarks, marksPage, showMarks } from './lib/marksPage'
 import { closeStudy, openStudy, startDeckCounts, studying } from './lib/studyCount'
 import { closeImageViewer, imageViewer } from './lib/imageViewer'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
@@ -133,6 +134,7 @@ const PackageDialog = lazy(() => import('./components/PackageDialog').then((m) =
 const WordGoal = lazy(() => import('./components/WordGoal').then((m) => ({ default: m.WordGoal })))
 const BooksPage = lazy(() => import('./components/BooksPage').then((m) => ({ default: m.BooksPage })))
 const ReferencesDialog = lazy(() => import('./components/References').then((m) => ({ default: m.ReferencesDialog })))
+const MarksPage = lazy(() => import('./components/MarksPage').then((m) => ({ default: m.MarksPage })))
 const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
 const ProjectView = lazy(() => import('./components/ProjectView').then((m) => ({ default: m.ProjectView })))
@@ -297,6 +299,7 @@ export function App() {
   const openFromReminder = useRef<(id: string, find?: string) => void>(() => undefined)
   openFromReminder.current = (id, find) => {
     closeBooks()
+    closeMarks()
     // (at the item it's about, when it says – a due item's text)
     const q = find?.trim()
     setFindOnOpen((f) => (q ? { noteId: id, query: q, n: (f?.n ?? 0) + 1 } : null))
@@ -339,7 +342,7 @@ export function App() {
   // widget, Siri / Shortcuts and home-screen shortcuts: new note, record, scan…
   const onLink = useRef<(a: LinkAction) => void>(() => undefined)
   onLink.current = (a) => {
-    if (a.kind === 'open') (closeReading(), closeStudy(), closeBooks()) // (a folder being read in order, or flash cards, lie over the note)
+    if (a.kind === 'open') (closeReading(), closeStudy(), closeBooks(), closeMarks()) // (a folder being read in order, or flash cards, lie over the note)
     if (a.kind === 'open') return a.item ? openAt.current(a.noteId, a.item) : openFromReminder.current(a.noteId, a.find)
     if (a.kind === 'search') return showSearch(a.query)
     if (a.kind === 'chat') return openChatRef(a)
@@ -389,7 +392,8 @@ export function App() {
   /** it's what's on screen (a note opened from it covers it; going back shows it again) */
   const searchShown = narrow && searching !== null && pane !== 'note'
   const openNote = (id: string, query?: string) => {
-    closeBooks() // (the Books page lies over the note)
+    closeBooks()
+    closeMarks() // (these pages lie over the note)
     const q = query?.trim()
     setFindOnOpen((f) => (q ? { noteId: id, query: q, n: (f?.n ?? 0) + 1 } : null))
     setFromSearch(Boolean(q))
@@ -682,6 +686,7 @@ export function App() {
   const packaging = useStore(packageAsk, (s) => s.ask)
   const reviewed = useStore(reviewing, (s) => s.ref)
   const study = useStore(studying, (s) => s)
+  const marksOpen = useStore(marksPage, (s) => s.open)
   const booksOpen = useStore(booksPage, (s) => s.open)
   const picture = useStore(imageViewer, (s) => s.target)
   const refsOf = useStore(refsStore, (s) => s.open)
@@ -723,6 +728,7 @@ export function App() {
   }, [chatDocked])
   const showView = (view: View) => {
     closeBooks()
+    closeMarks()
     setSearching(null)
     setNav({ ...nav, view })
     if (listHidden) setListHidden(false)
@@ -851,7 +857,10 @@ export function App() {
       if (phoneTab === t && !chatOnScreen) return toTop()
       void showToday((id) => appRef.current.openNote(id)) // (it can take a moment: from where you are by then)
     } else if (t === 'books') {
+      closeMarks()
       showBooks()
+    } else if (t === 'highlights') {
+      showMarks()
     } else if (t === 'flashcards') {
       openStudy()
     } else if (saved) {
@@ -1034,7 +1043,8 @@ export function App() {
       { id: 'jobs', label: 'Jobs (AI and processing)', section: G, keywords: 'queue ai running tasks progress', run: () => a().showView({ kind: 'jobs' }) },
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
       { id: 'study', feature: 'flashcards', label: 'Study flash cards', section: G, keywords: 'due cards decks learn review spaced repetition anki', run: () => openStudy() },
-      { id: 'books', label: 'Books', section: G, keywords: 'library shelf ebooks epub kindle covers reading progress finished calibre', run: showBooks },
+      { id: 'books', label: 'Books', section: G, keywords: 'library shelf ebooks epub kindle covers reading progress finished calibre', run: () => (closeMarks(), showBooks()) },
+      { id: 'marks', label: 'Highlights & words', section: G, keywords: 'highlighted passages quotes vocabulary vocab saved words dictionary learn remember recall summary', run: () => showMarks() },
       { id: 'newspaper', label: 'Newspaper…', section: G, keywords: 'news rss feeds blogs articles daily', run: () => (setSettingsAt('Newspaper'), setSettingsOpen('data')) },
       // (each project's board; only folders made a project have one)
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
@@ -1403,11 +1413,12 @@ export function App() {
             onSettings={(at) => (closeBooks(), setSettingsAt(at), setSettingsOpen('data'))}
           />
         )}
+        {marksOpen && <MarksPage onOpenNote={openNote} />}
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} section={settingsAt} onClose={() => setSettingsOpen(false)} />}
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
         {/* (after the pages it can be opened over: it lies on top, and its note over them) */}
-        {study.open && <StudyAll key={study.folderId ?? ''} folderId={study.folderId} onOpenNote={(id, find) => (closeReading(), closeBoard(), openNote(id, find))} />}
+        {study.open && <StudyAll key={`${study.folderId ?? ''}${study.words}`} folderId={study.folderId} words={study.words} onOpenNote={(id, find) => (closeReading(), closeBoard(), openNote(id, find))} />}
         {presented && <Present key={presented.id} onOpenNote={(id) => (closeReading(), openNote(id))} />}
         {counting && <WordGoal key={counting.id} of={counting} />}
         {packaging && <PackageDialog ask={packaging} />}

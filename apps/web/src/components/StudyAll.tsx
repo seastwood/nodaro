@@ -22,7 +22,7 @@ interface Round {
 }
 
 /** The due flash cards of every note (or one folder's), one session over the app. Each answer goes into the card's own deck. */
-export function StudyAll({ folderId, onOpenNote }: { folderId: string | null; onOpenNote: (id: string, find?: string) => void }) {
+export function StudyAll({ folderId, words = false, onOpenNote }: { folderId: string | null; /** only the words you saved */ words?: boolean; onOpenNote: (id: string, find?: string) => void }) {
   const ws = useWorkspace()
   const access = useFolderAccess()
   const folder = folderId ? ws.folders.find((f) => f.id === folderId && !f.trashedAt) : null
@@ -38,7 +38,7 @@ export function StudyAll({ folderId, onOpenNote }: { folderId: string | null; on
     const stopped = () => reading.current !== n
     setRound(null)
     setStep(null)
-    const { cards, failed } = await readDecks(studyNotes(getWorkspace(), folderId), (done, of) => !stopped() && setStep({ done, of }), stopped)
+    const { cards, failed } = await readDecks(studyNotes(getWorkspace(), folderId), (done, of) => !stopped() && setStep({ done, of }), stopped, words)
     if (!stopped()) setRound({ n, ...pickCards(cards, more), failed, any: cards.length > 0 })
   }
   useEffect(() => {
@@ -69,6 +69,7 @@ export function StudyAll({ folderId, onOpenNote }: { folderId: string | null; on
   const cards = useMemo((): Flashcard[] => [...byKey.values()].map((c) => ({ ...c.card, id: c.key })), [byKey])
   if (gone) return null
 
+  const name = words ? 'Your words' : folder ? `Flash cards: ${folder.name}` : 'Flash cards'
   const title = (id: string) => notes.get(id)?.title || 'Untitled'
   const moreNew = round && round.newLeft > 0 && (
     <button onClick={() => void read(NEW_A_DAY)}>
@@ -81,10 +82,10 @@ export function StudyAll({ folderId, onOpenNote }: { folderId: string | null; on
     </button>
   )
   return (
-    <div className="read-through study-all" role="dialog" aria-modal="true" aria-label={folder ? `Flash cards: ${folder.name}` : 'Flash cards'}>
+    <div className="read-through study-all" role="dialog" aria-modal="true" aria-label={name}>
       <header className="board-head">
         <Layers size={20} aria-hidden />
-        <h2>{folder ? `Flash cards: ${folder.name}` : 'Flash cards'}</h2>
+        <h2>{name}</h2>
         <button ref={close} className="icon" onClick={closeStudy} aria-label="Close">
           <X size={20} />
         </button>

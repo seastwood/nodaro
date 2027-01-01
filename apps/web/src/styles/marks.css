@@ -1,0 +1,155 @@
+/* Everything you highlighted, and the words you saved (components/MarksPage.tsx, over the app like .read-through) */
+.marks-list {
+  max-width: 760px;
+  margin: 0 auto;
+}
+.marks-list > ul,
+.marks-list section > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.marks-colors {
+  display: inline-flex;
+  gap: 2px;
+}
+.shelf-filters .marks-colors button {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+  border-color: transparent;
+}
+.marks-colors i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.marks-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.marks-tools button,
+.marks-summary header button:not(.icon),
+.marks-cards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.marks-tools button[aria-pressed='true'] {
+  background: var(--active);
+}
+.marks-list h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 6px;
+}
+.marks-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.marks-cards {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
+}
+.mark-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 2px 0;
+}
+.mark-row > i {
+  flex: none;
+  align-self: stretch;
+  width: 5px;
+  margin: 6px 4px 6px 0;
+  border-radius: 3px;
+}
+.mark-row > i.other {
+  background: var(--muted);
+}
+.mark-row > .icon {
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
+  color: var(--muted);
+}
+.mark-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: left;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mark-open > span {
+  white-space: pre-line;
+}
+.mark-open small,
+.mark-open em {
+  color: var(--muted);
+}
+.word-row {
+  border-bottom: 1px solid var(--line);
+}
+.mark-open b {
+  font-size: 17px;
+}
+.mark-open textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+}
+.word-from {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.marks-summary {
+  margin: 8px 0 16px;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.marks-summary header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.marks-summary header small {
+  flex: 1;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  button.mark-open:hover,
+  .word-from:hover {
+    background: var(--hover);
+  }
+}

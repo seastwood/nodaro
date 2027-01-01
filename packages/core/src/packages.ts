@@ -273,6 +273,7 @@ function cleanBlock(t: string, raw: Obj, r: Rules, seen: Seen): PackNode | null 
     }
     const cards = readCards(raw.cards)
     a.cards = writeCards((r.progress ? cards : resetCards(cards)).map(src))
+    if (raw.words) a.words = '1'
     if (typeof raw.quiz === 'string') {
       a.quiz = writeQuestions(readQuestions(raw.quiz).map(src))
       if (r.progress && raw.tries) a.tries = writeTries(readTries(raw.tries))

@@ -17,7 +17,9 @@ import { insertTracker } from './tracker'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, Layers, TrendingUp, SquareKanban, WholeWord, Workflow, Presentation } from 'lucide-react'
+import { TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, ArrowDownWideNarrow, Layers, TrendingUp, SquareKanban, WholeWord, Workflow, Presentation } from 'lucide-react'
+import { BookA } from 'lucide-react'
+import { saveWordHere } from './saveWord'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { countingOf, getNotes, readNote, updateNote } from '@nodaro/core'
 import { useUndoManager, useUndoState } from './undo'
@@ -29,6 +31,7 @@ import { openCount } from '../lib/wordCount'
 import { handAllToAi, startNow } from './aiTask'
 import { finishedIn } from './aiShared'
 import { putAwayFinished } from '../lib/putAway'
+import { SORTED_HINT, keepSorted, sortedState } from '../lib/keepSorted'
 import { putAwayView } from './holdPlace'
 import { useYourAi } from '../lib/aiApps'
 import { checkForUpdates } from '../lib/webImport'
@@ -427,6 +430,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Camera', icon: Camera, run: () => cameraRef.current?.click() },
               ...(model3dOn ? [{ label: '3D model', icon: Box, run: () => insertModel3d(editor) }] : []),
               ...(picturesOn ? [{ label: 'Make picture', icon: Brush, run: () => insertPicture(editor) }] : []),
+              ...(flashcardsOn && note ? [{ label: 'Save word', icon: BookA, run: () => saveWordHere(editor, noteId, note.doc) }] : []),
               ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => cardsFromSelection(editor, noteId) }, { label: 'Quiz', icon: ListTodo, run: () => insertQuiz(editor) }] : []),
               ...(trackersOn ? [{ label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) }] : []),
             ].map((b: { label: string; icon: typeof Box; on?: boolean; disabled?: boolean; run: () => void }) => (
@@ -556,6 +560,11 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
       {flashcardsOn && (
         <button className="tb hide-md" onClick={() => cardsFromSelection(editor, noteId)} aria-label="Flash cards" title="Flash cards or a quiz: from the selected text, or new">
           <Layers size={20} />
+        </button>
+      )}
+      {flashcardsOn && note && (
+        <button className="tb hide-md" onClick={() => saveWordHere(editor, noteId, note.doc)} aria-label="Save word" title="Save the selected word, or the one the cursor is in, to your words to remember">
+          <BookA size={20} />
         </button>
       )}
       <AudioRecorder editor={editor} noteId={noteId} onError={setError} />
@@ -741,6 +750,15 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                 {finishedIn(editor.state.doc).count > 0 && (
                   <button onClick={() => (setMenu(null), void putAwayFinished(noteId, undefined, putAwayView(editor)))} title="Moves done and dropped AI to-dos to “Finished AI prompts” (a note per day); a line with links stays here">
                     <Archive size={16} /> Put away finished AI to-dos
+                  </button>
+                )}
+                {sortedState(noteId) !== null && (
+                  <button role="menuitemcheckbox" aria-checked={sortedState(noteId)!} className={sortedState(noteId) ? 'checked' : ''} onClick={() => (setMenu(null), keepSorted(noteId, !sortedState(noteId)))}>
+                    <ArrowDownWideNarrow size={16} />
+                    <span>
+                      Keep AI to-dos sorted
+                      <span className="menu-sub">{SORTED_HINT}</span>
+                    </span>
                   </button>
                 )}
               </MenuGroup>

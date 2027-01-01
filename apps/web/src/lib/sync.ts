@@ -8,6 +8,7 @@ import {
   SealedNote,
   WORKSPACE_DOC,
   cardTimes,
+  countMarks,
   noteWords,
   encryptedFolderOf,
   getContent,
@@ -593,7 +594,7 @@ export class SyncManager {
         }
         updateNote(ws, noteId, patch)
       }
-      void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.doc), cards: cardTimes(h.doc), words: noteWords(h.doc) })
+      void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.doc), cards: cardTimes(h.doc), words: noteWords(h.doc), marks: countMarks(h.doc) })
     }
     h.doc.on('update', (_u: Uint8Array, origin: unknown) => {
       // (an encrypted note's open doc only changes from here or from the sealed pieces)
@@ -647,7 +648,7 @@ export class SyncManager {
     // (converted while that was looked up: the note list has its details already)
     if (h.converted) return
     // searchable on this device while it's unlocked – never written to its storage
-    void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc), cards: cardTimes(h.doc), words: noteWords(h.doc) })
+    void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc), cards: cardTimes(h.doc), words: noteWords(h.doc), marks: countMarks(h.doc) })
     if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file') && !m.get('book') && !m.get('books')) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
     if (m.get('titleColor')) patch.titleColor = null
@@ -706,7 +707,7 @@ export class SyncManager {
     if (h.diskRead) await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
     updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, book: isBookNote(h.stored), books: listBooks(h.stored), sealedMeta: null })
-    void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored), cards: cardTimes(h.stored), words: noteWords(h.stored) })
+    void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored), cards: cardTimes(h.stored), words: noteWords(h.stored), marks: countMarks(h.stored) })
   }
 
   /**

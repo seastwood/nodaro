@@ -35,7 +35,7 @@ beforeAll(async () => {
     prompts.push(prompt)
     if (delay) await new Promise((r) => setTimeout(r, delay))
     // answer differently when given extra instructions, so a redo is visible
-    const content = /Mark these quiz answers/.test(prompt) ? '[{"n": 1, "mark": "partly", "note": "And eggs."}]' : /quiz questions/.test(prompt) ? '[{"question": "What to buy?", "choices": ["Milk", "Ink", "Rope"], "answer": "Milk"}, {"question": "Why?", "answer": "For breakfast"}]' : /flash cards/.test(prompt) ? '[{"front": "What to buy?", "back": "Milk"}]' : /LOUDER/.test(prompt) ? 'BUY MILK' : /Summarise/.test(prompt) ? '- Milk is needed' : 'Buy milk'
+    const content = /Say what each word/.test(prompt) && /unsaid/.test(prompt) ? 'I would rather not.' : /Say what each word/.test(prompt) && /obscure/.test(prompt) ? '[]' : /Say what each word/.test(prompt) ? '[{"n": 1, "meaning": "short-lived"}, {"n": 7, "meaning": "no such word"}]' : /passages someone highlighted/.test(prompt) ? '## Tides\n- The moon does it [1]' : /Mark these quiz answers/.test(prompt) ? '[{"n": 1, "mark": "partly", "note": "And eggs."}]' : /quiz questions/.test(prompt) ? '[{"question": "What to buy?", "choices": ["Milk", "Ink", "Rope"], "answer": "Milk"}, {"question": "Why?", "answer": "For breakfast"}]' : /flash cards/.test(prompt) ? '[{"front": "What to buy?", "back": "Milk"}]' : /LOUDER/.test(prompt) ? 'BUY MILK' : /Summarise/.test(prompt) ? '- Milk is needed' : 'Buy milk'
     if (res.destroyed) return
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(req.url === '/api/generate' ? { response: content, done_reason: 'stop', eval_count: 5 } : { message: { role: 'assistant', content }, done_reason: 'stop', eval_count: 5 }))
@@ -342,6 +342,45 @@ describe('a quiz from your AI', () => {
     })
     expect((await mark()).status).toBe(403)
     expect((await mark({ unlocked: [f] })).status).toBe(403)
+  })
+})
+
+describe('saved words and highlights', () => {
+  const ID = 'notejobswords0000001'
+  const words = (more: object = {}) => api('POST', '/api/ai/words', { noteId: ID, words: [{ word: 'ephemeral', sentence: 'An ephemeral joy.' }, { word: 'ebb' }], ...more })
+  const sum = (items: unknown, more: object = {}) => api('POST', '/api/ai/highlights', { items, ...more })
+  const one = { noteId: ID, text: 'The moon pulls the sea.', note: 'Remember!', label: 'One' }
+
+  it('have their meanings looked up and are summed up', async () => {
+    await app.sync.change(WORKSPACE_DOC, (ws) => createNote(ws, { id: ID, title: 'Tides' }))
+    expect(await waitFor((await words()).body.jobId)).toMatchObject({ kind: 'words', status: 'done', result: { meanings: { 0: 'short-lived' }, count: 1 } })
+    expect(prompts.at(-1)).toContain('An ephemeral joy.')
+    expect((await words({ words: [] })).status).toBe(400)
+    // ones it doesn't know, or an answer that makes no sense, don't lose the others
+    const ten = (word: string) => Array.from({ length: 10 }, () => ({ word }))
+    expect(await waitFor((await words({ words: ten('obscure') })).body.jobId)).toMatchObject({ status: 'done', result: { count: 0 } })
+    expect(await waitFor((await words({ words: [...ten('ebb'), ...ten('unsaid'), ...ten('obscure')] })).body.jobId)).toMatchObject({ status: 'done', result: { meanings: { 0: 'short-lived' }, count: 2 } })
+    expect((await waitFor((await words({ words: ten('unsaid') })).body.jobId)).status).toBe('failed')
+    expect(await waitFor((await sum([one, { ...one, text: 'x'.repeat(4000) }])).body.jobId)).toMatchObject({ kind: 'highlights', status: 'done', result: { answer: '## Tides\n- The moon does it [1]', used: 2 } })
+    expect(prompts.at(-1)).toContain('=== 1 === Tides, One\nThe moon pulls the sea.\n(Their note: Remember!)')
+    // no more than fits is sent, and it's said how many that was
+    const long = await waitFor((await sum(Array.from({ length: 40 }, () => ({ ...one, text: 'x'.repeat(4000) })))).body.jobId)
+    expect(long.result!.used).toBe(14)
+    expect((await sum([])).status).toBe(400)
+  })
+
+  it('never go to an AI from an encrypted folder, or a locked one', async () => {
+    let f = ''
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      f = createFolder(ws, { name: 'Private words' })
+      updateFolder(ws, f, { lock: { salt: '00', hash: '00', iter: 1 } as never })
+      updateNote(ws, ID, { folderId: f })
+    })
+    expect([(await words()).status, (await sum([one])).status]).toEqual([403, 403])
+    expect((await words({ unlocked: [f] })).status).toBe(202)
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, f, { lock: { salt: '00', hash: '00', iter: 1, seal: { key: 'x' } } as never }))
+    expect([(await words({ unlocked: [f] })).status, (await sum([one], { unlocked: [f] })).status]).toEqual([403, 403])
+    expect((await sum([{ ...one, noteId: 'nosuchnote01' }])).status).toBe(404)
   })
 })
 
