@@ -93,10 +93,19 @@ export interface QueueRun {
   limitUntil?: number
 }
 
+export interface PlanAsks {
+  noteId: string
+  title: string
+  count: number
+  at: number
+}
+
 export interface Queue {
   items: QueueItem[]
   /** open to-dos in a For AI list that aren't handed over yet (older servers don't send it) */
   notHanded?: { noteId: string; title: string; folder: string[]; i: number; text: string }[]
+  /** plans with questions you haven't answered, while AI still has to-dos of theirs to do (older servers don't send it) */
+  planQuestions?: PlanAsks[]
   automations: { onReady: string[]; running: string[] }
   /** per workspace project: the notes its AI work can come from, the order its runs take their to-dos ("noteId:aiId"), and its runs (newest first) */
   projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; limitUntil?: number | null; /** it's your own cap that holds them back, not the plan */ capped?: boolean; spareWait?: { count: number; from: number | null } | null; stopped?: { at: number; reason: string } | null; runs: QueueRun[]; commitMode: string | null }[]
@@ -187,6 +196,12 @@ export function haltedQueues(q: Queue, project?: string | null): Halted[] {
 /** Over to you now: a question, or what a finished to-do left you, unless you saved it for later. */
 export const waitsOnYou = (t: QueueItem) => (t.state === 'question' || t.state === 'needs') && !t.later
 
+/** The plans that ask you something. `project`: only that one's. */
+export function planAsks(q: Queue, project?: string | null): PlanAsks[] {
+  const notes = project === undefined ? null : new Set(q.projects?.find((p) => p.id === project)?.notes ?? [])
+  return (q.planQuestions ?? []).filter((p) => !notes || notes.has(p.noteId))
+}
+
 /** How many things are waiting on you: questions, what finished to-dos left you, and whatever else holds the queue up – not what you saved for later. `project`: only that one's. */
 export function waitingOnYou(q: Queue, project?: string | null): number {
   const notes = project === undefined ? null : new Set(q.projects?.find((p) => p.id === project)?.notes ?? [])
@@ -194,7 +209,7 @@ export function waitingOnYou(q: Queue, project?: string | null): number {
   const asked = new Set(items.filter(waitsOnYou).map(refOf))
   // (a question that holds others up counts once)
   const held = heldUp(items).filter((h) => !asked.has(refOf(h.why))).length
-  return asked.size + held + haltedQueues(q, project).length
+  return asked.size + held + haltedQueues(q, project).length + planAsks(q, project).length
 }
 
 /** Settle what holds others up: 'tick' it, 'hand' it to AI, 'skip' it (nothing waits for it any more); or 'start' a waiting one without waiting. */

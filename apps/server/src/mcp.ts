@@ -41,6 +41,9 @@ import {
   readAiModel,
   type ListedModel,
   noteArchived,
+  MAX_CHOICES,
+  MAX_ASKED,
+  questionLines,
 } from '@nodaro/core'
 import type { AgentKeyRow, AgentKeys } from './agentKeys'
 import type { Job, Jobs } from './jobs'
@@ -442,8 +445,20 @@ const TASK_TOOLS = [
     name: 'ask_user',
     title: 'Ask the user',
     description:
-      'You need something from the user before going on: your question goes under the item and the task waits ("AI has a question"). Once they answer in the note, they make it ready again and it can be claimed afresh.',
-    inputSchema: { type: 'object', properties: { task: TASK_REF, question: { type: 'string' } }, required: ['task', 'question'], additionalProperties: false },
+      'You need something from the user before going on: your question goes under the item and the task waits ("AI has a question"). Once they answer in the note, it’s ready again and can be claimed afresh. Make it easy to answer: whenever you can name the likely answers, give them as choices, which the user taps (they can always write their own instead). Ask several things as separate questions, not in one text.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task: TASK_REF,
+        question: { type: 'string', description: 'The question, in plain words, with what the user needs to know to decide. With `questions`: one line on what this is about.' },
+        choices: { type: 'array', items: { type: 'string' }, maxItems: MAX_CHOICES, description: 'The answers to choose from, a few words each; end the one you’d pick with "(suggested)". Leave out "Other": they can always write their own.' },
+        questions: {
+          type: 'array',
+          maxItems: MAX_ASKED,
+          description: 'When you need more than one answer: each question with its own choices (then leave out `choices`).',
+          items: { type: 'object', properties: { question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' }, maxItems: MAX_CHOICES } }, required: ['question'], additionalProperties: false },
+        },
+      }, required: ['task', 'question'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
@@ -740,6 +755,18 @@ function taskState(t: AiTask): string {
   return 'ready'
 }
 
+/** ask_user's question with its choices, as the lines that go under the to-do. */
+function asking(args: Record<string, unknown>): string {
+  const texts = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  const questions = (Array.isArray(args.questions) ? args.questions : []).flatMap((q: unknown) => {
+    const { question, choices } = (q ?? {}) as { question?: unknown; choices?: unknown }
+    return typeof question === 'string' ? [{ question, choices: texts(choices) }] : []
+  })
+  if (questions.length > MAX_ASKED) throw new ToolError(`Ask at most ${MAX_ASKED} questions at once: the ones that decide most.`)
+  if (texts(args.choices).length > MAX_CHOICES || questions.some((q) => q.choices.length > MAX_CHOICES)) throw new ToolError(`Give at most ${MAX_CHOICES} choices for a question.`)
+  return questionLines(String(args.question ?? ''), texts(args.choices), questions)
+}
+
 /** Heads the brief of a to-do the user only asks about (aiAsk): answer, don't do the work. */
 const ASK_NOTE = `**The user has a question about this to-do before deciding on it** (their latest ${ASK_PREFIX} line under it). Don't do the work, and don't change any files: answer the question – look things up in the code or notes as needed – with complete_task (the answer as summary, a longer write-up in details). The to-do then goes back to the user, not ticked, to decide.`
 
@@ -1004,7 +1031,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
     case 'complete_task':
     case 'drop_task':
     case 'ask_user': {
-      const words = String((name === 'complete_task' ? args.summary : name === 'drop_task' ? args.reason : args.question) ?? '').trim()
+      const words = String((name === 'complete_task' ? args.summary : name === 'drop_task' ? args.reason : asking(args)) ?? '').trim()
       if (!words) throw new ToolError(name === 'complete_task' ? 'Give a short summary of what was done.' : name === 'drop_task' ? 'Say why it’s dropped.' : 'Ask your question.')
       const details = name === 'complete_task' ? String(args.details ?? '').trim() : ''
       const needsYou = name === 'complete_task' ? String(args.needs_you ?? '').trim() : ''

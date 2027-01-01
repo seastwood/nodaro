@@ -22,6 +22,7 @@ import {
   isDraft,
 } from "./aiShared";
 import { askable } from "./aiActions";
+import { hasPicks, onPicked, questionsOf, type Question } from "./aiQuestions";
 
 const pillKey = new PluginKey<DecorationSet>("aiPills");
 
@@ -172,16 +173,17 @@ export function pills(doc: PMNode): DecorationSet {
       // works, or follow up on what it did
       const mode = chatMode(a, l.cls);
       const waiting = a.aiStatus === "ready" || l.cls === "ready";
+      const asked = mode === "answer" ? questionsOf(node) : [];
       if (mode)
         decos.push(
           Decoration.widget(
             pos + node.nodeSize - 1,
-            () => chatBox(a.aiId as string, mode, by(a), waiting),
+            () => chatBox(a.aiId as string, mode, by(a), waiting, asked),
             {
               side: -1,
               ignoreSelection: true,
               stopEvent: () => true,
-              key: `ai-chat:${a.aiId}:${mode}:${by(a)}:${waiting ? "w" : ""}`,
+              key: `ai-chat:${a.aiId}:${mode}:${by(a)}:${waiting ? "w" : ""}${asked.map((q) => `${q.key}:${q.text}`).join("|")}`,
             },
           ),
         );
@@ -262,6 +264,9 @@ export function keepDraft(aiId: string, text: string, files: File[]) {
   if (!boxes.size) liveBoxes.delete(aiId);
 }
 
+// an answer tapped above the box: it can be sent now
+onPicked((aiId) => liveBoxes.get(aiId)?.forEach((show) => show()));
+
 export interface ChatSend {
   aiId: string;
   mode: ChatMode;
@@ -286,7 +291,10 @@ function chatBox(
   mode: ChatMode,
   who: string,
   waiting = false,
+  /** its questions with answers to tap */
+  asked: Question[] = [],
 ): HTMLElement {
+  const one = asked.length > 0 && asked[0].n === null;
   const row = document.createElement("div");
   row.className = `ai-chat ${mode}`;
   row.contentEditable = "false";
@@ -306,7 +314,11 @@ function chatBox(
   input.enterKeyHint = "send";
   input.placeholder =
     mode === "answer"
-      ? `Answer ${who}…`
+      ? one
+        ? "Or write your own answer…"
+        : asked.length
+          ? "Anything to add…"
+          : `Answer ${who}…`
       : mode === "message"
         ? waiting
           ? "Add a message – the AI reads it when it picks this up…"
@@ -399,7 +411,10 @@ function chatBox(
   const sync = () => {
     drafts.set(aiId, input.value);
     if (!input.value) drafts.delete(aiId);
-    go.disabled = !input.value.trim() && !draftPics.get(aiId)?.length;
+    go.disabled =
+      !input.value.trim() &&
+      !draftPics.get(aiId)?.length &&
+      !hasPicks(aiId, asked);
     // asking: say so when what's written reads as a go-ahead, so Enter doing it is no surprise
     if (doIt) doIt.classList.toggle("suggested", isGoAhead(input.value));
     // one line that grows with what's written (up to a few lines, then it scrolls). Not while the box is hidden
@@ -412,7 +427,7 @@ function chatBox(
   const submit = (go?: boolean) => {
     const text = input.value.trim();
     const files = draftPics.get(aiId) ?? [];
-    if (!text && !files.length && !go) return;
+    if (!text && !files.length && !go && !hasPicks(aiId, asked)) return;
     drafts.delete(aiId);
     draftPics.delete(aiId);
     chatOpened.delete(aiId);
@@ -514,6 +529,15 @@ function chatBox(
     row.append(doNow, open);
     if (chatOpened.has(aiId) || input.value || draftPics.get(aiId)?.length)
       row.classList.add("opened");
+  }
+  if (asked.length) {
+    const how = document.createElement("div");
+    how.className = "ai-ask-how";
+    how.textContent =
+      one
+        ? "Tap an answer or write your own, then send it with the arrow."
+        : "Answer each one above, then send them all with the arrow.";
+    row.append(how);
   }
   row.append(thumbs, box);
   showPics();

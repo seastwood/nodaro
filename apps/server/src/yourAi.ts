@@ -100,7 +100,7 @@ function readTaskReply(raw: string): { status: 'done' | 'dropped' | 'question'; 
     .replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/i, '$1')
     .trim()
   const q = /^\W*question\**\s*:\**\s*([\s\S]+)$/i.exec(text)
-  if (q) return { status: 'question', words: q[1].trim().slice(0, 600), details: '' }
+  if (q) return { status: 'question', words: q[1].trim().slice(0, 2000), details: '' }
   const c = /^\W*cannot\**\s*:\**\s*([\s\S]+)$/i.exec(text)
   if (c) return { status: 'dropped', words: c[1].trim().slice(0, 600), details: '' }
   const s = /^\W*summary\**\s*:\**\s*(.+)$/im.exec(text)
@@ -464,6 +464,7 @@ Then the full result in Markdown (leave it out when the summary says it all).
 
 If you can't do it without more information from the user, reply only with:
 QUESTION: what you need to know.
+(If you can name the likely answers, put each on a line of its own after it, starting with “○ ”: the user taps one.)
 
 If it can't be done in text at all (someone has to act in the world, or it needs tools you don't have), reply only with:
 CANNOT: why, in one sentence.`

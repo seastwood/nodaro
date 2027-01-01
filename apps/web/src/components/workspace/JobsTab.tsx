@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Clock, ListTodo, Play, SquareTerminal } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
 import { JobRow } from './JobRow'
+import { PlanAsksRows } from './PlanAsks'
 import { UpNext } from './UpNext'
 import { HeldUp } from './HeldUp'
 import { SavedForLater } from './SavedForLater'
 import { SaveLaterDialog } from '../SaveLaterDialog'
 import { showActionToast, showToast } from '../../lib/toast'
-import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, upNextOf, useAiQueue, waitsOnYou, type QueueItem, type QueueRun } from '../../lib/aiQueue'
+import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, upNextOf, useAiQueue, waitsOnYou, type QueueItem, type QueueRun, planAsks } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
 import { startNow } from '../../lib/aiStart'
 import { openItem } from '../../lib/itemJump'
@@ -116,6 +117,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   if (!q) return <p className="ws-empty">Looking at the queue…</p>
   if (!here || !view) return <p className="ws-empty">Your server is older than this app: update it to see this project’s jobs.</p>
 
+  const asks = planAsks(q, project)
   const where = (t: QueueItem) => <span className="wjob-where">{t.title}</span>
   const runNow = running.length > 0
   // Claude's limit is reached: the next run starts by itself then
@@ -219,10 +221,11 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
         </section>
       )}
 
-      {view.you.length > 0 && (
+      {view.you.length + asks.length > 0 && (
         <section className="ws-jobs-group you">
-          <h3>Waiting on you · {view.you.length}</h3>
+          <h3>Waiting on you · {view.you.length + asks.length}</h3>
           <ul role="grid" aria-label="Waiting on you">
+            <PlanAsksRows plans={asks} onOpen={onOpenNote} />
             {view.you.map((t) => (
               <JobRow
                 key={refOf(t)}

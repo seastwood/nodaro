@@ -86,6 +86,7 @@ import {
   patchItem,
   cleared,
   readyAgain,
+  askedOf,
   questionOf,
   replyOf,
   itemTextOf,
@@ -99,6 +100,7 @@ import {
   toggleAfter,
   type LinePart,
 } from "./aiActions";
+import { answerPanel, clearPicks, composeAnswer, hasPicks, type Question } from "./aiQuestions";
 
 const CLAUDE_MODELS: { value: string; name: string; hint: string }[] = [
   { value: "fable", name: "Fable", hint: "hardest work" },
@@ -315,6 +317,7 @@ export function AiPillMenu({
       {answering && (
         <AnswerDialog
           {...answering}
+          asked={answering.mode === "answer" ? askedOf(editor, answering.aiId) : []}
           onFollow={(l) => {
             setAnswering(null);
             const ext = editor.extensionManager.extensions.find((x) => x.name === "noteLink");
@@ -959,7 +962,8 @@ async function sendChat(
       () => void startNow(),
     );
   } else if (mode === "answer") {
-    answerItem(editor, aiId, text, pictures);
+    answerItem(editor, aiId, composeAnswer(aiId, askedOf(editor, aiId), text), pictures);
+    clearPicks(aiId);
     showToast(
       `Answer sent – the to-do is Ready for AI again, for ${who} to pick up`,
     );
@@ -1004,6 +1008,20 @@ async function picturesFor(editor: Editor, files: File[]): Promise<PMNode[]> {
   return out;
 }
 
+/** One question's answers to tap, the same as in the note (aiQuestions.ts). */
+function AnswerPanel({ aiId, q, onChange }: { aiId: string; q: Question; onChange: () => void }) {
+  const at = useRef<HTMLDivElement>(null);
+  const changed = useRef(onChange);
+  changed.current = onChange;
+  useEffect(() => {
+    const el = answerPanel(aiId, q, q.n !== null, undefined, () => changed.current());
+    at.current?.replaceChildren(el);
+    // (drawn once: what's tapped is kept outside it)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiId, q.key]);
+  return <div ref={at} />;
+}
+
 /** The AI's question, and a box for your answer – with pictures, pasted or picked – over the whole app, so the keyboard can't close it. */
 function AnswerDialog({
   aiId,
@@ -1012,6 +1030,7 @@ function AnswerDialog({
   mode,
   text: givenText,
   files: givenFiles,
+  asked,
   onClose: close,
   onFollow,
   onSend,
@@ -1022,6 +1041,8 @@ function AnswerDialog({
   mode: ChatMode;
   text?: string;
   files?: File[];
+  /** its questions with answers to tap */
+  asked: Question[];
   onClose: () => void;
   onFollow: (link: Exclude<LinePart, string>) => void;
   onSend: (text: string, files: File[], go?: boolean) => Promise<void> | void;
@@ -1065,7 +1086,8 @@ function AnswerDialog({
       ...files.map((file) => ({ file, url: URL.createObjectURL(file) })),
     ]);
   };
-  const ready = (text.trim() || pics.length) && !sending;
+  const [answered, setAnswered] = useState(() => hasPicks(aiId, asked));
+  const ready = (text.trim() || pics.length || answered) && !sending;
   const goAhead = ask && isGoAhead(text);
   return createPortal(
     <div className="dialog-backdrop" onClick={onClose}>
@@ -1146,6 +1168,16 @@ function AnswerDialog({
                 )}
           </p>
         )}
+        {asked.map((q) => (
+          <div key={q.key}>
+            {q.n !== null && (
+              <p className="ai-answer-q">
+                {q.n}. {q.text}
+              </p>
+            )}
+            <AnswerPanel aiId={aiId} q={q} onChange={() => setAnswered(hasPicks(aiId, asked))} />
+          </div>
+        ))}
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1166,7 +1198,11 @@ function AnswerDialog({
                 ? "What should happen next…"
                 : message
                   ? "Something to add or clarify… (you can paste a picture too)"
-                  : "Your answer… (you can paste a picture too)"
+                  : asked.length
+                    ? asked[0].n === null
+                      ? "Or write your own answer… (you can paste a picture too)"
+                      : "Anything to add… (you can paste a picture too)"
+                    : "Your answer… (you can paste a picture too)"
           }
           aria-label={
             ask

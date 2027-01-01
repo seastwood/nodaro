@@ -4,6 +4,7 @@ import { BOARD_ATTR, START_ATTR } from '@nodaro/core'
 import { itemFoldPlugin } from './itemFold'
 import { ATTR_NAMES } from './aiShared'
 import { pillPlugin } from './aiPills'
+import { questionsPlugin } from './aiQuestions'
 import { repliesPlugin, putAwayLinePlugin } from './aiReplies'
 
 /**
@@ -31,7 +32,7 @@ export const AiTaskItem = TaskItem.extend({
     return { ...this.parent?.(), ...extra }
   },
   addProseMirrorPlugins() {
-    return [...(this.parent?.() ?? []), pillPlugin(), repliesPlugin(), putAwayLinePlugin(), itemFlashPlugin(), itemFoldPlugin(() => this.editor.options.editable !== false)]
+    return [...(this.parent?.() ?? []), pillPlugin(), repliesPlugin(), questionsPlugin(), putAwayLinePlugin(), itemFlashPlugin(), itemFoldPlugin(() => this.editor.options.editable !== false)]
   },
 })
 

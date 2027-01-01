@@ -23,7 +23,7 @@ An app whose key has **May work on tasks** ticked can also take those to-dos:
 - **update_task**: a progress line under the to-do.
 - **complete_task**: ticks the to-do and writes a short summary under it. A longer result goes in its own note, *Result: …*, linked from the to-do. Result notes are kept in an **AI results** folder inside the to-do's folder, so they don't crowd your notes. It's made with the folder's first result, and the result notes written there before move into it then.
 - **drop_task**: gives the to-do up and says why.
-- **ask_user**: writes a question under the to-do and waits for your answer.
+- **ask_user**: writes a question under the to-do and waits for your answer. It can give choices, which you tap in the note (or write your own).
 
 An app whose key has **May add to notes and make new ones** ticked (off unless you tick it) can also write, when you ask it to keep something:
 

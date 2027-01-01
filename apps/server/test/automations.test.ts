@@ -308,6 +308,27 @@ describe('automations', () => {
     expect(commands[2]).toContain(`read_note "${first.noteId}"`)
   })
 
+  it('lists the plans that ask you something, while one of their to-dos is open', () => {
+    const doc = new Y.Doc()
+    const el = (name: string, ...kids: (Y.XmlElement | string)[]) => {
+      const e = new Y.XmlElement(name)
+      e.insert(0, kids.map((k) => (typeof k === 'string' ? new Y.XmlText(k) : k)))
+      return e
+    }
+    getContent(doc).insert(0, [el('heading', 'Plan · Thu'), el('heading', 'Questions for you'), el('bulletList', el('listItem', el('paragraph', 'Red?')))])
+    const opened: string[] = []
+    const plan = (noteId: string, ref: string) => ({ at: 1, noteId, title: 'Plan · Thu', refs: [ref] })
+    const self = {
+      list: () => [{ id: 'a1' }],
+      plans: () => [plan('open', 'n1:t1'), plan('finished', 'n1:t2'), plan('locked', 'n1:t1'), plan('binned', 'n1:t1'), plan('', 'n1:t1')],
+      ctx: { sync: { noteMeta: () => new Map([['open', { title: 'Plan · Thu' }], ['finished', {}], ['locked', {}], ['binned', { trashedAt: 1 }]]), getDoc: (n: string) => (opened.push(n), doc) } },
+    }
+    const ask = (open: string[]) => Automations.prototype.planQuestions.call(self as never, (id) => id !== 'locked', new Set(open))
+    expect(ask(['t1'])).toEqual([{ noteId: 'open', title: 'Plan · Thu', count: 1, at: 1 }])
+    expect(opened).toHaveLength(1)
+    expect(ask([])).toEqual([])
+  })
+
   it('waits for more to-dos before planning; the planned ones go on meanwhile, and Start now skips the wait', async () => {
     const { a, commands, setReady, settings } = make()
     const auto = a.create({ projectId: 'p1', onReady: true, planFirst: true })

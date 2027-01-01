@@ -321,7 +321,10 @@ It's built for one person's daily notes, and anyone can run it.
   result note says under its title when it was finished. The to-do being worked on stands out from those
   waiting: its card has a colour of its own, moving slowly down the left edge. To-dos can wait for others; *Tasks › AI*
   and the Workspace's *Jobs* list what's running now first, then what only you can settle under *Held up by you* (a question, a to-do no AI has, one it
-  dropped, and in *Tasks › AI* a paused or stopped queue), the one holding up most first, with its fix beside it. What you can't do
+  dropped, and in *Tasks › AI* a paused or stopped queue), the one holding up most first, with its fix beside it. When an AI asks you
+  something, its likely answers are buttons under the question, with the one it suggests marked: tap one or write your own, then send.
+  Questions in a *Plan* note (under *Questions for you*) are answered the same way, and the plan is listed under *Waiting on you*
+  until they are. What you can't do
   yet (a *For you*, or a question) can be put aside with *Save for later* and a reason: it moves to a folded *Saved for
   later* list in *Tasks › AI* and *Jobs* (*Saved for later* at their top, *Show* on the message, or ⌘K goes to it) and isn't counted as waiting on you, until *Bring back*. A link to a to-do follows it: moved to another note or
   put away, tapping the link still goes straight to it, and it shows the to-do's current text, with a tick once it's done.

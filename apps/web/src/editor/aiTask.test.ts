@@ -98,7 +98,7 @@ describe('compact AI replies', () => {
   })
 
   it('opens the reply the cursor is in, and closes it when the cursor leaves', () => {
-    make([{ type: 'taskList', content: [aiItem('Ask', { ...DONE, aiStatus: 'question' }, ['❓ Which one?', '💬 The red one'])] }])
+    make([{ type: 'taskList', content: [aiItem('Ask', { ...DONE, aiStatus: 'ready' }, ['❓ Which one?', '💬 The red one'])] }])
     expect(replies().map(isOpen)).toEqual([false, false])
     editor!.commands.setTextSelection(posIn('❓') + 2)
     expect(replies().map(isOpen)).toEqual([true, false])
@@ -108,6 +108,10 @@ describe('compact AI replies', () => {
     expect(replies().map(isOpen)).toEqual([false, false])
   })
 
+  it('the question it waits on is open in full, older ones aren’t', () => {
+    make([{ type: 'taskList', content: [aiItem('Ask', { ...DONE, aiStatus: 'question' }, ['❓ Old?', '💬 Answer: yes', '❓ New?'])] }])
+    expect(replies().map(isOpen)).toEqual([false, false, true])
+  })
   it('a tap on a closed reply (keyboard down) opens it without moving the cursor', () => {
     make([{ type: 'taskList', content: [aiItem('Fix', DONE, ['✅ Done, long text'])] }])
     const before = editor!.state.selection.from

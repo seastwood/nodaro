@@ -114,6 +114,12 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       node.forEach((child, _o, i) => {
         if (i > 0 && child.type.name === 'paragraph' && namesCommit(child.textContent.trim())) lastCommit = i
       })
+    // the question it waits on: always in full, as you can't answer half of one
+    let asks = -1
+    if (node.attrs.aiStatus === 'question')
+      node.forEach((child, _o, i) => {
+        if (i > 0 && child.type.name === 'paragraph' && child.textContent.trim().startsWith('❓')) asks = i
+      })
     const times = replyTimes(node)
     // (said once for lines of the same side written together: a ✅ and its 👉)
     let said = ''
@@ -124,7 +130,7 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const to = from + child.nodeSize
       const inside = sel.from < to && sel.to > from
       const needs = NEEDS.test(text)
-      const open = needs || inside || opened.has(`${aiId}:${i}`)
+      const open = needs || i === asks || inside || opened.has(`${aiId}:${i}`)
       decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && (!node.attrs.aiNeeds || node.attrs.aiLater) ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
       decos.push(...addressLinks(child, from + 1))
       const at = times.get(i)

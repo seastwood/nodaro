@@ -2571,6 +2571,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       offered.set(i.noteId, o)
       if (!(o.claude && readAiModel(i.model)) && !o.models.some((m) => m.id === i.model)) i.model = null
     }
+    const stillOpen = new Set(items.filter((i) => ['queued', 'waiting', 'question', 'working'].includes(i.state)).map((i) => i.aiId))
     const autos = automations.list().filter((a) => a.enabled && a.onReady)
     // per workspace project, for its Jobs tab: which of these to-dos are its, and its runs
     const projectJobs = projects.list().map((p) => {
@@ -2579,7 +2580,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     })
     // in a For AI list but not handed over yet: not in Tasks › To do, so the AI tab lists them
     const notHanded = tasks.list(allowed, { done: false }).filter((t) => t.ai === 'list').map(({ noteId, title, folder, i, text }) => ({ noteId, title, folder, i, text }))
-    json(res, 200, { items, notHanded, automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
+    json(res, 200, { items, notHanded, planQuestions: automations.planQuestions(allowed, stillOpen), automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
   })
   // where a to-do is now (a link to it names the note it was in; it may have been moved or put away since)
   route('GET', '/api/items/where', (_req, res, _p, url) => {

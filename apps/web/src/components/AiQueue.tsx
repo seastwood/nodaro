@@ -4,11 +4,12 @@ import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
-import { dropFromQueue, haltedQueues, heldUp, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { dropFromQueue, haltedQueues, heldUp, planAsks, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
 import { showActionToast } from '../lib/toast'
 import { CommitBadge } from './CommitBadge'
 import { PriorityMark } from './PriorityMark'
 import { JobRow } from './workspace/JobRow'
+import { PlanAsksRows } from './workspace/PlanAsks'
 import { UpNext } from './workspace/UpNext'
 import { HeldUp } from './workspace/HeldUp'
 import { SavedForLater } from './workspace/SavedForLater'
@@ -87,7 +88,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   const groups = useMemo(() => {
     // (a question that holds others up is listed there)
     const above = new Set(held.map((h) => refOf(h.why)))
-    return GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state) && !t.later && !(t.state === 'question' && above.has(refOf(t)))) })).filter((g) => g.items.length)
+    return GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state) && !t.later && !(t.state === 'question' && above.has(refOf(t)))) })).filter((g) => g.items.length || (g.state.includes('question') && q && planAsks(q).length))
   }, [q, held])
   const saved = useMemo(() => (q?.items ?? []).filter((t) => t.later), [q])
   const queues = useMemo(() => (q ? queueGroups(q) : []), [q])
@@ -99,12 +100,14 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   const notHanded = q.notHanded ?? []
   const open = (t: QueueItem) => void openItem(t.noteId, t.aiId, { open: onOpen })
   const where = (t: { noteId: string; title: string; folder: string[] }) => <span className={`wjob-where${t.noteId === activeNoteId ? ' current' : ''}`}>{[t.title || 'Untitled', t.folder.join(' › ')].filter(Boolean).join(' · ')}</span>
+  const asksIn = (g: (typeof groups)[number]) => (g.state.includes('question') ? planAsks(q) : [])
   const group = (g: (typeof groups)[number]) => (
     <li key={g.label} className="due-group ai-jobs">
       <div className="due-group-label" title={g.hint}>
-        {g.label} <span className="muted">· {g.items.length}</span>
+        {g.label} <span className="muted">· {g.items.length + asksIn(g).length}</span>
       </div>
       <ul role="grid" aria-label={g.label}>
+        <PlanAsksRows plans={asksIn(g)} onOpen={onOpen} />
         {g.items.map((t) => {
           const pill = PILL[t.state]
           const forYou = t.state === 'question' || t.state === 'needs'

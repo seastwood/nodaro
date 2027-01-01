@@ -106,3 +106,94 @@
   cursor: pointer;
   text-align: inherit;
 }
+
+/* the answers to an AI's question, as buttons (editor/aiQuestions.ts): under a to-do, in a plan and in the answer dialog */
+.ProseMirror[contenteditable='true'] .ai-ask-line {
+  display: none;
+}
+.ProseMirror[contenteditable='false'] .ai-ask {
+  display: none;
+}
+.ai-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 560px;
+  margin: 6px 0 12px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ai-ask-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-ask-choice {
+  min-height: 38px;
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--attention) 55%, var(--line));
+  border-radius: 19px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95em;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ai-ask-choice small {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 0.8em;
+}
+.ai-ask-choice[aria-pressed='true'] {
+  border-color: var(--attention);
+  background: color-mix(in srgb, var(--attention) 22%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--attention);
+  font-weight: 600;
+}
+.ai-ask-write {
+  display: flex;
+  gap: 8px;
+}
+.ai-ask-write input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  /* 16px: iOS doesn't zoom into it */
+  font-size: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ai-ask-send {
+  flex: none;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 19px;
+  background: var(--attention);
+  color: var(--on-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-ask-send:disabled {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--muted);
+  cursor: default;
+}
+.ai-ask-how {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.85em;
+}

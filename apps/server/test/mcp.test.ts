@@ -351,6 +351,16 @@ describe('tasks for AI', () => {
     const asked = String(items().aitask0000002.text)
     expect(asked.match(/<notelink /g)).toHaveLength(2)
     expect(asked).toContain('No such note')
+    // with choices: each on a line of its own, which the app draws as buttons
+    await app.sync.change(noteDocName('notemcptasks0001'), (doc) => {
+      const walk = (el: Y.XmlElement | Y.XmlFragment) => {
+        for (const c of el.toArray()) if (c instanceof Y.XmlElement) (c.getAttribute('aiId') === 'aitask0000002' ? c.setAttribute('aiStatus', 'working') : walk(c))
+      }
+      walk(getContent(doc))
+    })
+    await tool(other, 'ask_user', { task: 'notemcptasks0001:aitask0000002', question: 'Two things:', questions: [{ question: 'Which version?', choices: ['2.0 (suggested)', '2.1'] }, { question: 'Who reads it?' }] })
+    const chosen = String(items().aitask0000002.text)
+    for (const l of ['Two things:', '1. Which version?', '○ 2.0 (suggested)', '○ 2.1', '2. Who reads it?']) expect(chosen).toContain(l)
     expect((await tool(other, 'claim_task', { task: 'notemcptasks0001:aitask0000002' })).isError).toBe(true)
     expect(text(await tool(other, 'list_tasks', { status: 'question' }))).toContain('Write release notes')
     // the user answers and makes it ready again (as the app does)

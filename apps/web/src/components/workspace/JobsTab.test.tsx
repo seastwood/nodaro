@@ -145,6 +145,10 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
       // the question isn't listed twice, and counts once
       expect(group('Waiting on you')).toBeUndefined()
       expect(waitingOnYou(held)).toBe(2)
+      // a plan's questions are there too, for this project's plans
+      const asks: Queue = { ...held, planQuestions: [{ noteId: 'note1', title: 'Plan · Thu', count: 2, at: 1 }, { noteId: 'elsewhere', title: 'Plan · Fri', count: 1, at: 1 }] }
+      expect(waitingOnYou(asks)).toBe(4)
+      expect(waitingOnYou(asks, 'p1')).toBe(3)
       expect(group('Up next')!.textContent).toContain('Needs your answer on “Pick a name” (and 1 more)')
       await act(async () => [...g.querySelectorAll('button')].find((b) => b.textContent?.includes('Hand to AI'))!.click())
       expect(calls).toEqual([{ noteId: 'note1', aiId: 'b1', how: 'hand' }])

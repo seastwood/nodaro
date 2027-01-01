@@ -6,6 +6,7 @@ import { api } from '../lib/api'
 import { showToast } from '../lib/toast'
 export { startNow } from '../lib/aiStart'
 import { afterOf, ATTR_NAMES } from './aiShared'
+import { questionsOf, type Question } from './aiQuestions'
 
 /** Change the AI attributes of the item with this task id. */
 export function patchItem(editor: Editor, aiId: string, patch: Record<string, unknown>) {
@@ -61,6 +62,16 @@ export function partsOf(para: PMNode, re?: RegExp): LinePart[] {
     } else if (n.type.name === 'hardBreak') out.push('\n')
   })
   if (re && typeof out[0] === 'string') out[0] = out[0].trimStart().replace(re, '')
+  return out
+}
+
+/** The questions in its last ❓, with answers to tap. */
+export function askedOf(editor: Editor, aiId: string): Question[] {
+  let out: Question[] = []
+  editor.state.doc.descendants((n) => {
+    if (n.type.name === 'taskItem' && n.attrs.aiId === aiId) out = questionsOf(n)
+    return !out.length
+  })
   return out
 }
 

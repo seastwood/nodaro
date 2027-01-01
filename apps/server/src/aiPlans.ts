@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, plainOf, updateFolder, updateNote, type AiModel, type ListedModel, type ModelSize } from '@nodaro/core'
+import { MAX_CHOICES, PLAN_QUESTIONS, PLAN_TITLE, WORKSPACE_DOC, createFolder, createNote, getContent, listFolders, noteDocName, plainOf, updateFolder, updateNote, type AiModel, type ListedModel, type ModelSize } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { binOnce, dayBinder, refreshMeta } from './aiTaskWrite'
@@ -95,7 +95,7 @@ export function planTitle(at: number): string {
   const d = new Date(at)
   const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  return `Plan · ${day.replace(/,/g, '')}, ${time}`
+  return `${PLAN_TITLE}${day.replace(/,/g, '')}, ${time}`
 }
 
 /** The earlier plans a new one builds on, and the to-dos still queued that they cover. */
@@ -157,7 +157,8 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
     'Steps:',
     `1. Read each to-do in full: read_note on its note (images: false) and find the item (the text above is cut short). Look through the code and notes they touch, enough to plan, not to build.`,
     `2. Work out: which to-dos overlap or touch the same code or screens; which would conflict, and how to avoid it; shared groundwork that serves several (build it once, in the first to-do that needs it); the best order; risks; and decisions only the user can make.`,
-    `3. Write the plan into the note "${plan.title}" (id: ${plan.noteId}) with append_to_note, under these headings: "## Order" (each to-do as [[noteId:itemId]], with a line or two on the approach and the main files), "## Overlaps and conflicts", "## Shared groundwork", "## Watch out for", "## Questions for you" (leave out a heading with nothing under it). Be short and concrete: each later session reads all of it before its to-do. Aim for about 80 words per to-do in all, and don't say a thing twice. To-dos that have nothing to do with the others need only their line under "## Order".`,
+    `3. Write the plan into the note "${plan.title}" (id: ${plan.noteId}) with append_to_note, under these headings: "## Order" (each to-do as [[noteId:itemId]], with a line or two on the approach and the main files), "## Overlaps and conflicts", "## Shared groundwork", "## Watch out for", "## ${PLAN_QUESTIONS}" (leave out a heading with nothing under it). Be short and concrete: each later session reads all of it before its to-do. Aim for about 80 words per to-do in all, and don't say a thing twice. To-dos that have nothing to do with the others need only their line under "## Order".`,
+    `   Under "## ${PLAN_QUESTIONS}", the user answers each question in the app by tapping one of its choices or writing their own. So: one list item per question, starting with the to-do it's about ([[noteId:itemId]]), in plain words with what they need to know to decide; and nested in it a list of 2 to ${MAX_CHOICES} short choices, the one you'd pick ending with "(suggested)". That one is used if they don't answer. Only questions whose answer changes the work.`,
     `4. Where one to-do must wait for another, order them with link_tasks (after). Set a priority only when the order clearly needs it.`,
     ...(pickModels
       ? [
@@ -171,7 +172,7 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
 
 /** Said to a to-do's run when a plan covers it. */
 export function planLine(plan: PlanRecord): string {
-  return `\n\nBefore starting, read the plan "${plan.title}" (read_note "${plan.noteId}", images: false): it was written after looking at all the queued to-dos together. Follow its approach and order for this to-do. If you do it differently, or find something that changes later to-dos, add a line about it to that plan with append_to_note under "## Changes along the way": two sentences at most, and only what a later to-do has to know, as every later session reads it (what you did goes in your summary).`
+  return `\n\nBefore starting, read the plan "${plan.title}" (read_note "${plan.noteId}", images: false): it was written after looking at all the queued to-dos together. Follow its approach and order for this to-do. If you do it differently, or find something that changes later to-dos, add a line about it to that plan with append_to_note under "## Changes along the way": two sentences at most, and only what a later to-do has to know, as every later session reads it (what you did goes in your summary). A 💬 Answer line under a question there is the user's decision: follow it. A question without one: go with what's suggested.`
 }
 
 /** The "AI Plans" folder inside the project's folder, made the first time. */
@@ -186,7 +187,7 @@ function plansFolder(ws: Y.Doc, parentId: string | null): string {
 
 /** Once per server: the plans written before day binders, into them (they're moved, so links to them keep working). */
 export const binOldPlans = (ctx: { sync: SyncEngine; store: Store }) =>
-  binOnce(ctx, { setting: 'plansBinned', folder: PLANS_FOLDER, what: 'AI plan', which: (n) => n.title.startsWith('Plan · ') })
+  binOnce(ctx, { setting: 'plansBinned', folder: PLANS_FOLDER, what: 'AI plan', which: (n) => n.title.startsWith(PLAN_TITLE) })
 
 /** The blocks a plan's note starts with: its title, and the line saying what it is. */
 const HEAD_BLOCKS = 2

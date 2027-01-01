@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { blockedUntil, limitLine, limitsFrom, needsCredits, spareLimit, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
 import { currentRef } from './itemLinks'
-import { AI_MODELS, MODEL_SIZES, allowedPick, beforePause, findAiTasks, noteDocName, readAiModel, readModelName, setAiAttrs, strongerListed, strongerModel, type AiModel, type ListedModel, type ModelSize, type Priority } from '@nodaro/core'
+import { AI_MODELS, MODEL_SIZES, allowedPick, beforePause, findAiTasks, noteDocName, openPlanQuestions, readAiModel, readModelName, setAiAttrs, strongerListed, strongerModel, type AiModel, type ListedModel, type ModelSize, type Priority } from '@nodaro/core'
 import { isLoopback, outOfCredit, type EngineChecks } from './engines'
 import { recordSpend, spentThisMonth } from './agents'
 import { CODEX_LIMITS_COMMAND, readCodexLimits, type CodexLimits } from './codexLimits'
@@ -1444,6 +1444,22 @@ export class Automations {
   plans(id: string): PlanRecord[] {
     const v = this.ctx.store.getSetting<Record<string, PlanRecord | PlanRecord[]>>(PLANS_SETTING)?.[id]
     return !v ? [] : Array.isArray(v) ? v : [v]
+  }
+
+  /** The plans with questions you haven't answered, while a to-do they cover is still `open` (by id; after that, no session reads them). */
+  planQuestions(allowed: (noteId: string) => boolean, open: Set<string>): { noteId: string; title: string; count: number; at: number }[] {
+    const meta = this.ctx.sync.noteMeta()
+    const out = new Map<string, { noteId: string; title: string; count: number; at: number }>()
+    for (const a of this.list())
+      for (const p of this.plans(a.id)) {
+        const note = p.noteId ? meta.get(p.noteId) : undefined
+        // (most plans are done with: their notes aren't opened)
+        if (!note || note.trashedAt || out.has(p.noteId) || !p.refs.some((r) => open.has(r.slice(r.indexOf(':') + 1))) || !allowed(p.noteId)) continue
+        const doc = this.ctx.sync.getDoc(noteDocName(p.noteId))
+        const count = doc ? openPlanQuestions(doc) : 0
+        if (count) out.set(p.noteId, { noteId: p.noteId, title: note.title || p.title, count, at: p.at })
+      }
+    return [...out.values()].sort((x, y) => y.at - x.at)
   }
 
   private addPlan(id: string, v: PlanRecord) {
