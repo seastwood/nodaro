@@ -111,6 +111,8 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
   const links = new Set<string>()
   /** text that's a link: a web page's own tags (#docker as a link to its tag page) aren't yours */
   const linked: string[] = []
+  /** the files the note was made from, by name: found by them, but not the note's first words */
+  const originals: string[] = []
   const transcripts = getTranscripts(doc)
   let cur = ''
   /** the text colours in the current line ('' = none), until the title's line is found */
@@ -151,7 +153,8 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
           if (t) cur += t.replace(AI_TAG_HASH, CODE_HASH)
         }
         const alt = (node.getAttribute('alt') as string | undefined) ?? (node.getAttribute('name') as string | undefined)
-        if (alt) cur += (cur ? ' ' : '') + alt
+        if (alt && node.getAttribute('original')) originals.push(alt)
+        else if (alt) cur += (cur ? ' ' : '') + alt
       }
       if (name === 'picture') {
         // a picture still to be made: found by its description
@@ -223,6 +226,7 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
 
   walk(getContent(doc))
   if (cur) flush()
+  lines.push(...originals)
 
   const tags = tagsOutsideLinks(lines.map((l) => l.trim()).join('\n'), linked)
   const nonEmpty = lines.map((l) => l.replaceAll(CODE_HASH, '#').trim()).filter(Boolean)

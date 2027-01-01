@@ -194,7 +194,7 @@ export function fileNoteOf(doc: Y.Doc): FileDetails | null {
   if (line.length !== 1 || !(line[0] instanceof Y.XmlText)) return null
   const name = (line[0].toDelta() as { insert: unknown }[]).map((d) => (typeof d.insert === 'string' ? d.insert : '')).join('')
   const attr = (k: string) => block.getAttribute(k) as unknown
-  if (!name || !attr('attachmentId')) return null
+  if (!name || !attr('attachmentId') || attr('original')) return null
   const ext = /\.([^.]+)$/.exec(name)?.[1].toLowerCase()
   if (block.nodeName === 'file' && attr('name') === name) return { name, mime: String(attr('mime') || 'application/octet-stream'), size: Number(attr('size')) || 0 }
   if (block.nodeName === 'audio' && attr('name') === name && ext) return { name, mime: `audio/${ext}`, size: 0 }

@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -41,8 +44,25 @@ self.addEventListener('fetch', (e) => {
   }
 }
 
+/**
+ * Fonts and character maps for PDFs that don't bring their own, in /pdf/ (see lib/pdfView.ts). Added after the
+ * service worker's list is made: they're fetched when a PDF needs one, not kept on every device.
+ * The iOS app shows PDFs itself, and gets none.
+ */
+function pdfFiles(): Plugin {
+  return {
+    name: 'nodaro-pdf-files',
+    apply: (_config, { mode, command }) => command === 'build' && mode !== 'ios',
+    generateBundle() {
+      const from = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
+      for (const folder of ['cmaps', 'standard_fonts'])
+        for (const f of fs.readdirSync(path.join(from, folder))) this.emitFile({ type: 'asset', fileName: `pdf/${folder}/${f}`, source: fs.readFileSync(path.join(from, folder, f)) })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), serviceWorker()],
+  plugins: [react(), serviceWorker(), pdfFiles()],
   server: { host: true, port: 5173 },
   build: {
     target: 'es2022',

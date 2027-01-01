@@ -6,11 +6,12 @@ import { isMarkdownFile } from './markdownFile'
 import { setBookDetails } from '@nodaro/core'
 import { bookLabel, isBookFile } from './bookFile'
 import type { FromLibrary } from './bookDetails'
+import { fileViewer, viewKind } from './fileViewer'
 
 /**
  * Files of any kind: kept as attachments (synced and backed up like
  * pictures), shown as cards in notes, and openable – Quick Look in the iOS
- * app (PDF, Word, Excel, Pages, Numbers, Keynote, text…), a new tab on the web.
+ * app (PDF, Word, Excel, Pages, Numbers, Keynote, text…), the file viewer on the web.
  */
 
 interface FilePreviewPlugin {
@@ -74,21 +75,26 @@ export function tabType(mime: string): string | null {
   return m === 'application/pdf' || /^(image|audio|video)\//.test(m) ? m : null
 }
 
-/** Show the file: Quick Look in the iOS app; on the web a new tab, or a download when it isn't safe (or possible) to show there. */
-export async function openFile(attachmentId: string, name: string, mime: string) {
+/**
+ * Show the file: Quick Look in the iOS app; on the web the file viewer (components/FileViewer.tsx), or a download
+ * when only another app can show it. `cardsIn`: the note text selected in it can become flash cards in.
+ */
+export async function openFile(attachmentId: string, name: string, mime: string, cardsIn?: string) {
   const blob = await blobOf(attachmentId)
   if (native()) return FilePreview.open({ data: await base64(blob), name: name || 'File' })
-  const type = tabType(mime || blob.type)
+  const type = mime || blob.type
+  const kind = viewKind(name, type)
+  if (!kind) return saveBlob(blob, name)
+  fileViewer.set({ target: { blob, name: name || 'File', mime: type, kind, attachmentId, cardsIn } })
+}
+
+/** Show a file in a tab of its own (the browser's PDF reader can print it, say), or download it when that isn't safe or possible. */
+export async function openInTab(blob: Blob, name: string, mime: string) {
+  const type = tabType(mime)
   if (!type) return saveBlob(blob, name)
   const url = URL.createObjectURL(new File([blob], name || 'file', { type }))
-  const w = window.open(url, '_blank')
-  if (!w) {
-    // pop-up blocked: download instead
-    const a = document.createElement('a')
-    a.href = url
-    a.download = name || 'file'
-    a.click()
-  }
+  // pop-up blocked: download instead
+  if (!window.open(url, '_blank')) await saveBlob(blob, name)
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 

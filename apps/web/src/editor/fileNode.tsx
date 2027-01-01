@@ -87,7 +87,7 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
       {url && isVideoFile(name, mime) && (
         <VideoPlayer url={url} name={name} fallback={<div className="file-meta">This browser can’t play this video. Open or save it to watch it.</div>} />
       )}
-      <div className={`file-card${isBook ? ' book' : ''}`}>
+      <div className={`file-card${isBook ? ' book' : ''}${node.attrs.original ? ' original' : ''}`}>
         {card?.cover ? (
           <img className="book-cover" src={card.cover} alt="" draggable={false} />
         ) : (
@@ -100,7 +100,7 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
           <div className="file-name">{card?.title || name}</div>
           {card?.author && <div className="file-meta">{card.author}</div>}
           <div className="file-meta">
-            {[fileKind(name, mime), formatSize(size), !url && missing ? 'not downloaded yet' : '', text ? 'searchable' : ''].filter(Boolean).join(' · ')}
+            {[node.attrs.original ? 'Original file' : '', fileKind(name, mime), formatSize(size), !url && missing ? 'not downloaded yet' : '', text ? 'searchable' : ''].filter(Boolean).join(' · ')}
           </div>
           {at !== null && (
             <div className="book-progress" role="img" aria-label={`${Math.round(at * 100)}% read`}>
@@ -130,7 +130,7 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
             </button>
           )}
           {!isBook && (
-            <button {...tap(run(() => openFile(node.attrs.attachmentId, name, mime)))} title="Open">
+            <button {...tap(run(() => openFile(node.attrs.attachmentId, name, mime, cardsOn && ctx && editor.isEditable ? ctx.noteId : undefined)))} title="Open">
               <Eye size={16} /> Open
             </button>
           )}
@@ -163,7 +163,7 @@ export const FileNode = Node.create({
   atom: true,
   draggable: true,
   addAttributes() {
-    return { attachmentId: { default: null }, name: { default: '' }, mime: { default: '' }, size: { default: 0 } }
+    return { attachmentId: { default: null }, name: { default: '' }, mime: { default: '' }, size: { default: 0 }, original: { default: false } }
   },
   parseHTML() {
     return [{ tag: 'div[data-file-id]', getAttrs: (el) => ({ attachmentId: (el as HTMLElement).dataset.fileId }) }]

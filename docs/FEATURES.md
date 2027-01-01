@@ -179,8 +179,12 @@ It's built for one person's daily notes, and anyone can run it.
 - **Import documents.** *Import › Documents*: Word, Excel, PowerPoint, OpenDocument, PDF, RTF, HTML,
   CSV and text files become notes you can edit – headings, lists, tables, links and pictures kept; a
   spreadsheet as tables, a presentation a section per slide. With LibreOffice on the server, older
-  Office files (.doc, .xls, .ppt) and Apple's Pages, Numbers and Keynote too. Anything else is kept as
-  a file you can open.
+  Office files (.doc, .xls, .ppt) and Apple's Pages, Numbers and Keynote too. The original file stays under
+  the note's title, to open or save (delete it there if you don't need it); plain text and code are in the note word for word, so
+  they aren't kept twice. Anything else is kept as a file you can open.
+- **Files open in the app.** *Open* on a file shows PDFs (select text in one to make flash cards), pictures, video, audio,
+  web pages and text in a browser without leaving Nodaro; the iPhone and iPad app uses Quick Look, which also shows Word, Excel and
+  PowerPoint. In a browser those are downloaded. A web page is shown without its scripts, and nothing in it is loaded from the internet.
 - **Import photos of pages.** Take or pick photos and say what they are – or let *Auto* work it out:
   a **recipe** (a meal-kit card, a cookbook page, the back of a box), **handwriting**, a **printed
   page** (book, magazine, newspaper), **directions** (a trail guide, instructions), or just a

@@ -23,11 +23,16 @@ import { log } from './log'
  * (`soffice`), and otherwise a Pages/Numbers/Keynote file gives what its
  * built-in preview shows. Anything that still can't be read is kept as a file
  * note, as before.
+ *
+ * The file itself goes along (`original`), to be kept in the note – not for plain text
+ * and code, which are in the note word for word.
  */
 
 export interface DocFile {
   path: string
   data: Buffer
+  /** the document this Markdown was made from */
+  original?: { name: string; data: Buffer }
 }
 
 /** Read here, from the file itself. */
@@ -65,6 +70,9 @@ const CODE: Record<string, string> = {
 }
 /** Plain text that reads best as words */
 const PROSE = /\.(text|log|rst|org|adoc|asciidoc|tex|nfo|srt|vtt)$/i
+
+/** In the note word for word: keeping the file too adds nothing. */
+const verbatim = (p: string) => !OWN.test(p) && !(extOf(p) in VIA_OFFICE)
 
 const extOf = (p: string) => /\.([^./]+)$/.exec(p)?.[1]?.toLowerCase() ?? ''
 
@@ -111,7 +119,8 @@ export async function convertDocuments(files: DocFile[]): Promise<{ files: DocFi
         out.push(f)
         continue
       }
-      out.push({ path: mdPath, data: Buffer.from(md, 'utf8') }, ...pictures.files)
+      const original = verbatim(f.path) ? undefined : { name: path.posix.basename(f.path), data: f.data }
+      out.push({ path: mdPath, data: Buffer.from(md, 'utf8'), ...(original ? { original } : {}) }, ...pictures.files)
       made.add(mdPath)
       converted++
     } catch (e) {

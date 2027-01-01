@@ -108,4 +108,27 @@ describe('export and import', () => {
     expect(n.folderId).toBe(folder)
     expect(textOf(n.id)).toBe('Meeting notes\nAgenda\nRobot\nBudget')
   })
+
+  it('keeps the document a note was made from, under its title', async () => {
+    const html = '<h1>Trip plan</h1><p>Leave on Friday.</p>'
+    const up = async (name: string, body: string) => {
+      const res = await fetch(`${base}/api/import`, { method: 'POST', headers: { ...auth, 'X-File-Name': encodeURIComponent(name) }, body })
+      return ((await res.json()) as { noteIds: string[] }).noteIds
+    }
+    const [id] = await up('Trip (final).html', html)
+    const blocks = getContent(app.sync.getDoc(noteDocName(id))!).toArray() as Y.XmlElement[]
+    expect(blocks.map((b) => b.nodeName)).toEqual(['heading', 'file', 'paragraph'])
+    expect(blocks[1].getAttributes()).toMatchObject({ name: 'Trip (final).html', mime: 'text/html', size: html.length, original: true })
+    const file = await fetch(`${base}/api/attachments/${blocks[1].getAttribute('attachmentId')}`, { headers: auth })
+    expect(await file.text()).toBe(html)
+    // found by the file's name, which isn't the note's first words; and its text isn't there twice
+    const note = extractNote(app.sync.getDoc(noteDocName(id))!)
+    expect(note.title).toBe('Trip plan')
+    expect(note.snippet).toMatch(/^Leave on Friday/)
+    expect(note.text).toContain('Trip (final).html')
+    expect(app.store.getAttachment(String(blocks[1].getAttribute('attachmentId')))).toMatchObject({ text_status: 'done', text: null })
+    // code is in the note word for word
+    const [code] = await up('run.py', 'print(1)')
+    expect(extractNote(app.sync.getDoc(noteDocName(code))!).attachments).toEqual([])
+  })
 })

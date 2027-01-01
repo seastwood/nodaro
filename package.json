@@ -33,6 +33,7 @@
     "e2e:marks": "node scripts/e2e-marks.mjs",
     "e2e:quiz": "node scripts/e2e-quiz.mjs",
     "e2e:packages": "node scripts/e2e-packages.mjs",
+    "e2e:original-file": "node scripts/e2e-original-file.mjs",
     "e2e:present": "node scripts/e2e-present.mjs",
     "e2e:study": "node scripts/e2e-study.mjs",
     "e2e:canvas": "node scripts/e2e-canvas.mjs",

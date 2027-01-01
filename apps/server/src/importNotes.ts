@@ -22,7 +22,7 @@ import type { SyncEngine } from './sync'
 import type { Ai } from './ai'
 import { initialTextStatus, queueAttachment } from './attachments'
 import { readZip } from './zip'
-import { convertDocuments } from './docImport'
+import { convertDocuments, type DocFile } from './docImport'
 
 /**
  * Strikethrough only between double tildes (~~gone~~): a single one is "about"
@@ -91,6 +91,20 @@ const MIME: Record<string, string> = {
   json: 'application/json',
   zip: 'application/zip',
 }
+/** …and of the documents made into notes, whose original is kept */
+const DOC_MIME: Record<string, string> = {
+  doc: 'application/msword',
+  xls: 'application/vnd.ms-excel',
+  ppt: 'application/vnd.ms-powerpoint',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  odp: 'application/vnd.oasis.opendocument.presentation',
+  rtf: 'application/rtf',
+  html: 'text/html',
+  htm: 'text/html',
+  xhtml: 'application/xhtml+xml',
+  tsv: 'text/tab-separated-values',
+}
 const mimeOf = (name: string) => MIME[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ''] ?? 'application/octet-stream'
 
 /** The files in an upload: a zip's contents, or the file itself. */
@@ -112,7 +126,7 @@ export async function importNotes(
   input: ImportFile[],
   targetFolderId: string | null,
 ): Promise<{ notes: number; files: number; noteIds: string[]; skipped: string[] }> {
-  let files = input.map((f) => ({ ...f, path: f.path.replace(/\\/g, '/').replace(/^\/+/, '') }))
+  let files: DocFile[] = input.map((f) => ({ ...f, path: f.path.replace(/\\/g, '/').replace(/^\/+/, '') }))
   // Word, Excel, PowerPoint, Pages, PDF, RTF, HTML, CSV, text…: notes too
   const docs = await convertDocuments(files)
   files = docs.files
@@ -175,6 +189,14 @@ export async function importNotes(
     return a
   }
 
+  /** The document a note was made from, kept in it. Its text isn't read again, as it's the note's – unless nothing in it could be read. */
+  const keepOriginal = ({ name, data }: NonNullable<DocFile['original']>, hasText: boolean) => {
+    const a = { id: newId(), name, mime: DOC_MIME[/\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? ''] ?? mimeOf(name), size: data.length }
+    store.putAttachment({ ...a, created_at: Date.now() }, data, hasText ? 'done' : initialTextStatus(config, ai, a.mime, name))
+    queueAttachment(config, store, ai, sync, a.id)
+    return a
+  }
+
   // 3. each note's content
   for (const f of [...notesIn, ...templatesIn]) {
     const id = ids.get(f.path)!
@@ -202,6 +224,7 @@ export async function importNotes(
     }
     let md = f.data.toString('utf8').replace(/^﻿/, '').replace(/^---\n[\s\S]*?\n---\n/, '') // front matter
     if (/\.txt$/i.test(f.path)) md = md.replace(/([*_`#>\[\]\\])/g, '\\$1')
+    const original = f.original ? keepOriginal(f.original, /[\p{L}\p{N}]/u.test(md)) : null
     await sync.change(noteDocName(id), (doc) => {
       const nodes = markdownToNodes(md, ctx)
       // the first line is a note's title: keep the file name if the text doesn't start with it
@@ -210,6 +233,8 @@ export async function importNotes(
       // (a document that opens with its own heading has its title already)
       const ownTitle = docs.made.has(f.path) && nodes[0]?.nodeName === 'heading' && first.length > 0
       if (first.toLowerCase() !== title.toLowerCase() && !/^untitled/i.test(title) && !ownTitle) nodes.unshift(para([text(title)]))
+      // the original goes right under the title, where it's seen
+      if (original) nodes.splice(1, 0, el('file', { attachmentId: original.id, name: original.name, mime: original.mime, size: original.size, original: true }))
       if (nodes.length) getContent(doc).insert(0, nodes)
     })
     const doc = sync.getDoc(noteDocName(id))

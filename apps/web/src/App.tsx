@@ -72,6 +72,7 @@ import { booksPage, closeBooks, showBooks } from './lib/booksPage'
 import { closeMarks, marksPage, showMarks } from './lib/marksPage'
 import { closeStudy, openStudy, startDeckCounts, studying } from './lib/studyCount'
 import { closeImageViewer, imageViewer } from './lib/imageViewer'
+import { closeFileViewer, fileViewer } from './lib/fileViewer'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
@@ -137,6 +138,7 @@ const ReferencesDialog = lazy(() => import('./components/References').then((m) =
 const MarksPage = lazy(() => import('./components/MarksPage').then((m) => ({ default: m.MarksPage })))
 const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
+const FileViewer = lazy(() => import('./components/FileViewer').then((m) => ({ default: m.FileViewer })))
 const ProjectView = lazy(() => import('./components/ProjectView').then((m) => ({ default: m.ProjectView })))
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
@@ -689,6 +691,7 @@ export function App() {
   const marksOpen = useStore(marksPage, (s) => s.open)
   const booksOpen = useStore(booksPage, (s) => s.open)
   const picture = useStore(imageViewer, (s) => s.target)
+  const shownFile = useStore(fileViewer, (s) => s.target)
   const refsOf = useStore(refsStore, (s) => s.open)
   // the chat beside the note: if that leaves the note too narrow, the folders (then the notes list)
   // step aside – and come back when the chat closes
@@ -1456,6 +1459,7 @@ export function App() {
       <HideKeyboardButton />
       <RecordingPill shownNoteId={editorVisible && !noteLockedBy ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />
       <Suspense fallback={null}>{picture && <ImageViewer key={picture.attachmentId} target={picture} onClose={closeImageViewer} />}</Suspense>
+      <Suspense fallback={null}>{shownFile && <FileViewer key={shownFile.attachmentId} target={shownFile} onClose={closeFileViewer} />}</Suspense>
 
       <Suspense fallback={null}>{refsOf && <ReferencesDialog noteId={refsOf} onOpen={followLink} />}</Suspense>
       <Suspense fallback={null}>

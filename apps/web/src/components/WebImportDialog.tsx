@@ -905,7 +905,7 @@ function DocumentsTab({ folderId, isPrivate, onClose, onOpen }: { folderId: stri
     <>
       <p className="hint">
         {IMPORT_KINDS} files become notes you can edit – their headings, lists, tables, links and pictures kept; a spreadsheet as tables, a
-        presentation a section per slide. A zip of them keeps its folders. Books ({BOOK_KINDS}) open in the reader. Any other file is kept as a file you can open.
+        presentation a section per slide. The original file stays at the top of the note, to look at or save. A zip of them keeps its folders. Books ({BOOK_KINDS}) open in the reader. Any other file is kept as a file you can open.
       </p>
       {isSyncConfigured() && !calibre && (
         <p className="hint">
