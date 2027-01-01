@@ -85,6 +85,24 @@ from anywhere.
 Shared things land in a new note the next time you open Nodaro. App Groups need a paid
 Apple developer account; with a free Apple ID, use *Open in Nodaro* instead.
 
+**App Store and TestFlight.** Needs a paid Apple Developer Program membership and a current Xcode
+(Apple raises the minimum every spring: see *Upcoming Requirements* on developer.apple.com).
+
+1. In Xcode, choose your paid team for the **App** target and run it once on a
+   connected iPhone or iPad (not the simulator). Then run
+   `npm run ios:setup -w @nodaro/web`: it adds the share extension, the widget and the privacy
+   manifest (`PrivacyInfo.xcprivacy`), all signed with that team, and push and iCloud if it can see
+   that the team is a paid one. Check that it says both are on.
+2. In App Store Connect, make the app with the bundle ID `com.nodaro.app`.
+3. Before each upload, give the **App** target a higher *Build* number (*General › Identity*) and run
+   `npm run ios:sync -w @nodaro/web` and `npm run ios:setup -w @nodaro/web` again, so the extensions get the same number.
+4. Choose *Any iOS Device* and *Product › Archive*, then *Distribute App › App Store Connect*.
+5. App Store Connect asks about encryption for each build. Nodaro encrypts locked folders, so read the
+   question and answer it yourself; it's a legal declaration.
+
+If the app starts using more of the system calls Apple wants a reason for, or collects anything, change
+`apps/web/ios/App/App/PrivacyInfo.xcprivacy` too.
+
 **No Mac?** Serve the web app from your server, open it in Safari on the iPad, and use
 *Share › Add to Home Screen*. It works offline and supports Apple Pencil pressure, but Pencil
 double-tap and squeeze need the native app (Safari doesn't pass them to web pages; a round Tools
