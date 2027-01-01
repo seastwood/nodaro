@@ -14,10 +14,11 @@ import { insertPicture } from './picture'
 import { cardsFromSelection, insertQuiz } from './flashcards'
 import { openPresent } from '../lib/present'
 import { insertTracker } from './tracker'
+import { lineBeside } from './lineBetween'
 import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
-import { TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, ArrowDownWideNarrow, Layers, TrendingUp, SquareKanban, WholeWord, Workflow, Presentation } from 'lucide-react'
+import { BetweenHorizontalEnd, BetweenHorizontalStart, TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, ArrowDownWideNarrow, Layers, TrendingUp, SquareKanban, WholeWord, Workflow, Presentation } from 'lucide-react'
 import { BookA } from 'lucide-react'
 import { saveWordHere } from './saveWord'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
@@ -426,6 +427,8 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Outdent', icon: IndentDecrease, disabled: !state.canOutdent, run: () => indent(editor, -1) },
               { label: 'Indent', icon: IndentIncrease, disabled: !state.canIndent, run: () => indent(editor, 1) },
               { label: state.table ? 'Table…' : 'Table', icon: Table2, on: state.table, run: () => (state.table ? setTimeout(() => setMenu('table')) : editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()) },
+              { label: 'Line above', icon: BetweenHorizontalEnd, run: () => lineBeside(editor, 'above') },
+              { label: 'Line below', icon: BetweenHorizontalStart, run: () => lineBeside(editor, 'below') },
               { label: 'Redo', icon: Redo2, disabled: !canRedo, run: () => um?.redo() },
               { label: 'Camera', icon: Camera, run: () => cameraRef.current?.click() },
               ...(model3dOn ? [{ label: '3D model', icon: Box, run: () => insertModel3d(editor) }] : []),

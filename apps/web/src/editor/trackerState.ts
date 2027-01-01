@@ -51,6 +51,10 @@ export const HOW_LABEL: Record<GraphHow, string> = { top: 'Best', total: 'Total'
 export interface NoteTools {
   up: () => void
   down: () => void
+  /** an empty line above or below it, with the cursor there */
+  line: (side: 'above' | 'below') => void
+  /** another tracker above or below it */
+  add: (side: 'above' | 'below') => void
   copy: (() => void) | null
   cut: (() => void) | null
   remove: () => void

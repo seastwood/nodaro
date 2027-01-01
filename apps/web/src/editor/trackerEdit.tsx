@@ -1,6 +1,6 @@
 // Trackers (tracker.tsx): its menu, what it's for, and its fields.
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowDownToLine, ArrowUp, Check, Copy, NotebookPen, Pencil, Plus, Scissors, Tag, Trash2, X } from 'lucide-react'
+import { BetweenHorizontalEnd, BetweenHorizontalStart, ArrowDown, ArrowDownToLine, ArrowUp, Check, Copy, NotebookPen, Pencil, Plus, Scissors, Tag, Trash2, X } from 'lucide-react'
 import { CATEGORY_IDEAS, FIELD_CHOICES, MAX_DESCRIPTION, listTrackers, newId, trackerCategories, updateTracker, type FieldKind, type TrackerData, type TrackerField } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 import { tap } from './nodes'
@@ -65,6 +65,18 @@ export function Menu({ t, noteTools, editFields, editAbout, close }: { t: Tracke
           </button>
           <button title="Move down in the note" {...tap(noteTools.down)}>
             <ArrowDown size={14} /> Down
+          </button>
+          <button title="Write above this tracker" {...calm(run(() => noteTools.line('above')))}>
+            <BetweenHorizontalEnd size={14} /> Line above
+          </button>
+          <button title="Write below this tracker" {...calm(run(() => noteTools.line('below')))}>
+            <BetweenHorizontalStart size={14} /> Line below
+          </button>
+          <button title="Put another tracker above this one" {...calm(run(() => noteTools.add('above')))}>
+            <Plus size={14} /> Tracker above
+          </button>
+          <button title="Put another tracker below this one" {...calm(run(() => noteTools.add('below')))}>
+            <Plus size={14} /> Tracker below
           </button>
           {noteTools.copy && (
             <button title="Paste it in another note: the same tracker shows there too" {...tap(run(noteTools.copy))}>

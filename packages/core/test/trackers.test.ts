@@ -59,6 +59,38 @@ describe('trackers', () => {
     expect(sessionSummary(all[0], fields, w.id)).toBe('150 lb × 6')
   })
 
+  it('calls the set with the most reps the best when the weights are the same', () => {
+    const fields = lift()
+    const [w, r] = fields
+    const session = (...sets: [number | null, number][]) => {
+      const ws = new Y.Doc()
+      const id = createTracker(ws, { name: 'Back extensions', fields })
+      sets.forEach(([weight, reps], i) => addSet(ws, id, { ...(weight === null ? {} : { [w.id]: weight }), [r.id]: reps }, { day: '2026-12-28', now: i + 1 }))
+      return sessions(trackerSets(ws, id))[0]
+    }
+    expect(sessionSummary(session([0, 20], [0, 16], [0, 13]), fields, w.id)).toBe('3 sets · best 0 lb × 20')
+    expect(sessionSummary(session([0, 13], [0, 20], [0, 16]), fields, w.id)).toBe('3 sets · best 0 lb × 20')
+    // the weight still comes first, and no weight at all doesn't matter
+    expect(sessionSummary(session([100, 12], [135, 5], [135, 8], [135, 6]), fields, w.id)).toBe('4 sets · best 135 lb × 8')
+    expect(sessionSummary(session([null, 20], [null, 13]), fields, w.id)).toBe('2 sets · best 20')
+    // the graph shows reps: the most reps, then the heavier
+    expect(sessionSummary(session([50, 10], [60, 10], [70, 8]), fields, r.id)).toBe('3 sets · best 60 lb × 10')
+  })
+
+  it('calls the fastest the best over the same distance, but the longest hold with the same weight', () => {
+    const best = (unit: string) => {
+      const ws = new Y.Doc()
+      const fields = withIds([{ name: 'Time', kind: 'time' }, { name: 'Main', kind: 'number', unit }])
+      const [t, main] = fields
+      const id = createTracker(ws, { name: 'x', fields })
+      ;[480, 430, 450].forEach((s, i) => addSet(ws, id, { [t.id]: s, [main.id]: 1 }, { day: '2026-12-28', now: i + 1 }))
+      addSet(ws, id, { [main.id]: 1 }, { day: '2026-12-28', now: 9 })
+      return sessionSummary(sessions(trackerSets(ws, id))[0], fields, main.id)
+    }
+    expect(best('mi')).toBe('4 sets · best 7:10 · 1 mi')
+    expect(best('lb')).toBe('4 sets · best 8:00 · 1 lb')
+  })
+
   it('edits and deletes sets, marks days done, and leaves out days without the field', () => {
     const ws = new Y.Doc()
     const fields = lift()

@@ -36,6 +36,9 @@ It's built for one person's daily notes, and anyone can run it.
   ⋯ menus: a single colour, or a gradient of two. The Workspace has the colours of a to-do an AI
   is working on (its folder too, until you pick others). A title coloured in the note itself shows in
   that colour in the notes list too. *Settings › General* has an accent colour and a background colour for the whole app.
+- **Write anywhere.** Tap or click the space above, below or between trackers, pictures, drawings, tables and other blocks
+  to get an empty line there with the cursor in it. *Line above* and *Line below* do the same from the phone's formatting panel,
+  a tracker's ⋯ menu and ⌘K; a tracker's menu also has *Tracker above* and *Tracker below*.
 - **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Lean the pencil over to shade
   with the side of its lead: wider, lighter and grainier the further it leans, darker as you press or go over
   it again. Rolling an Apple Pencil Pro turns the flat tip of the marker and highlighter. Eraser that removes

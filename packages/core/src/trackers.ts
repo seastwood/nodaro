@@ -424,15 +424,30 @@ export function setText(s: TrackerSet, fields: TrackerField[]): string {
   return [parts.join(lift ? ' × ' : ' · '), ...checks, ...text].filter(Boolean).join(' · ')
 }
 
+/**
+ * The best of some sets (at least one): the highest in the graph's field. Sets that tie there (0 lb
+ * × 20 and 0 lb × 13) are told apart by the other numbers, in the order of the tracker's fields: more
+ * is better, except the time over the same distance.
+ */
+export function bestSet(sets: TrackerSet[], fields: TrackerField[], graphField: string | null): TrackerSet {
+  const nums = fields.filter((f) => f.kind === 'number' || f.kind === 'time')
+  const order = [...nums.filter((f) => f.id === graphField), ...nums.filter((f) => f.id !== graphField)]
+  const distance = /^(?:mi|miles?|km|kms|kilomet(?:er|re)s?|m|met(?:er|re)s?|yds?|yards?|ft|feet)$/i.test(order[0]?.unit?.trim() ?? '')
+  const value = (s: TrackerSet, f: TrackerField) => {
+    const v = s.v[f.id]
+    if (typeof v !== 'number') return -Infinity
+    return distance && f.kind === 'time' ? -v : v
+  }
+  return sets.reduce((best, s) => {
+    const f = order.find((x) => value(s, x) !== value(best, x))
+    return f && value(s, f) > value(best, f) ? s : best
+  })
+}
+
 /** A session in one line: "3 sets · best 135 lb × 10". */
 export function sessionSummary(s: Session, fields: TrackerField[], graphField: string | null): string {
   if (!s.sets.length) return s.done ? 'Done' : ''
-  const f = fields.find((x) => x.id === graphField)
-  let best = s.sets[s.sets.length - 1]
-  if (f && (f.kind === 'number' || f.kind === 'time')) {
-    for (const x of s.sets) if (typeof x.v[f.id] === 'number' && (typeof best.v[f.id] !== 'number' || (x.v[f.id] as number) > (best.v[f.id] as number))) best = x
-  }
-  const one = setText(best, fields)
+  const one = setText(bestSet(s.sets, fields, graphField), fields)
   if (s.sets.length === 1) return one
   return `${s.sets.length} sets${one ? ` · best ${one}` : ''}`
 }

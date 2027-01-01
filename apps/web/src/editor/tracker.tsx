@@ -11,6 +11,7 @@ import { tap } from './nodes'
 import { DragGrip, useDragFromHandle } from './nodeCommon'
 import { copyBlock } from './blockClipboard'
 import { deleteBlockAt, moveBelowTable, tableAt } from './removeBlock'
+import { lineBeside } from './lineBetween'
 import { Choose } from './trackerChoose'
 import { Menu, Fields, About } from './trackerEdit'
 import { Spark, Graph } from './trackerGraph'
@@ -273,6 +274,18 @@ function TrackerView({ node, updateAttributes, editor, getPos }: ReactNodeViewPr
             ? {
                 up: () => move(-1),
                 down: () => move(1),
+                line: (side) => lineBeside(editor, side, getPos()),
+                add: (side) => {
+                  const pos = getPos()
+                  if (typeof pos !== 'number') return
+                  const at = side === 'above' ? pos : pos + node.nodeSize
+                  editor.view.dispatch(editor.state.tr.insert(at, node.type.create()))
+                  // once it's drawn (below a long open tracker, it can be off the screen)
+                  requestAnimationFrame(() => {
+                    const dom = editor.isDestroyed ? null : editor.view.nodeDOM(at)
+                    if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'nearest' })
+                  })
+                },
                 copy: ctx ? () => void copyBlock(editor, getPos(), ctx.doc) : null,
                 cut: ctx ? () => void copyBlock(editor, getPos(), ctx.doc, true) : null,
                 remove: removeAndSay,

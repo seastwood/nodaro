@@ -21,6 +21,7 @@ import { ChecklistClipboard } from './checklistCopy'
 import { ItemCopyButton } from './ItemCopyButton'
 import { ItemButtonsRoom } from './itemButtonsRoom'
 import { ItemAddRow } from './itemAddRow'
+import { LineBetween, lineBeside } from './lineBetween'
 import { TableTools } from './tableTools'
 import { ColorMarks } from './colors'
 import { BlockClipboard } from './blockClipboard'
@@ -191,6 +192,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         ItemButtonsRoom,
         RememberPlace,
         ItemAddRow,
+        LineBetween,
         BlockIndent,
         JobTag,
         ReplyTime.configure({ noteId }),
@@ -573,6 +575,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'cards-from-text', feature: 'flashcards' as const, label: 'Make flash cards or a quiz from the selected text', section: S, keywords: 'deck study anki cloze learn ai highlight selection', run: () => (editor.state.selection.empty ? showToast('Select some text in the note first') : cardsFromSelection(editor, noteId)) },
       { id: 'save-word', feature: 'flashcards' as const, label: 'Save word', section: S, keywords: 'vocabulary vocab dictionary meaning definition remember learn', run: () => saveWordHere(editor, noteId, doc) },
       { id: 'tracker', feature: 'trackers' as const, label: 'Add tracker', section: S, keywords: 'track log workout gym sets reps weight exercise habit sleep reading progress graph chart stats', run: () => insertTracker(editor) },
+      { id: 'line-above', label: 'Add a line above', section: S, keywords: 'insert before between blocks space cursor empty paragraph', run: () => lineBeside(editor, 'above') },
+      { id: 'line-below', label: 'Add a line below', section: S, keywords: 'insert after between blocks space cursor empty paragraph', run: () => lineBeside(editor, 'below') },
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
       { id: 'link', label: 'Link to a note or to-do', section: S, keywords: '[[ reference another', run: () => openLinkPicker(null) },
       ...STYLES.map((st) => ({ id: `style-${st.key}`, label: `Style: ${st.label.replace(/^[^A-Za-z0-9]+/, '')}`, section: S, run: () => applyStyle(editor, st.key) })),
