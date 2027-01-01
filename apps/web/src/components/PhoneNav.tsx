@@ -61,7 +61,7 @@ export function PhoneNav({
   const { notes } = useWorkspace()
   const due = has('calendar') ? notes.reduce((n, x) => n + (x.trashedAt || x.template ? 0 : x.due.filter((d) => !d.done && daysUntil(d.date) <= 0).length), 0) : 0
   const cards = useDueCards().due
-  const count = (n: number, what: string, you = '') => (n ? <span className={`phone-nav-badge${you}`} title={`${n} ${what}`}>{n > 9 ? '9+' : n}</span> : null)
+  const count = (n: number, what: string, you = '') => (n ? <span className={`phone-nav-badge${you}`} title={`${n} ${what}`}>{n > 99 ? '99+' : n}</span> : null)
   const badge = (id: PlaceId): ReactNode => {
     if (id === 'tasks') return count(forYou, 'waiting on you', ' you')
     if (id === 'chats') return count(unread, 'not read yet')

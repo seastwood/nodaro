@@ -646,7 +646,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
       icon: (
         <span className="ws-side-icon">
           <ListOrdered size={16} />
-          {youHere > 0 && <span className="ws-side-badge" title={`${youHere} waiting on you`}>{youHere > 9 ? '9+' : youHere}</span>}
+          {youHere > 0 && <span className="ws-side-badge" title={`${youHere} waiting on you`}>{youHere > 99 ? '99+' : youHere}</span>}
         </span>
       ),
       label: 'Jobs',
