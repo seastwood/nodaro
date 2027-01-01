@@ -14,6 +14,10 @@ In Xcode, select the **App** target › *Signing & Capabilities*, choose your te
 iPad, and press Run. A free Apple ID works, but the app must be re-installed every 7 days; a paid
 developer account removes that limit and allows TestFlight.
 
+**Updating.** Run `git pull`, then `npm run ios:sync -w @nodaro/web` again, and press Run in Xcode.
+`ios:sync` first installs any packages the update added or changed (`npm install` does the same by
+hand).
+
 **Apple's on-device handwriting recognition.** In the iOS/iPadOS app, *Convert to text* (for
 drawings and pictures) and the background recognition that makes handwriting searchable use
 Apple's Vision text recognizer, which runs on the iPad itself: fast, private, free and offline.
