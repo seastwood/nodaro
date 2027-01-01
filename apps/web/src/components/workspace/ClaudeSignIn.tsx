@@ -207,7 +207,7 @@ export function ClaudeSetup({
             <a className="button primary" href={login.url} target="_blank" rel="noreferrer">
               <ExternalLink size={14} /> Open OpenAI’s page
             </a>{' '}
-            <span className="hint">sign in to ChatGPT and enter the code. This then goes on by itself.</span>
+            <span className="hint">sign in to ChatGPT and enter the code there, not in the ChatGPT app’s “Pair a new device”. This then goes on by itself.</span>
           </li>
           <li className="hint">
             The ChatGPT account that enters the code is the one Codex uses. For another account than yours, open the page in a private window, or on a device where that account is signed in:{' '}
