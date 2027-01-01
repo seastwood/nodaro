@@ -2,7 +2,7 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import type * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, quizHtml, readCards, readNote, readQuestions, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas, type QuizQuestion } from '@nodaro/core'
+import { boxMark, getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, quizHtml, readCards, readNote, readQuestions, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas, type QuizQuestion } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from './attachments'
 import { codeHtml } from './codeDraw'
 import { cutSlides } from './slides'
@@ -130,7 +130,14 @@ async function node(n: JSONContent, doc: Y.Doc, media: Media): Promise<string> {
     case 'taskItem':
       return `<li class="${n.attrs?.checked ? 'done' : ''}"><span class="box">${n.attrs?.checked ? '☑' : '☐'}</span><div>${await inner()}</div></li>`
     case 'blockquote':
-      return `<blockquote>${await inner()}</blockquote>`
+      {
+        const [line, ...rest] = n.content ?? []
+        const first = line?.type === 'paragraph' ? line.content?.[0] : undefined
+        const box = first?.type === 'text' && !first.marks?.length ? boxMark(first.text ?? '') : null
+        if (!box) return `<blockquote>${await inner()}</blockquote>`
+        const title = (await render(line.content, doc, media)).slice(box.length)
+        return `<blockquote class="note-box box-${box.kind}"><p class="box-title">${box.label}${title ? `: ${title}` : ''}</p>${await render(rest, doc, media)}</blockquote>`
+      }
     case 'codeBlock':
       return await codeHtml(n.attrs?.language, (n.content ?? []).map((c) => c.text ?? '').join(''), media)
     case 'horizontalRule':
@@ -231,6 +238,10 @@ ul.tasks li .box { font-size: 13pt; line-height: 1.2; }
 ul.tasks li.done div { color: #888; text-decoration: line-through; }
 ul.tasks li div p { margin: 0; }
 blockquote { margin: 4pt 0 8pt; padding-left: 10pt; border-left: 3px solid #ddd; color: #444; }
+.note-box { padding: 6pt 10pt; border-left: 3pt solid #1a66d6; border-radius: 4pt; background: #eef4fd; color: #111; }
+.note-box.box-tip { border-color: #1f8a3b; background: #edf7ef; } .note-box.box-important { border-color: #8a3ccf; background: #f6effc; } .note-box.box-warning { border-color: #d66a00; background: #fdf2e8; }
+.box-title { font-weight: 700; break-after: avoid; }
+.note-box > :last-child { margin-bottom: 0; }
 pre { background: #f5f5f5; padding: 8pt; border-radius: 4pt; white-space: pre-wrap; }
 .formula { margin: 8pt 0; text-align: center; break-inside: avoid; overflow: hidden; }
 figure.diagram { text-align: center; }

@@ -38,6 +38,20 @@ const book = (o: Partial<EpubBook> = {}): EpubBook => ({
 })
 
 describe('an EPUB', () => {
+  it('has coloured boxes by name', async () => {
+    const doc = new Y.Doc()
+    const quote = new Y.XmlElement('blockquote')
+    quote.insert(0, ['[!WARNING] Hot', 'x'].map((t) => {
+      const line = new Y.XmlElement('paragraph')
+      line.insert(0, [new Y.XmlText(t)])
+      return line
+    }))
+    const title = new Y.XmlElement('paragraph')
+    title.insert(0, [new Y.XmlText('T')])
+    getContent(doc).insert(0, [title, quote])
+    expect((await noteSection(doc, 'T', 'book')).body).toContain('<blockquote class="note-box box-warning"><p class="box-title">Warning: Hot</p><p>x</p></blockquote>')
+  })
+
   it('has formulas as MathML, which the book says, and diagrams named to be made into pictures', async () => {
     const doc = new Y.Doc()
     const code = (language: string, t: string) => {

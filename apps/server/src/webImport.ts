@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import * as Y from 'yjs'
-import { isoDate, WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@nodaro/core'
+import { boxMark, isoDate, WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -558,6 +558,8 @@ function pageToMarkdown(main: El, conv: Conv): string {
         return [`${f}${lang}\n${text}\n${f}`]
       }
       case 'BLOCKQUOTE': {
+        const boxed = box(el, depth)
+        if (boxed) return boxed
         const inner = blocks(el, depth).join('\n\n')
         return inner ? [inner.split('\n').map((l) => `> ${l}`).join('\n')] : []
       }
@@ -627,8 +629,37 @@ function pageToMarkdown(main: El, conv: Conv): string {
         return t ? [t] : []
       }
       default:
-        return blocks(el, depth)
+        return box(el, depth) ?? blocks(el, depth)
     }
+  }
+
+  /** A manual's coloured box ("admonition": GitHub, Docusaurus, Sphinx, MkDocs, AsciiDoc, VitePress, Bootstrap…) stays one. */
+  const boxKind = (el: El) => {
+    const words = (el.getAttribute('class') ?? '').toLowerCase().split(/[\s_-]+/)
+    if (!words.some((w) => /^(admonition|admonitionblock|alert|callout|notecard)$/.test(w)) && !/\bcustom-block\b/.test(el.getAttribute('class') ?? '')) return null
+    return words.map((w) => boxMark(`[!${w}]`)).find(Boolean) ?? null
+  }
+  /** Its title: what it starts with, when that's called a title (not one further on, or of a box or code block in it). */
+  const boxTitle = (el: El): El | null => {
+    const head = el.querySelector('[class*="title" i], [class*="heading" i]') as El | null
+    if (!head || /code|file/i.test(head.getAttribute('class') ?? '')) return null
+    for (let n: Node = head; n !== el; n = n.parentNode!) {
+      if (n !== head && (boxKind(n as El) || (n as El).tagName === 'PRE')) return null
+      for (let b = n.previousSibling; b; b = b.previousSibling) if ((b.textContent ?? '').trim()) return null
+    }
+    return head
+  }
+  const box = (el: El, depth: number): string[] | null => {
+    const mark = boxKind(el)
+    if (!mark) return null
+    const head = boxTitle(el)
+    const title = head ? inline(head).replace(/\\\n/g, ' ').replace(/\s+/g, ' ').trim() : ''
+    head?.remove()
+    // (AsciiDoc: a table, with the kind as an icon in its first cell)
+    const inner = blocks((el.querySelector('td.content') as El | null) ?? el, depth)
+    if (!inner.length && !title) return []
+    const own = title.replace(/[:!]$/, '').toLowerCase() === mark.label.toLowerCase() ? '' : title
+    return [[`[!${mark.label.toUpperCase()}]${own ? ` ${own}` : ''}`, ...(inner.length ? inner.join('\n\n').split('\n') : [])].map((l) => `> ${l}`.trimEnd()).join('\n')]
   }
 
   const table = (t: El): string => {

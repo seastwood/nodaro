@@ -48,6 +48,9 @@ figure { margin: 1em 0; break-inside: avoid; page-break-inside: avoid; }
 img { max-width: 100%; height: auto; }
 figure.sized img { width: 100%; }
 blockquote { margin: 0.7em 0; padding-left: 1em; border-left: 3px solid #999; }
+.note-box { padding: 0.5em 1em; border: 1px solid #1a66d6; border-left-width: 5px; }
+.note-box.box-tip { border-color: #1f8a3b; } .note-box.box-important { border-color: #8a3ccf; } .note-box.box-warning { border-color: #d66a00; }
+.box-title { font-weight: bold; break-after: avoid; page-break-after: avoid; }
 pre { white-space: pre-wrap; font-size: 0.9em; }
 .formula { margin: 1em 0; text-align: center; }
 table { border-collapse: collapse; margin: 1em 0; }

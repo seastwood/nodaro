@@ -70,7 +70,7 @@ export function slashMenu(editor: Editor, commands: Command[], target: string, d
       return !sealed || sealed === folder
     })
     items = [
-      ...commands.filter(c => (insertions.has(c.id) || c.id.startsWith('style-')) && (!c.feature || !off.includes(c.feature))).map(c => ({
+      ...commands.filter(c => (insertions.has(c.id) || c.id.startsWith('style-') || c.id.startsWith('box-')) && (!c.feature || !off.includes(c.feature))).map(c => ({
         label: c.label.replace(/^(Style: |Add |Insert )/, ''),
         keywords: c.keywords,
         run: () => {

@@ -3,6 +3,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { holdCaretScroll } from '../lib/keyboard'
+import { boxHead } from './boxes'
 import { showCode } from './codeBlocks'
 import { inFoldedSection, openSection } from './sectionFold'
 
@@ -86,8 +87,10 @@ function findMatches(doc: PMNode, query: string, transcriptOf: FindOptions['tran
   const q = fold(query.trim()).text.trim()
   if (!q) return []
   const out: FindMatch[] = []
-  doc.descendants((node, pos) => {
+  doc.descendants((node, pos, parent) => {
     if (node.isTextblock) {
+      // (not in the hidden "[!WARNING]" of a coloured box: Replace would break the box)
+      const hidden = parent?.firstChild === node ? (boxHead(parent)?.length ?? 0) : 0
       // the block's text, with each character's position in the document
       let text = ''
       const at: number[] = []
@@ -104,6 +107,7 @@ function findMatches(doc: PMNode, query: string, transcriptOf: FindOptions['tran
       })
       const hay = fold(text)
       for (let i = hay.text.indexOf(q); i >= 0; i = hay.text.indexOf(q, i + Math.max(1, q.length))) {
+        if (hay.index[i] < hidden) continue
         out.push({ from: at[hay.index[i]], to: at[hay.index[i + q.length - 1]] + 1, block: false })
       }
       return false

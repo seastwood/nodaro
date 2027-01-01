@@ -19,6 +19,7 @@ import { isQuizBlock, quizHtml, readQuestions,
   folderRules,
   listFolders,
   noteArchived,
+  boxOf,
 } from '@nodaro/core'
 import { codeText, drawnKey } from './drawnCode'
 import type { Store } from './store'
@@ -495,7 +496,13 @@ export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: nu
         return `<li class="${done ? 'done' : ''}"><span class="box">${plain ? (done ? '◉' : '○') : done ? '☑' : '☐'}</span><div>${children(el)}</div></li>`
       }
       case 'blockquote':
-        return `<blockquote>${children(el)}</blockquote>`
+      {
+        const box = boxOf(el)
+        if (!box) return `<blockquote>${children(el)}</blockquote>`
+        const [line, ...rest] = el.toArray() as Y.XmlElement[]
+        const title = inline(line).slice(box.length)
+        return `<blockquote class="note-box box-${box.kind}"><p class="box-title">${box.label}${title ? `: ${title}` : ''}</p>${rest.map(block).join('')}</blockquote>`
+      }
       case 'codeBlock':
         return opts.drawn?.get(drawnKey(el)) ?? `<pre><code>${esc(codeText(el))}</code></pre>`
       case 'horizontalRule':
@@ -570,6 +577,11 @@ figure { margin: 14px 0; position: relative; }
 figure.drawing img { width: 100%; background: #fff; border: 1px solid var(--line); }
 figure.image img.ink { position: absolute; left: 0; top: 0; width: 100%; height: auto; border-radius: 0; }
 blockquote { margin: 10px 0; padding-left: 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.note-box { --box: #1a66d6; padding: 8px 14px; border-left: 4px solid var(--box); border-radius: 8px; background: color-mix(in srgb, var(--box) 10%, transparent); color: inherit; }
+.note-box.box-tip { --box: #1f8a3b; } .note-box.box-important { --box: #8a3ccf; } .note-box.box-warning { --box: #d66a00; }
+@media (prefers-color-scheme: dark) { .note-box { --box: #6aa8ff; } .note-box.box-tip { --box: #5fd47a; } .note-box.box-important { --box: #c08bff; } .note-box.box-warning { --box: #ff9f45; } }
+.note-box > * { margin: 6px 0; }
+.box-title { color: var(--box); font-weight: 700; }
 pre { background: rgba(127,127,127,.12); padding: 12px; border-radius: 8px; overflow-x: auto; }
 .formula { margin: 14px 0; text-align: center; overflow-x: auto; overflow-y: hidden; }
 figure.diagram { padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; text-align: center; }

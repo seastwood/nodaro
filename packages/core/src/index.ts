@@ -38,4 +38,6 @@ export * from './writing'
 export * from './pixels'
 export * from './bookNote'
 export * from './drawn'
+export * from './boxes'
+export * from './boxTokens'
 // (packages.ts, words.ts and draw.ts aren't here but at '@nodaro/core/packages', '@nodaro/core/words' and '@nodaro/core/draw': they would be in the code every start loads)

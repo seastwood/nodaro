@@ -20,7 +20,7 @@ import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { BetweenHorizontalEnd, BetweenHorizontalStart, TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, ArrowDownWideNarrow, Layers, TrendingUp, SquareKanban, WholeWord, Workflow, Presentation } from 'lucide-react'
-import { BookA, Sigma } from 'lucide-react'
+import { BookA, MessageSquareWarning, Sigma } from 'lucide-react'
 import { saveWordHere } from './saveWord'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { countingOf, getNotes, readNote, updateNote } from '@nodaro/core'
@@ -428,6 +428,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Outdent', icon: IndentDecrease, disabled: !state.canOutdent, run: () => indent(editor, -1) },
               { label: 'Indent', icon: IndentIncrease, disabled: !state.canIndent, run: () => indent(editor, 1) },
               { label: state.table ? 'Table…' : 'Table', icon: Table2, on: state.table, run: () => (state.table ? setTimeout(() => setMenu('table')) : editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()) },
+              { label: 'Coloured box', icon: MessageSquareWarning, run: () => applyStyle(editor, 'box') },
               { label: 'Formula', icon: Sigma, run: () => insertDrawn(editor, 'math') },
               { label: 'Diagram', icon: Workflow, run: () => insertDrawn(editor, 'mermaid') },
               { label: 'Line above', icon: BetweenHorizontalEnd, run: () => lineBeside(editor, 'above') },

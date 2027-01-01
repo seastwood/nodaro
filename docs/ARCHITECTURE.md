@@ -104,6 +104,13 @@ only ever loaded with `import()`. The editor draws over the block with decoratio
 through `lib/codeDraw.ts`, and the server draws for shared pages (`drawnCode.ts`), which allow no scripts. The text isn't
 trusted: diagrams are always shown as an `<img>`, and formulas are made without links or HTML of their own.
 
+## Coloured boxes
+
+A box is a `blockquote` whose first line is `[!WARNING]` (`core/boxes.ts`), drawn with decorations (`editor/boxes.ts`). The kind
+isn't an attribute: an app that doesn't know an attribute drops it from the synced note at its first edit, even of another
+line. Anything that shows a note's quotes asks `boxOf` / `boxMark` and leaves the mark out. A word that isn't known (`[!NOTES]`)
+leaves it an ordinary quote.
+
 ## Books
 
 A book is an ordinary `file` block, recognised by its name or type (`isBookFile` in core's `bookNote.ts`), so AI edits, exports

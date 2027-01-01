@@ -15,6 +15,7 @@ import {
   readFolder,
   updateNote,
   itemLabel,
+  boxTokens,
 } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -476,7 +477,8 @@ function blocks(tokens: Token[], ctx: Ctx): Y.XmlElement[] {
         break
       }
       case 'blockquote': {
-        const inner = blocks((tok as Tokens.Blockquote).tokens, ctx)
+        const quoted = (tok as Tokens.Blockquote).tokens
+        const inner = blocks(boxTokens(quoted)?.tokens ?? quoted, ctx)
         if (inner.length) out.push(el('blockquote', {}, inner))
         break
       }

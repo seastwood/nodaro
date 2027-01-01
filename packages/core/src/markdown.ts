@@ -105,6 +105,19 @@ export function noteToMarkdown(
         break
       }
       case 'blockquote':
+        // a coloured box ("[!WARNING]", boxes.ts): its first line on its own, and its blocks kept apart
+        // (not asked of boxOf: importing it here puts all of this file in the app's start)
+        if (el.firstChild instanceof Y.XmlElement && el.firstChild.nodeName === 'paragraph' && /^\[![a-z]+\]/i.test(inline(el.firstChild))) {
+          const from = out.length
+          el.toArray().forEach((c, i) => {
+            if (!(c instanceof Y.XmlElement)) return
+            if (i > 1 || (i === 1 && c.nodeName !== 'paragraph')) out.push('')
+            block(c, '')
+          })
+          const lines = out.splice(from).flatMap((l) => l.split('\n'))
+          for (const l of lines) out.push(`${indent}> ${l}`.trimEnd())
+          break
+        }
         for (const c of el.toArray()) if (c instanceof Y.XmlElement) block(c, indent + '> ')
         break
       case 'codeBlock':

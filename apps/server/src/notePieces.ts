@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { getContent, getTranscripts } from '@nodaro/core'
+import { boxWords, getContent, getTranscripts } from '@nodaro/core'
 import type { Store } from './store'
 
 /**
@@ -29,16 +29,22 @@ export function notePieces(doc: Y.Doc, store: Store): NotePieces {
     if (line.trim()) typed.push(line.trim())
     line = ''
   }
+  /** a coloured box just begun: "Warning" is read, not "[!WARNING]" */
+  let box: ReturnType<typeof boxWords> = null
   const walk = (node: Y.XmlElement | Y.XmlText | Y.XmlFragment) => {
     if (node instanceof Y.XmlText) {
       for (const op of node.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]) {
-        if (typeof op.insert === 'string') line += op.insert
+        if (typeof op.insert === 'string') {
+          line += box ? box.name + op.insert.slice(box.length) : op.insert
+          box = null
+        }
         if (op.attributes?.link || op.attributes?.noteLink) has.add('link')
       }
       return
     }
     if (node instanceof Y.XmlElement) {
       const name = node.nodeName
+      if (name === 'blockquote') box = boxWords(node)
       if (name === 'taskItem' || name === 'taskList') has.add('checklist')
       if (name === 'table') has.add('table')
       if (name === 'noteLink') has.add('link')

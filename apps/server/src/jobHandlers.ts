@@ -744,7 +744,7 @@ export function registerJobHandlers(config: Config, store: Store, sync: SyncEngi
       attachmentPlaceholder: (kind, id) => mark(compileMarker(kind, id)),
     })
       // (a drawing's recognised words aren't the note's to rewrite)
-      .replace(/(⟦DRAWING:[a-z0-9]+⟧)\n> ✍️[^\n]*(?:\n> [^\n]*)*/g, '$1')
+      .replace(/^((?:> )*)(⟦DRAWING:[a-z0-9]+⟧)\n\1> ✍️[^\n]*(?:\n\1> [^\n]*)*/gm, '$1$2')
       .trim()
     if (md.length > 40_000) throw new Error('This note is too long to edit with AI in one go.')
     const history = historyFromInput(job.input.history)
@@ -760,7 +760,7 @@ How:
 - Carry out the request fully, on all of this part. "this" or "it" means this whole part – e.g. "make this a checklist" turns every line of it into a checklist item.${again ? '\n- Your last answer gave the part back unchanged. That is wrong: the request asks for a change – make it this time.' : ''}
 - Change nothing the request doesn't ask about.
 - Keep each line like ⟦IMAGE:…⟧, ⟦DRAWING:…⟧, ⟦AUDIO:…⟧, ⟦FILE:…⟧, ⟦MODEL3D:…⟧, ⟦PICTURE:…⟧, ⟦FLASHCARDS:…⟧ or ⟦TRACKER:…⟧ exactly, on its own line. Keep [[links]], #tags and dates like !2026-10-14 as they are.
-- Markdown: "# " headings, "- " bullets, "1. " numbered lists, | tables |, **bold**, *italic*. Lists you tick: "- [ ] " items ("- [x] " ticked); a checklist of things to buy, pack or bring has a line "<!-- list -->" just before its items.
+- Markdown: "# " headings, "- " bullets, "1. " numbered lists, | tables |, **bold**, *italic*. A coloured box is a quote whose first line is only "> [!NOTE]", "> [!TIP]", "> [!IMPORTANT]" or "> [!WARNING]". Lists you tick: "- [ ] " items ("- [x] " ticked); a checklist of things to buy, pack or bring has a line "<!-- list -->" just before its items.
 - No notes, explanations or code fences.
 
 The part, between <<< and >>>:
@@ -779,7 +779,7 @@ How:
 - Change nothing the request doesn't ask about: other words, lines and headings stay as they are, in the same order.
 - Keep each line like ⟦IMAGE:…⟧, ⟦DRAWING:…⟧, ⟦AUDIO:…⟧, ⟦FILE:…⟧, ⟦MODEL3D:…⟧, ⟦PICTURE:…⟧, ⟦FLASHCARDS:…⟧ or ⟦TRACKER:…⟧ exactly, on its own line – they are pictures, drawings, recordings, files, 3D models, pictures still to be made, flash card decks and trackers. Move or remove one only if asked.
 - Keep [[links]], #tags and dates like !2026-10-14 as they are.
-- Markdown: "# " headings, "- " bullets, "1. " numbered lists, | tables |, **bold**, *italic*.
+- Markdown: "# " headings, "- " bullets, "1. " numbered lists, | tables |, **bold**, *italic*. A coloured box is a quote whose first line is only "> [!NOTE]", "> [!TIP]", "> [!IMPORTANT]" or "> [!WARNING]".
 - Lists you tick: "- [ ] " items ("- [x] " ticked). To-dos (tasks to do) are just those lines. A checklist of things to buy, pack or bring – a shopping list, ingredients – has a line "<!-- list -->" just before its items. Keep each existing list's kind.
 - No notes, explanations or code fences.
 ${history.length ? `\nEarlier in this chat:\n${history.map((h) => `Asked: ${h.question}\nDone: ${h.answer.slice(0, 500)}`).join('\n')}\n` : ''}
@@ -1262,7 +1262,7 @@ export async function compileMarkdown(store: Store, ai: Ai, doc: Y.Doc): Promise
     },
   })
     // the drawing is read again (or seen) as part of compiling: no need for its old transcript too
-    .replace(/(\u0000DRAWING:[a-z0-9]+\u0000)\n> ✍️[^\n]*(?:\n> [^\n]*)*/g, '$1')
+    .replace(/^((?:> )*)(\u0000DRAWING:[a-z0-9]+\u0000)\n\1> ✍️[^\n]*(?:\n\1> [^\n]*)*/gm, '$1$2')
   const parts: CompilePart[] = []
   for (const piece of md.split(/\u0000/)) {
     const m = /^(DRAWING|IMAGE):([a-z0-9]+)$/.exec(piece)

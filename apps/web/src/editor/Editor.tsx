@@ -27,7 +27,7 @@ import { ColorMarks } from './colors'
 import { BlockClipboard } from './blockClipboard'
 import { CatchUpSelection, KeepPlace } from './keepPlace'
 import type * as Y from 'yjs'
-import { getNotes, CONTENT_FIELD, getDrawingMeta, getTranscripts, newId, setCanvasData, setGrid, DEFAULT_GRID } from '@nodaro/core'
+import { BOXES, getNotes, CONTENT_FIELD, getDrawingMeta, getTranscripts, newId, setCanvasData, setGrid, DEFAULT_GRID } from '@nodaro/core'
 import { DrawingNode, NoteContext } from '../drawing/DrawingNode'
 import { InkToolbar } from '../drawing/InkToolbar'
 import { PencilPalette, PencilToolsButton } from '../drawing/PencilPalette'
@@ -62,6 +62,7 @@ import { SectionFold, openSection } from './sectionFold'
 import { jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump'
 import { Hashtags } from './hashtags'
 import { TitleEmoji } from './titleEmoji'
+import { Boxes, setBox } from './boxes'
 import { CodeBlocks, insertDrawn } from './codeBlocks'
 import { CodeCopy } from './codeCopy'
 import { MeetingSetup } from './MeetingSetup'
@@ -191,6 +192,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         ColorMarks,
         CodeCopy,
         CodeBlocks,
+        Boxes,
         ListenButtons,
         TaskList,
         AiTaskItem.configure({ nested: true }),
@@ -588,7 +590,9 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'line-below', label: 'Add a line below', section: S, keywords: 'insert after between blocks space cursor empty paragraph', run: () => lineBeside(editor, 'below') },
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
       { id: 'link', label: 'Link to a note or to-do', section: S, keywords: '[[ reference another', run: () => openLinkPicker(null) },
-      ...STYLES.map((st) => ({ id: `style-${st.key}`, label: `Style: ${st.label.replace(/^[^A-Za-z0-9]+/, '')}`, section: S, run: () => applyStyle(editor, st.key) })),
+      ...BOXES.map((b) => ({ id: `box-${b.kind}`, label: `Add ${b.label.toLowerCase()} box`, section: S, keywords: `coloured colored callout admonition ${b.kind === 'warning' ? 'caution danger' : b.kind === 'tip' ? 'hint' : b.kind === 'note' ? 'info' : ''}`, run: () => setBox(editor, b.kind) })),
+      // (not "Coloured box": the four are above)
+      ...STYLES.filter((st) => st.key !== 'box').map((st) => ({ id: `style-${st.key}`, label: `Style: ${st.label.replace(/^[^A-Za-z0-9]+/, '')}`, section: S, run: () => applyStyle(editor, st.key) })),
       { id: 'history', label: 'Version history', section: S, keywords: 'restore earlier undo', run: () => setHistoryOpen(true) },
       { id: 'share', label: 'Share a read-only link', section: S, keywords: 'public url send', run: () => setShareOpen(true) },
       { id: 'print', label: 'Print or save as PDF', section: S, keywords: 'share pdf export', run: () => void printNote(editor, doc, noteId) },

@@ -192,6 +192,10 @@ It's built for one person's daily notes, and anyone can run it.
   choices. Tap one or use the arrows and Enter. Escape keeps what you typed. To include saved text,
   open the ⋯ menu of a template and choose *Piece of text (/)*. Encrypted pieces stay within their
   encrypted folder. Turn the menu off in Settings › General.
+- **Coloured boxes.** Note, Tip, Important and Warning boxes for what shouldn't be missed: type `/` and the name,
+  choose *Coloured box* in the text styles, or type `> [!WARNING]` as on GitHub and in Obsidian. Words after it are the box's
+  title. Tap the name to change the kind. Boxes come along in Markdown, shared pages, print, books and slides, and the
+  warning boxes of imported web manuals stay boxes.
 - **Read-only notes and folders.** Lock a note or a whole folder so you can't change it by
   accident: the editing toolbar goes away until you switch it off again in the ⋯ menu.
 - **Import from the web.** Paste a link: an article, guide or manual becomes a note with its

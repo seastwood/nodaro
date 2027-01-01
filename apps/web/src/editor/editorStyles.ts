@@ -3,9 +3,10 @@ import { indentAt } from './indent'
 import { type Editor } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { boxAround, setBox } from './boxes'
 import { checklistInfo, setChecklistKind } from './checklistKind'
 
-type StyleKey = 'title' | 'heading' | 'subheading' | 'body' | 'mono' | 'bullet' | 'numbered' | 'check' | 'list' | 'ai' | 'quote'
+type StyleKey = 'title' | 'heading' | 'subheading' | 'body' | 'mono' | 'bullet' | 'numbered' | 'check' | 'list' | 'ai' | 'quote' | 'box'
 
 export const STYLES: { key: StyleKey; label: string; className: string }[] = [
   { key: 'title', label: 'Title', className: 'st-title' },
@@ -17,6 +18,7 @@ export const STYLES: { key: StyleKey; label: string; className: string }[] = [
   { key: 'numbered', label: '1. Numbered list', className: 'st-body' },
   { key: 'check', label: '◯  Checklist', className: 'st-body' },
   { key: 'quote', label: '▍ Block quote', className: 'st-body' },
+  { key: 'box', label: '▍ Coloured box', className: 'st-body' },
 ]
 
 /** Indent (1) or outdent (-1) what's at the cursor: a list item nests; other text moves a step. */
@@ -66,6 +68,9 @@ export function applyStyle(editor: Editor, key: StyleKey) {
     return editor.chain().focus().toggleTaskList().run()
   }
   if ((key === 'bullet' || key === 'numbered') && convertWholeList(editor, key)) return true
+  if (key === 'box') return setBox(editor, boxAround(editor.state) ? null : 'note')
+  // (a coloured box becomes an ordinary quote)
+  if (key === 'quote' && boxAround(editor.state)) return setBox(editor, null)
   const c = editor.chain().focus()
   switch (key) {
     case 'title':

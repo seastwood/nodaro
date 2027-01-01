@@ -1,0 +1,74 @@
+/* Coloured boxes: a quote whose first line is "[!WARNING]" (editor/boxes.ts, lib/markdown.ts; Present and Read through: lib/printNote.ts) */
+.note-box {
+  --box: var(--tc-blue);
+  margin: 0.6em 0;
+  padding: 8px 14px;
+  border-left: 4px solid var(--box);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--box) 11%, transparent);
+  color: inherit;
+}
+.note-box.box-tip {
+  --box: var(--tc-green);
+}
+.note-box.box-important {
+  --box: var(--tc-purple);
+}
+.note-box.box-warning {
+  --box: var(--tc-orange);
+}
+:is(.note-content, .rt-text) .note-box {
+  margin: 0.6em 0;
+  padding: 8px 14px;
+  border-left: 4px solid var(--box);
+  color: inherit;
+}
+.note-box > :first-child {
+  margin-top: 0;
+}
+.note-box > :last-child {
+  margin-bottom: 0;
+}
+.box-head,
+.box-title {
+  color: var(--box);
+  font-weight: 700;
+}
+.box-head[data-label]::before {
+  content: attr(data-label);
+  margin-right: 0.5em;
+}
+/* "[!WARNING]" itself: there, without any size; shown while the cursor is in the line */
+.box-mark {
+  font-size: 0;
+}
+.ProseMirror-focused .box-head.open .box-mark {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 400;
+}
+.box-name {
+  position: relative;
+  display: inline-block;
+  margin-right: 0.5em;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* the list of kinds lies over the name, unseen: a tap on it opens it */
+.box-name select {
+  position: absolute;
+  inset: -8px -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 16px);
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+.box-name:focus-within {
+  outline: 2px solid var(--box);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ProseMirror[contenteditable='false'] .box-name select {
+  display: none;
+}

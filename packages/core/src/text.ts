@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { getContent, getTranscripts } from './schema'
 import { readCards, cardImages } from './flashcards'
+import { boxWords } from './boxes'
 import { readQuestions, shownChoices } from './quiz'
 
 /**
@@ -126,12 +127,16 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
     cur = ''
   }
 
+  /** a coloured box just begun: "Warning" is read, not "[!WARNING]" */
+  let box: ReturnType<typeof boxWords> = null
   const walk = (node: Y.XmlElement | Y.XmlText | Y.XmlFragment, inCode = false) => {
     if (node instanceof Y.XmlText) {
       for (const op of node.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]) {
         if (typeof op.insert !== 'string') continue
         const code = inCode || Boolean(op.attributes?.code)
-        cur += code ? op.insert.replaceAll('#', CODE_HASH) : op.insert
+        const words = box ? box.name + op.insert.slice(box.length) : op.insert
+        box = null
+        cur += code ? words.replaceAll('#', CODE_HASH) : words
         if (op.attributes?.link && !code) linked.push(op.insert)
         if (!titleColors && op.insert.trim()) colors.add(String((op.attributes?.textStyle as { color?: unknown } | null | undefined)?.color ?? ''))
       }
@@ -139,6 +144,7 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
     }
     if (node instanceof Y.XmlElement) {
       const name = node.nodeName
+      if (name === 'blockquote') box = boxWords(node)
       if (name === 'taskItem') cur += node.getAttribute('checked') === true || node.getAttribute('checked') === 'true' ? '[x] ' : '[ ] '
       if (name === 'hardBreak') {
         flush()
