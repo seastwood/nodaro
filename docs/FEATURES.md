@@ -115,6 +115,12 @@ It's built for one person's daily notes, and anyone can run it.
   aloud, and read it offline or on an e-reader through KOReader. Make one when you like, or have one ready at the hour and on the days you
   choose, with your to-dos for the day on the front page if you want. It uses no AI. Old ones are put in Recently Deleted by themselves, and deleted for good a month later,
   unless you wrote or marked something in them. Articles behind a paywall are only as long as the site gives them. See the guide *Your own newspaper*.
+- **File library.** Point your server at a big folder (a city's as-builts, a company's drawings, years of records) and
+  search it in the app, without importing it: every file is found by its name and folders within minutes, and by
+  the words on its pages once your server has read them, scanned sheets too. Narrow a search down by folder, kind of work (water,
+  storm sewer, streets…) and year, which are taken from the names of files and folders. A PDF opens at the page your words
+  are on. The files stay where they are, unchanged, and a device only gets the ones you open. It's in the sidebar and ⌘K once it's set up;
+  *Settings › Sharing & backups › File library* says how. See [`docs/SERVER.md`](SERVER.md#a-file-library).
 - **Your Calibre library.** Enter your Calibre server's address and login once, in *Settings › Sharing & backups*
   (Calibre's own content server, or Calibre-Web), and *Import* gets a **Calibre** tab: browse by what's new, author or
   series, search, and import a book into the folder you're in. EPUB is taken when a book comes in several formats; a PDF

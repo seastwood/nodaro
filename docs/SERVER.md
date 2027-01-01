@@ -168,6 +168,30 @@ the photos. A text model then sets the text out as a recipe, steps or a note, an
 checked against what was read, so nothing is made up. For pages in other languages, install their
 packs (e.g. `tesseract-ocr-fra`) and set `NODARO_TESSERACT_LANG=eng+fra`.
 
+### A file library
+
+A big folder of files – a city's as-builts, say – can be searched in the app and opened from there, without importing it:
+
+1. Put the folder in `/etc/nodaro.env`: `NODARO_FILE_LIBRARY=/mnt/asbuilts` (several: `/mnt/asbuilts|/mnt/surveys`).
+2. `sudo apt install poppler-utils tesseract-ocr`, for the words in PDFs and on scans.
+3. `sudo systemctl restart nodaro`
+
+With Docker instead: add the folder under nodaro's `volumes` in `docker-compose.yml`, read-only
+(`- /mnt/asbuilts:/library:ro`), put `NODARO_FILE_LIBRARY=/library` in `.env`, and run `docker compose up -d`. The image has the programs.
+
+Nodaro's user has to be allowed to read the folder (`sudo -u nodaro ls /mnt/asbuilts` shows whether it is). The service can't see anything
+under `/home`, so use another place. A network share is best mounted read-only: Nodaro never writes there.
+
+File names and folders are searchable as soon as the folder is listed. After that the server reads what the pages say, the newest files
+first and at the lowest priority. PDFs that have text go fast. A large scanned sheet can take up to a minute or so, so tens
+of thousands of them take days or weeks; *Pause* is on the page, and `NODARO_FILE_LIBRARY_READERS=4` reads four files at
+once on a machine with cores to spare. It looks for new, changed and deleted files every 6 hours.
+A folder that's moved or renamed keeps what was read of its files.
+
+Everyone who uses Nodaro with your key can open every file in the library, so leave out folders that not all of them may see. Word, Excel and PowerPoint files
+are read too. CAD files (DWG, DXF) are found by name only. TIFFs are read, but most browsers can't show them:
+they can be saved and opened in another app. The index is in `library/` in the data folder. It isn't in the backups, as it can be made again.
+
 ### Connecting your Ollama machine
 
 Ollama only accepts connections from its own machine unless told otherwise. On the Ollama

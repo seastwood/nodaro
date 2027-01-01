@@ -43,6 +43,7 @@ import {
   ListTodo,
   SquareKanban,
   Layers,
+  FolderSearch,
   LibraryBig,
   Highlighter,
   type LucideIcon,
@@ -67,6 +68,7 @@ import { archiveFolder, archiveNotes, moveFolderTo, moveNotes, trashFolderUndoab
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
 import { showBooks } from '../lib/booksPage'
+import { showLibrary, useHasLibrary } from '../lib/libraryPage'
 import { showMarks, useMarkCount } from '../lib/marksPage'
 import { PINNED_KEY, SMART_KEY, TAGS_KEY, folds, isFolded, openFolder, setFolded } from '../lib/folderFold'
 import { busyNotes, type ProjectWork, useJobs, useProjectWork, useRunningAutomations, workLabel } from '../lib/jobs'
@@ -740,6 +742,16 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
     title: 'What you highlighted, and the words you saved, in every note and book',
     count: markCount,
   }
+  // a big folder on the server, once it has one
+  const hasLibrary = useHasLibrary()
+  const library: ExtraPlace | false = synced && hasLibrary && {
+    id: 'library',
+    icon: FolderSearch,
+    name: 'File library',
+    onClick: showLibrary,
+    title: 'Search the files in the big folder on your server',
+    count: 0,
+  }
   const jobs = synced && <JobsPlace active={view.kind === 'jobs'} onClick={() => onView({ kind: 'jobs' })} />
   const chats = synced && chatOn && (
     <Place
@@ -756,7 +768,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
   // At most MAX_PLACES buttons: the extras get the room the others leave (a feature that's off, no server), and
   // what doesn't fit goes under More. A new place goes in `extras` (those to
   // keep in sight the longest first) and, for when it fits, in `mainPlaces`.
-  const extras = [calendar, flashcards, books, marks].filter((x) => x !== false)
+  const extras = [calendar, flashcards, books, marks, library].filter((x) => x !== false)
   const others = [allNotes, tasks, chats, workspacePlace, jobs].filter(Boolean).length
   const fits = others + extras.length <= MAX_PLACES ? extras.length : Math.max(0, MAX_PLACES - 1 - others)
   const inMore = extras.slice(fits)
@@ -772,6 +784,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
       {jobs}
       {extra(books)}
       {extra(marks)}
+      {extra(library)}
       {inMore.length > 0 && <MorePlaces places={inMore} />}
     </>
   )

@@ -20,6 +20,7 @@
     "e2e:books": "node scripts/e2e-books.mjs",
     "e2e:book-pages": "node scripts/e2e-book-pages.mjs",
     "e2e:calibre": "node scripts/e2e-calibre.mjs",
+    "e2e:library": "node scripts/e2e-library.mjs",
     "e2e:koreader": "node scripts/e2e-koreader.mjs",
     "e2e:newspaper": "node scripts/e2e-newspaper.mjs",
     "e2e:books-page": "node scripts/e2e-books-page.mjs",

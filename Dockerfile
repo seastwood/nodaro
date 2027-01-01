@@ -26,8 +26,9 @@ ENV NODE_ENV=production \
     NODARO_WEB_DIR=/app/web \
     NODARO_PORT=8787
 WORKDIR /app
+# tesseract and poppler read scans and PDFs (photos of pages, the file library)
 # ffmpeg converts recordings for Wyoming (Home Assistant) speech-to-text servers; openssl makes the https-setup certificates
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ffmpeg tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ffmpeg tesseract-ocr tesseract-ocr-eng poppler-utils && rm -rf /var/lib/apt/lists/*
 # Install only the server's runtime dependencies (core is bundled into dist/).
 COPY apps/server/package.json ./package.json
 RUN npm pkg delete devDependencies "dependencies.@nodaro/core" scripts \

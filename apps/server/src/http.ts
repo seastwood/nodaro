@@ -33,6 +33,7 @@ import {
 import { initialTextStatus, queueAttachment, retryAttachments, attendeesFor, groupOfAttachment } from './attachments'
 import { checkBackup, lastBackupCheck } from './backupCheck'
 import { listBackups, runBackup } from './backup'
+import { LibraryError, type FileLibrary } from './fileLibrary'
 import { CalibreError, calibreBook, calibreCover, calibrePage, calibreSearch, calibreSettings, calibreView, forgetCalibre, saveCalibre } from './calibre'
 import { copyOffsite, offsiteSettings, testOffsite, type OffsiteSettings, type OffsiteStatus } from './offsite'
 import { exportZip } from './exportZip'
@@ -155,7 +156,7 @@ const ID = '([a-z0-9]{8,64})'
 const HAS_LABELS = { handwriting: 1, picture: 1, recording: 1, file: 1, checklist: 1, link: 1, table: 1 }
 const HAS_KINDS = new Set(Object.keys(HAS_LABELS))
 
-export function createHttpServer(config: Config, store: Store, sync: SyncEngine, ai: Ai, devices: Devices, jobs: Jobs, notifier: Notifier, samples?: Samples, yourAi?: YourAi) {
+export function createHttpServer(config: Config, store: Store, sync: SyncEngine, ai: Ai, devices: Devices, jobs: Jobs, notifier: Notifier, samples?: Samples, yourAi?: YourAi, library?: FileLibrary) {
   const callers = new WeakMap<http.IncomingMessage, Caller>()
   const shares = new Shares(store)
   const tasks = new Tasks(store, sync)
@@ -2416,6 +2417,40 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 201, { noteId: await addSkill(sync, String(b?.key ?? ''), String(b?.path ?? ''), mySkills().map((s) => s.note)) })
   })
 
+  // --- the file library (fileLibrary.ts): a big folder on the server, searched and opened where it is
+  const files = () => {
+    if (!library) throw new HttpError(404, 'not found')
+    return library
+  }
+  route('GET', '/api/library', (_req, res) => json(res, 200, files().view()))
+  route('POST', '/api/library', async (req, res) => {
+    const b = await readJson<{ action?: string } | null>(req)
+    if (b?.action === 'pause' || b?.action === 'resume') files().setPaused(b.action === 'pause')
+    else if (b?.action === 'scan') void files().scan(true)
+    else throw new HttpError(400, 'pause, resume or scan')
+    json(res, 200, files().view())
+  })
+  route('GET', '/api/library/search', async (_req, res, _p, url) => {
+    // (typed on since: the app has dropped this one)
+    const gone = new AbortController()
+    res.on('close', () => gone.abort())
+    const get = (k: string) => url.searchParams.get(k)?.slice(0, 300) || undefined
+    json(res, 200, await files().search({ q: get('q'), folder: get('folder'), work: get('work'), year: Number(get('year')) || null, offset: Math.max(0, Math.floor(Number(get('offset'))) || 0) }, gone.signal))
+  })
+  route('GET', '/api/library/file/(\\d{1,15})', async (_req, res, [id]) => {
+    const { handle, size } = await files().open(Number(id))
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': size,
+      'Content-Disposition': 'attachment',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    // (no more than was said, if it's growing; cut off on an error, so the app doesn't take half a file for a whole one)
+    if (!size) return void (await handle.close(), res.end())
+    await pipeline(handle.createReadStream({ start: 0, end: size - 1 }), res).catch(() => res.destroy())
+  })
+
   // --- your Calibre library (calibre.ts): Import browses it and takes books from it
   const calibre = () => {
     const s = calibreSettings(store)
@@ -3117,7 +3152,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       throw new HttpError(404, 'not found')
     } catch (err) {
       const status =
-        err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError || err instanceof MachineError || err instanceof SshError
+        err instanceof HttpError || err instanceof ProjectError || err instanceof TerminalError || err instanceof AutomationError || err instanceof MachineError || err instanceof SshError || err instanceof LibraryError
           ? err.status
           : err instanceof AgentValidationError || err instanceof CalibreError || err instanceof KoreaderError || err instanceof FeedError || err instanceof SkillError
             ? 400

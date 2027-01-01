@@ -70,6 +70,7 @@ import { filming, openVideo } from './lib/videos'
 import { countSettings } from './lib/wordCount'
 import { booksPage, closeBooks, showBooks } from './lib/booksPage'
 import { closeMarks, marksPage, showMarks } from './lib/marksPage'
+import { checkLibrary, closeLibrary, libraryPage, showLibrary, useHasLibrary } from './lib/libraryPage'
 import { closeStudy, openStudy, startDeckCounts, studying } from './lib/studyCount'
 import { closeImageViewer, imageViewer } from './lib/imageViewer'
 import { closeFileViewer, fileViewer } from './lib/fileViewer'
@@ -135,6 +136,7 @@ const PackageDialog = lazy(() => import('./components/PackageDialog').then((m) =
 const WordGoal = lazy(() => import('./components/WordGoal').then((m) => ({ default: m.WordGoal })))
 const BooksPage = lazy(() => import('./components/BooksPage').then((m) => ({ default: m.BooksPage })))
 const ReferencesDialog = lazy(() => import('./components/References').then((m) => ({ default: m.ReferencesDialog })))
+const LibraryPage = lazy(() => import('./components/LibraryPage').then((m) => ({ default: m.LibraryPage })))
 const MarksPage = lazy(() => import('./components/MarksPage').then((m) => ({ default: m.MarksPage })))
 const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
@@ -302,6 +304,7 @@ export function App() {
   openFromReminder.current = (id, find) => {
     closeBooks()
     closeMarks()
+    closeLibrary()
     // (at the item it's about, when it says – a due item's text)
     const q = find?.trim()
     setFindOnOpen((f) => (q ? { noteId: id, query: q, n: (f?.n ?? 0) + 1 } : null))
@@ -344,7 +347,7 @@ export function App() {
   // widget, Siri / Shortcuts and home-screen shortcuts: new note, record, scan…
   const onLink = useRef<(a: LinkAction) => void>(() => undefined)
   onLink.current = (a) => {
-    if (a.kind === 'open') (closeReading(), closeStudy(), closeBooks(), closeMarks()) // (a folder being read in order, or flash cards, lie over the note)
+    if (a.kind === 'open') (closeReading(), closeStudy(), closeBooks(), closeMarks(), closeLibrary()) // (a folder being read in order, or flash cards, lie over the note)
     if (a.kind === 'open') return a.item ? openAt.current(a.noteId, a.item) : openFromReminder.current(a.noteId, a.find)
     if (a.kind === 'search') return showSearch(a.query)
     if (a.kind === 'chat') return openChatRef(a)
@@ -395,7 +398,8 @@ export function App() {
   const searchShown = narrow && searching !== null && pane !== 'note'
   const openNote = (id: string, query?: string) => {
     closeBooks()
-    closeMarks() // (these pages lie over the note)
+    closeMarks()
+    closeLibrary() // (these pages lie over the note)
     const q = query?.trim()
     setFindOnOpen((f) => (q ? { noteId: id, query: q, n: (f?.n ?? 0) + 1 } : null))
     setFromSearch(Boolean(q))
@@ -689,6 +693,8 @@ export function App() {
   const reviewed = useStore(reviewing, (s) => s.ref)
   const study = useStore(studying, (s) => s)
   const marksOpen = useStore(marksPage, (s) => s.open)
+  const libraryOpen = useStore(libraryPage, (s) => s.open)
+  const hasLibrary = useHasLibrary()
   const booksOpen = useStore(booksPage, (s) => s.open)
   const picture = useStore(imageViewer, (s) => s.target)
   const shownFile = useStore(fileViewer, (s) => s.target)
@@ -732,6 +738,7 @@ export function App() {
   const showView = (view: View) => {
     closeBooks()
     closeMarks()
+    closeLibrary()
     setSearching(null)
     setNav({ ...nav, view })
     if (listHidden) setListHidden(false)
@@ -743,6 +750,8 @@ export function App() {
   const calibre = useStore(calibreOn, (s) => s.on)
   const chatOnScreen = useStore(askChat, (s) => s.browsing || Boolean(s.target && !s.hidden))
   const synced = isSyncConfigured()
+  // (whether the server has a file library: the app has a place for it then)
+  useEffect(checkLibrary, [synced])
   const runningAutos = useRunningAutomations()
   /** a phone's chat screen, put aside ("Back to chat" brings a chat back) */
   const closeChatScreen = () => (askChat.get().browsing ? stopBrowsing() : hideAskChat())
@@ -861,9 +870,15 @@ export function App() {
       void showToday((id) => appRef.current.openNote(id)) // (it can take a moment: from where you are by then)
     } else if (t === 'books') {
       closeMarks()
+      closeLibrary()
       showBooks()
     } else if (t === 'highlights') {
+      closeLibrary()
       showMarks()
+    } else if (t === 'library') {
+      closeBooks()
+      closeMarks()
+      showLibrary()
     } else if (t === 'flashcards') {
       openStudy()
     } else if (saved) {
@@ -1046,8 +1061,9 @@ export function App() {
       { id: 'jobs', label: 'Jobs (AI and processing)', section: G, keywords: 'queue ai running tasks progress', run: () => a().showView({ kind: 'jobs' }) },
       { id: 'tasks', label: 'Tasks', section: G, keywords: 'to-dos todo checklist all', run: () => a().showView({ kind: 'tasks' }) },
       { id: 'study', feature: 'flashcards', label: 'Study flash cards', section: G, keywords: 'due cards decks learn review spaced repetition anki', run: () => openStudy() },
-      { id: 'books', label: 'Books', section: G, keywords: 'library shelf ebooks epub kindle covers reading progress finished calibre', run: () => (closeMarks(), showBooks()) },
-      { id: 'marks', label: 'Highlights & words', section: G, keywords: 'highlighted passages quotes vocabulary vocab saved words dictionary learn remember recall summary', run: () => showMarks() },
+      { id: 'books', label: 'Books', section: G, keywords: 'library shelf ebooks epub kindle covers reading progress finished calibre', run: () => (closeMarks(), closeLibrary(), showBooks()) },
+      { id: 'marks', label: 'Highlights & words', section: G, keywords: 'highlighted passages quotes vocabulary vocab saved words dictionary learn remember recall summary', run: () => (closeLibrary(), showMarks()) },
+      ...(hasLibrary ? [{ id: 'library', label: 'File library', section: G, keywords: 'as-builts asbuilts drawings plans sheets scans folder server documents records archive search', run: () => (closeBooks(), closeMarks(), showLibrary()) }] : []),
       { id: 'newspaper', label: 'Newspaper…', section: G, keywords: 'news rss feeds blogs articles daily', run: () => (setSettingsAt('Newspaper'), setSettingsOpen('data')) },
       // (each project's board; only folders made a project have one)
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
@@ -1149,7 +1165,7 @@ export function App() {
     }
     return registerCommands('app', commands)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templatesKey, projectsKey, inOrderKey, calibre, nav.view, openNoteMeta?.id, openNoteMeta?.pinned, openArchived])
+  }, [templatesKey, projectsKey, inOrderKey, calibre, hasLibrary, nav.view, openNoteMeta?.id, openNoteMeta?.pinned, openArchived])
 
   // the columns at the left of the note: the folders and the notes list, side by side or stacked
   // (lib/columns); the chat can be stacked in with them. Phones: always the usual screens.
@@ -1417,6 +1433,7 @@ export function App() {
           />
         )}
         {marksOpen && <MarksPage onOpenNote={openNote} />}
+        {libraryOpen && synced && <LibraryPage onSettings={() => (closeLibrary(), setSettingsAt('File library'), setSettingsOpen('data'))} />}
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} section={settingsAt} onClose={() => setSettingsOpen(false)} />}
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}

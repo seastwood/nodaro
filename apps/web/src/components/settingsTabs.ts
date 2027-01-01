@@ -58,7 +58,7 @@ export const SETTINGS_TABS: SettingsTabInfo[] = [
     id: 'data',
     label: 'Sharing & backups',
     icon: Archive,
-    blurb: 'What’s shared with others, backups of your library, offsite copies, moving notes in and out, your Calibre library, your newspaper, and KOReader.',
+    blurb: 'What’s shared with others, backups of your library, offsite copies, moving notes in and out, your file library, your Calibre library, your newspaper, and KOReader.',
   },
   {
     id: 'ai',

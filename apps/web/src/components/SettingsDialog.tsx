@@ -47,6 +47,7 @@ const SharingSection = lazy(() => import('./SharingSection').then((m) => ({ defa
 const OffsiteSection = lazy(() => import('./OffsiteSection').then((m) => ({ default: m.OffsiteSection })))
 const NewspaperSection = lazy(() => import('./NewspaperSection').then((m) => ({ default: m.NewspaperSection })))
 const KoreaderSection = lazy(() => import('./KoreaderSection').then((m) => ({ default: m.KoreaderSection })))
+const LibrarySection = lazy(() => import('./LibrarySection').then((m) => ({ default: m.LibrarySection })))
 const CalibreSection = lazy(() => import('./CalibreSection').then((m) => ({ default: m.CalibreSection })))
 const ExportImportSection = lazy(() => import('./ExportImportSection').then((m) => ({ default: m.ExportImportSection })))
 const ClipperSection = lazy(() => import('./ClipperSection').then((m) => ({ default: m.ClipperSection })))
@@ -589,6 +590,10 @@ export function SettingsDialog({ onClose, tab: initial, section }: { onClose: ()
               <section>
                 <h3>Export &amp; import</h3>
                 <ExportImportSection />
+              </section>
+              <section>
+                <h3>File library</h3>
+                <LibrarySection key={`library${key}`} onClose={onClose} />
               </section>
               <section>
                 <h3>Calibre library</h3>

@@ -1,0 +1,73 @@
+/* A big folder on your server, searched (components/LibraryPage.tsx, over the app like .read-through) */
+.shelf-bar.library-bar {
+  flex-flow: row wrap;
+  align-items: center;
+}
+.library-bar .shelf-search {
+  flex: 1 1 280px;
+  max-width: 460px;
+}
+.library-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.library-filters select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.library-file mark {
+  border-radius: 2px;
+  background: var(--hl-yellow);
+  color: inherit;
+}
+.library-state p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 8px;
+}
+.library-state p[role='alert'],
+.library-state p:not([role]) {
+  display: block;
+}
+.library-state button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  font-size: 13px;
+}
+.library-file b {
+  font-size: 15px;
+}
+.library-file b svg {
+  vertical-align: -2px;
+}
+.library-file b em {
+  font-style: normal;
+  font-weight: 400;
+}
+@media (max-width: 640px) {
+  .library-bar .shelf-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .library-filters {
+    width: 100%;
+  }
+  .library-filters select {
+    flex: 1 1 0;
+  }
+}

@@ -62,6 +62,10 @@ export interface Config {
   terminalHost: string
   terminalPort: number
   maxUploadBytes: number
+  /** folders of files to search and open in the app, read where they are (fileLibrary.ts) */
+  fileLibrary: string[]
+  /** how many of their files are read at once */
+  fileLibraryReaders: number
   /** the public demo (demo.ts): serves only the web app; everything else is refused and switched off */
   demo: boolean
 }
@@ -124,6 +128,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     terminalHost: env.NODARO_TERMINAL_HOST || '127.0.0.1',
     terminalPort: Number(env.NODARO_TERMINAL_PORT ?? 22),
     maxUploadBytes: Number(env.NODARO_MAX_UPLOAD_MB ?? 200) * 1024 * 1024,
+    fileLibrary: (env.NODARO_FILE_LIBRARY ?? '').split('|').map((s) => s.trim()).filter(Boolean),
+    fileLibraryReaders: Math.min(16, Math.max(1, Math.floor(Number(env.NODARO_FILE_LIBRARY_READERS)) || 1)),
     demo: bool(env.NODARO_DEMO, false),
   }
   // the public demo: nothing that saves, runs or reaches out is switched on, whatever else the env says
@@ -141,6 +147,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       autoImageText: false,
       terminal: false,
       maxUploadBytes: 0,
+      fileLibrary: [],
     } satisfies Partial<Config>)
   return config
 }

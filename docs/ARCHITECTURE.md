@@ -133,6 +133,13 @@ plugin (`lib/speechAudio.ts`) makes it a playback session while a book is read. 
 `navigator.audioSession`, where that exists. Safari also only lets a page speak from a tap until it has spoken once, so
 the first sentence is said in the tap itself, or a silent word when that sentence has to wait.
 
+The file library (`apps/server/src/fileLibrary.ts`) searches a folder on the server in place. Its folders come only from
+`NODARO_FILE_LIBRARY`, never from the app, whose key would otherwise open any file on the server. The app names files by
+number; links in the folder aren't followed. The index is a database of its own (`<data>/library/index.db`: `files`, and a row per page
+in `pages` and the FTS table `words`; page 0 is the file's name). Reading runs outside the jobs list, one program at a
+time (`pdftotext`, `pdftoppm`, `tesseract`), so an enormous sheet doesn't hold up the server, and searches run in a worker thread for the same reason. A folder that's empty or can't be reached is
+taken for a share that isn't mounted, and nothing of it is forgotten.
+
 A Calibre library (`apps/server/src/calibre.ts`) is read through its OPDS catalogue. Its address and login are the
 server setting `calibre`; the app only gets the address and that a login is saved. The app asks for pages, covers and
 books by path (`/api/calibre/…?path=`), so the server never leaves the saved address, and refuses redirects to

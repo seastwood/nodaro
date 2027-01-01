@@ -80,8 +80,12 @@ export function tabType(mime: string): string | null {
  * Show the file: Quick Look in the iOS app; on the web the file viewer (components/FileViewer.tsx), or a download
  * when only another app can show it.
  */
-export async function openFile(attachmentId: string, name: string, mime: string, { here, ...o }: OpenFileOptions = {}) {
-  const blob = await blobOf(attachmentId)
+export async function openFile(attachmentId: string, name: string, mime: string, o: OpenFileOptions = {}) {
+  return showFile(await blobOf(attachmentId), name, mime, o, attachmentId)
+}
+
+/** The same for a file that's here already, in a note (`attachmentId`) or not. */
+export async function showFile(blob: Blob, name: string, mime: string, { here, ...o }: OpenFileOptions = {}, attachmentId = '') {
   if (native() && !here) return FilePreview.open({ data: await base64(blob), name: name || 'File' })
   const type = mime || blob.type
   const kind = viewKind(name, type)

@@ -15,7 +15,6 @@ export function isOfficeFile(mime: string, name: string): boolean {
 
 type Entry = ZipEntry
 
-const read = (_zip: Buffer, e: Entry) => e.data().toString('utf8')
 const entries = readZip
 
 const decode = (s: string) =>
@@ -40,7 +39,15 @@ function xmlText(xml: string, para: RegExp): string {
 
 const byNumber = (a: Entry, b: Entry) => Number(/(\d+)\.xml$/.exec(a.name)?.[1] ?? 0) - Number(/(\d+)\.xml$/.exec(b.name)?.[1] ?? 0)
 
-export function officeText(data: Buffer, name: string): string {
+/** `max`: throws when what it reads unpacks to more than this, in bytes. */
+export function officeText(data: Buffer, name: string, max?: number): string {
+  let left = max
+  const read = (_zip: Buffer, e: Entry) => {
+    if (left !== undefined && left <= 0) throw new Error('too large')
+    const xml = e.data(left)
+    if (left !== undefined) left -= xml.length
+    return xml.toString('utf8')
+  }
   const all = entries(data)
   const pick = (re: RegExp) => all.filter((e) => re.test(e.name)).sort(byNumber)
   const parts: string[] = []

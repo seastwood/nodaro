@@ -25,6 +25,8 @@ import { Devices } from './devices'
 import { Jobs } from './jobs'
 import { JOB_KINDS, registerJobHandlers } from './jobHandlers'
 import { YourAi } from './yourAi'
+import { TodoSorter } from './sortTodos'
+import { FileLibrary } from './fileLibrary'
 import { Notifier } from './notify'
 import { MeaningIndex } from './semantic'
 import { Samples } from './bench'
@@ -70,7 +72,9 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   jobs.onFinish = (job) => notifier.jobFinished(job, JOB_KINDS[job.kind] ?? 'Job')
   // your AI takes the to-dos marked for it, and work from AI apps
   const yourAi = new YourAi(store, sync, ai, jobs, notifier)
-  const { server, secure, closeSockets, shares, previews, settle } = createHttpServer(config, store, sync, ai, devices, jobs, notifier, samples, yourAi)
+  // a big folder of files, searched and opened where it is
+  const library = new FileLibrary(config.dataDir, config.fileLibrary, store, config.fileLibraryReaders)
+  const { server, secure, closeSockets, shares, previews, settle } = createHttpServer(config, store, sync, ai, devices, jobs, notifier, samples, yourAi, library)
   const shareServer = createShareServer({ store, sync, shares })
   const previewServer = createPreviewServer(previews, loadTls(config))
   sync.markEncrypted()
@@ -85,6 +89,10 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
   void refreshTags(store, sync).catch((err) => log.warn(`saved tags not refreshed: ${(err as Error).message}`))
   // books imported before notes said they're one: marked, once
   void markBooks(store, sync).catch((err) => log.warn(`books not marked: ${(err as Error).message}`))
+  // the notes that keep their AI to-dos sorted
+  const sorter = new TodoSorter(sync)
+  // (only the running server reads it, not a command like backup)
+  if (opts.backups !== false) library.start()
   const stopBackups = opts.backups === false ? () => {} : scheduleBackups(config, store, sync)
   const stopDigest = startDigestSchedule(store, jobs)
   const stopPaper = startPaperSchedule(store, jobs)
@@ -113,6 +121,8 @@ export function createApp(config: Config, opts: { backups?: boolean; guides?: bo
       stopBackups()
       stopDigest()
       stopPaper()
+      sorter.stop()
+      await library.stop()
       await sync.destroy()
       const closed = new Promise<void>((resolve) => server.close(() => resolve()))
       secure?.close()
