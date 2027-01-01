@@ -812,7 +812,8 @@ describe('plans in day binders', () => {
     const { allContext } = await import('../src/mcpContext')
     const at = new Date(2026, 11, 3, 9).getTime()
     const tasks = [{ ref: 'a:b', text: 'x' }, { ref: 'a:c', text: 'y' }]
-    const one = await makePlanNote(app.sync, F.home, at, tasks)
+    const one = await makePlanNote(app.sync, F.home, at, tasks, [], 'Claude Sonnet')
+    expect(getContent(app.sync.getDoc(noteDocName(one.noteId))!).toString()).toContain('Written by Claude Sonnet')
     const two = await makePlanNote(app.sync, F.home, at + 3600_000, tasks, [{ at, ...one, refs: ['a:b'] }])
     const folders = () => listFolders(app.sync.getDoc(WORKSPACE_DOC)!)
     const meta = (id: string) => app.sync.noteMeta().get(id)!
@@ -978,6 +979,7 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     expect(list.nodeName).toBe('taskList')
     expect(list.toString()).toContain('Add an index on users.email')
     expect(list.toString()).toContain('Queries by email are slow.')
+    expect(list.toString()).toContain('Created by Graph worker')
     // the to-do itself links the task it was created from
     const filed = (list.get(0) as Y.XmlElement).toString()
     expect(filed).toContain('Created from')

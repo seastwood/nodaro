@@ -470,6 +470,37 @@ describe('automations', () => {
     expect(a.busyOnReady()).toEqual([])
   })
 
+  it.each([
+    [{ model: 'sonnet' }, 'Claude Sonnet – Site'],
+    [{ engine: 'codex', codexModel: 'gpt-5' }, 'Codex gpt-5 – Site'],
+  ] as const)('credits %s on its project connection', async (choice, author) => {
+    let finish!: () => void
+    const { a, setReady, commands } = make([], [], new Promise<void>((resolve) => (finish = resolve)))
+    const ctx = (a as unknown as { ctx: { projects: { get: unknown; notesConnection: unknown } } }).ctx
+    ctx.projects.get = () => ({ id: 'p1', name: 'Site', dir: '/x', keyId: 'k1' })
+    ctx.projects.notesConnection = () => ({ url: 'http://x/mcp', keyFile: 'key' })
+    a.setCap('codex', { fiveHour: null, week: null })
+    a.checkCodexLimits = async () => null
+    const automation = a.create({ projectId: 'p1', onReady: true, ...choice })
+    setReady(['note0001:aitask1'])
+    await a.tick()
+    try {
+      await settle()
+      expect(commands.join(' ')).toContain(`http://x/mcp?automation=${automation.id}`)
+      expect(a.agentName('k1', 'note0001:aitask1')).toBe(author)
+      expect(a.agentName('k1', null)).toBeNull()
+      expect(a.agentName('k1', null, automation.id)).toBe(author)
+      expect(a.agentName('k1', 'note0001:step', automation.id)).toBe(author)
+      expect(a.agentName('k1', null, 'other')).toBeNull()
+      expect(a.agentName('k2', null, automation.id)).toBeNull()
+      expect(a.agentName('k2', null)).toBeNull()
+      expect(a.agentName('k1', 'note0001:other')).toBeNull()
+    } finally {
+      finish()
+      await settle()
+    }
+  })
+
   it('stops advertising a finished task while its terminal is still open', async () => {
     let finish = () => {}
     const { a, setReady } = make([], [], new Promise<void>((resolve) => (finish = resolve)))

@@ -120,8 +120,8 @@ interface Ctx {
   /** pictures made in notes (pictures.ts) */
   pictures?: Pictures
   jobs?: Jobs
-  /** who a project's key really is while one of its automations runs on your own model (automations.ts agentName) */
-  agentName?: (keyId: string, ref: string) => string | null
+  /** The automation behind a shared project key, when known. */
+  agentName?: (keyId: string, ref: string | null) => string | null
   /** the models a project's to-dos may name, when its automation runs on another provider (automations.ts modelsForKey); null: Claude's */
   models?: (keyId: string) => ListedModel[] | null
   /** what the automations this key may know of used, in words (automations.ts usageFor); null: none */
@@ -1118,7 +1118,10 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           return p
         }
         const source = plan ? (plan.id !== note.id ? [fromPlan()] : []) : from && !stepOfFrom ? paras(`↩ Created from [[${from.note.id}:${from.aiId}]]`) : []
-        const item = newTaskItem(id, [head, ...paras(details).slice(0, 20), ...source], {
+        const author = ctx.agentName?.(key.id, null) ?? key.name
+        const signature = new Y.XmlElement('paragraph')
+        signature.insert(0, [new Y.XmlText(`↩ Created by ${author}`)])
+        const item = newTaskItem(id, [head, ...paras(details).slice(0, 20), ...source, signature], {
           ...(ready ? { status: 'ready', at: Date.now() } : {}),
           after: after.length ? after.map((r) => storedRef(r, note.id)).join(' ') : null,
           priority,
@@ -1573,7 +1576,11 @@ async function callWriteTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, 
     let id = ''
     await ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title, folderId })))
     await ctx.sync.change(noteDocName(id), (doc) => {
-      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, `${md}\n\n*Written by ${key.name}*`, ctx.store, ctx.sync, left)])
+      const signature = new Y.XmlElement('paragraph')
+      const by = new Y.XmlText()
+      by.insert(0, `Written by ${ctx.agentName?.(key.id, null) ?? key.name}`, { italic: {} })
+      signature.insert(0, [by])
+      getContent(doc).insert(0, [...blocksFrom(v, `# ${title}`), ...blocksFrom(v, md, ctx.store, ctx.sync, left), signature])
     })
     await refreshMeta(ctx, id, true)
     return [{ type: 'text', text: `Made “${title}” (id: ${id}) in ${folderId ? `“${v.folders.get(folderId)?.path}”` : 'Notes (no folder)'}.${leftPictures(left)}` }]

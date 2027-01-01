@@ -136,12 +136,17 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const at = times.get(i)
       const whose = side(text)
       if (at && whose !== 'context') {
-        const when = whenLabel(at)
-        if (said !== `${whose} ${when}`) {
+        // Each turn has its own italic signature. aiBy only describes the latest turn.
+        const signature = child.maybeChild(1)
+        const by = whose === 'theirs' && !needs && signature?.marks.some((m) => m.type.name === 'italic') && signature.text?.endsWith(':')
+          ? signature.text.slice(0, -1) : ''
+        const time = whenLabel(at)
+        const when = by ? `${time} · ${by}` : time
+        if (by || said !== `${whose} ${time}`) {
           const title = fullWhen(at)
           decos.push(Decoration.widget(from, () => timeLine(when, title, whose), { side: -1, ignoreSelection: true, key: `ai-when:${aiId}:${i}:${whose}:${when}` }))
         }
-        said = `${whose} ${when}`
+        said = `${whose} ${time}`
       } else said = ''
       if (i === lastCommit) decos.push(Decoration.widget(to, () => reviewButton(aiId), { side: -2, ignoreSelection: true, stopEvent: () => true, key: `ai-review:${aiId}` }))
       // still over to you, on a finished to-do: answer right here, in the box at the bottom of this to-do

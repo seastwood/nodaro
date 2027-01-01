@@ -370,6 +370,12 @@ describe('when replies were written', () => {
   const item = (attrs: Record<string, unknown>, lines: object[]) => [{ type: 'taskList', content: [{ type: 'taskItem', attrs, content: [p('Fix'), ...lines] }] }]
   const times = () => [...dom().querySelectorAll<HTMLElement>('.ai-reply-when')].map((e) => [e.textContent, e.classList.contains('mine') ? 'mine' : 'theirs'])
 
+  it('keeps each model with its own reply even within one minute', () => {
+    const signed = (by: string) => line('✅ ', at, [{ ...text(by + ':'), marks: [{ type: 'italic' }] }, text(' Done')])
+    make(item(DONE, [signed('Claude Sonnet'), signed('Codex gpt-5'), line('👉 For you: try it', at)]))
+    expect(times()).toEqual([[`${whenLabel(at)} · Claude Sonnet`, 'theirs'], [`${whenLabel(at)} · Codex gpt-5`, 'theirs']])
+  })
+
   it('says it above each, once for lines written together', () => {
     make(item(DONE, [line('✅ Done', at), line('👉 For you: try it', at), line('💬 Follow-up: more', at + 120_000)]))
     expect(times()).toEqual([[whenLabel(at), 'theirs'], [whenLabel(at + 120_000), 'mine']])

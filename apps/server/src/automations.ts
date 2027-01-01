@@ -2176,14 +2176,12 @@ export class Automations {
       })
   }
 
-  /**
-   * Who a to-do claimed (or finished) with a project's key is really by: an automation of that project
-   * running on your own model works with the project's key ("Claude – nodaro"), so the to-do would
-   * say Claude. Its model's name instead ("qwen3:8b – nodaro"). Null: not one of those.
-   */
-  agentName(keyId: string, ref: string): string | null {
+  /** The project key is shared with manual tabs. Only automation connections identify their run. */
+  agentName(keyId: string, ref: string | null, automationId?: string | null): string | null {
+    if (!automationId && !ref) return null
     for (const [id, run] of this.running) {
-      if (!run.agent || run.agent === 'Claude') continue
+      if (automationId && id !== automationId) continue
+      if (!run.agent) continue
       const a = this.list().find((x) => x.id === id)
       if (!a) continue
       let p
@@ -2193,8 +2191,8 @@ export class Automations {
         continue
       }
       if (p.keyId !== keyId) continue
-      // started for other to-dos: this one was claimed some other way (a terminal tab opened by hand)
-      if (run.tasks?.length && !run.tasks.some((t) => t.ref === ref)) continue
+      // Internal claims and older connections can still identify an assigned to-do.
+      if (!automationId && !run.tasks?.some((t) => t.ref === ref)) continue
       return `${run.agent} – ${p.name}`
     }
     return null
@@ -2505,7 +2503,7 @@ export class Automations {
       if (opts.plan?.length && !opts.adoptOnly) {
         const now = new Set(opts.plan.map((t) => t.ref))
         const known = earlierPlans(this.readyItems(a.projectId).filter((t) => !now.has(t.ref)), this.plans(id))
-        const made = await (this.ctx.makePlan ?? makePlanNote)(this.ctx.sync, p.folderId ?? null, run.at, opts.plan, known.plans)
+        const made = await (this.ctx.makePlan ?? makePlanNote)(this.ctx.sync, p.folderId ?? null, run.at, opts.plan, known.plans, run.agent)
         planning = { at: run.at, ...made, refs: [...now] }
         // kept, so a session Nodaro picks up after restarting still counts as this plan
         this.setPending(id, { ...about, tasks: [], ...kept, plan: planning, before: null })
@@ -2535,12 +2533,14 @@ export class Automations {
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined
-      const prepare = [api ? KEY_AWAY : '', ownWay ? notesConfig(ownWay) : ''].filter(Boolean).join('\n')
+      // Keep the context URL unchanged. Only tool calls need the automation id (also across restarts).
+      const forTools = (n: NotesConnection) => ({ ...n, url: `${n.url}?automation=${id}` })
+      const prepare = [api ? KEY_AWAY : '', ownWay ? notesConfig(forTools(ownWay)) : ''].filter(Boolean).join('\n')
       const script = (adoptOnly: boolean, wanted: string[]) =>
         runScript({
           dir: p.dir,
           ...(notes
-            ? { agent, prepare: codexPrepare(say, notes), command: codexCommand(a.permission, notes, { model, effort: a.codexEffort, dirs }) }
+            ? { agent, prepare: codexPrepare(say, notes), command: codexCommand(a.permission, forTools(notes), { model, effort: a.codexEffort, dirs }) }
             : { command: claudeCommand(say, a.permission, engine, model, { effort: own ? SIZE_EFFORT[this.sizeOf(a, model)] : a.effort, fallback: a.fallback, dirs, ...(api ? { budget } : {}), ownNotes: Boolean(ownWay) }), ...(prepare ? { prepare } : {}) }),
           session,
           pull: a.pull,

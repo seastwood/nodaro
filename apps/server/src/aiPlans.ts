@@ -193,7 +193,7 @@ export const binOldPlans = (ctx: { sync: SyncEngine; store: Store }) =>
 const HEAD_BLOCKS = 2
 
 /** A new plan note, in the day's binder in the project's "AI Plans" folder. */
-export async function makePlanNote(sync: SyncEngine, parentId: string | null, at: number, tasks: PlanTask[], earlier: PlanRecord[] = []): Promise<{ noteId: string; title: string }> {
+export async function makePlanNote(sync: SyncEngine, parentId: string | null, at: number, tasks: PlanTask[], earlier: PlanRecord[] = [], author?: string | null): Promise<{ noteId: string; title: string }> {
   const title = planTitle(at)
   let noteId = ''
   await sync.change(WORKSPACE_DOC, (ws) => {
@@ -201,9 +201,11 @@ export async function makePlanNote(sync: SyncEngine, parentId: string | null, at
   })
   const on = earlier.length ? ` Builds on ${earlier.map((p) => `[[${p.title}]]`).join(', ')}.` : ''
   const md = `# ${title}\n\n*The plan for ${tasks.length} to-dos Ready for AI, written before any of them was started, by reading them together. Each to-do's session reads it first. (Results stay under the to-dos.)*${on}\n`
-  await sync.change(noteDocName(noteId), (doc) =>
-    getContent(doc).insert(0, markdownToNodes(md, { attach: () => null, noteFor: (t) => earlier.find((p) => p.title === t)?.noteId ?? null })),
-  )
+  await sync.change(noteDocName(noteId), (doc) => {
+    const blocks = markdownToNodes(md, { attach: () => null, noteFor: (t) => earlier.find((p) => p.title === t)?.noteId ?? null })
+    getContent(doc).insert(0, blocks)
+    if (author) blocks[1].push([new Y.XmlText(` Written by ${author}.`)])
+  })
   await refreshMeta({ sync }, noteId, true)
   return { noteId, title }
 }
