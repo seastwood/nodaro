@@ -32,6 +32,22 @@ describe('flow', () => {
     expect(flow([card('a', [], { column: 'done', stuck: 'dropped' }), card('b', ['a'])]).nodes).toHaveLength(2)
   })
 
+  it('draws what was made from a to-do or a note, once, as another kind of line', () => {
+    const from = (ref: string, more = {}) => ({ from: { ref, text: 'src', done: false, ...more } })
+    const f = flow([card('a'), card('b', [], from(`${NOTE}:a`)), card('c', ['a'], from(`${NOTE}:a`)), card('d', [], from('plan00000001', { note: true }))])
+    expect(f.edges).toEqual([
+      { from: `${NOTE}:a`, to: `${NOTE}:c`, done: false },
+      { from: `${NOTE}:a`, to: `${NOTE}:b`, done: false, made: true },
+      { from: 'plan00000001', to: `${NOTE}:d`, done: false, made: true },
+    ])
+    expect(f.nodes.find((n) => n.key === 'plan00000001')).toMatchObject({ card: null, text: 'src', note: true })
+    // found while doing b, and b now waits for it: it still comes before b
+    const back = flow([card('b', ['a']), card('a', [], from(`${NOTE}:b`))])
+    expect(back.edges).toEqual([{ from: `${NOTE}:a`, to: `${NOTE}:b`, done: false }])
+    // one that's finished isn't there until asked
+    expect(flow([card('b', [], from('other0000001:x', { done: true }))]).edges).toEqual([])
+  })
+
   it('finds everything before and after one', () => {
     const c = chainOf('b', [edge('a', 'b'), edge('b', 'c'), edge('c', 'd'), edge('x', 'd')])
     expect([...c.before]).toEqual(['b', 'a'])

@@ -1,7 +1,8 @@
 import { refOf, type Card } from './boardCards'
 
 /**
- * The flow (components/Flow.tsx): to-dos as boxes, with a line from each to what comes after it.
+ * The flow (components/Flow.tsx): to-dos as boxes, with a line from each to what comes after it, and another kind from each to
+ * the to-dos made from it (by an AI that found them while doing it, or split it or a plan up).
  *
  * Each group of linked to-dos is laid out by itself, in steps: what waits for nothing here comes first, and each other
  * one goes a step past the last one it comes after. The groups go under each other.
@@ -13,12 +14,16 @@ export interface FlowNode {
   card: Card | null
   /** '' for one in a locked note */
   text: string
+  /** it's a note (a plan) that to-dos here were made from */
+  note?: true
 }
 export interface FlowEdge {
   from: string
   to: string
   /** the one it comes from is finished: it holds nothing up */
   done: boolean
+  /** `to` was made from `from`; it doesn't wait for it */
+  made?: true
 }
 export interface FlowGraph {
   nodes: FlowNode[]
@@ -54,6 +59,20 @@ export function flowOf(cards: Card[], keys: Map<Card, string>, withDone: boolean
       }
       if (from !== to) edges.push({ from, to, done: a.done })
     }
+  }
+  for (const c of shown) {
+    const to = keys.get(c)!
+    const m = c.from
+    if (!m) continue
+    let from = byRef.get(m.ref)
+    if (!from) {
+      if (here.has(m.ref) || (m.done && !withDone)) continue
+      from = m.ref
+      byRef.set(m.ref, from)
+      nodes.set(from, { key: from, card: null, text: m.text, ...(m.note ? { note: m.note } : {}) })
+    }
+    // (one line between two: waiting says more. None back to what it waits for, either: what's first stays first)
+    if (from !== to && !edges.some((e) => e.from === from && e.to === to) && !chainOf(to, edges).after.has(from)) edges.push({ from, to, done: false, made: true })
   }
   const linked = new Set(edges.flatMap((e) => [e.from, e.to]))
   const all = [...nodes.values()]

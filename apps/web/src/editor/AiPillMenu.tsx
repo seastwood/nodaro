@@ -28,6 +28,7 @@ import {
   Send,
   Square,
   Undo2,
+  Workflow,
   X,
 } from "lucide-react";
 import {
@@ -54,6 +55,9 @@ import { namesCommit, reviewChanges } from "../lib/review";
 import { isSyncConfigured } from "../lib/settings";
 import { api } from "../lib/api";
 import { putAwayFinished } from "../lib/putAway";
+import { openRelated } from "../lib/board";
+import { relatedStore, useRelatedCounts } from "../lib/related";
+import { SORTED_HINT, keepSorted, sortedState } from "../lib/keepSorted";
 import { markDone } from "../lib/markDone";
 import { readOnlyNote } from "../lib/readOnly";
 import { sync } from "../lib/sync";
@@ -69,6 +73,7 @@ import {
   knownItems,
   afterOf,
   waitsOf,
+  waitedOn,
   finishedIn,
   heldText,
   label,
@@ -167,6 +172,8 @@ export function AiPillMenu({
   const yourAi = useYourAi();
   // its number in the queue, on the priority page
   useStore(aiQueueStore, (s) => s.q);
+  useRelatedCounts(noteId);
+  const kin = useStore(relatedStore, (s) => s.by);
   const [shifting, setShifting] = useState(false);
   const puttingAway = useRef(new Set<string>());
   // a tap on the button whose menu is open closes it (the menu already closed itself as the finger went down)
@@ -260,12 +267,17 @@ export function AiPillMenu({
     // "Review changes" under a ✅ line
     const onReview = (e: Event) =>
       reviewChanges(noteId, (e as CustomEvent<{ aiId: string }>).detail.aiId);
+    // "3 to-dos made from this": as a tree
+    const onRelated = (e: Event) =>
+      openRelated(noteId, (e as CustomEvent<{ aiId: string }>).detail.aiId);
+    dom.addEventListener("ai-related", onRelated);
     dom.addEventListener("ai-pill", on);
     dom.addEventListener("ai-chat", onChat);
     dom.addEventListener("ai-goto", onGoto);
     dom.addEventListener("ai-quick", onQuick);
     dom.addEventListener("ai-review", onReview);
     return () => {
+      dom.removeEventListener("ai-related", onRelated);
       dom.removeEventListener("ai-pill", on);
       dom.removeEventListener("ai-chat", onChat);
       dom.removeEventListener("ai-goto", onGoto);
@@ -523,6 +535,17 @@ export function AiPillMenu({
                 </div>
               </>
             )}
+            {editable && sortedState(noteId) !== null && (
+              <button
+                data-keep-open
+                role="menuitemcheckbox"
+                aria-checked={sortedState(noteId)!}
+                title={SORTED_HINT}
+                onClick={() => (keepSorted(noteId, !sortedState(noteId)), redraw((x) => x + 1))}
+              >
+                {sortedState(noteId) ? <CheckSquare size={16} /> : <Square size={16} />} Keep this note’s AI to-dos sorted
+              </button>
+            )}
             {pri === "force" && waits.open.length > 0 && (
               <div className="menu-label">
                 It still waits for the to-dos it comes after below.
@@ -672,6 +695,14 @@ export function AiPillMenu({
                   <Eye size={16} /> Watch it work
                 </button>
               )}
+            {isSyncConfigured() && (kin[open.aiId] || afterOf(a).length > 0 || waitedOn(editor.state.doc, knownItems(editor.state.doc)).has(open.aiId)) && (
+              <button
+                onClick={() => (close(), openRelated(noteId, open.aiId))}
+                title="What it was made from, what was made from it, and what waits for what"
+              >
+                <Workflow size={16} /> Show related to-dos
+              </button>
+            )}
             {committed && isSyncConfigured() && (
               <button
                 onClick={() => (close(), reviewChanges(noteId, open.aiId))}

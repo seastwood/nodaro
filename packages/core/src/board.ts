@@ -73,6 +73,8 @@ export interface BoardCard {
   repeat?: Repeat | null
   /** its id, when it has one (handed to AI, or linked to) */
   id?: string
+  /** a step inside an AI's to-do: part of that one's work */
+  step?: true
   /** handed to AI: the board only shows it */
   ai?: {
     status: AiStatus
@@ -141,15 +143,16 @@ function aiSays(t: AiTask): string | null {
   return words.length > 400 ? `${words.slice(0, 399).trimEnd()}…` : words
 }
 
-/** A note's to-dos as cards, in order. What's nested under a to-do for AI is part of it, not a card. */
-export function boardCards(doc: Y.Doc, now = Date.now()): BoardCard[] {
+/** A note's to-dos as cards, in order. What's nested under a to-do for AI is part of it, not a card (unless `steps`: then it's one marked `step`). */
+export function boardCards(doc: Y.Doc, now = Date.now(), steps = false): BoardCard[] {
   const els = itemElements(doc)
   const out: BoardCard[] = []
   for (const t of extractTasks(doc)) {
     const el = els[t.i]
     if (!t.text || !el) continue
     const ai = readAiTask(el, now)
-    if (!ai && t.ai === 'handed') continue
+    const step = !ai && t.ai === 'handed'
+    if (step && !steps) continue
     const own = el.getAttribute(BOARD_ATTR) as unknown
     const id = el.getAttribute('aiId') as unknown
     const column = ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : 'todo'
@@ -167,6 +170,7 @@ export function boardCards(doc: Y.Doc, now = Date.now()): BoardCard[] {
       ...(t.due ? { due: t.due } : {}),
       ...(t.repeat ? { repeat: t.repeat } : {}),
       ...(typeof id === 'string' && id ? { id } : {}),
+      ...(step ? { step: true as const } : {}),
       ...(ai ? { ai: { status: ai.status, by: ai.by, priority: ai.priority, needs: Boolean(ai.needs), ...(later ? { later: true } : {}), ...(says ? { note: says } : {}) } } : {}),
     })
   }

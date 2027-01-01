@@ -372,6 +372,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* the to-dos that came from one: opens them as a tree */
+.ai-related {
+  gap: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ai-related svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+}
+.note-related {
+  display: flex;
+  width: fit-content;
+  /* (in line with the note's text) */
+  margin: 12px 0 0 max(28px, calc((100% - var(--note-max-w, 820px)) / 2 + 28px));
+  font-size: 14px;
+  padding: 6px 12px;
+}
+@media (max-width: 699px) {
+  .note-related {
+    margin-left: 16px;
+  }
+}
 /* a to-do gone to from a pill's menu or a "waits for this" mark: a moment's glow */
 .item-flash {
   animation: item-flash 1.6s ease-out;

@@ -4,6 +4,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { MESSAGE_PREFIX, isGoAhead } from "@nodaro/core";
 import { aiQueueStore } from "../lib/aiQueue";
+import { relatedStore, relatedText, type Related } from "../lib/related";
 import { levelOf } from "../lib/priority";
 import { cardFoot, cardHead, type HeadInfo } from "./aiHead";
 import { isLongItem } from "./itemFold";
@@ -57,10 +58,41 @@ function waitedMark(
   );
 }
 
+/** "3 to-dos made from this · 1 done": on a to-do that others came from, or that came from one. A tap shows them as a tree. */
+function relatedMark(at: number, aiId: string, r: Related): Decoration {
+  const text = relatedText(r);
+  return Decoration.widget(
+    at,
+    () => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ai-waited ai-related";
+      b.contentEditable = "false";
+      b.innerHTML = ICON_TREE;
+      b.append(text);
+      b.title = "See what it was made from and what was made from it, as a tree";
+      onTap(b, () =>
+        b.dispatchEvent(
+          new CustomEvent("ai-related", { bubbles: true, detail: { aiId } }),
+        ),
+      );
+      return b;
+    },
+    { side: 2, ignoreSelection: true, key: `ai-related:${aiId}:${text}` },
+  );
+}
+
+const inAiItem = (doc: PMNode, pos: number) => {
+  const at = doc.resolve(pos);
+  for (let d = at.depth; d > 0; d--) if (at.node(d).type.name === "taskItem" && at.node(d).attrs.aiStatus) return true;
+  return false;
+};
+
 export function pills(doc: PMNode): DecorationSet {
   const decos: Decoration[] = [];
   const known = knownItems(doc);
   const waited = waitedOn(doc, known);
+  const { by: kin } = relatedStore.get();
   doc.descendants((node, pos, parent) => {
     if (node.type.name !== "taskItem") return true;
     const a = node.attrs as Record<string, unknown>;
@@ -69,6 +101,8 @@ export function pills(doc: PMNode): DecorationSet {
     const waiters = a.aiId ? waited.get(a.aiId as string) : undefined;
     if (waiters?.length && first?.isTextblock)
       decos.push(waitedMark(pos + 1 + first.nodeSize - 1, a, waiters));
+    if (a.aiId && first?.isTextblock && kin[a.aiId as string])
+      decos.push(relatedMark(pos + 1 + first.nodeSize - 1, a.aiId as string, kin[a.aiId as string]));
     if (a.aiStatus && a.aiId && first?.isTextblock) {
       const l = label(a, Date.now(), waitsOf(a, known));
       // an AI to-do has a look of its own: a card, tinted by how it's going (a plain to-do stays a checkbox line)
@@ -163,7 +197,9 @@ export function pills(doc: PMNode): DecorationSet {
     if (
       !a.aiStatus &&
       first?.isTextblock &&
-      askable(a, first.textContent.trim())
+      askable(a, first.textContent.trim()) &&
+      // (a step inside an AI's to-do is part of its work, unless it's a decision for you)
+      (!inAiItem(doc, pos) || /^decide\b/i.test(first.textContent.trim()))
     ) {
       // a decision an AI filed for you: ask about it before deciding
       decos.push(
@@ -501,6 +537,9 @@ function chatBox(
 // lucide's icons, as markup for the box (it's plain DOM, drawn by the editor)
 export const svg = (d: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON_TREE = svg(
+  '<rect x="3" y="9" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 12h3M15 6h-3v12h3"/>',
+);
 const ICON_SEND = svg('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>');
 const ICON_IMAGE = svg(
   '<path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/>',
@@ -525,13 +564,17 @@ export function pillPlugin() {
     // (only a header that says something else is drawn again)
     view: (view) => {
       let drawn = awaySays();
-      const stop = aiQueueStore.subscribe(() => {
+      let kin = relatedStore.get().by;
+      const look = () => {
         const now = awaySays();
-        if (now === drawn || view.isDestroyed || view.composing) return;
+        const by = relatedStore.get().by;
+        if ((now === drawn && by === kin) || view.isDestroyed || view.composing) return;
         drawn = now;
+        kin = by;
         view.dispatch(view.state.tr.setMeta(pillKey, true));
-      });
-      return { destroy: stop };
+      };
+      const stops = [aiQueueStore.subscribe(look), relatedStore.subscribe(look)];
+      return { destroy: () => stops.forEach((stop) => stop()) };
     },
   });
 }

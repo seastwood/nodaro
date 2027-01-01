@@ -2584,12 +2584,25 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, { ok })
   })
 
-  // a project's board: the to-dos of one note (?note=) or of folders (?folders=; without either, of every note) as cards in columns; &links=1: with what each comes after
+  // a project's board: the to-dos of one note (?note=) or of folders (?folders=; without either, of every note) as cards in columns; &links=1: with what each comes after; &related=: only those related to one to-do (or made from a note), wherever they are
   route('GET', '/api/board', (_req, res, _p, url) => {
     const note = url.searchParams.get('note')
     if (note !== null && !/^[a-z0-9]{8,64}$/.test(note)) throw new HttpError(400, 'No such note.')
     const scope = scopeFromQuery(url.searchParams)
+    const related = url.searchParams.get('related')
+    if (related !== null) {
+      if (!/^[a-z0-9]{8,64}(:[a-z0-9]{6,64})?$/.test(related)) throw new HttpError(400, 'No such to-do.')
+      const open = unlockedFilter(sync, scope.unlocked)
+      return json(res, 200, tasks.board(open, open, true, related))
+    }
     json(res, 200, tasks.board(noteFilter(sync, { ...scope, ...(note ? { notes: [note] } : {}) }), unlockedFilter(sync, scope.unlocked), url.searchParams.get('links') === '1'))
+  })
+  // how many to-dos came from each to-do of a note, for the button that shows them
+  route('GET', '/api/related-todos', (_req, res, _p, url) => {
+    const note = url.searchParams.get('note') ?? ''
+    const open = unlockedFilter(sync, scopeFromQuery(url.searchParams).unlocked)
+    if (!/^[a-z0-9]{8,64}$/.test(note) || !open(note)) throw new HttpError(404, 'No such note.')
+    json(res, 200, tasks.related(note, open))
   })
   const readOnlyNote = (noteId: string) => {
     const ws = sync.getDoc(WORKSPACE_DOC)

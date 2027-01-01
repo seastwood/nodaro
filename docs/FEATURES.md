@@ -220,6 +220,10 @@ It's built for one person's daily notes, and anyone can run it.
   everything before and after it, *Mark done* or *Open in note*. Drag from the dot of one to another to say it comes after it;
   tap a line to remove it. To-dos without links are in a list beside it. Linking never hands a to-do to AI, but one that is
   with AI starts only when what it comes after is finished.
+- **What came from what.** A to-do that AI made others from, or that came from one, has a button: *3 to-dos made from this ·
+  1 done*. It opens just those as a tree, wherever they are: the to-do or plan they came from, the steps and follow-ups made from
+  it, how each is going, and what waits for what. Dotted lines mean made from, plain ones mean comes after. A plan that AI split into
+  to-dos has the button at its top. *Show related to-dos* in an AI to-do's menu opens it too.
 - **Timeline.** For a project with dates that depend on each other: *Use a timeline* in the project folder's *⋯* menu adds a
   timeline (Gantt chart) beside its board, for that project and its subfolders only. Each to-do is a bar from its start to
   its due date, in the board's colours; to-dos without dates are in a list beside the chart. Tap one to set its dates and

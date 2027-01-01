@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, setLinkAddress, createFolder, createNote, moveNote, updateFolder, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
+import { WORKSPACE_DOC, setAiAttrs, setLinkAddress, createFolder, createNote, moveNote, updateFolder, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { lastSlot, oneLine, tidySummary } from '../src/digest'
@@ -162,6 +162,41 @@ describe('board', () => {
     expect(await post('dates', { ...design, due: null })).toBe(403)
     expect(await post('after', { ...build, after: drive })).toBe(403)
     await app.sync.change(WORKSPACE_DOC, (ws) => [one, two].forEach((id) => updateNote(ws, id, { trashedAt: Date.now() })))
+  })
+
+  it('shows all that came from one to-do or plan, across notes and with steps, and counts it', async () => {
+    const [plan, work, more] = ['noterelated000001', 'noterelated000002', 'noterelated000003']
+    await app.sync.change(WORKSPACE_DOC, (ws) => [plan, work, more].forEach((id) => createNote(ws, { id, title: id })))
+    const made = (text: string, done: boolean, id: string, from?: string, ai?: string) => {
+      const el = item(text, done)
+      setAiAttrs(el, { id, ...(from ? { from } : {}), ...(ai ? { status: ai } : {}) })
+      return el
+    }
+    const fill = (id: string, ...items: Y.XmlElement[]) =>
+      app.sync.change(noteDocName(id), (doc) => {
+        const list = new Y.XmlElement('taskList')
+        list.insert(0, items)
+        getContent(doc).insert(0, [list])
+      })
+    const first = made('First', false, 'relfirst01', plan, 'done')
+    const steps = new Y.XmlElement('taskList')
+    steps.insert(0, [made('A step', true, 'relstep001', `${work}:relfirst01`)])
+    first.push([steps])
+    await fill(work, first, made('Second', false, 'relsecond1', plan), made('Alone', false, 'relalone01'))
+    await fill(more, made('Found', false, 'relfound01', `${work}:relfirst01`))
+    type R = { text: string; step?: boolean; from?: { ref: string; note?: boolean } }
+    const tree = async (ref: string) => ((await api('GET', `/api/board?related=${ref}`)).body.cards as R[]).map((c) => c.text).sort()
+    const all = ['A step', 'First', 'Found', 'Second']
+    for (const ref of [plan, `${work}:relfirst01`, `${more}:relfound01`]) expect(await tree(ref)).toEqual(all)
+    expect(await tree(`${work}:relalone01`)).toEqual(['Alone'])
+    expect((await api('GET', '/api/board?related=../x')).status).toBe(400)
+    const counts = async (note: string) => (await api('GET', `/api/related-todos?note=${note}`)).body
+    expect(await counts(plan)).toEqual({ items: {}, note: { made: 4, done: 2, of: 4 } })
+    expect((await counts(work)).items).toEqual({ relfirst01: { made: 2, done: 1, of: 4 }, relstep001: { made: 0, done: 0, of: 4 }, relsecond1: { made: 0, done: 0, of: 4 } })
+    // the plan is gone: what's left is still shown from the to-do
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, plan, { trashedAt: Date.now() }))
+    expect(await tree(`${more}:relfound01`)).toEqual(['A step', 'First', 'Found'])
+    await app.sync.change(WORKSPACE_DOC, (ws) => [work, more].forEach((id) => updateNote(ws, id, { trashedAt: Date.now() })))
   })
 
   it('sends a repeating one that is done to its next date, back in To do', async () => {

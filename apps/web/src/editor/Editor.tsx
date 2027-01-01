@@ -7,6 +7,7 @@ import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
 import { KindedTaskList as TaskList } from './checklistKind'
 import { AiPillMenu, AiTaskItem } from './aiTask'
+import { MadeFromNote } from './MadeFromNote'
 import { goToItem, itemPos } from './AiPillMenu'
 import { flashItem } from './itemFlash'
 import { NO_FILE, arrivingAtItem, clearItemOpener, fileFor, fileShown, openItem, openPassage, openResultSource, passageFor, passageShown, returnItemJump, setItemOpener, takeItemJump, whereIsItem } from '../lib/itemJump'
@@ -726,6 +727,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
                 onStart={() => setTimeout(() => editor.commands.setTextSelection(editor.state.doc.content.size - 1), 0)}
               />
             )}
+            <MadeFromNote noteId={noteId} />
             <DailyAgenda noteId={noteId} onOpen={onFollowLink} />
             {/* The blank space below the text is part of the editable area (padding),
                 so writing there with Scribble or tapping there behaves like the text. */}

@@ -53,6 +53,8 @@ const STUCK: Record<NonNullable<Card['stuck']>, (n: number) => string> = {
 export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: (noteId: string, find?: string) => void }) {
   const ws = useWorkspace()
   const access = useFolderAccess()
+  /** only what's related to this one: finished ones too, as what it came from mostly is */
+  const related = target.related ?? null
   const noteId = 'noteId' in target ? target.noteId : null
   const folderId = 'folderId' in target ? target.folderId : null
   const note = noteId ? ws.allNotes.find((n) => n.id === noteId) : null
@@ -62,7 +64,7 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
   const locked = access.lockedFolder(inFolder)
   useEffect(() => void (locked && closeBoard()), [locked])
 
-  const [withDone, setWithDone] = useState(() => safeLocalGet(DONE_KEY, false))
+  const [withDone, setWithDone] = useState(() => Boolean(related) || safeLocalGet(DONE_KEY, false))
   const [zoom, setZoom] = useState(() => {
     const z = safeLocalGet<number>(ZOOM_KEY, 1)
     return typeof z === 'number' && z >= ZOOMS[0] && z <= ZOOMS[ZOOMS.length - 1] ? z : 1
@@ -77,7 +79,7 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
   const chart = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
 
-  const query = `${noteId ? `note=${noteId}` : `folders=${folderId}`}&links=1&unlocked=${encodeURIComponent(access.unlockedIds.join(','))}`
+  const query = `${related ? `note=${noteId}&related=${related}` : noteId ? `note=${noteId}` : `folders=${folderId}`}&links=1&unlocked=${encodeURIComponent(access.unlockedIds.join(','))}`
   const { data, setData, error, load, outdate } = useCards(query, 'the flow', () => Boolean(press.current))
   useEffect(() => (setSelected(null), setLine(null)), [query])
   const keys = useMemo(() => lastingKeys(data?.cards ?? []), [data])
@@ -89,6 +91,8 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
   const nodes = useMemo(() => new Map([...flow.nodes, ...flow.loose].map((n) => [n.key, n])), [flow])
   const chosen = selected ? (nodes.get(selected) ?? null) : null
   const chain = useMemo(() => (chosen ? chainOf(chosen.key, flow.edges) : null), [chosen, flow])
+  /** what really waits for it, not only came from it */
+  const waiting = useMemo(() => flow.edges.filter((e) => !e.made), [flow])
   const lit = (key: string) => !chain || chain.before.has(key) || chain.after.has(key)
   /** what to do first: the ones that hold up the most on top */
   const first = useMemo(() => (data?.cards ?? []).filter((c) => c.stuck).sort((a, b) => (b.holds ?? 0) - (a.holds ?? 0)), [data])
@@ -143,6 +147,14 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
       el?.scrollIntoView({ block: 'center', inline: 'center', behavior: still ? 'auto' : 'smooth' })
     })
   }
+  // opened from one: it's in view, and marked
+  const shownFor = useRef(false)
+  const hereKey = related ? [...nodes.values()].find((n) => refIn(n) === related)?.key : undefined
+  useEffect(() => {
+    if (shownFor.current || !hereKey) return
+    shownFor.current = true
+    root.current?.querySelector(`[data-flow="${CSS.escape(hereKey)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' })
+  }, [hereKey])
   const toggle = (key: string) => {
     setLine(null)
     setSelected((was) => (was === key ? null : key))
@@ -221,7 +233,7 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
 
   const folder = (id: string | null | undefined) => (id ? ws.folders.find((f) => f.id === id) : undefined)
   const here = folder(folderId)
-  const name = noteId ? note?.title || 'Untitled' : (here?.name ?? 'Folder')
+  const name = related ? 'Related to-dos' : noteId ? note?.title || 'Untitled' : (here?.name ?? 'Folder')
   const wider = folder(noteId ? note?.folderId : here?.parentId)
   const up = useProjectOf(wider?.id) ? wider : null
   const color = (c: Card) => ({ '--state': c.stuck ? CARD_STATES.needs.color : cardColor(c, shownColumn(c.column, cols)) }) as React.CSSProperties
@@ -234,33 +246,56 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
   const names = (ks: string[]) => ks.map((k) => nodes.get(k)?.text.replace(/\s+/g, ' ') || 'a to-do in a locked note').join(', ')
   /** for a screen reader: how it's going, and its place in the flow */
   const says = (n: FlowNode) => {
-    const [before, after] = [flow.edges.filter((e) => e.to === n.key).map((e) => e.from), flow.edges.filter((e) => e.from === n.key).map((e) => e.to)]
+    const [before, after] = [waiting.filter((e) => e.to === n.key).map((e) => e.from), waiting.filter((e) => e.from === n.key).map((e) => e.to)]
+    const [from, made] = [flow.edges.filter((e) => e.made && e.to === n.key).map((e) => e.from), flow.edges.filter((e) => e.made && e.from === n.key).map((e) => e.to)]
     const c = n.card
-    return [c ? wordsOf(c) : n.text || 'A to-do in a locked note', c ? label(c) : whereIs(n), before.length && `Comes after: ${names(before)}`, after.length && `Before: ${names(after)}`, c?.holds && `Holds up ${toDos(c.holds)}`].filter(Boolean).join(' · ')
+    return [c ? wordsOf(c) : textOf(n), c ? label(c) : whereIs(n), before.length && `Comes after: ${names(before)}`, after.length && `Before: ${names(after)}`, from.length && `Made from: ${names(from)}`, made.length && `Made from it: ${names(made)}`, c?.holds && `Holds up ${toDos(c.holds)}`].filter(Boolean).join(' · ')
   }
   /** where one is that isn't a card here */
-  const whereIs = (n: FlowNode) => (n.text ? ws.allNotes.find((x) => x.id === n.key.split(':')[0])?.title || 'In another note' : 'In a locked note')
+  const whereIs = (n: FlowNode) => (n.note ? 'Note' : n.text ? ws.allNotes.find((x) => x.id === n.key.split(':')[0])?.title || 'In another note' : 'In a locked note')
   const openElsewhere = (ref: string) => {
     const [note, id] = ref.split(':')
     closeBoard()
-    void openItem(note, id, { open: onOpenNote })
+    if (id) void openItem(note, id, { open: onOpenNote })
+    else onOpenNote(note)
   }
   const dot = (key: string) => <span className="flow-dot" aria-hidden title="Drag to the to-do that comes after this one" onPointerDown={(e) => down(e, key)} />
   const marks = (key: string) => `${selected === key ? ' on' : ''}${drag?.over === key ? ' over' : ''}`
 
   /** what comes right after the open one */
-  const next = card && chosen ? flow.edges.filter((e) => e.from === chosen.key).flatMap((e) => nodes.get(e.to) ?? []) : []
-  const holdsHere = chain && card ? [...chain.after].filter((k) => k !== chosen?.key && nodes.get(k)?.card?.column !== 'done').length : 0
+  const next = card && chosen ? waiting.filter((e) => e.from === chosen.key).flatMap((e) => nodes.get(e.to) ?? []) : []
+  const made = chosen ? [...nodes.values()].filter((n) => n !== chosen && n.card?.from?.ref === refIn(chosen)) : []
+  const source = card?.from
+  const sourceNode = source && [...nodes.values()].find((n) => refIn(n) === source.ref)
+  const holdsHere = card && chosen ? [...chainOf(chosen.key, waiting).after].filter((k) => k !== chosen?.key && nodes.get(k)?.card?.column !== 'done').length : 0
   const elsewhere = Math.max(0, (card?.holds ?? 0) - holdsHere)
-  const tapped = line === null ? -1 : flow.edges.findIndex((e) => `${e.from}>${e.to}` === line)
+  const tapped = line === null ? -1 : flow.edges.findIndex((e) => !e.made && `${e.from}>${e.to}` === line)
+
+  const madeList = made.length > 0 && (
+    <>
+      <h4>Made from it</h4>
+      <ul>
+        {made.map((n) => (
+          <li key={n.key} className={n.card?.column === 'done' ? 'done' : ''}>
+            <LinkedTodo text={n.text} go={() => goTo(n.key)} />
+          </li>
+        ))}
+      </ul>
+    </>
+  )
 
   return (
     <div className="board flow" ref={root} role="dialog" aria-modal="true" aria-label={`Flow: ${name}`}>
       <header className="board-head">
         <Workflow size={20} aria-hidden />
         <h2>{name}</h2>
-        <ViewSwitch target={target} view="flow" folderId={inFolder} />
-        {up && (
+        {!related && <ViewSwitch target={target} view="flow" folderId={inFolder} />}
+        {related && project && (
+          <button className="board-up" onClick={() => openBoard({ folderId: project.id }, 'flow')} title={`The flow of everything in “${project.name}”`}>
+            All of {project.name}
+          </button>
+        )}
+        {up && !related && (
           <button className="board-up" onClick={() => openBoard({ folderId: up.id }, 'flow')} title={`The flow of everything in “${up.name}”`}>
             All of {up.name}
           </button>
@@ -270,7 +305,7 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
         </button>
       </header>
       <div className="tl-tools">
-        <button className={`tl-tool${withDone ? ' on' : ''}`} aria-pressed={withDone} onClick={() => (setWithDone(!withDone), safeLocalSet(DONE_KEY, !withDone))}>
+        <button className={`tl-tool${withDone ? ' on' : ''}`} aria-pressed={withDone} onClick={() => (setWithDone(!withDone), related || safeLocalSet(DONE_KEY, !withDone))}>
           Finished
         </button>
         {flow.nodes.length > 0 && (
@@ -288,7 +323,20 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
         )}
       </div>
       {error && <p className="board-hint">{error}</p>}
-      {data && !flow.nodes.length && (
+      {flow.edges.some((e) => e.made) && (
+        <p className="flow-key">
+          <span>
+            <i className="made" aria-hidden /> made from it
+          </span>
+          {waiting.length > 0 && (
+            <span>
+              <i aria-hidden /> comes after it
+            </span>
+          )}
+        </p>
+      )}
+      {data && related && !flow.nodes.length && <p className="board-hint">{withDone ? 'No other to-do is related to this one any more.' : 'Everything related to it is finished. Tap Finished to see it.'}</p>}
+      {data && !related && !flow.nodes.length && (
         <p className="board-hint">
           {flow.loose.length > 1
             ? `${flow.loose.some((n) => n.card?.holds) ? 'None of these wait for each other, but some hold up to-dos in other notes.' : 'Nothing waits for anything here yet.'} Drag from the dot of one to-do to the one that comes after it, or choose one and add what it comes after.`
@@ -308,7 +356,7 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
                       const key = `${e.from}>${e.to}`
                       const on = chain && ((chain.before.has(e.from) && chain.before.has(e.to)) || (chain.after.has(e.from) && chain.after.has(e.to)))
                       return (
-                        <g key={key} className={`${e.done ? 'done' : ''}${on ? ' lit' : ''}${line === key ? ' on' : ''}`} onClick={() => setLine(line === key ? null : key)}>
+                        <g key={key} className={`${e.made ? 'made' : e.done ? 'done' : ''}${on ? ' lit' : ''}${line === key ? ' on' : ''}`} onClick={e.made ? undefined : () => setLine(line === key ? null : key)}>
                           <path className="hit" d={layout.lines[i].d} />
                           <path className="line" d={layout.lines[i].d} />
                           <path className="tip" d={layout.lines[i].tip} />
@@ -326,11 +374,11 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
                       <li
                         key={key}
                         data-flow={key}
-                        className={`flow-node${c ? '' : ' away'}${c?.stuck ? ' stuck' : ''}${c && finished(c) ? ' done' : ''}${lit(key) ? '' : ' dim'}${marks(key)}`}
+                        className={`flow-node${c ? '' : ' away'}${c?.stuck ? ' stuck' : ''}${c && finished(c) ? ' done' : ''}${lit(key) ? '' : ' dim'}${key === hereKey ? ' here' : ''}${marks(key)}`}
                         style={{ left: p.x + EDGE, top: p.y + EDGE, width: sizes.w, height: sizes.h, ...(c ? color(c) : {}) }}
                       >
                         <button onClick={() => toggle(key)} aria-expanded={selected === key} aria-label={says(n)} title={n.text || undefined}>
-                          <span className="tl-words">{c ? wordsOf(c) : n.text || 'A to-do in a locked note'}</span>
+                          <span className="tl-words">{textOf(n)}</span>
                           <span className="flow-meta">
                             {c && <span className="board-dot" aria-hidden />}
                             {c?.ai && <Bot size={13} aria-hidden />}
@@ -370,6 +418,17 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
                 }}
                 onOpenInNote={() => openInNote(card)}
               >
+                {source && (
+                  <>
+                    <h4>Made from</h4>
+                    <ul>
+                      <li className={source.done ? 'done' : ''}>
+                        <LinkedTodo text={source.text || (source.note ? 'A locked note' : '')} go={sourceNode ? () => goTo(sourceNode.key) : source.text ? () => openElsewhere(source.ref) : null} />
+                      </li>
+                    </ul>
+                  </>
+                )}
+                {madeList}
                 {(next.length > 0 || elsewhere > 0) && (
                   <>
                     <h4>{finished(card) ? 'After it' : 'Waiting for it'}</h4>
@@ -383,7 +442,7 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
                     {elsewhere > 0 && <p className="tl-note">{next.length ? `And ${elsewhere} more` : toDos(elsewhere)} in other notes.</p>}
                   </>
                 )}
-                {!card.ai && card.column !== 'done' && (
+                {!card.ai && !card.step && card.column !== 'done' && (
                   <button className="bcard-open flow-finish" onClick={() => void markDone(card).then((ok) => ok && setSelected((was) => (was === chosen.key ? null : was)))}>
                     <Check size={15} aria-hidden /> Mark done
                   </button>
@@ -391,14 +450,17 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
               </TodoDetails>
             )}
             {chosen && !chosen.card && (
-              <section className="tl-details" aria-label="A to-do from elsewhere">
+              <section className="tl-details" aria-label={chosen.note ? 'A note' : 'A to-do from elsewhere'}>
                 <header>
-                  <p>{chosen.text || 'A to-do in a locked note'}</p>
+                  <p>{textOf(chosen)}</p>
                   <button className="icon" onClick={() => setSelected(null)} aria-label="Close the details">
                     <X size={18} />
                   </button>
                 </header>
-                <p className="tl-note">{chosen.text ? `From “${whereIs(chosen)}”.` : 'It’s in a locked note.'} To-dos here wait for it.</p>
+                <p className="tl-note">
+                  {chosen.note ? 'To-dos here were made from this note.' : `${chosen.text ? `From “${whereIs(chosen)}”.` : 'It’s in a locked note.'}${waiting.some((e) => e.from === chosen.key) ? ' To-dos here wait for it.' : ''}`}
+                </p>
+                {madeList}
                 {chosen.text && (
                   <button className="bcard-open" onClick={() => openElsewhere(chosen.key)}>
                     Open in note <ArrowUpRight size={15} aria-hidden />
@@ -470,5 +532,6 @@ export function Flow({ target, onOpenNote }: { target: BoardTarget; onOpenNote: 
 /** (one an AI dropped isn't, while others wait for it) */
 const finished = (c: Card) => c.column === 'done' && !c.stuck
 const short = (c: Card) => ((w) => (w.length > 40 ? `${w.slice(0, 39).trimEnd()}…` : w))(wordsOf(c))
+const textOf = (n: FlowNode) => (n.card ? wordsOf(n.card) : n.text || (n.note ? 'A locked note' : 'A to-do in a locked note'))
 /** how links name it (one from elsewhere has that as its key) */
 const refIn = (n: FlowNode) => (n.card ? refOf(n.card)! : n.key)

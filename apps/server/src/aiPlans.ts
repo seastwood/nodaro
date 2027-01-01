@@ -165,7 +165,7 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
         ]
       : []),
     '',
-    `Don't claim_task, complete_task, ask_user or drop_task on any of them, and don't change any files or commit: this session only plans. Stop once the plan is written.`,
+    `Don't claim_task, complete_task, ask_user or drop_task on any of them, and don't change any files or commit: this session only plans. If something is missing that needs a to-do of its own, file it with create_task (made_from: "${plan.noteId}", note: the note of the to-dos it goes with, ready: false: the user decides whether it’s done), so the user can see it came from this plan. Stop once the plan is written.`,
   ].join('\n')
 }
 

@@ -40,7 +40,7 @@ export const AI_ATTRS = {
   after: 'aiAfter',
   /** 'force', 'high' or 'low' (none: normal). Force: ahead of everything, and started right away */
   priority: 'aiPri',
-  /** the to-do an agent was doing when it found this one ("noteId:aiId") */
+  /** what an agent made it from: the to-do it was doing, or splitting into steps ("noteId:aiId"), or a note like a plan ("noteId") */
   from: 'aiFrom',
   /** how many of your 💬 Message lines under it the agent working on it has been shown (see messagesFor) */
   seen: 'aiSeen',
@@ -429,7 +429,7 @@ export interface AiTask {
   /** the to-dos it waits for (refs as stored: see fullRef) */
   after: string[]
   priority: Priority | null
-  /** found while doing this one ("noteId:aiId") */
+  /** made from this to-do ("noteId:aiId") or note ("noteId") */
   from: string | null
   /** only a question about it: answer, don't do it (see ASK_PREFIX) */
   ask: boolean

@@ -40,7 +40,14 @@ export class TaskGraph {
   /** each id's ref, for refs to a to-do that has moved to another note since */
   private byId = new Map<string, string>()
 
-  constructor(items: Iterable<GraphItem>) {
+  /** the to-dos made from each to-do, or from each note (a plan) */
+  private made = new Map<string, string[]>()
+
+  /** `isNote`: is there such a note (a to-do can be made from one) */
+  constructor(
+    items: Iterable<GraphItem>,
+    private isNote: (id: string) => boolean = () => false,
+  ) {
     const all = [...items]
     for (const it of all) if (!this.byId.has(it.id)) this.byId.set(it.id, it.ref)
     const known = new Set(all.map((it) => it.ref))
@@ -48,6 +55,10 @@ export class TaskGraph {
     // (copies: the items are kept between builds)
     for (const it of all) this.items.set(it.ref, { ...it, after: [...new Set(it.after.map(now))], from: it.from && now(it.from) })
     for (const it of this.items.values()) for (const a of it.after) this.waiting.set(a, [...(this.waiting.get(a) ?? []), it.ref])
+    for (const it of this.items.values()) {
+      const from = this.madeFrom(it.ref)
+      if (from) this.made.set(from, [...(this.made.get(from) ?? []), it.ref])
+    }
   }
 
   /** Every to-do with an id in the notes (not trashed ones). Only notes saved since the last time are read again. */
@@ -58,8 +69,10 @@ export class TaskGraph {
       (sync.store.db.prepare("SELECT name, updated_at FROM documents WHERE name LIKE 'note:%'").all() as { name: string; updated_at: number }[]).map((r) => [r.name, r.updated_at]),
     )
     const out: GraphItem[] = []
+    const there = new Set<string>()
     for (const n of notes) {
       if (n.trashedAt) continue
+      there.add(n.id)
       const name = noteDocName(n.id)
       // a note open right now may be ahead of its saved copy
       const at = sync.hocuspocus.documents.has(name) ? -1 : (saved.get(name) ?? 0)
@@ -72,7 +85,7 @@ export class TaskGraph {
       }
       out.push(...hit.items)
     }
-    return new TaskGraph(out)
+    return new TaskGraph(out, (id) => there.has(id))
   }
 
   all(): IterableIterator<GraphItem> {
@@ -169,6 +182,41 @@ export class TaskGraph {
     if (it.status === 'question' || it.status === 'dropped') return it.status
     if (this.blocked(ref)) return this.waitsOn(ref, ref) ? 'loop' : null
     return it.status === null ? 'todo' : null
+  }
+
+  /** What it was made from, while that's there: a to-do ("noteId:aiId"), or a note like a plan ("noteId"). */
+  madeFrom(ref: string): string | null {
+    const from = this.items.get(ref)?.from
+    return from && from !== ref && (this.items.has(from) || (!from.includes(':') && this.isNote(from))) ? from : null
+  }
+
+  /** Everything made from a to-do or a note, and from those, however far down (without itself). */
+  madeOf(ref: string): GraphItem[] {
+    const seen = new Set([ref])
+    const stack = [ref]
+    while (stack.length) for (const r of this.made.get(stack.pop()!) ?? []) if (!seen.has(r)) (seen.add(r), stack.push(r))
+    seen.delete(ref)
+    return [...seen].map((r) => this.items.get(r)!)
+  }
+
+  /** The first one a to-do comes from, going back through what each was made from (itself, when it wasn't). */
+  originOf(ref: string): string {
+    const seen = new Set([ref])
+    let at = ref
+    for (let up = this.madeFrom(at); up && !seen.has(up); up = this.madeFrom(at)) (seen.add(up), (at = up))
+    return at
+  }
+
+  /** The to-dos related to one (or to a note): all that came from the same origin, and what it comes after and what waits for it, however far. */
+  related(ref: string): Set<string> {
+    const origin = this.originOf(ref)
+    const out = new Set([origin, ref, ...this.madeOf(origin).map((it) => it.ref)].filter((r) => this.items.has(r)))
+    for (const next of [(r: string) => this.comesAfter(r), (r: string) => this.dependents(r)]) {
+      const seen = new Set([ref])
+      const stack = [ref]
+      while (stack.length) for (const x of next(stack.pop()!)) if (!seen.has(x.ref)) (seen.add(x.ref), out.add(x.ref), stack.push(x.ref))
+    }
+    return out
   }
 
   /** Would `ref` waiting for `after` make a loop (something it waits for, waiting – however far down – for it)? */

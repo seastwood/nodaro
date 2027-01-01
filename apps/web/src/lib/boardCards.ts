@@ -15,6 +15,8 @@ export interface Card extends BoardCard {
   holds?: number
   /** (timeline and flow) it holds them up until you do something: finish it, answer the AI, take over what the AI dropped, or undo a loop */
   stuck?: 'todo' | 'question' | 'dropped' | 'loop'
+  /** (timeline and flow) what it was made from: a to-do, or (`note`) a note like a plan; '' in a locked note */
+  from?: { ref: string; text: string; done: boolean; note?: true }
 }
 
 /** its words on one line */

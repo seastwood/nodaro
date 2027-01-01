@@ -5,7 +5,10 @@ import { showToast } from './toast'
 import { useWorkspace, workspaceDoc } from './workspace'
 
 /** What the board shows: one note's to-dos, or a folder's (with its subfolders). */
-export type BoardTarget = { noteId: string } | { folderId: string }
+export type BoardTarget = ({ noteId: string } | { folderId: string }) & {
+  /** the flow of only what's related to one to-do ("noteId:aiId") or made from a note ("noteId"), wherever it is */
+  related?: string
+}
 
 /** Ways to see the same to-dos: as cards in columns, as bars from their start to their due date, or by what waits for what. */
 export type BoardView = 'board' | 'timeline' | 'flow'
@@ -14,6 +17,9 @@ export type BoardView = 'board' | 'timeline' | 'flow'
 export const board = new Store<{ target: BoardTarget | null; view: BoardView }>({ target: null, view: 'board' })
 export const openBoard = (target: BoardTarget, view: BoardView = 'board') => board.set({ target, view })
 export const closeBoard = () => board.set({ target: null })
+
+/** The tree a to-do is part of: what it was made from, what was made from it, and what waits for what. */
+export const openRelated = (noteId: string, aiId?: string) => openBoard({ noteId, related: aiId ? `${noteId}:${aiId}` : noteId }, 'flow')
 
 /** The nearest project a folder is in (itself, when it's one), or null: only projects have a board. */
 export function useProjectOf(folderId: string | null | undefined): FolderData | null {

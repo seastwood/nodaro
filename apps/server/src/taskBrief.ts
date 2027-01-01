@@ -98,7 +98,9 @@ function links(v: ContextView, graph: TaskGraph, ref: string): string[] {
   if (deps.length) out.push(`Waiting for it: ${deps.slice(0, 6).map((d) => itemName(v, d, me.noteId)).join('; ')}${deps.length > 6 ? ` and ${deps.length - 6} more` : ''}.`)
   if (me.from) {
     const f = graph.get(me.from)
-    if (f) out.push(`Created while working on: ${itemName(v, f, me.noteId)}.`)
+    const n = v.meta.get(me.from)
+    if (f) out.push(`Made from (found while doing it, or a step of it): ${itemName(v, f, me.noteId)}.`)
+    else if (n && v.canRead(n)) out.push(`Created from the note “${n.title || 'Untitled'}” (id: ${n.id}).`)
   }
   if (me.priority) out.push(`Priority: ${me.priority}.`)
   return out

@@ -456,6 +456,7 @@ const TASK_TOOLS = [
         text: { type: 'string', description: 'The to-do, one line (Markdown; [[Note title]] links a note).' },
         details: { type: 'string', description: 'Optional: what to know about it, as lines under it (Markdown; [[Note title]] links a note).' },
         found_while: { ...TASK_REF, description: 'The task you were working on when you found this (it goes into the folder’s “AI follow-ups” note, under a line linking that task).' },
+        made_from: { type: 'string', description: 'When you split a plan or another note into to-dos: that note (id or title). The to-do links back to it, and the user can follow all that came from the plan in one tree. Say where the to-do goes with note or under, or it goes into that note.' },
         under: { ...TASK_REF, description: 'A task this is a step of: it goes nested inside it.' },
         note: { type: 'string', description: 'Or: the note (id or title) to add it to, at the end.' },
         after: { type: 'array', items: TASK_REF, description: 'Tasks that must be finished before this one can start.' },
@@ -984,7 +985,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
             ``,
             `## When you're done`,
             ``,
-            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}", linking the notes it refers to with [[Note title]]; in your summary and needs_you, link everything you point the user at – [[Note title]], [[Note title#Heading]] for a place in a note, [[noteId:itemId]] for a to-do – so they can tap through to it. Never make them search for something you mean: no bare file paths or “the change” without a link.`,
+            `You rarely need the whole note (it holds other to-dos and their pictures, and makes every later step cost more): if you do, read_note("${note.id}", images: false). Finish with complete_task – or drop_task, or ask_user if you need something. update_task keeps your claim past 30 minutes. Work you find along the way that isn't part of this task: create_task with found_while "${ref}" (or, when the task is to split a plan or another note into to-dos, made_from with that note), linking the notes it refers to with [[Note title]]; in your summary and needs_you, link everything you point the user at – [[Note title]], [[Note title#Heading]] for a place in a note, [[noteId:itemId]] for a to-do – so they can tap through to it. Never make them search for something you mean: no bare file paths or “the change” without a link.`,
           ].filter((l, k, all) => l !== '' || all[k - 1] !== '').join('\n'),
         },
         ...pics.images,
@@ -1058,10 +1059,11 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const model = modelArg(args.model, ctx.models?.(v.key.id))
       const from = args.found_while ? taskRef(ctx.sync, v, args.found_while) : null
       const under = args.under ? taskRef(ctx.sync, v, args.under) : null
+      const plan = args.made_from ? findNote(v, args.made_from) : null
       // found along the way (no under, no note): into the folder's "AI follow-ups" note, so the user's own note stays what they asked for
-      const followUps = from && !under && !args.note ? await followUpsNote(ctx, v, from.note) : null
-      const note = under ? under.note : args.note ? findNote(v, args.note) : (followUps ?? from?.note ?? null)
-      if (!note) throw new ToolError('Say where it goes: found_while (your current task), under (a task it’s a step of) or note.')
+      const followUps = from && !plan && !under && !args.note ? await followUpsNote(ctx, v, from.note) : null
+      const note = under ? under.note : args.note ? findNote(v, args.note) : (followUps ?? plan ?? from?.note ?? null)
+      if (!note) throw new ToolError('Say where it goes: found_while (your current task), under (a task it’s a step of), made_from (the plan it comes from) or note.')
       if (noteReadOnly(note, v.rules).readOnly) throw new ToolError(`“${note.title || 'Untitled'}” is read only.`)
       const graph = TaskGraph.build(ctx.sync)
       const after = afterArg(ctx.sync, v, graph, args.after, null)
@@ -1079,13 +1081,22 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         const head = paras(text)[0] ?? plain()
         // where it came from, on the to-do itself, so the link travels with it when it's moved or put away (a step inside that very task needs none)
         const stepOfFrom = from && under && under.note.id === from.note.id && under.aiId === from.aiId
-        const source = from && !stepOfFrom ? paras(`↩ Created from [[${from.note.id}:${from.aiId}]]`) : []
+        const fromPlan = () => {
+          // (by its id: another note may have the same title)
+          const [p, link] = [new Y.XmlElement('paragraph'), new Y.XmlElement('noteLink')]
+          link.setAttribute('noteId', plan!.id)
+          link.setAttribute('title', plan!.title || 'Untitled')
+          p.insert(0, [new Y.XmlText('↩ Created from '), link])
+          return p
+        }
+        const source = plan ? (plan.id !== note.id ? [fromPlan()] : []) : from && !stepOfFrom ? paras(`↩ Created from [[${from.note.id}:${from.aiId}]]`) : []
         const item = newTaskItem(id, [head, ...paras(details).slice(0, 20), ...source], {
           ...(ready ? { status: 'ready', at: Date.now() } : {}),
           after: after.length ? after.map((r) => storedRef(r, note.id)).join(' ') : null,
           priority,
           pick: model,
-          from: from ? `${from.note.id}:${from.aiId}` : null,
+          // (a step of a task was made from it, unless something else is said)
+          from: plan ? plan.id : from ? `${from.note.id}:${from.aiId}` : under ? `${under.note.id}:${under.aiId}` : null,
         })
         const target = under ?? (from && from.note.id === note.id && !args.note ? from : null)
         const el = target ? findAiTasks(doc).find((t) => t.id === target.aiId)?.el : undefined

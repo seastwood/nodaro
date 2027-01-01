@@ -154,6 +154,32 @@ try {
   await p.keyboard.press('Escape')
   await until(async () => (await p.locator('.board').count()) === 0, 'Escape closes it')
 
+  // what came from a to-do: a button on it opens the tree
+  const season = (await saved())['Build the arm'].noteId
+  await p.evaluate((source) => {
+    const { editor } = document.querySelector('.ProseMirror')
+    const item = (text, attrs) => ({ type: 'taskItem', attrs: { checked: false, ...attrs }, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+    editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'taskList', content: [item('Plan the trip', { aiId: 'treeroot01', aiStatus: 'done', checked: true }), item('Book the bus', { aiId: 'treekid001', aiFrom: `${source}:treeroot01`, aiStatus: 'ready' }), item('Pack tools', { aiId: 'treekid002', aiFrom: `${source}:treekid001` }), item('Split from the plan', { aiId: 'treekid003', aiFrom: source })] })
+  }, season)
+  await p.waitForTimeout(2500)
+  await p.reload()
+  await p.waitForSelector('.ai-related')
+  await until(async () => (await p.locator('.ai-related').allInnerTexts()).map((t) => t.trim()).join('|') === '1 to-do made from this note|2 to-dos made from this|1 to-do made from this|One of 3 related to-dos|See what it was made from', 'a button on each related to-do')
+  await shot('related-buttons')
+  await p.click('.note-related')
+  await until(async () => (await p.locator('.flow-node').allInnerTexts()).join('|').replace(/\s+/g, ' ') === 'Season Note|Split from the plan To do', 'the button over a plan shows what was made from it')
+  await shot('related-plan')
+  await p.keyboard.press('Escape')
+  await p.locator('.ProseMirror .ai-related').first().click()
+  await until(async () => (await p.locator('.flow-node').count()) === 3 && (await p.locator('.flow-lines .made').count()) === 2, 'it opens only what’s related, the finished one too')
+  await until(async () => (await p.locator('.flow-node.here').innerText()).includes('Plan the trip'), 'and marks the one it was opened from')
+  await shot('related-tree')
+  await box('Book the bus').locator('button').click()
+  await until(async () => /Made from\s+Plan the trip[^]*Made from it\s+Pack tools/i.test(await p.locator('.tl-details').innerText()), 'its details say what it came from and what came from it')
+  await shot('related-details')
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Escape')
+
   const phone = await start({ viewport: { width: 390, height: 780 }, hasTouch: true })
   await command(phone, 'flow: robot')
   await phone.waitForSelector('.flow-node')

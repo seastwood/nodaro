@@ -976,6 +976,15 @@ describe('the task graph: to-dos that come after others, priorities, filing new 
     const nested = text(await tool(worker, 'create_task', { text: 'Name the columns', under: `${NOTE}:graphdesign01`, found_while: `${NOTE}:graphdesign01`, ready: false }))
     expect(nested).toContain('inside it, as a step')
     expect(getContent(app.sync.getDoc(noteDocName(NOTE))!).toString()).not.toContain('Created from')
+    // a step was made from the task it's in
+    const stepId = /Filed \S+:(\S+) /.exec(step)![1]
+    expect(attrsOf(stepId, NOTE)!.aiFrom).toBe(`${NOTE}:graphdesign01`)
+    // split from a plan: it links back to that note
+    const planned = text(await tool(worker, 'create_task', { text: 'From the plan', made_from: fid, note: NOTE, ready: false }))
+    const pid = /Filed \S+:(\S+) /.exec(planned)![1]
+    expect(attrsOf(pid, NOTE)!.aiFrom).toBe(fid)
+    const both = text(await tool(worker, 'create_task', { text: 'From the plan too', made_from: fid, found_while: `${NOTE}:graphdesign01`, note: NOTE, ready: false }))
+    expect(attrsOf(/Filed \S+:(\S+) /.exec(both)![1], NOTE)!.aiFrom).toBe(fid)
     // [[Note title]] in the text or details becomes a note link; one that isn't found is reported
     const linked = text(await tool(worker, 'create_task', { text: 'Check [[Graph plan]] again', note: NOTE, details: 'Notes: [[No such note]]', ready: false }))
     expect(linked).toContain('No note found for [[No such note]]')

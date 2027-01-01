@@ -10,6 +10,6 @@ export function ProjectView({ target, onOpenNote }: { target: BoardTarget; onOpe
   const ws = useWorkspace()
   const view = useStore(board, (s) => s.view)
   const timeline = useHasTimeline('noteId' in target ? ws.allNotes.find((n) => n.id === target.noteId)?.folderId : target.folderId)
-  if (view === 'flow') return <Flow target={target} onOpenNote={onOpenNote} />
+  if (view === 'flow') return <Flow key={target.related ?? ''} target={target} onOpenNote={onOpenNote} />
   return view === 'timeline' && timeline ? <Timeline target={target} onOpenNote={onOpenNote} /> : <Board target={target} onOpenNote={onOpenNote} />
 }

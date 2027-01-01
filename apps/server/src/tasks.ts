@@ -34,6 +34,17 @@ export interface NoteCard extends BoardCard {
   /** for the flow: how many open to-dos wait for it (however far down, also outside the board), and why that's up to you, if it is */
   holds?: number
   stuck?: StuckKind
+  /** for the flow: what it was made from, a to-do or (`note`) a note like a plan; `text` is '' in a locked note */
+  from?: { ref: string; text: string; done: boolean; note?: true }
+}
+
+/** How many to-dos came from one (or from a note), for its button in the note. */
+export interface RelatedCount {
+  /** made from it, however far down, and how many of those are finished */
+  made: number
+  done: number
+  /** all that came from the same origin, with itself */
+  of: number
 }
 
 /** A to-do as the board knows it: its place among its note's checklist items, and its text. */
@@ -106,16 +117,30 @@ export class Tasks {
    * A board's cards (core/board.ts), the last edited note first; `done` counts the finished ones, also those not sent.
    * `visible`: whose text may be told where a card waits for it (it can be outside the board).
    * `links`: with what each comes `after` and holds up, for the timeline and the flow.
+   * `related`: only the to-dos related to this one ("noteId:aiId") or made from this note ("noteId"), steps inside an AI's to-do too.
    */
-  board(allowed: (noteId: string) => boolean, visible: (noteId: string) => boolean = allowed, links = false): { cards: NoteCard[]; done: number } {
+  board(allowed: (noteId: string) => boolean, visible: (noteId: string) => boolean = allowed, links = false, related: string | null = null): { cards: NoteCard[]; done: number } {
     const ws = this.sync.getDoc(WORKSPACE_DOC)
     const paths = folderPaths(ws ? listFolders(ws) : [])
     const live = new Set(paths.keys())
     const cards: NoteCard[] = []
     let done = 0
-    let graph: TaskGraph | null = null
+    let graph: TaskGraph | null = related ? TaskGraph.build(this.sync) : null
+    const only = related ? graph!.related(graph!.get(related)?.ref ?? related) : null
+    if (only) {
+      const [all, notesOf] = [allowed, new Set([...only].map((r) => r.split(':')[0]))]
+      allowed = (id) => notesOf.has(id) && all(id)
+    }
     const words = (b: { noteId: string; text: string }) => (visible(b.noteId) ? itemLabel(b.text) : '')
-    const notes = [...this.sync.noteMeta().values()].filter((m) => !m.trashedAt && !m.template && allowed(m.id)).sort((a, b) => b.updatedAt - a.updatedAt)
+    const meta = this.sync.noteMeta()
+    const source = (ref: string): NoteCard['from'] => {
+      const from = graph!.madeFrom(ref)
+      if (!from) return undefined
+      const it = graph!.get(from)
+      if (it) return { ref: from, text: words(it), done: it.done }
+      return { ref: from, text: visible(from) ? meta.get(from)?.title || 'Untitled' : '', done: false, note: true }
+    }
+    const notes = [...meta.values()].filter((m) => !m.trashedAt && !m.template && allowed(m.id)).sort((a, b) => b.updatedAt - a.updatedAt)
     // (the notes with to-dos, from the list kept per note: only those are read again)
     const withTasks = new Set(this.list(allowed).map((t) => t.noteId))
     for (const m of notes) {
@@ -124,17 +149,37 @@ export class Tasks {
       if (!doc) continue
       const f = effectiveFolderId(m, live)
       const folder = f ? (paths.get(f) ?? []) : []
-      for (const c of boardCards(doc)) {
+      for (const c of boardCards(doc, Date.now(), Boolean(only))) {
+        if (only && !(c.id && only.has(`${m.id}:${c.id}`))) continue
         const holds = links && c.id ? (graph ??= TaskGraph.build(this.sync)).heldUp(`${m.id}:${c.id}`) : 0
         const stuck = holds ? graph!.needsYou(`${m.id}:${c.id}`) : null
         // (one an AI dropped while others wait for it is always sent)
-        if (c.column === 'done' && ++done > DONE_CARDS && !stuck) continue
+        if (c.column === 'done' && ++done > DONE_CARDS && !stuck && !only) continue
         const waits = c.column === 'todo' && c.id ? (graph ??= TaskGraph.build(this.sync)).blockers(`${m.id}:${c.id}`).map(words) : []
         const after = links && c.id ? (graph ??= TaskGraph.build(this.sync)).comesAfter(`${m.id}:${c.id}`).map((b) => ({ ref: b.ref, text: words(b), done: b.done })) : []
-        cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}), ...(after.length ? { after } : {}), ...(holds ? { holds } : {}), ...(stuck ? { stuck } : {}) })
+        const from = links && c.id ? source(`${m.id}:${c.id}`) : undefined
+        cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}), ...(after.length ? { after } : {}), ...(holds ? { holds } : {}), ...(stuck ? { stuck } : {}), ...(from ? { from } : {}) })
       }
     }
     return { cards, done }
+  }
+
+  /** For the buttons in a note: how many to-dos were made from each of its to-dos, and from the note itself. Those that aren't related to any aren't in it. */
+  related(noteId: string, visible: (noteId: string) => boolean): { items: Record<string, RelatedCount>; note: RelatedCount | null } {
+    const graph = TaskGraph.build(this.sync)
+    const count = (ref: string): RelatedCount | null => {
+      const made = graph.madeOf(ref).filter((it) => visible(it.noteId))
+      const origin = graph.originOf(ref)
+      if (!made.length && origin === ref) return null
+      const all = origin === ref ? made : graph.madeOf(origin).filter((it) => visible(it.noteId))
+      return { made: made.length, done: made.filter((it) => it.done).length, of: all.length + (graph.get(origin) ? 1 : 0) }
+    }
+    const items: Record<string, RelatedCount> = {}
+    for (const it of graph.all()) {
+      const c = it.noteId === noteId ? count(it.ref) : null
+      if (c) items[it.id] = c
+    }
+    return { items, note: count(noteId) }
   }
 
   /** Move a card of yours. A repeating one that's done moves to its next date, back in To do. */
