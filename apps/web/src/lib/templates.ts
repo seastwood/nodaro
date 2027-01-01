@@ -142,3 +142,35 @@ export async function duplicateNote(noteId: string): Promise<string> {
   if (n?.color) updateNote(sync.workspace.doc, id, { color: n.color })
   return id
 }
+
+/** Keep the copy alive until the editor has taken its text, pictures and ink. */
+export async function copyPiece(id: string, target: string, insert: (copy: Y.Doc) => void) {
+  const dest = noteDetails(target)
+  if (!dest) throw new Error('Note unavailable')
+  const folder = encryptedFolder(dest.folderId)
+  const check = () => {
+    const source = noteDetails(id)
+    const current = noteDetails(target)
+    if (!source?.template || !source.piece || source.trashedAt || !current ||
+        placeFor(current.folderId)?.folder !== (folder ?? undefined) ||
+        (current.sealedMeta && current.sealedMeta.k !== folder) ||
+        (source.sealedMeta && source.sealedMeta.k !== folder) ||
+        (encryptedFolder(source.folderId) && encryptedFolder(source.folderId) !== folder))
+      throw new Error('This piece of text isn’t available in this note.')
+  }
+  check()
+  await copyToNew(id, dest.folderId, '', {
+    fill: true,
+    write: async (put) => {
+      check()
+      const copy = new Y.Doc()
+      try {
+        put(getContent(copy))
+        insert(copy)
+        return target
+      } finally {
+        copy.destroy()
+      }
+    },
+  })
+}

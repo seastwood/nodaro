@@ -4,6 +4,7 @@ import * as Y from 'yjs'
 import { foldersInUse, noteArchived, WORKSPACE_DOC, compareByOrder, extractNote, folderRules, getFolders, getNotes, noteDocName, orderedBy, readFolder, readNote, type FolderData, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
+import { drawnCode } from './drawnCode'
 import { COOK_SCRIPT, cookPage, recipeIn } from './shareCook'
 import { SHARE_HEADERS, type Shares, drawingSvg, esc, noteHas, pageShell, sharePage, sharedNote } from './shares'
 
@@ -263,7 +264,7 @@ export async function serveShare(ctx: ShareContext, req: http.IncomingMessage, r
     ctx.shares.opened(m[1])
     const recipe = recipeIn(shared.doc)
     if (m[5]) return recipe ? send(res, 200, cookPage(shared.title, recipe, `/s/${m[1]}`), head, false, true) : gone(res, head), true
-    if (!m[2]) return send(res, 200, sharePage(`/s/${m[1]}`, shared.title, shared.doc, shared.updatedAt, { cookHref: recipe ? `/s/${m[1]}/cook` : undefined }), head), true
+    if (!m[2]) return send(res, 200, sharePage(`/s/${m[1]}`, shared.title, shared.doc, shared.updatedAt, { cookHref: recipe ? `/s/${m[1]}/cook` : undefined, drawn: await drawnCode(shared.doc) }), head), true
     if (m[2] === 'd') {
       if (!noteHas(shared.doc, 'drawing', m[3])) return gone(res, head), true
       res.writeHead(200, { ...SHARE_HEADERS, 'Content-Type': 'image/svg+xml' })
@@ -331,6 +332,7 @@ export async function serveShare(ctx: ShareContext, req: http.IncomingMessage, r
   if (!f[5]) {
     const html = sharePage(base, title, doc, note.updatedAt, {
       cookHref: recipe ? `${base}/cook` : undefined,
+      drawn: await drawnCode(doc),
       noteHref: (id) => (r.notes.has(id) ? `/s/${link}/n/${id}` : null),
       top: crumbs(link, r, r.loose.includes(note.id) ? null : (note.folderId ?? null), title),
     })

@@ -119,6 +119,7 @@ export interface NoteData {
   tags: string[]
   /** a template for new notes (listed under Templates, not with the notes) */
   template: boolean
+  piece?: boolean
   /** ids of the notes this note links to */
   links: string[]
   /** due dates in the note (see due.ts) */
@@ -206,6 +207,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     archivedAt: (m.get('archivedAt') as number | null | undefined) ?? null,
     tags: (m.get('tags') as string[] | undefined) ?? [],
     template: Boolean(m.get('template')),
+    piece: Boolean(m.get('piece')),
     links: (m.get('links') as string[] | undefined) ?? [],
     due: (m.get('due') as NoteData['due'] | undefined) ?? [],
     file: (m.get('file') as NoteData['file'] | undefined) ?? null,

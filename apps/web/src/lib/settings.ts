@@ -40,6 +40,7 @@ export interface Settings {
   /** what the Apple Pencil does when it touches typed text */
   pencilInText: PencilInTextMode
   theme: Theme
+  slashMenu?: boolean
   /** which dark theme, when the app is dark */
   darkTheme: DarkTheme
   /** your own accent colour (#rrggbb) for icons, links, buttons and highlights; unset: the theme's own */

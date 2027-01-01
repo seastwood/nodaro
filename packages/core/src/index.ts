@@ -36,4 +36,5 @@ export * from './scene'
 export * from './writing'
 export * from './pixels'
 export * from './bookNote'
-// (packages.ts and words.ts aren't here but at '@nodaro/core/packages' and '@nodaro/core/words': they would be in the code every start loads)
+export * from './drawn'
+// (packages.ts, words.ts and draw.ts aren't here but at '@nodaro/core/packages', '@nodaro/core/words' and '@nodaro/core/draw': they would be in the code every start loads)

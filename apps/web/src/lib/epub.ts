@@ -49,6 +49,7 @@ img { max-width: 100%; height: auto; }
 figure.sized img { width: 100%; }
 blockquote { margin: 0.7em 0; padding-left: 1em; border-left: 3px solid #999; }
 pre { white-space: pre-wrap; font-size: 0.9em; }
+.formula { margin: 1em 0; text-align: center; }
 table { border-collapse: collapse; margin: 1em 0; }
 th, td { border: 1px solid #999; padding: 0.3em 0.5em; text-align: left; vertical-align: top; }
 th p, td p { margin: 0; }
@@ -92,13 +93,16 @@ export function makeEpub(b: EpubBook): Uint8Array {
   const contents = tree(b.chapters)
   const list = (items: Item[]): string => `<ol>${items.map((i) => `<li><a href="${esc(i.chapter.file)}">${esc(i.chapter.title)}</a>${i.inside.length ? list(i.inside) : ''}</li>`).join('')}</ol>`
   pages.push({ id: 'nav', file: 'nav.xhtml', props: 'nav', text: page('Contents', `<nav epub:type="toc" id="toc"><h1>Contents</h1>${list(contents)}</nav>`) })
-  b.chapters.forEach((c, i) =>
+  b.chapters.forEach((c, i) => {
+    const body = c.body ? inside(c.body) : ''
     pages.push({
       id: `c${i + 1}`,
       file: c.file,
-      text: c.body ? page(c.title, `<section epub:type="chapter"><h1>${esc(c.title)}</h1>${inside(c.body)}</section>`) : page(c.title, `<section epub:type="part" class="part"><h1>${esc(c.title)}</h1></section>`),
-    }),
-  )
+      text: c.body ? page(c.title, `<section epub:type="chapter"><h1>${esc(c.title)}</h1>${body}</section>`) : page(c.title, `<section epub:type="part" class="part"><h1>${esc(c.title)}</h1></section>`),
+      // (said in the list of files, as the format asks)
+      ...(body.includes('<math') ? { props: 'mathml' } : {}),
+    })
+  })
 
   let n = 0
   const points = (items: Item[]): string =>

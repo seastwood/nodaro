@@ -38,6 +38,28 @@ const book = (o: Partial<EpubBook> = {}): EpubBook => ({
 })
 
 describe('an EPUB', () => {
+  it('has formulas as MathML, which the book says, and diagrams named to be made into pictures', async () => {
+    const doc = new Y.Doc()
+    const code = (language: string, t: string) => {
+      const el = new Y.XmlElement('codeBlock')
+      el.setAttribute('language', language)
+      el.push([new Y.XmlText(t)])
+      return el
+    }
+    getContent(doc).push([code('math', '\\frac{a}{b}'), code('mermaid', 'mindmap\n  root((A))'), code('js', 'a < b'), code('mermaid', 'nothing')])
+    const { body } = await noteSection(doc, 'T', 'book')
+    expect(body).toContain('<mfrac>')
+    expect(body).toMatch(/<figure class="diagram"><img data-diagram="data:image\/svg\+xml[^"]+" width="\d+" alt="Diagram">/)
+    // (code isn't coloured, and what can't be drawn is its text)
+    expect(body).toContain('<pre><code>a &lt; b</code></pre>')
+    expect(body).toContain('<pre><code>nothing</code></pre>')
+    const all = files(makeEpub(book({ chapters: [{ file: 'chapter-1.xhtml', title: 'M', depth: 0, body: html(body.replace(/<figure.*?<\/figure>/, '')) }] })))
+    const page = new DOMParser().parseFromString(all.get('EPUB/chapter-1.xhtml')!, 'application/xml')
+    expect(page.querySelector('parsererror')).toBeNull()
+    expect(page.getElementsByTagNameNS('http://www.w3.org/1998/Math/MathML', 'mfrac')).toHaveLength(1)
+    expect(all.get('EPUB/book.opf')).toContain('href="chapter-1.xhtml" media-type="application/xhtml+xml" properties="mathml"')
+  })
+
   it('starts with its type, and every page in it is valid XML that the book lists', () => {
     const all = files(makeEpub(book()))
     expect([...all][0]).toEqual(['mimetype', 'application/epub+zip'])

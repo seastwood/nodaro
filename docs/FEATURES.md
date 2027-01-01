@@ -75,6 +75,12 @@ It's built for one person's daily notes, and anyone can run it.
   a picture works the same once *Mark up* is on.
 - **Typing.** Title, Heading, Subheading, Body and Monospaced styles; bold, italic, underline,
   strikethrough, text colours and a highlighter; bulleted and numbered lists, and block quotes.
+- **Code, formulas and diagrams.** A *Monospaced* block has its language in its top right corner (or type ```` ```js ````
+  and a space), which gives the code its colours. *Formula* shows LaTeX as the formula, and *Diagram* shows
+  [Mermaid](https://mermaid.js.org) text as a flowchart, sequence, mind map, timeline and more. *Add formula* and *Add
+  diagram* are in the commands (⌘K) and under the small arrow in the toolbar. Tap the picture to see and change its text, and
+  again to hide it; text that can't be drawn stays visible, with what's wrong. AI can write them too. Works
+  offline, and is also drawn in prints, PDFs, EPUBs, slides and shared links. (Code on shared pages has no colours.)
 - **To-dos and checklists.** A *to-do list* (square boxes; type `[ ] ` to start one) holds tasks –
   they show in *Tasks*, *Due* and reminders. A *checklist* (round checks) is a list you tick
   through – shopping, packing, a recipe's ingredients – and never counts as tasks; *Uncheck all*
@@ -182,6 +188,10 @@ It's built for one person's daily notes, and anyone can run it.
 - **Organise and connect.** `#tags` (with a Tags section in the sidebar), `[[links]]` between notes
   with *Linked from* at the bottom of each, templates (*Save as template*, then *New from template*),
   version history to look back at or restore any earlier state, and pinned notes.
+- **Insert with a slash.** Type `/` at the start of a line or after a space, then type to narrow the
+  choices. Tap one or use the arrows and Enter. Escape keeps what you typed. To include saved text,
+  open the ⋯ menu of a template and choose *Piece of text (/)*. Encrypted pieces stay within their
+  encrypted folder. Turn the menu off in Settings › General.
 - **Read-only notes and folders.** Lock a note or a whole folder so you can't change it by
   accident: the editing toolbar goes away until you switch it off again in the ⋯ menu.
 - **Import from the web.** Paste a link: an article, guide or manual becomes a note with its

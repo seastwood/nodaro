@@ -4,6 +4,7 @@ import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, quizHtml, readCards, readNote, readQuestions, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas, type QuizQuestion } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from './attachments'
+import { codeHtml } from './codeDraw'
 import { cutSlides } from './slides'
 import { getWorkspace, workspaceDoc } from './workspace'
 
@@ -131,7 +132,7 @@ async function node(n: JSONContent, doc: Y.Doc, media: Media): Promise<string> {
     case 'blockquote':
       return `<blockquote>${await inner()}</blockquote>`
     case 'codeBlock':
-      return `<pre><code>${esc((n.content ?? []).map((c) => c.text ?? '').join(''))}</code></pre>`
+      return await codeHtml(n.attrs?.language, (n.content ?? []).map((c) => c.text ?? '').join(''), media)
     case 'horizontalRule':
       return '<hr>'
     case 'video': {
@@ -231,6 +232,11 @@ ul.tasks li.done div { color: #888; text-decoration: line-through; }
 ul.tasks li div p { margin: 0; }
 blockquote { margin: 4pt 0 8pt; padding-left: 10pt; border-left: 3px solid #ddd; color: #444; }
 pre { background: #f5f5f5; padding: 8pt; border-radius: 4pt; white-space: pre-wrap; }
+.formula { margin: 8pt 0; text-align: center; break-inside: avoid; overflow: hidden; }
+figure.diagram { text-align: center; }
+figure.diagram img { max-width: 100%; height: auto; }
+.tok-keyword { color: #8b2fa8; } .tok-string, .tok-string2, .tok-inserted { color: #2c7a33; } .tok-comment, .tok-meta { color: #77736c; }
+.tok-number, .tok-bool, .tok-atom, .tok-literal { color: #a34a00; } .tok-typeName, .tok-className, .tok-namespace, .tok-labelName { color: #8a6200; } .tok-propertyName, .tok-macroName, .tok-heading, .tok-link, .tok-url { color: #1a5cb8; } .tok-deleted, .tok-invalid { color: #c0271c; }
 figure { margin: 6pt 0 10pt; break-inside: avoid; }
 figure.drawing svg { width: 100%; height: auto; display: block; }
 figure.drawing svg[shape-rendering] { max-width: 8cm; max-height: 12cm; }

@@ -20,6 +20,7 @@ import { isQuizBlock, quizHtml, readQuestions,
   listFolders,
   noteArchived,
 } from '@nodaro/core'
+import { codeText, drawnKey } from './drawnCode'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 
@@ -419,9 +420,9 @@ const safeHref = (h: string) => (/^(https?:|mailto:)/i.test(h.trim()) ? h.trim()
  * The shared page: the note's content as plain, script-free HTML. `base`: where its pictures and files
  * are fetched (/s/<link>, or /s/<link>/n/<note> in a shared folder). `opts.noteHref`: a link to
  * another note that's shared too (else it's shown as plain words); `opts.top`: a bar above it (the
- * way back to the folder).
+ * way back to the folder); `opts.drawn`: its formulas and diagrams (drawnCode.ts).
  */
-export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: number, opts: { noteHref?: (noteId: string) => string | null; top?: string; cookHref?: string } = {}): string {
+export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: number, opts: { noteHref?: (noteId: string) => string | null; top?: string; cookHref?: string; drawn?: Map<string, string> } = {}): string {
   const transcripts = getTranscripts(doc)
 
   const inline = (el: Y.XmlElement): string => {
@@ -496,7 +497,7 @@ export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: nu
       case 'blockquote':
         return `<blockquote>${children(el)}</blockquote>`
       case 'codeBlock':
-        return `<pre><code>${esc(el.toArray().map((c) => (c instanceof Y.XmlText ? c.toString().replace(/<[^>]+>/g, '') : '')).join(''))}</code></pre>`
+        return opts.drawn?.get(drawnKey(el)) ?? `<pre><code>${esc(codeText(el))}</code></pre>`
       case 'horizontalRule':
         return '<hr>'
       case 'video': {
@@ -570,6 +571,9 @@ figure.drawing img { width: 100%; background: #fff; border: 1px solid var(--line
 figure.image img.ink { position: absolute; left: 0; top: 0; width: 100%; height: auto; border-radius: 0; }
 blockquote { margin: 10px 0; padding-left: 14px; border-left: 3px solid var(--line); color: var(--muted); }
 pre { background: rgba(127,127,127,.12); padding: 12px; border-radius: 8px; overflow-x: auto; }
+.formula { margin: 14px 0; text-align: center; overflow-x: auto; overflow-y: hidden; }
+figure.diagram { padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+figure.diagram img { border-radius: 0; }
 ul.tasks { list-style: none; padding-left: 4px; }
 ul.tasks li { display: flex; gap: 8px; }
 ul.tasks li > div { flex: 1; min-width: 0; }

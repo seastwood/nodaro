@@ -57,7 +57,7 @@ vi.mock('./db', () => ({
 }))
 vi.mock('./settings', async (orig) => ({ ...(await orig<object>()), isSyncConfigured: () => fake.server, apiUrl: (p: string) => p, authHeaders: () => ({}) }))
 
-const { duplicateNote, newNoteFromTemplate, saveAsTemplate } = await import('./templates')
+const { copyPiece, duplicateNote, newNoteFromTemplate, saveAsTemplate } = await import('./templates')
 const { addAttachment, addSealedAttachment, attachmentBlob } = await import('./attachments')
 const { fillIfLeftEmpty, openDay } = await import('./daily')
 const { FileSealer } = await import('./sealFiles')
@@ -512,6 +512,26 @@ describe('titles and copies', () => {
     }
     const filesOf = (id: string) => noteFileIds(fake.docs.get(noteDocName(id))!)
     const words = async (id: string) => (await attachmentBlob(id))?.text()
+
+    it('copies a piece’s picture into encryption and keeps encrypted pieces out of plain notes', async () => {
+      await unlock()
+      const pic = await addAttachment(new Blob(['a cat'], { type: 'image/png' }), 'cat.png')
+      const t = withPicture(pic)
+      updateNote(fake.ws, t, { template: true, piece: true })
+      const target = await newNoteFromTemplate(t, vault)
+      let own = ''
+      await copyPiece(t, target, copy => {
+        own = noteFileIds(copy)[0]
+        expect(getContent(copy).toString()).not.toContain('{{')
+      })
+      expect(own).not.toBe(pic)
+      expect(fake.blobs.get(own)!.blob.type).toBe(SEALED_FILE_MIME)
+      expect(filesOf(t)).toEqual([pic])
+      updateNote(fake.ws, target, { template: true, piece: true })
+      const insert = vi.fn()
+      await expect(copyPiece(target, t, insert)).rejects.toThrow(/available/)
+      expect(insert).not.toHaveBeenCalled()
+    })
 
     it('a note from a template in an encrypted folder gets its own, and the template keeps its', async () => {
       await unlock()

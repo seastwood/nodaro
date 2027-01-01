@@ -44,7 +44,8 @@ import { UndoContext } from './undo'
 import { createUndoManager } from './undoManager'
 import { EditorToolbar } from './EditorToolbar'
 import { STYLES, applyStyle } from './editorStyles'
-import { registerCommands } from '../lib/commands'
+import { slashMenu } from './slashMenu'
+import { registerCommands, type Command } from '../lib/commands'
 import { compileNote, convertAllHandwriting, noteAction } from '../lib/ai'
 import { saveAsTemplate } from '../lib/templates'
 import { rememberScroll, scrollPlace } from '../lib/scrollMemory'
@@ -61,6 +62,7 @@ import { SectionFold, openSection } from './sectionFold'
 import { jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump'
 import { Hashtags } from './hashtags'
 import { TitleEmoji } from './titleEmoji'
+import { CodeBlocks, insertDrawn } from './codeBlocks'
 import { CodeCopy } from './codeCopy'
 import { MeetingSetup } from './MeetingSetup'
 import { DailyAgenda } from './DailyAgenda'
@@ -188,6 +190,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         LinkOpener.configure({ noteId }),
         ColorMarks,
         CodeCopy,
+        CodeBlocks,
         ListenButtons,
         TaskList,
         AiTaskItem.configure({ nested: true }),
@@ -534,7 +537,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   folderRef.current = folderId
   useEffect(() => {
     // (under a book: nothing changes in the note unseen)
-    if (!editor || secondary || isReading) return
+    if (!editor || (secondary && readOnly) || isReading) return
     const c = () => editor.chain().focus()
     const S = 'This note'
     const toggleRo = {
@@ -562,7 +565,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         { id: 'compile', label: 'Compile into a clean document with AI', section: S, keywords: 'ai tidy', run: () => void compileNote(editor, noteId).then((id) => onOpenNoteRef.current(id)).catch((e) => errorText(e) && alert(errorText(e))) },
         { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId).catch((e: Error) => showToast(e.message)) },
       ])
-    return registerCommands('editor', [
+    const commands: Command[] = [
       toggleRo,
       { id: 'find', label: 'Find in note', section: S, shortcut: '⌘F', keywords: 'search replace', run: () => openFindRef.current() },
       ...jumps,
@@ -571,6 +574,8 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'sprite', label: 'Add sprite', section: S, keywords: 'pixel art game 2d tile icon grid draw animation', run: () => insertCanvas(editor, doc, true) },
       ...(scannerAvailable() ? [{ id: 'scan', label: 'Scan a document', section: S, keywords: 'camera paper pages', run: () => void scanIntoNote(editor, noteId) }] : []),
       { id: 'table', label: 'Insert table', section: S, keywords: 'grid rows columns', run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      { id: 'formula', label: 'Add formula', section: S, keywords: 'math maths equation latex katex fraction', run: () => insertDrawn(editor, 'math') },
+      { id: 'diagram', label: 'Add diagram', section: S, keywords: 'mermaid flowchart flow chart sequence mind map mindmap timeline gantt graph boxes arrows', run: () => insertDrawn(editor, 'mermaid') },
       { id: 'model3d', feature: 'model3d' as const, label: 'Add 3D model', section: S, keywords: '3d print stl cad sculta object design', run: () => insertModel3d(editor) },
       // (the server can't read an encrypted note, or put a picture in it)
       ...(encrypted ? [] : [{ id: 'make-picture', feature: 'pictures' as const, label: 'Make a picture with AI', section: S, keywords: 'image generate draw illustration gemini nano banana openai', run: () => insertPicture(editor) }]),
@@ -593,7 +598,13 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'suggest-title', label: 'Suggest a title and tags with AI', section: S, keywords: 'name tag ai', run: () => void suggestTitle(noteId).catch((e) => errorText(e) && alert(errorText(e))) },
       { id: 'compile', label: 'Compile into a clean document with AI', section: S, keywords: 'ai tidy', run: () => void compileNote(editor, noteId).then((id) => onOpenNoteRef.current(id)).catch((e) => errorText(e) && alert(errorText(e))) },
       { id: 'template', label: 'Save as template', section: S, run: () => void saveAsTemplate(noteId).catch((e: Error) => showToast(e.message)) },
-    ])
+    ]
+    const unregister = secondary ? undefined : registerCommands('editor', commands)
+    const closeMenu = slashMenu(editor, commands, noteId, doc)
+    return () => {
+      closeMenu()
+      unregister?.()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, noteId, doc, readOnly, ro.folderId, secondary, encrypted, isReading])
 

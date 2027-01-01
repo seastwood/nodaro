@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./packages": "./src/packages.ts",
-    "./words": "./src/words.ts"
+    "./words": "./src/words.ts",
+    "./draw": "./src/draw.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -16,6 +17,8 @@
   },
   "dependencies": {
     "fractional-indexing": "^3.2.0",
+    "katex": "^0.19.8",
+    "mermaid": "^13.0.0",
     "perfect-freehand": "^1.2.2",
     "yjs": "^13.6.27"
   },

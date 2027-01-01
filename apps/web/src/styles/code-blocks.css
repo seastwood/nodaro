@@ -1,0 +1,132 @@
+/* Code blocks with a language (editor/codeBlocks.ts): formulas, diagrams, colours for code */
+
+/* the picture is shown instead of the text, which keeps its place in the block without any size */
+.note-content pre.code-drawn {
+  padding: 4px 0;
+  background: none;
+  font-size: 0;
+  line-height: 0;
+  caret-color: transparent;
+}
+.note-content pre.code-drawn .code-copy {
+  display: none;
+}
+.code-picture {
+  font-family: inherit;
+  font-size: calc(17px * var(--note-text-scale, 1));
+  line-height: 1.4;
+  white-space: normal;
+  text-align: center;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.code-picture img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+.code-picture.is-formula .katex-display {
+  margin: 0.4em 0;
+}
+.code-picture.under {
+  margin: -0.2em 0 0.9em;
+  padding: 8px;
+  border: 1px dashed var(--line);
+}
+.code-picture.wrong {
+  padding: 2px 14px;
+  border: 0;
+  text-align: left;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: default;
+  overflow-wrap: anywhere;
+}
+/* (in a folded section) */
+.sec-hidden + .code-picture {
+  display: none;
+}
+@media (hover: hover) {
+  .note-content pre.code-drawn:hover .code-picture {
+    background: var(--hover);
+  }
+}
+
+/* the language, on the block's top edge so it's never over the code */
+.note-content pre .code-lang {
+  display: none;
+  position: absolute;
+  top: -13px;
+  right: 44px;
+  height: 26px;
+  max-width: 150px;
+  padding: 0 6px;
+  font: 500 12px/1 system-ui, sans-serif;
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.note-content pre.code-here .code-lang,
+.note-content pre .code-lang:focus {
+  display: block;
+}
+@media (hover: hover) {
+  .note-content pre:not(.code-drawn):hover .code-lang {
+    display: block;
+  }
+}
+@media (pointer: coarse) {
+  /* (16px: an iPhone zooms in on anything smaller) */
+  .note-content pre .code-lang {
+    top: -18px;
+    height: 32px;
+    font-size: 16px;
+  }
+}
+
+/* in Read through and Present */
+.formula {
+  margin: 0.8em 0;
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+figure.diagram {
+  text-align: center;
+}
+:is(.rt-text, .present) figure.diagram img {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+}
+
+/* colours for code (lib/codeColors.ts) */
+pre .tok-keyword {
+  color: var(--tc-purple);
+}
+pre :is(.tok-string, .tok-string2, .tok-inserted) {
+  color: var(--tc-green);
+}
+pre :is(.tok-comment, .tok-meta) {
+  color: var(--muted);
+}
+pre :is(.tok-number, .tok-bool, .tok-atom, .tok-literal) {
+  color: var(--tc-orange);
+}
+pre :is(.tok-typeName, .tok-className, .tok-namespace, .tok-labelName) {
+  color: var(--accent-text);
+}
+pre :is(.tok-propertyName, .tok-macroName, .tok-heading, .tok-link, .tok-url) {
+  color: var(--tc-blue);
+}
+pre :is(.tok-deleted, .tok-invalid) {
+  color: var(--tc-red);
+}

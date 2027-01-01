@@ -671,7 +671,7 @@ const WRITE_TOOLS = [
     name: 'create_note',
     title: 'Make a note',
     description:
-      'Make a new note from Markdown (headings, lists, "- [ ]" to-dos, tables, links; [[Note title]] links to a note, [[noteId:itemId]] to one to-do), in a folder this app may see. It is marked as written by you. Use it for something the user asked to keep, not for a task’s result (complete_task makes that note).',
+      'Make a new note from Markdown (headings, lists, "- [ ]" to-dos, tables, links, code blocks: ```mermaid shows as a diagram, ```math (LaTeX) as a formula; [[Note title]] links to a note, [[noteId:itemId]] to one to-do), in a folder this app may see. It is marked as written by you. Use it for something the user asked to keep, not for a task’s result (complete_task makes that note).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -688,7 +688,7 @@ const WRITE_TOOLS = [
     name: 'append_to_note',
     title: 'Add to a note',
     description:
-      'Add Markdown at the end of a note (or at the end of one of its sections, under a heading). Nothing already there is changed, and the note as it was is kept in its version history, so the user can undo it.',
+      'Add Markdown at the end of a note (or at the end of one of its sections, under a heading). A ```mermaid code block shows as a diagram, ```math (LaTeX) as a formula. Nothing already there is changed, and the note as it was is kept in its version history, so the user can undo it.',
     inputSchema: {
       type: 'object',
       properties: {

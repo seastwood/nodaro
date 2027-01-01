@@ -96,6 +96,14 @@ through this device's notes once for all of them. Used by a readable note: kept.
 server. Not to be told yet (offline, a note not up to date or still to be sealed): kept, not uploaded, and looked at
 again later. A locked note counts only for what it still holds readable.
 
+## Formulas, diagrams and code colours
+
+They're code blocks with a `language` (`math`, `mermaid`, `js`…), not blocks of their own, so an older app keeps and shows
+their text. `core/drawn.ts` says which are drawn; `core/draw.ts` draws them (KaTeX, Mermaid 13, which needs no browser) and is
+only ever loaded with `import()`. The editor draws over the block with decorations (`editor/codeBlocks.ts`), pages and books go
+through `lib/codeDraw.ts`, and the server draws for shared pages (`drawnCode.ts`), which allow no scripts. The text isn't
+trusted: diagrams are always shown as an `<img>`, and formulas are made without links or HTML of their own.
+
 ## Books
 
 A book is an ordinary `file` block, recognised by its name or type (`isBookFile` in core's `bookNote.ts`), so AI edits, exports

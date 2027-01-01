@@ -205,6 +205,7 @@ export function SettingsDialog({ onClose, tab: initial, section }: { onClose: ()
           <>
             <section>
               <h3>Appearance</h3>
+              <label>Show a menu when I type / in a note<input type="checkbox" checked={s.slashMenu !== false} onChange={(e) => settings.set({ slashMenu: e.target.checked })} /></label>
               <label>
                 Theme
                 <select value={s.theme} onChange={(e) => settings.set({ theme: e.target.value as Theme })}>

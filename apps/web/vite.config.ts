@@ -61,8 +61,19 @@ function pdfFiles(): Plugin {
   }
 }
 
+/** KaTeX's letters in WOFF2 only: every browser the app runs in reads it, and each file is kept on the device. */
+function katexFonts(): Plugin {
+  return {
+    name: 'nodaro-katex-fonts',
+    enforce: 'pre',
+    transform(code, id) {
+      if (/katex(\.min)?\.css/.test(id)) return { code: code.replace(/,\s*url\([^)]*\.(?:woff|ttf)\)\s*format\([^)]*\)/g, ''), map: null }
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), serviceWorker(), pdfFiles()],
+  plugins: [react(), katexFonts(), serviceWorker(), pdfFiles()],
   server: { host: true, port: 5173 },
   build: {
     target: 'es2022',

@@ -893,9 +893,14 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                 <Copy size={16} /> Duplicate
               </button>
               {n.template ? (
-                <button onClick={act(() => updateNote(workspaceDoc, n.id, { template: false }))} title="It leaves Templates and goes with your other notes">
+                <>
+                <button onClick={act(() => updateNote(workspaceDoc, n.id, { piece: !n.piece }))}>
+                  <LayoutTemplate size={16} /> {n.piece ? "✓ " : ""}Piece of text (/)
+                </button>
+                <button onClick={act(() => updateNote(workspaceDoc, n.id, { template: false, piece: false }))} title="It leaves Templates and goes with your other notes">
                   <LayoutTemplate size={16} /> Turn into a normal note
                 </button>
+                </>
               ) : (
                 <button onClick={act(() => saveAsTemplate(n.id))}>
                   <LayoutTemplate size={16} /> Save as template

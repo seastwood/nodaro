@@ -169,6 +169,19 @@ export async function bookOf(folder: FolderData, entries: OrderEntry[], book: { 
 
   async function finish(body: HTMLElement, doc: Y.Doc, noteId: string) {
     for (const img of body.querySelectorAll('img')) {
+      const diagram = img.dataset.diagram
+      if (diagram) {
+        // (its own size on the page, drawn bigger so it stays sharp)
+        const svg = decodeURIComponent(diagram.slice(diagram.indexOf(',') + 1)).replace(/^<svg width="(\d+)" height="(\d+)"/, (_, w, h) => {
+          const k = Math.min(3, MAX_SIDE / Math.max(Number(w), Number(h)))
+          return `<svg width="${Math.round(w * k)}" height="${Math.round(h * k)}"`
+        })
+        const file = await add(`diagram:${svg}`, () => bookPicture(new Blob([svg], { type: 'image/svg+xml' })))
+        img.removeAttribute('data-diagram')
+        if (file) img.setAttribute('src', file)
+        else (left.pictures++, img.closest('figure')?.remove())
+        continue
+      }
       const { picture, drawing, ink } = img.dataset
       const name = drawing
         ? await add(`drawing:${noteId}/${drawing}`, async () => {

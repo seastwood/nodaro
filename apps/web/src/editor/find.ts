@@ -3,6 +3,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { holdCaretScroll } from '../lib/keyboard'
+import { showCode } from './codeBlocks'
 import { inFoldedSection, openSection } from './sectionFold'
 
 /**
@@ -247,6 +248,8 @@ export function revealCurrentMatch(view: EditorView, behavior: ScrollBehavior = 
     const { parent, depth } = view.state.doc.resolve(m.from)
     const heading = s?.arrived && depth === 1 && parent.type.name === 'heading'
     openSection(view, heading ? view.state.doc.resolve(m.from).before(1) : m.from, heading)
+    // in a formula's or diagram's text: it shows
+    showCode(view, m.from)
   } else if (inFoldedSection(view.state, m.from)) return
   const scroller = view.dom.closest('.editor-scroll') as HTMLElement | null
   let top: number

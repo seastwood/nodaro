@@ -4,7 +4,7 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import * as Y from 'yjs'
-import { getTranscripts, newId, readCards, readQuestions, writeCards, writeQuestions, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
+import { getTranscripts, keepMemory, newId, readCards, readQuestions, writeCards, writeQuestions, transcriptSourceKey, wordsKey, copyDrawing, putDrawing, type DrawingCopy } from '@nodaro/core'
 import { blocksToText } from './checklistCopy'
 import { withNoteLinks } from './noteAddresses'
 import { showToast } from '../lib/toast'
@@ -285,7 +285,7 @@ const leaving = (attrs: Record<string, unknown>, to: string | null) => ({
 })
 
 /** Paste a payload: fresh drawing ids with their ink copied into this note. */
-function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
+function pastePayload(view: EditorView, p: Payload, doc: Y.Doc, from?: number): boolean {
   const ids = new Map<string, string>()
   const remap = (n: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }) => {
     if (n.attrs) {
@@ -320,7 +320,10 @@ function pastePayload(view: EditorView, p: Payload, doc: Y.Doc): boolean {
     }
     for (const [k, v] of Object.entries(p.texts)) if (!tr.has(k)) tr.set(k, v)
   })
-  view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true))
+  const change = view.state.tr
+  if (from !== undefined) change.delete(from, view.state.selection.to)
+  view.dispatch(change.replaceSelection(slice).scrollIntoView().setMeta('paste', true))
+  keepMemory(doc)
   return true
 }
 
@@ -431,3 +434,9 @@ export const BlockClipboard = Extension.create<{ doc: Y.Doc | null }>({
     ]
   },
 })
+
+export function pastePiece(view: EditorView, source: Y.Doc, doc: Y.Doc, content: Fragment, from: number) {
+  const single = content.childCount === 1 && content.firstChild?.type.name === 'paragraph'
+  const slice = single ? new Slice(content.firstChild!.content, 0, 0) : new Slice(content, 0, 0)
+  if (!slice.size || !pastePayload(view, payloadFor(slice, source), doc, from)) throw new Error('This piece of text is empty or unavailable.')
+}

@@ -130,12 +130,15 @@ try {
     const e = document.querySelector('.ProseMirror').editor
     const link = (noteId, title) => ({ type: 'noteLink', attrs: { noteId, title } })
     e.commands.insertContentAt(e.state.doc.content.size, { type: 'paragraph', content: [{ type: 'text', text: 'Back to ' }, link(id, 'The harbour'), { type: 'text', text: ' or ' }, link('elsewhere', 'Outside')] })
+    // (a formula and a diagram: code blocks with that language)
+    const code = (language, text) => ({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text }] })
+    e.commands.insertContentAt(e.state.doc.content.size, [code('math', '\\frac{a}{b}'), code('mermaid', 'flowchart LR\n  A --> B')])
   }, first)
   await p.waitForTimeout(1200)
   await shot('note')
 
   await p.click('.order-read')
-  await until(async () => (await p.locator('.rt-text figure').count()) === 3, 'the page has the pictures and the drawing')
+  await until(async () => (await p.locator('.rt-text figure').count()) === 4, 'the page has the pictures, the drawing and the diagram')
   await until(async () => /^\d+ of 20 words$/.test((await p.textContent('.rt-count')).trim()), 'and the count')
   await p.click('.read-through button[aria-label="Contents"]')
   await p.click('.read-through button[aria-label="Export as one document"]')
@@ -169,8 +172,9 @@ print(json.dumps({'first': [first.filename, first.compress_type], 'broken': brok
   )
   await until(async () => same(check.first, ['mimetype', 0]), 'the file starts as an EPUB does')
   await until(async () => same(check.broken, []), 'every page is valid, and what it points at is in the book')
-  await until(async () => same(Object.entries(check.kinds).map(([n, k]) => `${n.replace('EPUB/', '')} ${k.slice(0, 4)}`).sort(), ['cover.jpg ffd8', 'picture-1.jpg ffd8', 'picture-2.jpg ffd8', 'picture-3.png 8950']), 'pictures every reader opens: JPEG and PNG')
+  await until(async () => same(Object.entries(check.kinds).map(([n, k]) => `${n.replace('EPUB/', '')} ${k.slice(0, 4)}`).sort(), ['cover.jpg ffd8', 'picture-1.jpg ffd8', 'picture-2.jpg ffd8', 'picture-3.png 8950', 'picture-4.png 8950']), 'pictures every reader opens: JPEG and PNG')
   await until(async () => (check.text.includes('It’s a well-known <place> & quiet') && check.text.includes('Ada <Lovelace>')) || check.text, 'the text as it was typed')
+  await until(async () => (/<math[\s\S]*<mfrac>/.test(check.chapter) && /class="diagram"><img[^>]*src="picture-4\.png"/.test(check.chapter)) || check.chapter, 'the formula, and the diagram as a picture')
   await until(async () => (/href="chapter-1\.xhtml"[^>]*>The harbour</.test(check.chapter) && check.chapter.includes('or Outside')) || check.chapter, 'a link goes to its chapter; one out of the book is text')
 
   await p.click('.read-through button[aria-label="Export as one document"]')
@@ -197,7 +201,7 @@ print(json.dumps({'first': [first.filename, first.compress_type], 'broken': brok
   await p.waitForSelector('.book-toc')
   await until(async () => same(await p.locator('.book-toc').allInnerTexts(), ['The harbour', 'The boat']), 'with its contents')
   await p.locator('.book-toc', { hasText: 'The boat' }).click()
-  await until(() => p.evaluate(() => document.querySelector('foliate-view').renderer.getContents().some(({ doc }) => [...doc.images].length === 3 && [...doc.images].every((i) => i.naturalWidth > 0))), 'and the chapter’s pictures')
+  await until(() => p.evaluate(() => document.querySelector('foliate-view').renderer.getContents().some(({ doc }) => [...doc.images].length === 4 && [...doc.images].every((i) => i.naturalWidth > 0))), 'and the chapter’s pictures')
   await p.waitForTimeout(500)
   await shot('reader-chapter')
 
