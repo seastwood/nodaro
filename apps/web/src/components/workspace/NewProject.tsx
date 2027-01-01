@@ -244,7 +244,7 @@ export function NewProject({
           <input type="checkbox" checked={commitRest} onChange={(e) => setCommitRest(e.target.checked)} />
           <span>
             Commit other changes too
-            <small className="hint"> Changes you made yourself, or that no to-do accounts for, get a commit of their own and are pushed as well. Not files that may hold secrets, not the work of to-dos that aren’t finished, and not when the project’s typecheck fails with them. Leave it off if you keep work in the folder that isn’t ready to share.</small>
+            <small className="hint"> Changes you made yourself, or that no to-do accounts for, get a commit of their own and are pushed as well. Not files that may hold secrets, not the work of to-dos that aren’t finished, and not when the project’s typecheck fails with them. Leave it off if you keep work in the folder that isn’t ready to share. Even when off, if a to-do’s commit only passes the typecheck with other changes, those are added and pushed with it.</small>
           </span>
         </label>
       )}

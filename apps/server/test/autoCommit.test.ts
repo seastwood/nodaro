@@ -389,35 +389,76 @@ describe('committing what an AI to-do changed', () => {
     expect(fs.existsSync(path.join(dir, 'mine.txt'))).toBe(true)
   })
 
-  it('isn’t pushed when it doesn’t work without changes left uncommitted, and those come back', async () => {
+  it('adds what a commit needs to pass by itself, also an unfinished to-do’s work, and pushes both', async () => {
+    const ac = keeping()
+    const { dir, remote } = repo('needs')
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { typecheck: '! grep -q helper app.txt 2>/dev/null || test -f helper.txt || { echo "error: cannot find helper.txt"; exit 2; }' } }))
+    fs.mkdirSync(path.join(dir, 'node_modules'))
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n')
+    git(dir, 'add', 'package.json', '.gitignore')
+    git(dir, 'commit', '-q', '-m', 'pkg')
+    git(dir, 'push', '-q')
+    // your own notes, which nothing names: not taken along
+    fs.writeFileSync(path.join(dir, 'private.txt'), 'only here\n')
+    // helper.txt is the work of a to-do that isn't finished
+    fs.writeFileSync(path.join(dir, 'helper.txt'), 'half done\n')
+    const before = (await ac.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\n')
+    const theirs = new Set(['helper.txt'])
+    const c = await ac.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'], waiting: () => ({ files: theirs, keepOut: theirs, busy: new Set<string>() }) })
+    if (!c || 'error' in c) throw new Error(JSON.stringify(c))
+    expect(c).toMatchObject({ pushed: true, problem: null, waiting: [], rest: { pushed: true, files: expect.arrayContaining(['helper.txt']) } })
+    expect(c.broken).toBeUndefined()
+    expect(git(dir, 'rev-parse', 'HEAD~1')).toBe(c.hash)
+    expect(git(remote, 'rev-parse', 'main')).toBe(git(dir, 'rev-parse', 'HEAD'))
+    expect(git(dir, 'log', '-1', '--format=%B')).toContain('needs them to pass the typecheck')
+    expect(git(dir, 'status', '--porcelain')).toContain('?? private.txt')
+
+    // but never what a run going now is in the middle of
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'nothing\n')
+    git(dir, 'rm', '-q', 'helper.txt')
+    git(dir, 'commit', '-q', '-am', 'without')
+    git(dir, 'push', '-q')
+    const start = git(remote, 'rev-parse', 'main')
+    fs.writeFileSync(path.join(dir, 'helper.txt'), 'being written\n')
+    const before2 = (await ac.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\n')
+    const c2 = await ac.afterRun({ ssh: local, dir, mode: 'main', before: before2, done: ['n1:t2'], waiting: () => ({ files: theirs, keepOut: theirs, busy: theirs }) })
+    if (!c2 || 'error' in c2) throw new Error(JSON.stringify(c2))
+    expect(c2).toMatchObject({ pushed: false, broken: true })
+    expect(git(remote, 'rev-parse', 'main')).toBe(start)
+    expect(git(dir, 'status', '--porcelain')).toContain('?? helper.txt')
+  })
+
+  it('isn’t pushed when it doesn’t work even with the changes left uncommitted, and those stay', async () => {
     const { dir, remote } = repo('alone')
-    // a project with a typecheck: it needs helper.txt, and app.txt must say "uses helper"
-    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { typecheck: 'grep -q "uses helper" app.txt && { test -f helper.txt || { echo "error: cannot find helper.txt"; exit 2; }; } || true' } }))
+    // a project with a typecheck: it needs helper.secret.txt, and app.txt must say "uses helper"
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { typecheck: 'grep -q "uses helper" app.txt && { test -f helper.secret.txt || { echo "error: cannot find helper.secret.txt"; exit 2; }; } || true' } }))
     fs.mkdirSync(path.join(dir, 'node_modules'))
     fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n')
     git(dir, 'add', 'package.json', '.gitignore')
     git(dir, 'commit', '-q', '-m', 'pkg')
     git(dir, 'push', '-q')
     // an earlier to-do left this uncommitted: a new helper, and app.txt using it
-    fs.writeFileSync(path.join(dir, 'helper.txt'), 'help\n')
+    fs.writeFileSync(path.join(dir, 'helper.secret.txt'), 'help\n')
     fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\n')
     git(dir, 'add', 'app.txt')
     const before = (await commits.snapshot(local, dir))!
-    // this run changes app.txt again: it's committed whole, helper.txt isn't
+    // this run changes app.txt again: it's committed whole, helper.secret.txt isn't
     fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\nand more\n')
     const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
     if (!c || 'error' in c) throw new Error(JSON.stringify(c))
     expect(c.pushed).toBe(false)
-    expect(c.problem).toMatch(/doesn’t pass typecheck without other changes/)
-    expect(c.problem).toContain('cannot find helper.txt')
+    expect(c.problem).toMatch(/doesn’t pass typecheck/)
+    expect(c.problem).toContain('cannot find helper.secret.txt')
     expect(git(remote, 'rev-parse', 'main')).not.toBe(c.hash)
     // everything left out is back, as it was
-    expect(fs.readFileSync(path.join(dir, 'helper.txt'), 'utf8')).toBe('help\n')
+    expect(fs.readFileSync(path.join(dir, 'helper.secret.txt'), 'utf8')).toBe('help\n')
     expect(fs.readFileSync(path.join(dir, 'mine.txt'), 'utf8')).toBe('my own work\n')
     expect(git(dir, 'stash', 'list')).toBe('')
 
-    // once helper.txt is committed too, the next one goes through
-    git(dir, 'add', 'helper.txt')
+    // once helper.secret.txt is committed too, the next one goes through
+    git(dir, 'add', 'helper.secret.txt')
     git(dir, 'commit', '-q', '-m', 'helper')
     const before2 = (await commits.snapshot(local, dir))!
     fs.writeFileSync(path.join(dir, 'app.txt'), 'uses helper\nand even more\n')

@@ -1621,6 +1621,9 @@ export class Automations {
     const keepOut = new Set<string>()
     /** an unfinished to-do whose changes aren't known */
     let unsure = false
+    /** what runs going now changed; unknown: one whose start isn't known */
+    const busy = new Set<string>()
+    let unknown = false
     const seen = this.openTasks(p)
     const open = (ref: string) => !done.includes(ref) && ['ready', 'working', 'question'].includes(this.taskState(ref).status ?? '')
     for (const map of [this.carried, this.retries])
@@ -1645,14 +1648,18 @@ export class Automations {
     const runs = new Set<string>()
     for (const [id, v] of Object.entries(this.ctx.store.getSetting<Record<string, PendingRun>>(PENDING) ?? {})) {
       for (const t of v.tasks) runs.add(t.ref)
-      if (autos.get(id)?.projectId !== p.id || !v.tasks.some((t) => open(t.ref)) || v.tasks.some((t) => done.includes(t.ref))) continue
+      if (autos.get(id)?.projectId !== p.id || v.tasks.some((t) => done.includes(t.ref))) continue
       const was = loadSnapshot(repo ? v.repos?.[repo] : v.before)
+      // (every other run going now is busy with its files, also one without an open to-do)
+      if (was) for (const f of changedPaths(was, now)) busy.add(f)
+      else unknown = true
+      if (!v.tasks.some((t) => open(t.ref))) continue
       if (was) for (const f of changedPaths(was, now)) files.add(f)
       else unsure = true
     }
     // one an AI works on without a run of Nodaro's (a session in a terminal): what it changed isn't known
-    if ([...seen].some(([ref, working]) => working && !done.includes(ref) && !runs.has(ref))) unsure = true
-    return { files, keepOut: unsure ? null : new Set([...keepOut, ...files]) }
+    if ([...seen].some(([ref, working]) => working && !done.includes(ref) && !runs.has(ref))) unsure = unknown = true
+    return { files, keepOut: unsure ? null : new Set([...keepOut, ...files]), busy: unknown ? null : busy }
   }
 
   /** The to-dos the project's Claude can see that are Ready for AI, being worked on (true) or waiting for your answer. */
