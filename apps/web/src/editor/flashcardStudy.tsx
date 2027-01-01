@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, Check, FileText, Layers, Loader2, RotateCcw, Shuffle, X } from 'lucide-react'
 import { answer, GRADES, isDue, nextDays, shuffled, type CardSource, type Flashcard, type Grade } from '@nodaro/core'
+import { cardGoal } from '../lib/studyGoal'
 import { attachmentUrl } from '../lib/attachments'
 import { topLayer } from '../lib/layers'
 import { announce } from '../lib/announce'
@@ -37,7 +38,7 @@ export function Study({
   // progress kept here too, for a read-only note (where it isn't saved)
   const [local, setLocal] = useState<Record<string, Flashcard>>({})
   // only how well it's known: the rest is the deck's (its pictures get new ids when they're encrypted)
-  const known = (c: Flashcard): Flashcard => (local[c.id] ? { ...c, box: local[c.id].box, due: local[c.id].due } : c)
+  const known = (c: Flashcard): Flashcard => (local[c.id] ? { ...c, box: local[c.id].box, due: local[c.id].due, mem: local[c.id].mem } : c)
   const byId = new Map(cards.map((c) => [c.id, known(c)]))
   // (a card deleted or moved away while studying: skipped)
   const live = queue.filter((id) => byId.has(id))
@@ -47,7 +48,7 @@ export function Study({
   const mark = (grade: Grade) => {
     if (!card) return
     const right = grade !== 'again'
-    const next = answer(card, grade)
+    const next = answer(card, grade, Date.now(), cardGoal())
     setLocal((l) => ({ ...l, [card.id]: next }))
     save?.(cards.map((c) => (c.id === card.id ? next : known(c))), { card, grade })
     setTally((t) => (right ? { ...t, right: t.right + 1 } : { ...t, wrong: t.wrong + 1 }))
@@ -235,7 +236,7 @@ export function Study({
           {GRADES.map((g, i) => (
             <button key={g} className={`fc-${g}`} title={`${GRADE_LABEL[g]} (${i + 1})`} {...tap(() => mark(g))}>
               <strong>{GRADE_LABEL[g]}</strong>
-              <span>{whenAgain(nextDays(card, g))}</span>
+              <span>{whenAgain(nextDays(card, g, Date.now(), cardGoal()))}</span>
             </button>
           ))}
         </div>
@@ -256,8 +257,15 @@ export function Study({
 }
 
 const GRADE_LABEL: Record<Grade, string> = { again: 'Again', hard: 'Hard', good: 'Good', easy: 'Easy' }
-/** When a card rated this way comes back: "now", "1 day", "2 weeks"… */
-const whenAgain = (days: number) => (days === 0 ? 'again now' : days === 1 ? 'tomorrow' : days % 7 === 0 ? `${days / 7} week${days === 7 ? '' : 's'}` : days >= 28 ? `${Math.round(days / 30)} month${days < 45 ? '' : 's'}` : `${days} days`)
+const some = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+/** When a card rated this way comes back: "again now", "tomorrow", "2 weeks", "3 months", "1.5 years"… */
+export function whenAgain(days: number): string {
+  if (days === 0) return 'again now'
+  if (days === 1) return 'tomorrow'
+  if (days >= 365) return some(Math.round(days / 36.5) / 10, 'year')
+  if (days >= 60) return some(Math.round(days / 30.4), 'month')
+  return days % 7 ? some(days, 'day') : some(days / 7, 'week')
+}
 
 /** A card's picture (an attachment), loaded from this device or the server. */
 export function CardImg({ id, onRemove }: { id: string; onRemove?: () => void }) {

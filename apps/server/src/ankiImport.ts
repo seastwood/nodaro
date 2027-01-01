@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import Database from 'better-sqlite3'
-import { BOX_DAYS, MAX_CARDS, cardFromAnki, newId, type Flashcard } from '@nodaro/core'
+import { MAX_CARDS, boxFor, cardFromAnki, cardMemory, newId, type CardMemory, type Flashcard } from '@nodaro/core'
 import type { Store } from './store'
 import { readZip, type ZipEntry } from './zip'
 
@@ -17,8 +17,7 @@ import { readZip, type ZipEntry } from './zip'
  *
  * Each note becomes one card with all of its fields (core: cardFromAnki). Its pictures are
  * saved as attachments, like a picture put in a note, and the card points at them. A card
- * Anki has already reviewed goes into the Leitner box closest to its interval, due when Anki
- * had it due.
+ * Anki has already reviewed is due when Anki had it due, and goes on from the gap it had there.
  */
 
 export interface AnkiImport {
@@ -99,11 +98,33 @@ function* protoFields(b: Buffer): Generator<[number, number | Buffer]> {
   }
 }
 
-/** The box closest to an interval of `ivl` days. */
-const boxFor = (ivl: number) => {
-  let box = 1
-  for (let i = 1; i < BOX_DAYS.length; i++) if (ivl >= BOX_DAYS[i]) box = i
-  return box
+/**
+ * What Anki remembers of a card: its own FSRS numbers when that's on (in `data`, as JSON). Otherwise its interval is
+ * how long it lasts, and its ease (2500 to start with, at least 1300) how hard it is.
+ */
+function memoryFrom(row: AnkiRow, due: number | undefined): CardMemory | undefined {
+  let own: { s?: unknown; d?: unknown; lrt?: unknown } = {}
+  try {
+    own = (JSON.parse(row.data || '{}') ?? {}) as typeof own
+  } catch {
+    /* an add-on's own text */
+  }
+  const now = Date.now()
+  const at = Math.min(now, typeof own.lrt === 'number' && own.lrt > 0 ? own.lrt * 1000 : (due ?? now) - row.ivl * 86_400_000)
+  const ease = Math.min(10, Math.max(1, 5 + (2500 - (row.factor || 2500)) / 240))
+  return cardMemory({ s: own.s, d: own.d, at }) ?? cardMemory({ s: row.ivl, d: ease, at })
+}
+
+interface AnkiRow {
+  nid: number
+  did: number
+  type: number
+  /** days since the collection began */
+  due: number
+  /** days */
+  ivl: number
+  factor?: number
+  data?: string
 }
 
 export function readAnkiPackage(store: Store, data: Buffer): AnkiImport {
@@ -120,8 +141,8 @@ export function readAnkiPackage(store: Store, data: Buffer): AnkiImport {
     const crt = Number((db.prepare('SELECT crt FROM col').get() as { crt?: number } | undefined)?.crt ?? 0)
     const notes = db.prepare('SELECT id, flds FROM notes ORDER BY id').all() as { id: number; flds: string }[]
     // the first card of each note (its progress), and the deck it's in
-    const cardRows = db.prepare('SELECT nid, did, ord, type, queue, due, ivl FROM cards ORDER BY nid, ord').all() as { nid: number; did: number; ord: number; type: number; queue: number; due: number; ivl: number }[]
-    const firstCard = new Map<number, (typeof cardRows)[number]>()
+    const cardRows = db.prepare('SELECT * FROM cards ORDER BY nid, ord').all() as AnkiRow[]
+    const firstCard = new Map<number, AnkiRow>()
     for (const c of cardRows) if (!firstCard.has(c.nid)) firstCard.set(c.nid, c)
     const media = mediaFiles(entries)
     const saved = new Map<string, string | null>()
@@ -165,6 +186,8 @@ export function readAnkiPackage(store: Store, data: Buffer): AnkiImport {
         if (row.type === 2 && row.ivl > 0) {
           card.box = boxFor(row.ivl)
           if (crt > 0 && row.due > 0) card.due = (crt + row.due * 86_400) * 1000
+          const mem = memoryFrom(row, card.due)
+          if (mem) card.mem = mem
         }
       }
       if (card.front || card.back || card.frontImgs || card.backImgs) cards.push(card)

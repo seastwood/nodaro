@@ -3,7 +3,7 @@ import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { CheckSquare, ImagePlus, Copy, Download, FileUp, FolderInput, Layers, ListChecks, ListPlus, Loader2, Pencil, Plus, RotateCcw, Scissors, Sparkles, Trash2, X } from 'lucide-react'
-import { answer, cardsToTsv, isDue, mergeCards, newId, parseCards, quizFromCards, readCards, resetCards, writeCards, writeQuestions, type Flashcard } from '@nodaro/core'
+import { cardsToTsv, isDue, keepMemory, mergeCards, newId, parseCards, quizFromCards, readCards, resetCards, withMemory, writeCards, writeQuestions, type Flashcard } from '@nodaro/core'
 import { api } from '../lib/api'
 import { errorText } from '../lib/jobs'
 import { saveBlob } from '../lib/files'
@@ -29,8 +29,8 @@ import { showToast } from '../lib/toast'
  *
  * Cards are made by hand, imported (Anki, Quizlet, CSV or lines like
  * "front :: back") or made by your AI from a topic, this note or a folder.
- * Study shows the cards that are due (Leitner boxes, rated Again / Hard /
- * Good / Easy); what you know is kept in the note, so it syncs to your other
+ * Study shows the cards that are due (rated Again / Hard / Good / Easy;
+ * core: fsrs.ts says when each comes back); what you know is kept in the note, so it syncs to your other
  * devices. A side can have pictures (attachments, e.g. from an Anki package).
  */
 
@@ -116,8 +116,11 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
   const wrapRef = useDragFromHandle<HTMLDivElement>()
   const a = node.attrs as { deckId: string; title: string; cards: string }
   const editable = editor.isEditable
-  const cards = useMemo(() => readCards(a.cards), [a.cards])
-  const save = (next: Flashcard[]) => updateAttributes({ cards: writeCards(next) })
+  const cards = useMemo(() => (ctx ? withMemory(ctx.doc, readCards(a.cards)) : readCards(a.cards)), [a.cards, ctx])
+  const save = (next: Flashcard[]) => {
+    updateAttributes({ cards: writeCards(next) })
+    if (ctx) keepMemory(ctx.doc)
+  }
   const due = cards.filter((c) => isDue(c)).length
   const known = cards.filter((c) => (c.box ?? 0) >= 3).length
   // a new, empty deck opens ready to fill

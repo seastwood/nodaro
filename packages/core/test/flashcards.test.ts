@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { clozeWords, clozeCard, cardSource, answer, BOX_DAYS, cardFromAnki, cardImages, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards, mergeCards, resetCards } from '../src'
+import { clozeWords, clozeCard, cardSource, cardFromAnki, cardImages, cardsFromAi, cardsToTsv, extractNote, getContent, noteToMarkdown, parseCards, readCards, mergeCards, resetCards } from '../src'
 
 const pairs = (text: string) => parseCards(text).map((c) => [c.front, c.back])
 
@@ -84,31 +84,13 @@ describe('cardsFromAi', () => {
 })
 
 describe('study', () => {
-  it('moves cards up a box when right and back when wrong', () => {
-    const now = new Date(2026, 0, 1, 20).getTime()
-    const c = answer({ id: '1', front: 'a', back: 'b' }, true, now)
-    expect(c.box).toBe(1)
-    expect(c.due! - now).toBeLessThan(BOX_DAYS[1] * 86_400_000)
-    expect(c.due!).toBeGreaterThan(now)
-    expect(answer(c, false, now)).toMatchObject({ box: 0, due: now })
-  })
-  it('rates answers Again / Hard / Good / Easy', () => {
-    const now = new Date(2026, 0, 1, 20).getTime()
-    const c = { id: '1', front: 'a', back: 'b', box: 2 }
-    expect(answer(c, 'again', now).box).toBe(0)
-    expect(answer(c, 'hard', now).box).toBe(2)
-    expect(answer(c, 'good', now).box).toBe(3)
-    expect(answer(c, 'easy', now).box).toBe(4)
-    expect(answer({ ...c, box: 0 }, 'hard', now).box).toBe(1)
-    expect(answer({ ...c, box: 5 }, 'easy', now).box).toBe(5)
-  })
   it('keeps pictures on cards', () => {
     const [c] = readCards('[{"id":"x","front":"","back":"b","frontImgs":["abcdefgh12","../bad"]}]')
     expect(c.frontImgs).toEqual(['abcdefgh12'])
     const r = mergeCards([c], [{ front: '', back: 'b', frontImgs: ['abcdefgh12'] }, { front: '', back: '', backImgs: ['zzzzzzzz99'] }])
     expect(r.added).toBe(1)
     expect(cardImages(r.cards)).toEqual(['abcdefgh12', 'zzzzzzzz99'])
-    expect(resetCards([{ ...c, box: 3, due: 5 }])[0]).toEqual(c)
+    expect(resetCards([{ ...c, box: 3, due: 5, mem: { s: 9, d: 5, at: 1 } }])[0]).toEqual(c)
   })
   it('reads broken attributes safely', () => {
     expect(readCards('nope')).toEqual([])

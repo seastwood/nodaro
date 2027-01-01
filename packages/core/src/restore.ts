@@ -2,7 +2,8 @@ import * as Y from 'yjs'
 import { CANVAS_FIELD } from './canvas'
 import { BOOKS_FIELD } from './bookNote'
 import { SCENE_FIELD } from './scene'
-import { BOOK_INK, CONTENT_FIELD, DRAWINGS_FIELD, TRANSCRIPTS_FIELD } from './schema'
+import { keepMemory } from './decks'
+import { BOOK_INK, CARDS_FIELD, CONTENT_FIELD, DRAWINGS_FIELD, TRANSCRIPTS_FIELD } from './schema'
 
 const INK_PREFIX = 'ink:'
 
@@ -32,13 +33,14 @@ export function restoreNoteContent(target: Y.Doc, source: Y.Doc) {
       if (src.length) dst.insert(0, src.toArray())
     }
 
-    for (const field of [DRAWINGS_FIELD, CANVAS_FIELD, TRANSCRIPTS_FIELD]) {
-      if (field === CANVAS_FIELD && !source.share.has(field) && !target.share.has(field)) continue
+    for (const field of [DRAWINGS_FIELD, CANVAS_FIELD, TRANSCRIPTS_FIELD, CARDS_FIELD]) {
+      if ((field === CANVAS_FIELD || field === CARDS_FIELD) && !source.share.has(field) && !target.share.has(field)) continue
       const src = source.getMap(field)
       const dst = target.getMap(field)
       for (const k of [...dst.keys()]) if (!src.has(k) && !inBook(k)) dst.delete(k)
       src.forEach((v, k) => (empty || !inBook(k)) && dst.set(k, v))
     }
     if (empty) for (const field of ['bookmarks', 'highlights', BOOKS_FIELD, SCENE_FIELD]) if (source.share.has(field)) source.getMap(field).forEach((v, k) => target.getMap(field).set(k, v))
+    keepMemory(target)
   })
 }

@@ -8,9 +8,10 @@ import { newId } from './ids'
  * is known live in the block's `cards` attribute as JSON, so a deck syncs,
  * works offline and moves with the note like anything else in it.
  *
- * Studying uses Leitner boxes, rated like Anki: Again puts a card back in box 0
- * (it comes up again this session), Hard keeps it in its box, Good moves it up
- * one and Easy two (box 1: tomorrow … box 5: in a month).
+ * Studying is rated like Anki (Again, Hard, Good, Easy), and when a card comes back is worked out
+ * from its answers by FSRS (fsrs.ts). What that remembers of a card (`mem`) is in the deck with it, and a
+ * second time in the note (decks.ts keepMemory), as apps from before FSRS leave it out of the decks they
+ * save. Those go by five boxes with fixed gaps, so `box` is still kept: the one closest to the card's gap.
  *
  * A side may have pictures (attachment ids, like an image block's), e.g. from
  * an Anki package (server: ankiImport.ts) or added in the card list.
@@ -32,14 +33,33 @@ export interface CardSource {
   label?: string
 }
 
+/** What FSRS remembers of a card (fsrs.ts). */
+export interface CardMemory {
+  /** how many days it lasts in your memory */
+  s: number
+  /** how hard it is for you, 1 to 10 */
+  d: number
+  /** when it was last answered (ms) */
+  at: number
+}
+
+/** A card's memory from anything stored or sent; undefined when it isn't one. */
+export function cardMemory(v: unknown): CardMemory | undefined {
+  const { s, d, at } = (v ?? {}) as Record<string, unknown>
+  const num = (x: unknown, min: number, max: number): x is number => typeof x === 'number' && x >= min && x <= max
+  return num(s, 0.001, 36_500) && num(d, 1, 10) && num(at, 1, 8e15) ? { s, d, at } : undefined
+}
+
 export interface Flashcard {
   id: string
   front: string
   back: string
-  /** Leitner box, 0 (new or missed) … 5 */
+  /** how long its gap is, 0 (new or missed) … 5 (a month or more): see BOX_DAYS */
   box?: number
   /** when it's next due (ms); absent: due now */
   due?: number
+  /** absent: new, or last studied in an app from before FSRS */
+  mem?: CardMemory
   /** the AI model that made it ("Ollama · qwen3:8b"); absent: written or imported by hand */
   by?: string
   /** pictures on the front and back (attachment ids) */
@@ -89,7 +109,7 @@ const withImgs = (card: Flashcard, front: unknown, back: unknown): Flashcard => 
 /** Every picture a deck's cards use (so they sync, go offline and in exports with the note). */
 export const cardImages = (cards: Flashcard[]): string[] => [...new Set(cards.flatMap((c) => [...(c.frontImgs ?? []), ...(c.backImgs ?? [])]))]
 
-/** Days until a card in each box comes up again. */
+/** The gap in days each box stands for. */
 export const BOX_DAYS = [0, 1, 3, 7, 14, 30]
 export const MAX_CARDS = 1000
 const MAX_SIDE = 2000
@@ -113,6 +133,8 @@ export function readCards(json: unknown): Flashcard[] {
     if (!front && !back && !card.frontImgs && !card.backImgs) continue
     if (typeof o.box === 'number' && o.box > 0) card.box = Math.min(BOX_DAYS.length - 1, Math.floor(o.box))
     if (typeof o.due === 'number' && o.due > 0) card.due = o.due
+    const mem = card.box || card.due ? cardMemory(o.mem) : undefined
+    if (mem) card.mem = mem
     if (typeof o.by === 'string' && o.by) card.by = o.by.slice(0, 120)
     const src = cardSource(o.src)
     if (src) card.src = src
@@ -125,35 +147,11 @@ export const writeCards = (cards: Flashcard[]) => JSON.stringify(cards.slice(0, 
 
 export const isDue = (c: Flashcard, now = Date.now()) => !c.due || c.due <= now
 
-/** The box a card goes to after an answer (true/false: Good/Again). */
-export function nextBox(c: Flashcard, grade: Grade | boolean): number {
-  const g: Grade = grade === true ? 'good' : grade === false ? 'again' : grade
-  const box = c.box ?? 0
-  const top = BOX_DAYS.length - 1
-  if (g === 'again') return 0
-  if (g === 'hard') return Math.max(1, box)
-  return Math.min(top, box + (g === 'easy' ? 2 : 1))
-}
-
-/** Days until a card comes back after this answer (0: this session). */
-export const nextDays = (c: Flashcard, grade: Grade | boolean) => BOX_DAYS[nextBox(c, grade)]
-
-/**
- * The card after an answer: Again back to box 0 (now), Hard stays in its box (at least box 1),
- * Good up one box, Easy up two – each box comes back later. `true`/`false` mean Good/Again.
- */
-export function answer(c: Flashcard, grade: Grade | boolean, now = Date.now()): Flashcard {
-  const box = nextBox(c, grade)
-  // due now, with a time: that tells a missed card from one never studied
-  if (box === 0) return { ...c, box: 0, due: now }
-  // due at the start of that day (4 am), so a card studied in the evening isn't a day late
-  const d = new Date(now + BOX_DAYS[box] * 86_400_000)
-  d.setHours(4, 0, 0, 0)
-  return { ...c, box, due: d.getTime() }
-}
+/** The box closest to a gap of this many days (1 and up). */
+export const boxFor = (days: number) => BOX_DAYS.reduce((box, d, i) => (i && days >= d ? i : box), 1)
 
 /** Every card new again (who made it is kept). */
-export const resetCards = (cards: Flashcard[]): Flashcard[] => cards.map(({ box: _b, due: _d, ...c }) => c)
+export const resetCards = (cards: Flashcard[]): Flashcard[] => cards.map(({ box: _b, due: _d, mem: _m, ...c }) => c)
 
 /** A side as compared for duplicates: case, spacing, quotes and end punctuation don't count. */
 const norm = (s: string) =>
@@ -197,6 +195,7 @@ export function mergeCards(
     if (opts.keepIds || m.box || m.due) {
       if (m.box) card.box = m.box
       if (m.due) card.due = m.due
+      if (m.mem) card.mem = m.mem
     }
     if (m.by) card.by = String(m.by).slice(0, 120)
     const src = cardSource(m.src)

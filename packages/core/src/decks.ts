@@ -1,8 +1,9 @@
 import * as Y from 'yjs'
-import { answer, isDue, mergeCards, readCards, writeCards, type Flashcard, type Grade } from './flashcards'
+import { cardMemory, isDue, mergeCards, readCards, writeCards, type Flashcard, type Grade } from './flashcards'
+import { CARD_GOAL, answer, remembered } from './fsrs'
 import { newId } from './ids'
 import { isQuizBlock } from './quiz'
-import { getContent } from './schema'
+import { CARDS_FIELD, getContent } from './schema'
 
 /**
  * Flash card decks across notes: finding them in a note, and saving one answer in the deck it
@@ -38,7 +39,39 @@ const titleOf = (el: Y.XmlElement) => String(el.getAttribute('title') ?? '')
 export const WORDS_TITLE = 'Words'
 export const hasWords = (el: Y.XmlElement) => Boolean(el.getAttribute('words')) || titleOf(el) === WORDS_TITLE
 
-export const noteDecks = (doc: Y.Doc): NoteDeck[] => deckElements(doc).map((el) => ({ deckId: deckIdOf(el), title: titleOf(el), cards: cardsOf(el), ...(hasWords(el) ? { words: true } : {}) }))
+export const noteDecks = (doc: Y.Doc, now = Date.now()): NoteDeck[] => deckElements(doc).map((el) => ({ deckId: deckIdOf(el), title: titleOf(el), cards: withMemory(doc, cardsOf(el), now), ...(hasWords(el) ? { words: true } : {}) }))
+
+/**
+ * Cards from a deck in this note, with what's remembered of them: an app from before FSRS that saves one answer
+ * leaves it out of the whole deck, so then it comes from the note's own copy.
+ */
+export function withMemory(doc: Y.Doc, cards: Flashcard[], now = Date.now()): Flashcard[] {
+  if (!doc.share.has(CARDS_FIELD)) return cards
+  const kept = doc.getMap<unknown>(CARDS_FIELD)
+  return cards.map((c) => {
+    const v = c.mem || (!c.box && !c.due) ? null : kept.get(c.id)
+    if (!Array.isArray(v)) return c
+    const [s, d, at, due, box] = v as number[]
+    const mem = cardMemory({ s, d, at })
+    return mem ? remembered(c, { ...mem, due, box }, now) : c
+  })
+}
+
+/** Keep a copy of what's remembered of the cards in the note itself. Call it after saving cards that were studied. */
+export function keepMemory(doc: Y.Doc) {
+  const cards = new Map(deckElements(doc).flatMap(cardsOf).map((c) => [c.id, c]))
+  if (!doc.share.has(CARDS_FIELD) && ![...cards.values()].some((c) => c.mem)) return
+  doc.transact(() => {
+    const kept = doc.getMap<unknown>(CARDS_FIELD)
+    // gone, or started over
+    for (const id of [...kept.keys()]) if (!cards.get(id)?.box && !cards.get(id)?.due) kept.delete(id)
+    for (const { id, mem, due, box } of cards.values()) {
+      if (!mem) continue
+      const v = [mem.s, mem.d, mem.at, due ?? 0, box ?? 0]
+      if (JSON.stringify(kept.get(id)) !== JSON.stringify(v)) kept.set(id, v)
+    }
+  })
+}
 
 /** When each card in a note is due (0: new) – enough to count them without opening the note. */
 export const cardTimes = (doc: Y.Doc): number[] => deckElements(doc).flatMap((el) => cardsOf(el).map((c) => c.due ?? 0))
@@ -51,14 +84,17 @@ export const isNewCard = (c: Flashcard) => !c.box && !c.due
  * there any more. `elsewhere`: it was studied on another device since it was shown, and isn't due:
  * that answer stays.
  */
-export function answerInNote(doc: Y.Doc, deckId: string, shown: Flashcard, grade: Grade, now = Date.now()): 'saved' | 'gone' | 'elsewhere' {
+export function answerInNote(doc: Y.Doc, deckId: string, shown: Flashcard, grade: Grade, now = Date.now(), goal = CARD_GOAL): 'saved' | 'gone' | 'elsewhere' {
   for (const el of deckElements(doc)) {
     if (deckIdOf(el) !== deckId) continue
-    const cards = cardsOf(el)
+    const cards = withMemory(doc, cardsOf(el), now)
     const card = cards.find((c) => c.id === shown.id)
     if (!card) continue
     if (((card.box ?? 0) !== (shown.box ?? 0) || card.due !== shown.due) && !isDue(card, now)) return 'elsewhere'
-    doc.transact(() => el.setAttribute('cards', writeCards(cards.map((c) => (c === card ? answer(card, grade, now) : c)))))
+    doc.transact(() => {
+      el.setAttribute('cards', writeCards(cards.map((c) => (c === card ? answer(card, grade, now, goal) : c))))
+      keepMemory(doc)
+    })
     return 'saved'
   }
   return 'gone'

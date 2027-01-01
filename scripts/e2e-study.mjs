@@ -157,6 +157,42 @@ try {
     await p.locator('.note-row', { hasText: 'Animals' }).click()
     await until(async () => same((await p.locator('.fc-count').textContent()).trim(), '3 cards · 0 due'), 'saved in its own deck')
 
+    // in the note: when each answer brings the card back, and a wish to remember more brings it back sooner
+    const easy = async () => {
+      await p.locator('.fc-deck button', { hasText: 'Study' }).click()
+      await p.locator('.fc-deck .fc-show').click()
+      return (await p.locator('.fc-deck .fc-easy span').textContent()).trim()
+    }
+    await p.locator('.fc-deck button', { hasText: 'Cards' }).click()
+    await p.locator('.fc-deck button', { hasText: 'Select' }).click()
+    for (const n of [2, 3]) await p.locator(`.fc-deck [aria-label="Select card ${n}"]`).check()
+    p.once('dialog', (d) => d.accept())
+    await p.locator('.fc-deck .fc-danger').click()
+    await until(async () => same((await p.locator('.fc-count').textContent()).trim(), '1 card · 0 due'), 'one card left')
+    await p.locator('.fc-deck .fc-selbar button', { hasText: 'Done' }).count().then((n) => n && p.locator('.fc-deck .fc-selbar button', { hasText: 'Done' }).click())
+    const usual = await easy()
+    await p.locator('.fc-deck button', { hasText: 'Stop' }).click()
+    await p.locator('button[aria-label="Settings"], button:has-text("Settings")').first().click()
+    await p.locator('.settings-pane label', { hasText: 'Cards to still remember' }).locator('select').selectOption('0.8')
+    await shot('goal')
+    await p.keyboard.press('Escape')
+    await p.locator('.settings-pane').waitFor({ state: 'detached' })
+    const longer = await easy()
+    if (usual === longer) throw new Error(`the goal changes nothing: ${usual}`)
+    console.log(`✓ the goal changes when a card comes back (${usual}, then ${longer})`)
+    await shot('grades')
+    await p.locator('.fc-deck .fc-easy').click()
+    await until(async () => (await p.locator('.fc-deck .fc-finished').count()) === 1, 'answered in the note')
+    const list = new Y.Doc()
+    const lists = new HocuspocusProvider({ url: `ws://127.0.0.1:${PORT}/sync`, name: 'workspace', document: list, token: TOKEN })
+    const id = () => [...list.getMap('notes').entries()].find(([, n]) => n.get('title') === 'Animals')?.[0]
+    await until(async () => Boolean(id()), 'the note is on the server')
+    const doc = new Y.Doc()
+    const reads = new HocuspocusProvider({ url: `ws://127.0.0.1:${PORT}/sync`, name: `note:${id()}`, document: doc, token: TOKEN })
+    await until(async () => same([...doc.getMap('cards').keys()], ['1']) === true && doc.getXmlFragment('content').toString().includes('mem'), 'what is remembered of the card is in the deck and kept in the note')
+    reads.destroy()
+    lists.destroy()
+
     // another device: the answers are there; offline it studies too, and sends it later
     const phone = await start({ width: 390, height: 780 }, { hasTouch: true, isMobile: true })
     await until(async () => (await place(phone).count()) === 1 && same(await count(phone), '0'), 'a new device counts them by itself, none due', 15000)

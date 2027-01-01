@@ -31,6 +31,8 @@ export const noteDocName = (noteId: string) => `${NOTE_DOC_PREFIX}${noteId}`
 export const noteIdFromDocName = (name: string): string | null =>
   name.startsWith(NOTE_DOC_PREFIX) ? name.slice(NOTE_DOC_PREFIX.length) : null
 
+/** Y.Map<cardId, [s, d, at, due, box]>: what's remembered of each flash card, where older apps don't erase it (decks.ts keepMemory). */
+export const CARDS_FIELD = 'cards'
 /** Name of the XmlFragment holding the TipTap/ProseMirror document. */
 export const CONTENT_FIELD = 'content'
 /** Y.Map<drawingId, {height}> holding per-drawing settings. */

@@ -41,6 +41,7 @@ const ControllerSection = lazy(() => import('./ControllerSection').then((m) => (
 const PromptsSection = lazy(() => import('./PromptsSection').then((m) => ({ default: m.PromptsSection })))
 const BottomBarSection = lazy(() => import('./BottomBarSection').then((m) => ({ default: m.BottomBarSection })))
 const FeaturesSection = lazy(() => import('./FeaturesSection').then((m) => ({ default: m.FeaturesSection })))
+const FlashcardsSection = lazy(() => import('./FlashcardsSection').then((m) => ({ default: m.FlashcardsSection })))
 const AiAgentsSection = lazy(() => import('./AiAgentsSection').then((m) => ({ default: m.AiAgentsSection })))
 const TestBenchSection = lazy(() => import('./AiHealth').then((m) => ({ default: m.TestBenchSection })))
 const BackupsSection = lazy(() => import('./BackupsSection').then((m) => ({ default: m.BackupsSection })))
@@ -82,6 +83,7 @@ function lastTab(): SettingsTab {
 export function SettingsDialog({ onClose, tab: initial, section }: { onClose: () => void; tab?: SettingsTab; /** the heading to open at */ section?: string }) {
   const s = useSettings((x) => x)
   const chatOn = useFeature('chat')
+  const cardsOn = useFeature('flashcards')
   const connected = Boolean(s.serverUrl && s.token)
   const guideHidden = useGuideHidden()
   // nothing set up yet: start where you connect your server
@@ -337,6 +339,7 @@ export function SettingsDialog({ onClose, tab: initial, section }: { onClose: ()
             <BottomBarSection />
 
             <FeaturesSection />
+            {cardsOn && <FlashcardsSection />}
 
             <section>
               <h3>Help</h3>

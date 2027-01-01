@@ -112,6 +112,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { tab: 'general', title: 'Appearance', keywords: 'theme dark light mode colour color accent background gold font size look note width ask chat side left right handed text size larger accessibility' },
   { tab: 'general', title: 'Controller & keyboard', keywords: 'gamepad joystick xbox playstation nintendo 8bitdo buttons shortcuts keys accessibility page turner' },
   { tab: 'general', title: 'Features', keywords: 'turn off hide disable meetings recipes 3d models flash cards trackers chat workspace' },
+  { tab: 'general', title: 'Flash cards', keywords: 'study remember repeat how often spaced repetition fsrs anki schedule timing interval retention' },
   { tab: 'general', title: 'Bottom bar', keywords: 'phone navbar navigation tab bar toolbar customize customise order places calendar books today folder chats workspace hide' },
   { tab: 'general', title: 'Help', keywords: 'tips tour guide what can my server do welcome getting started how' },
   { tab: 'sync', title: 'Where your notes are kept', keywords: 'local server icloud storage tier offline' },

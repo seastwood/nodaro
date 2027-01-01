@@ -1,6 +1,7 @@
 import type * as Y from 'yjs'
 import { answerInNote, isDue, isNewCard, noteDecks, noteDocName, shuffled, type Flashcard, type Grade, type NoteData } from '@nodaro/core'
 import { cardTimesIn } from './search'
+import { cardGoal } from './studyGoal'
 import { countNew, newLeft, newToday, studyNotes } from './studyCount'
 import { sync } from './sync'
 import { getWorkspace } from './workspace'
@@ -93,7 +94,7 @@ export function saveAnswer(c: StudyCard, shown: Flashcard, grade: Grade): Promis
     if (!studyNotes({ ...getWorkspace(), notes: getWorkspace().openNotes }, null).some((n) => n.id === c.noteId)) throw new Error('its note can’t be changed now')
     const { handle, close } = await openNote(c.noteId)
     try {
-      const saved = answerInNote(handle.doc, c.deckId, { ...shown, id: c.card.id }, grade)
+      const saved = answerInNote(handle.doc, c.deckId, { ...shown, id: c.card.id }, grade, Date.now(), cardGoal())
       if (saved === 'saved' && isNewCard(shown)) countNew()
     } finally {
       close()

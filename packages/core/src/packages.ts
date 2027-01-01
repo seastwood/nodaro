@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { BOOKS_FIELD } from './bookNote'
 import { CANVAS_FIELD } from './canvas'
+import { keepMemory } from './decks'
 import { readCards, resetCards, writeCards, type CardSource } from './flashcards'
 import { newId } from './ids'
 import { cleanGrid } from './pixels'
@@ -483,6 +484,7 @@ function toDoc(note: PackNote): Y.Doc {
     for (const [k, v] of Object.entries(note.ink ?? {})) doc.getArray(`ink:${k}`).insert(0, v)
     const maps = { [DRAWINGS_FIELD]: note.drawings, [CANVAS_FIELD]: note.canvas, [TRANSCRIPTS_FIELD]: note.transcripts, [BOOKS_FIELD]: note.books, bookmarks: note.bookmarks, highlights: note.highlights, [SCENE_FIELD]: note.scene }
     for (const [field, values] of Object.entries(maps)) for (const [k, v] of Object.entries(values ?? {})) doc.getMap(field).set(k, v)
+    keepMemory(doc)
   })
   return doc
 }

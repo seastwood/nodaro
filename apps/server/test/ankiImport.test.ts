@@ -13,14 +13,14 @@ function collection(newer: boolean): Buffer {
   const db = new Database(':memory:')
   db.exec(`CREATE TABLE col (id integer primary key, crt integer, decks text);
     CREATE TABLE notes (id integer primary key, flds text);
-    CREATE TABLE cards (id integer primary key, nid integer, did integer, ord integer, type integer, queue integer, due integer, ivl integer);`)
+    CREATE TABLE cards (id integer primary key, nid integer, did integer, ord integer, type integer, queue integer, due integer, ivl integer, factor integer, data text);`)
   if (newer) db.exec('CREATE TABLE decks (id integer primary key, name text)')
   db.prepare('INSERT INTO col VALUES (1, ?, ?)').run(1_700_000_000, newer ? '{}' : JSON.stringify({ 5: { name: 'Myths::Greek gods' } }))
   if (newer) db.prepare('INSERT INTO decks VALUES (5, ?)').run('Myths\x1fGreek gods')
   db.prepare('INSERT INTO notes VALUES (1, ?)').run(['Ares (4)', 'Is the god / goddess of...', 'War<br><img src="ares.jpg">', '<img src="gone.png">'].join('\x1f'))
   db.prepare('INSERT INTO notes VALUES (2, ?)').run(['The {{c1::Nile}} river', ''].join('\x1f'))
-  db.prepare('INSERT INTO cards VALUES (1, 1, 5, 0, 2, 2, 100, 10)').run()
-  db.prepare('INSERT INTO cards VALUES (2, 2, 5, 0, 0, 0, 1, 0)').run()
+  db.prepare('INSERT INTO cards VALUES (1, 1, 5, 0, 2, 2, 100, 200, 1900, ?)').run(newer ? '{"s":180.5,"d":7.25,"lrt":1690000000}' : '')
+  db.prepare('INSERT INTO cards VALUES (2, 2, 5, 0, 0, 0, 1, 0, 0, NULL)').run()
   return db.serialize()
 }
 
@@ -64,7 +64,9 @@ describe('readAnkiPackage', () => {
       expect(ares.backImgs).toHaveLength(1)
       expect(s.getAttachment(ares.backImgs![0])?.mime).toBe('image/jpeg')
       expect(fs.readFileSync(s.blobPath(ares.backImgs![0]))).toEqual(JPG)
-      expect(ares.box).toBe(3)
+      expect(ares.box).toBe(5)
+      // its own numbers, or its interval and ease (how hard it is)
+      expect(ares.mem).toEqual(newer ? { s: 180.5, d: 7.25, at: 1_690_000_000_000 } : { s: 200, d: 7.5, at: (1_700_000_000 - 100 * 86_400) * 1000 })
       expect(ares.due).toBe((1_700_000_000 + 100 * 86_400) * 1000)
       expect(nile).toMatchObject({ front: 'The […] river', back: 'The Nile river' })
       expect(nile.box).toBeUndefined()
