@@ -27,6 +27,7 @@ import type { WsPlace, WsSide } from '../../lib/workspaceLayout'
 import { DockResizer, SideResizer, SideToggle } from './Resizers'
 import { NewProject, ProjectWarnings, ProjectWhere, type MachineBrief } from './NewProject'
 import { RepoPicker } from './ProjectRepos'
+import { WorkspaceError } from './WorkspaceError'
 import { Unlock } from './Unlock'
 
 const CodeTab = lazy(() => import('./CodeTab').then((m) => ({ default: m.CodeTab })))
@@ -217,6 +218,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   useLive(
     async () => {
       const r = await wapi<{ projects: Project[]; home: string; dirs: string[]; tmux: boolean; user: string | null; engines?: Engine[]; machines?: MachineBrief[]; claude?: ClaudeHere | null; codex?: ClaudeHere | null }>('GET', '/api/projects')
+      setError(null)
       const same = <T,>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
       setProjects((old) => (old && same(old, r.projects) ? old : r.projects))
       const i = { home: r.home, dirs: r.dirs, tmux: r.tmux, user: r.user, engines: r.engines ?? [], machines: r.machines ?? [], claude: r.claude ?? null, codex: r.codex ?? null }
@@ -227,7 +229,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
     !!token && !!projects?.length && !hidden,
   )
   // the Setup list ticks itself off while the user fixes things on the server
-  useLive(() => loadCheck(), 10_000, !hidden && !!check && !usable(check))
+  useLive(() => loadCheck(), 10_000, !hidden && !checkError && !!check && !usable(check))
   useEffect(() => {
     if (current) localStorage.setItem(LAST, current)
   }, [current])
@@ -515,10 +517,10 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
         </div>
         <div className="ws-scroll">
           {checkError ? (
-            <p className="ws-empty">
-              ❌ {checkError}
-              {/not found/i.test(checkError) && ' – the server is older than the workspace: update it with sudo nodaro-update.'}
-            </p>
+            <WorkspaceError
+              message={/not found/i.test(checkError) ? checkError + ' – the server is older than the workspace: update it with sudo nodaro-update.' : checkError}
+              retry={loadCheck}
+            />
           ) : !check ? (
             <p className="ws-empty">Looking at the server…</p>
           ) : (
@@ -776,7 +778,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
         />
       )}
       {phone && runBars}
-      {error && <p className="ws-empty">❌ {error}</p>}
+      {error && <WorkspaceError message={error} retry={load} auto={!hidden && !projects} />}
       {showSetup && (
         <div className="ws-scroll ws-setup-over">
           <Setup check={check} onRecheck={() => void loadCheck()} onOpenGuide={openGuide} />
