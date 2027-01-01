@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
-import { ExternalLink, Loader2, Play, RotateCw, Settings2, Square, SquareTerminal } from 'lucide-react'
+import { ExternalLink, Loader2, Play, RotateCw, Settings2, Sparkles, Square, SquareTerminal } from 'lucide-react'
 import { openExternal } from '../../lib/appLinks'
+import { NO_ERRORS, atMost, heard, reportText } from '../../lib/previewReport'
 import { settings } from '../../lib/settings'
 import { safeLocalGet, safeLocalSet } from '../../lib/store'
 import { useLive } from '../../lib/useLive'
 import { q, wapi, type Project, type RunConfig, type RunSuggestion, type RunView } from '../../lib/workspaceApi'
 import type { MachineBrief } from './NewProject'
+import { SendPreview } from './SendPreview'
 
 /**
  * Run and preview
@@ -17,6 +19,9 @@ import type { MachineBrief } from './NewProject'
  * tried out, so it comes from an address of its own (server: previewServer.ts),
  * never Nodaro's: to the browser it's another site, without your notes or your
  * sign-in. Each opening uses a ticket the unlocked workspace asks for.
+ *
+ * The page tells its errors (server: previewErrors.ts); with what the run said,
+ * "Send to AI" makes them a to-do, once you've seen the text (SendPreview.tsx).
  */
 
 const SIZES = { fit: null, phone: [390, 844], tablet: [820, 1180] } as const
@@ -40,7 +45,7 @@ export function ownOrigin(url: string): boolean {
 
 const api = <T,>(project: string, method: string, what: string, body?: unknown) => wapi<T>(method, `/api/projects/${project}/${what}`, body)
 
-export function PreviewTab({ project, machines, visible, onTerminal }: { project: Project; machines: MachineBrief[]; visible: boolean; /** its terminal, as a tab */ onTerminal: () => void }) {
+export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo }: { project: Project; machines: MachineBrief[]; visible: boolean; /** its terminal, as a tab */ onTerminal: () => void; /** "noteId:itemId" */ onOpenTodo: (ref: string) => void }) {
   const [view, setView] = useState<RunView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [said, setSaid] = useState<string[]>([])
@@ -59,6 +64,11 @@ export function PreviewTab({ project, machines, visible, onTerminal }: { project
   const [keptPort, setKeptPort] = useState<number | null>(null)
   const frameEl = useRef<HTMLIFrameElement | null>(null)
   const opened = useRef(0)
+  /** what the page shown said went wrong */
+  const [pageErrors, setPageErrors] = useState(NO_ERRORS)
+  /** the text about to be sent to AI, as it was when asked for */
+  const [sending, setSending] = useState<string | null>(null)
+  const [sent, setSent] = useState<string | null>(null)
 
   const run = view?.run ?? null
   const status = view?.status
@@ -153,6 +163,20 @@ export function PreviewTab({ project, machines, visible, onTerminal }: { project
     if (over) setFrame(null)
   }, [over])
 
+  useEffect(() => {
+    setPageErrors(NO_ERRORS)
+    if (!frame) return
+    // from the page in the frame, at the preview's own address, and nowhere else (not a site it went on to)
+    const from = new URL(frame.url).origin
+    const ok = atMost(20)
+    const message = (e: MessageEvent) => {
+      if (!frameEl.current || e.source !== frameEl.current.contentWindow || e.origin !== from || e.data === CLOSED || !ok()) return
+      setPageErrors((now) => heard(now, e.data))
+    }
+    window.addEventListener('message', message)
+    return () => window.removeEventListener('message', message)
+  }, [frame])
+
   const openRef = useRef(open)
   openRef.current = open
   useEffect(() => {
@@ -233,6 +257,9 @@ export function PreviewTab({ project, machines, visible, onTerminal }: { project
     }
   }
 
+  const report = () => reportText({ state, command: files ? '' : run.command, errors: pageErrors, log: files ? '' : status!.log, address: frame ? new URL(frame.url).origin : '' })
+  const wrong = pageErrors.list.length
+
   return (
     <div className="ws-preview">
       <div className="ws-preview-bar">
@@ -277,6 +304,14 @@ export function PreviewTab({ project, machines, visible, onTerminal }: { project
           <option value="phone">Phone</option>
           <option value="tablet">Tablet</option>
         </select>
+        <button
+          onClick={() => (setSent(null), setSending(report()))}
+          disabled={!wrong && (files || !status!.log.trim())}
+          aria-label={wrong ? `Send to AI: ${wrong} ${wrong === 1 ? 'error' : 'errors'} in the page` : 'Send to AI'}
+          title="Send the page’s errors and what the run said to AI. You see the text first."
+        >
+          <Sparkles size={14} /> {wrong ? `${wrong} ${wrong === 1 ? 'error' : 'errors'}` : 'Send to AI'}
+        </button>
         <button onClick={() => void openWindow()} disabled={!ready && !(Capacitor.isNativePlatform() && status!.answering)} aria-label="Open the preview in its own window" title="Open in its own window">
           <ExternalLink size={14} />
         </button>
@@ -290,6 +325,14 @@ export function PreviewTab({ project, machines, visible, onTerminal }: { project
           <button onClick={() => setError(null)}>OK</button>
         </p>
       )}
+      {sent && (
+        <p className="ws-preview-note" role="status">
+          <span>Sent: it’s a to-do now, Ready for AI.</span>
+          <button onClick={() => onOpenTodo(sent)}>Open it</button>
+          <button onClick={() => setSent(null)}>OK</button>
+        </p>
+      )}
+      {sending !== null && <SendPreview project={project.id} text={sending} onClose={() => setSending(null)} onSent={(task) => (setSending(null), setSent(task))} />}
       {said.length > 0 && (
         <p className="ws-preview-note">
           <span>{said.join(' ')}</span>

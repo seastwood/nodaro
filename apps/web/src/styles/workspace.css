@@ -632,6 +632,34 @@ body.row-resizing .ws-preview-stage iframe {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
 }
+.ws-preview-send :is(textarea, input) {
+  box-sizing: border-box;
+  width: 100%;
+}
+.ws-preview-send input {
+  margin-top: 4px;
+  font-size: 16px;
+}
+.ws-preview-send textarea {
+  resize: vertical;
+  margin-bottom: var(--space-2);
+  padding: 6px 8px;
+  border: 1px solid var(--ws-border);
+  border-radius: 7px;
+  background: var(--ws-input);
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+/* (smaller, and an iPhone zooms in on it) */
+.ws-phone .ws-preview-send textarea {
+  font-size: 16px;
+}
+.ws-preview-send .row {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
 .ws-preview-picks {
   display: flex;
   flex-wrap: wrap;

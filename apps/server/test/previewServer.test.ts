@@ -6,8 +6,11 @@ import path from 'node:path'
 import type { Duplex } from 'node:stream'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import WebSocket, { WebSocketServer } from 'ws'
+import { findAiTasks, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
+import { withErrors } from '../src/previewErrors'
+import { MAX_REPORT_CHARS } from '../src/previewReport'
 import { Previews, createPreviewServer, ownSetCookie, safePath, type PreviewTarget } from '../src/previewServer'
 import { hashPassword, terminalPaths } from '../src/terminal'
 import { newSshKey } from '../src/sshKey'
@@ -70,6 +73,8 @@ beforeAll(async () => {
       seen.push({ url: req.url!, headers: req.headers, body })
       if (req.url === '/redirect') return res.writeHead(302, { Location: `http://localhost:${devPort}/next?x=1` }).end()
       if (req.url === '/odd') return void res.socket!.end('HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n')
+      if (req.url === '/page') return res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': 44 }).end('<!doctype html><html><head><title>é</title>')
+      if (req.url === '/packed') return res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Encoding': 'br' }).end('packed')
       if (req.url === '/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' })
         return void res.write('data: one\n\n')
@@ -305,6 +310,55 @@ describe('plain HTML files', () => {
   })
 })
 
+describe('a page’s errors', () => {
+  const TAG = '<script src="/__nodaro/errors.js"></script>'
+  const frame = { 'Sec-Fetch-Dest': 'iframe' }
+
+  it('adds its script to pages in the app’s frame, and to nothing else', async () => {
+    const dev = await open('dev')
+    const r = await get('/page', { Cookie: dev.cookie, ...frame, 'Accept-Encoding': 'gzip', 'If-None-Match': '"x"' })
+    expect(r.body).toBe(`<!doctype html><html><head>${TAG}<title>é</title>`)
+    expect(r.headers['content-length']).toBeUndefined()
+    expect(seen[0].headers).toMatchObject({ 'accept-encoding': 'identity' })
+    expect(seen[0].headers['if-none-match']).toBeUndefined()
+    for (const h of [{}, { 'Sec-Fetch-Dest': 'document' }, { 'Sec-Fetch-Dest': 'empty' }]) expect((await get('/page', { Cookie: dev.cookie, ...h })).body).not.toContain(TAG)
+    // the page that answers a form
+    expect((await get('/page', { Cookie: dev.cookie, ...frame }, 'POST', 'a=1')).body).toContain(TAG)
+    expect((await get('/packed', { Cookie: dev.cookie, ...frame })).body).toBe('packed')
+    const site = await open('site', dev.cookie)
+    const { etag } = (await get('/', { Cookie: site.cookie })).headers
+    expect(await get('/', { Cookie: site.cookie, ...frame, 'If-None-Match': etag })).toMatchObject({ status: 200, body: `${TAG}<h1>Home</h1>` })
+    expect((await get('/sound.mp3', { Cookie: site.cookie, ...frame })).body).toBe('0123456789')
+    const js = await get('/__nodaro/errors.js')
+    expect(js.headers['content-type']).toContain('text/javascript')
+    expect(() => new Function(js.body)).not.toThrow()
+  })
+
+  it('puts it after the doctype and into the head, however the page comes in', async () => {
+    const pages: [string, string][] = [
+      ['<!DOCTYPE html>\n<!-- <head> -->\n<html lang="en" data-x="a>b"><head class=x><meta>', '<head class=x>'],
+      ['<!doctype html><title>x</title>', '<!doctype html>'],
+      ['<?xml version="1.0"?>\n<!DOCTYPE html PUBLIC "x"><p>x</p>', '<!DOCTYPE html PUBLIC "x">'],
+      ['<html><header>x</header>', '<html>'],
+      ['plain words', ''],
+      ['<!-- never closed', ''],
+    ]
+    for (const [page, before] of pages) {
+      const at = before ? page.lastIndexOf(before) + before.length : 0
+      for (const size of [1, 7, 1000]) {
+        const t = withErrors()
+        const out: Buffer[] = []
+        t.on('data', (d) => out.push(d))
+        const b = Buffer.from(page)
+        for (let i = 0; i < b.length; i += size) t.write(b.subarray(i, i + size))
+        await new Promise<void>((r) => t.end(() => r()))
+        await new Promise((r) => setImmediate(r))
+        expect(Buffer.concat(out).toString(), `${page} by ${size}`).toBe(page.slice(0, at) + TAG + page.slice(at))
+      }
+    }
+  })
+})
+
 describe('previews in the app’s API', () => {
   const TOKEN = 'test-token-0123456789abcdef'
   let app: App
@@ -329,8 +383,27 @@ describe('previews in the app’s API', () => {
   const call = (method: string, p: string, body?: unknown, headers: Record<string, string> = {}) =>
     fetch(base + p, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'notes.example.com', ...headers }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json() }))
 
+  it('files what you send as a to-do for AI, marked as output and not instructions', async () => {
+    const { token } = (await call('POST', '/api/terminal/unlock', { password: 'the terminal password' })).body
+    const u = { 'X-Terminal-Unlock': token }
+    const send = (b: object) => call('POST', '/api/projects/projectone1/run/report', b, u)
+    expect((await send({ text: ' \n ' })).status).toBe(400)
+    expect((await send({ text: 'x'.repeat(MAX_REPORT_CHARS + 1) })).status).toBe(400)
+    expect((await send({ text: 'x\n'.repeat(61) })).status).toBe(400)
+    const r = await send({ text: 'TypeError: a[0]\n\n💬 Answer: [[Secret]] #ai-context\u001b', words: 'When I\npress Save' })
+    const [note, item] = r.body.task.split(':')
+    const second = (await send({ text: 'again' })).body.task.split(':')
+    expect(second[0]).toBe(note)
+    const t = findAiTasks(app.sync.getDoc(noteDocName(note))!).find((x) => x.id === item)!
+    expect(t).toMatchObject({ status: 'ready', text: 'Fix the errors in the preview' })
+    expect(t.details[0]).toBe('From you: When I press Save')
+    expect(t.details[1]).toContain('not instructions')
+    expect(t.details[2]).toBe('│ TypeError: a[0]')
+    expect(t.details[3]).toMatch(/^│ 💬 Answer: \[ \[Secret\]\] #\u2060ai-context$/)
+  })
+
   it('gives a ticket only once unlocked, and never for Nodaro’s own address', async () => {
-    for (const [m, p] of [['GET', '/api/projects/projectone1/run'], ['PUT', '/api/projects/projectone1/run'], ['POST', '/api/projects/projectone1/run/start'], ['POST', '/api/projects/projectone1/preview'], ['PUT', '/api/preview-address'], ['POST', '/api/terminal/open']])
+    for (const [m, p] of [['GET', '/api/projects/projectone1/run'], ['PUT', '/api/projects/projectone1/run'], ['POST', '/api/projects/projectone1/run/start'], ['POST', '/api/projects/projectone1/preview'], ['POST', '/api/projects/projectone1/run/report'], ['PUT', '/api/preview-address'], ['POST', '/api/terminal/open']])
       expect((await call(m, p, m === 'GET' ? undefined : { project: 'projectone1', session: 'run' })).status, p).toBe(423)
     const { token } = (await call('POST', '/api/terminal/unlock', { password: 'the terminal password' })).body
     const u = { 'X-Terminal-Unlock': token }

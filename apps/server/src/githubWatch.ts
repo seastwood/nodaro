@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { folderArchived, WORKSPACE_DOC, createNote, effectiveFolderId, findAiTasks, folderRules, getContent, listFolders, newId, noteDocName, noteReadOnly, taskNodes, type AiTask, type NoteData } from '@nodaro/core'
+import { findAiTasks, newId, noteDocName, taskNodes, type AiTask, type NoteData } from '@nodaro/core'
 import { appendTaskItem, newTaskItem, notContext, refreshMeta, writeOutcome } from './aiTaskWrite'
 import { AutomationError } from './automations'
 import { limitLine } from './claudeLimits'
@@ -8,6 +8,7 @@ import { markdownToNodes } from './importNotes'
 import { currentRef } from './itemLinks'
 import { log } from './log'
 import type { Notifier } from './notify'
+import { para, projectNote } from './projectNote'
 import { webOf, type Project, type Projects } from './projects'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -272,11 +273,6 @@ export function newestRuns(runs: Run[], slug: string): Run[] {
   return [...by.values()]
 }
 
-const para = (text: string) => {
-  const p = new Y.XmlElement('paragraph')
-  p.insert(0, [new Y.XmlText(text)])
-  return p
-}
 const md = (text: string) => markdownToNodes(text, { attach: () => null, noteFor: () => null }).filter((b) => b.nodeName === 'paragraph')
 
 export class GithubWatch {
@@ -690,25 +686,12 @@ export class GithubWatch {
   }
 
   private async note(p: Project): Promise<NoteData> {
-    const { sync } = this.ctx
-    const ws = sync.getDoc(WORKSPACE_DOC)!
-    const folders = listFolders(ws).filter((f) => !f.trashedAt)
-    const live = new Set(folders.map((f) => f.id))
-    if (p.folderId && !live.has(p.folderId)) throw new Error('This project’s notes folder is gone: choose one in Edit project')
-    const rules = folderRules(folders)
-    if (folderArchived(p.folderId, rules)) throw new Error('This project’s notes folder is in the archive: take it out, or choose another in Edit project')
-    const usable = (n: NoteData | undefined): n is NoteData => Boolean(n && !n.trashedAt && !n.archivedAt && !n.template && !n.sealedMeta && !noteReadOnly(n, rules).readOnly && (effectiveFolderId(n, live) ?? null) === (p.folderId ?? null))
-    const kept = sync.noteMeta().get(this.of(p.id).noteId ?? '')
-    const have = usable(kept) ? kept : [...sync.noteMeta().values()].filter((n) => n.title.trim() === NOTE_TITLE && usable(n)).sort((a, b) => a.createdAt - b.createdAt)[0]
-    let id = have?.id ?? ''
-    if (!id) {
-      await sync.change(WORKSPACE_DOC, (d) => void (id = createNote(d, { title: NOTE_TITLE, folderId: p.folderId })))
-      await sync.change(noteDocName(id), (doc) =>
-        getContent(doc).insert(0, markdownToNodes(`# ${NOTE_TITLE}\n\nNew issues and failed workflow runs of this project, filed by Nodaro (Workspace › Auto › GitHub). Answer a question under a to-do to have AI start on it, or tick it off.`, { attach: () => null, noteFor: () => null })),
-      )
-      await refreshMeta(this.ctx, id, true)
-    }
-    this.patch(p.id, (w) => (w.noteId = id))
-    return sync.noteMeta().get(id)!
+    const note = await projectNote(this.ctx.sync, p.folderId, {
+      title: NOTE_TITLE,
+      intro: 'New issues and failed workflow runs of this project, filed by Nodaro (Workspace › Auto › GitHub). Answer a question under a to-do to have AI start on it, or tick it off.',
+      kept: this.of(p.id).noteId,
+    })
+    this.patch(p.id, (w) => (w.noteId = note.id))
+    return note
   }
 }

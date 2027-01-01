@@ -355,6 +355,7 @@ It's built for one person's daily notes, and anyone can run it.
 - **Run and preview.** A project's saved run command, on the server or on another of your computers, with
   the website or browser game it serves beside the code, also at a phone's size. Plain HTML files need no
   command. Previews open at an address of their own, so what you try out can't reach your notes.
+  *Send to AI* makes a to-do of the page's errors and what the command said, once you've read the text.
 - **3D models.** Describe something ("a phone stand, 80 mm wide") and your AI on the server designs
   it with [Sculta](https://github.com/wrong-nebula/sculta): a model in the note to turn round, change
   by describing the change, go back to any version of, and download as STL/3MF (printing) or STEP

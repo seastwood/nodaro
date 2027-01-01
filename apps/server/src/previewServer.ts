@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { Caller } from './devices'
 import { log } from './log'
+import { ERRORS_PATH, ERRORS_SCRIPT, framed, isPage, withErrors } from './previewErrors'
 import { isSecure } from './terminal'
 import type { UserSsh } from './userSsh'
 
@@ -30,6 +31,8 @@ import type { UserSsh } from './userSsh'
  *   - Projects share this address, so a browser shows one at a time: opening
  *     another clears the first one's storage and cookies. Service workers would
  *     outlive that (and answer for the next project): they aren't allowed.
+ *   - A page in the app's frame tells the app its errors, by one script added to
+ *     it (previewErrors.ts). It can post words to the app, as any page can, and no more.
  */
 
 export type PreviewTarget =
@@ -232,6 +235,10 @@ export class Previews {
       res.end('{"nodaroPreview":true}')
       return
     }
+    if (pathname === ERRORS_PATH && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' })
+      return void res.end(ERRORS_SCRIPT)
+    }
     if (pathname !== `${OWN}open` || req.method !== 'GET') return this.page(res, 404, 'Not found', '')
     const key = q.get('ticket') ?? ''
     const t = this.tickets.get(key)
@@ -365,18 +372,28 @@ export class Previews {
     }
     if (res.destroyed) return void socket.destroy()
     const headers = this.headersFor(req, t.port)
+    // its errors are told to the app: a page as it is, not packed, and not "the same as you have" (that may be without the script)
+    const watch = framed(req.method, req.headers)
+    if (watch) {
+      for (const h of ['if-none-match', 'if-modified-since']) delete headers[h]
+      headers['accept-encoding'] = 'identity'
+    }
     // a body of unknown length stays one
     if (req.headers['transfer-encoding']) headers['transfer-encoding'] = 'chunked'
     const up = http.request({ method: req.method, path: req.url, headers, setHost: false, createConnection: () => socket as net.Socket })
     up.on('response', (r) => {
+      const add = watch && isPage(r.statusCode ?? 502, r.headers)
       try {
-        res.writeHead(r.statusCode ?? 502, this.headersBack(s, r, t.port))
+        const back = this.headersBack(s, r, t.port)
+        if (add) delete back['content-length']
+        res.writeHead(r.statusCode ?? 502, back)
       } catch {
         // an answer no server may give (a status of 99…): thrown here, it would take all of Nodaro down
         up.destroy()
         return this.page(res, 502, 'The project’s answer can’t be shown', 'What answers on its port doesn’t keep to http.')
       }
-      r.pipe(res)
+      if (add) r.pipe(withErrors()).pipe(res)
+      else r.pipe(res)
       r.on('error', () => res.destroy())
       r.on('aborted', () => res.destroy())
     })
@@ -484,7 +501,9 @@ export class Previews {
         'Accept-Ranges': 'bytes',
         ETag: etag,
       }
-      if (req.headers['if-none-match'] === etag) return res.writeHead(304, headers), void res.end()
+      // a page in the app's frame: with the script that tells its errors, so never "the same as you have"
+      const add = framed(req.method, req.headers) && isPage(200, { 'content-type': headers['Content-Type'] }) && !req.headers.range
+      if (!add && req.headers['if-none-match'] === etag) return res.writeHead(304, headers), void res.end()
       let [start, end] = [0, it.size - 1]
       // sound and video are asked for in pieces (Safari plays nothing otherwise)
       const r = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''))
@@ -495,7 +514,7 @@ export class Previews {
         if (start > end) return res.writeHead(416, { 'Content-Range': `bytes */${it.size}` }), void res.end()
         headers['Content-Range'] = `bytes ${start}-${end}/${it.size}`
       }
-      headers['Content-Length'] = end - start + 1
+      if (!add) headers['Content-Length'] = end - start + 1
       if (head || it.size === 0) return res.writeHead(part ? 206 : 200, headers), void res.end()
       const s = await t.ssh.stream(it.f, start, end)
       s.on('error', () => (res.headersSent ? res.destroy() : missing()))
@@ -506,7 +525,8 @@ export class Previews {
       file.on('close', () => session.sockets.delete(file))
       res.on('close', () => file.destroy())
       res.writeHead(part ? 206 : 200, headers)
-      s.pipe(res)
+      if (add) s.pipe(withErrors()).pipe(res)
+      else s.pipe(res)
     } catch (e) {
       if (e instanceof URIError) return missing()
       this.page(res, 503, 'The preview can’t be reached', (e as Error).message, 5)

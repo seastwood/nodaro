@@ -18,12 +18,13 @@ const view = (o: Partial<RunView> = {}): RunView => ({
   ...o,
 })
 let ticketUrl = ''
+const openTodo = vi.fn()
 let now: RunView
 const draw = async () => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  await act(async () => root.render(<PreviewTab project={project} machines={[]} visible onTerminal={() => {}} />))
+  await act(async () => root.render(<PreviewTab project={project} machines={[]} visible onTerminal={() => {}} onOpenTodo={openTodo} />))
   for (let i = 0; i < 5; i++) await act(async () => await Promise.resolve())
 }
 beforeEach(() => {
@@ -70,6 +71,34 @@ describe('the Preview tab', () => {
     now = view({ status: { state: 'running', code: null, log: '', port: 5173, ports: [5174], answering: true, error: null } })
     await draw()
     expect(host.textContent).toContain('Use 5174')
+  })
+
+  it('sends the page’s errors to AI, only from the page shown, and only what was shown first', async () => {
+    now = view()
+    await draw()
+    const f = host.querySelector('iframe')!
+    const say = (text: string, o: { source?: Window | null; origin?: string } = {}) =>
+      act(() => void window.dispatchEvent(new MessageEvent('message', { data: { type: 'nodaro-preview:error', path: '/a', text }, source: f.contentWindow, origin: 'https://preview.example.com', ...o })))
+    say('from elsewhere', { source: window })
+    say('from a site it went on to', { origin: 'https://evil.example' })
+    const button = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Send to AI"]')!
+    expect(button().textContent).toContain('Send to AI')
+    say('TypeError: x is null')
+    expect(button().textContent).toContain('1 error')
+    act(() => button().click())
+    const text = host.querySelector('textarea')!.value
+    expect(text).toContain('- TypeError: x is null')
+    expect(text).toContain('ready')
+    expect(text).not.toMatch(/elsewhere|went on/)
+    // what comes in now isn't slipped into what you're reading
+    say('later')
+    expect(host.querySelector('textarea')!.value).toBe(text)
+    expect(wapi.mock.calls.some((c) => c[1].endsWith('/run/report'))).toBe(false)
+    wapi.mockImplementation(async (_m: string, path: string) => (path.endsWith('/run/report') ? { task: 'n1:t1' } : now))
+    await act(async () => host.querySelector<HTMLButtonElement>('.ws-preview-send button[type=submit]')!.click())
+    expect(wapi.mock.calls.find((c) => c[1].endsWith('/run/report'))!.slice(0, 3)).toEqual(['POST', '/api/projects/p1/run/report', { text, words: '' }])
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Open it')!.click())
+    expect(openTodo).toHaveBeenCalledWith('n1:t1')
   })
 
   it('asks how it’s run first', async () => {

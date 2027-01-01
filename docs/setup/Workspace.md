@@ -89,6 +89,8 @@ See a website, a browser game or plain HTML files beside their code. Open a proj
 2. **Run.** The page shows as soon as something answers on the port. Live reload works. The project goes on running when you close Nodaro, or when Nodaro updates, until you tap **Stop**, which ends everything the command started.
 3. **Look around.** Type a page's address in the box, reload, choose a phone's or tablet's size, or open it in its own window. The terminal button shows everything the command says.
 
+**Something's wrong? Send to AI.** The button in the preview's bar counts the errors in the page shown. Tap it to see the text that will be sent: those errors and the end of what the command said. Change it, add a few words, then tap **Send to AI**. It becomes a to-do in the project's *Preview errors* note, Ready for AI, and an automation that takes the project's to-dos starts on it. The text comes from the code you're trying out, so read it first and take out passwords. Errors aren't seen when the page is in its own window, or when the page's own security rules block Nodaro's script. What the command said can still be sent.
+
 **Where it runs.** On the project's own computer, or on another one from ⋯ › *Computers*. Another computer runs the copy of the project that's already there, in the folder you give. Nodaro doesn't copy work across: commit and push it, then tap **Pull first**.
 
 **It can't reach your notes.** What you're trying out opens at an address of its own, with its own sign-in: port **8791** of your server. That port has no notes, no API and no sync, and it opens only from your unlocked workspace. Locking the workspace closes it. A command still runs as your user on that computer, as in a terminal.

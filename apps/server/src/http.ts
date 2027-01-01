@@ -52,6 +52,7 @@ import { Terminal, TerminalError } from './terminal'
 import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
 import { RUN_TAB, Runs } from './runs'
+import { fileReport } from './previewReport'
 import { Previews } from './previewServer'
 import { MachineError, Machines } from './machines'
 import { GithubLogins } from './githubLogin'
@@ -580,6 +581,13 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     unlocked(req)
     const said = what === 'pull' ? await runs.pull(id) : what === 'start' ? await runs.start(id) : await runs.stop(id)
     json(res, 200, { ...(await runView(req, id)), messages: said ? [said] : [] })
+  })
+  // what it said and its page's errors, as the user saw and sent them: a to-do for AI
+  route('POST', `/api/projects/${ID}/run/report`, async (req, res, [id]) => {
+    unlocked(req)
+    const task = await fileReport(sync, projects.get(id), await readJson(req))
+    void automations.tick().catch(() => {})
+    json(res, 200, { task })
   })
   // a ticket to open the preview once: the address to put in the frame, or a window
   route('POST', `/api/projects/${ID}/preview`, async (req, res, [id]) => {

@@ -914,6 +914,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                     machines={info?.machines ?? []}
                     visible={shown(t.id) && !hidden}
                     onTerminal={() => openWatched(RUN_TAB)}
+                    onOpenTodo={openTodo}
                   />
                 ) : t.kind === 'code' ? (
                   <Suspense fallback={<p className="ws-empty">Opening…</p>}>
