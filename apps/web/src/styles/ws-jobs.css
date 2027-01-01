@@ -398,6 +398,13 @@
   color: var(--muted);
   border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
 }
+button.job-commit.review {
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+button.job-commit.review:hover,
 a.job-commit:hover {
   text-decoration: underline;
 }

@@ -17,6 +17,7 @@ import {
   CornerDownRight,
   Eye,
   FastForward,
+  FileDiff,
   FileInput,
   ImagePlus,
   List,
@@ -49,6 +50,7 @@ import type { QuickTap } from "./aiHead";
 import { PriorityMark } from "../components/PriorityMark";
 import { showActionToast, showToast } from "../lib/toast";
 import { watchAiWork } from "../lib/terminal";
+import { namesCommit, reviewChanges } from "../lib/review";
 import { isSyncConfigured } from "../lib/settings";
 import { api } from "../lib/api";
 import { putAwayFinished } from "../lib/putAway";
@@ -255,15 +257,20 @@ export function AiPillMenu({
         );
       }
     };
+    // "Review changes" under a ✅ line
+    const onReview = (e: Event) =>
+      reviewChanges(noteId, (e as CustomEvent<{ aiId: string }>).detail.aiId);
     dom.addEventListener("ai-pill", on);
     dom.addEventListener("ai-chat", onChat);
     dom.addEventListener("ai-goto", onGoto);
     dom.addEventListener("ai-quick", onQuick);
+    dom.addEventListener("ai-review", onReview);
     return () => {
       dom.removeEventListener("ai-pill", on);
       dom.removeEventListener("ai-chat", onChat);
       dom.removeEventListener("ai-goto", onGoto);
       dom.removeEventListener("ai-quick", onQuick);
+      dom.removeEventListener("ai-review", onReview);
     };
   }, [editor, noteId]);
   const moveDialog = moving && (
@@ -323,10 +330,14 @@ export function AiPillMenu({
   );
   if (!open) return dialog || null;
   let attrs: Record<string, unknown> | null = null;
+  // one of its ✅ lines names a commit
+  let committed = false;
   editor.state.doc.descendants((n) => {
     if (attrs) return false;
-    if (n.type.name === "taskItem" && n.attrs.aiId === open.aiId)
+    if (n.type.name === "taskItem" && n.attrs.aiId === open.aiId) {
       attrs = n.attrs;
+      n.forEach((c) => (committed ||= c.type.name === "paragraph" && namesCommit(c.textContent.trim())));
+    }
     return true;
   });
   if (!attrs) return dialog || null;
@@ -661,6 +672,14 @@ export function AiPillMenu({
                   <Eye size={16} /> Watch it work
                 </button>
               )}
+            {committed && isSyncConfigured() && (
+              <button
+                onClick={() => (close(), reviewChanges(noteId, open.aiId))}
+                title="See what it changed in the code, and say what should be different"
+              >
+                <FileDiff size={16} /> Review changes
+              </button>
+            )}
             {editable && status === "done" && Boolean(a.aiNeeds) && (
               <button
                 onClick={() => act(HANDLED)}

@@ -66,6 +66,8 @@ export interface Project {
   commitMode?: 'main' | 'branch' | 'off'
   /** also commit changes no AI to-do made, on their own */
   commitRest?: boolean
+  /** commits wait for your approval before they're pushed */
+  reviewFirst?: boolean
   /** how it's run (PreviewTab.tsx) */
   run?: RunConfig
   folderId: string | null

@@ -199,6 +199,10 @@ export const COMMITS_NOTE =
 export const CHECKS_NOTE =
   '\n\nIf the project has automatic checks that run on a push (.github/workflows, .gitlab-ci.yml), a commit that fails them leaves the main branch broken. So before complete_task, if you changed any files, read what they run and run the same checks here (all of them, not just the unit tests: also the build, size limits and browser checks), with the project’s own command for that if it has one. Fix what your change broke, without weakening a check. If a check can’t run here or failed before your change too, say which in the summary.'
 
+/** Said to a run in a project that waits for the user's review before pushing (Project.reviewFirst). */
+export const REVIEW_FIRST_NOTE =
+  '\n\nIn this project the user reviews every change before it is pushed: Nodaro commits it here and pushes only once they approve. So never run git push (or git commit) yourself, and don’t say it was pushed.'
+
 /** Runs go on while Nodaro restarts for an update: its tools don't answer for those seconds. */
 export const RESTART_NOTE =
   '\n\nNodaro may restart for an update while you work. If one of its tools fails to connect, wait a minute and try again; before repeating a run_on_computer command, check whether it already ran.'
@@ -1620,7 +1624,7 @@ export class Automations {
     const commits = this.ctx.commits!
     const inRepo = o.repo ? ` in ${o.repo}` : ''
     try {
-      const c = await commits.afterRun({ ssh: this.sshOf(p), dir: o.dir, mode: o.mode, before: o.before, done, ...(o.keep ? { keep: true } : {}), rest: p.commitRest === true, waiting: (now, committed) => this.waitingWork(p, o.repoId ?? '', done, o.before, now, committed) })
+      const c = await commits.afterRun({ ssh: this.sshOf(p), dir: o.dir, mode: o.mode, before: o.before, done, ...(o.keep ? { keep: true } : {}), rest: p.commitRest === true, review: this.ctx.projects.get(p.id).reviewFirst === true, waiting: (now, committed) => this.waitingWork(p, o.repoId ?? '', done, o.before, now, committed) })
       if (!c) return
       if ('error' in c) {
         run.output += `\n\n⚠ ${o.repo ? `${o.repo}: ` : ''}${c.error}`
@@ -1629,10 +1633,10 @@ export class Automations {
       }
       const short = c.hash.slice(0, 7)
       const what = c.files.length ? `Committed ${short}${inRepo} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `${run.agent?.startsWith('Codex') ? 'Codex' : 'Claude'} committed itself${inRepo} (${short})`
-      run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
+      run.output += `\n\n🔀 ${what} ${c.pr ? `on ${c.branch}: ${c.pr}` : c.pushed ? `and pushed to ${c.branch}` : c.held ? `on ${c.branch}, waiting for your review before it’s pushed${c.problem ? ` (${c.problem})` : ''}` : `on ${c.branch}, not pushed: ${c.problem}`}.`
       if (c.skipped.length) run.output += `\n⚠ Left out (they look like secrets): ${c.skipped.join(', ')}.`
       if (c.named.length) run.output += `\nAlso committed, as the changes refer to them (left uncommitted from before the run): ${c.named.join(', ')}.`
-      if (c.rest && 'hash' in c.rest) run.output += `\n🔀 Other changes in the project got a commit of their own, ${c.rest.hash.slice(0, 7)}${c.rest.pushed ? ', pushed' : ', not pushed'}: ${c.rest.files.join(', ')}.`
+      if (c.rest && 'hash' in c.rest) run.output += `\n🔀 Other changes in the project got a commit of their own, ${c.rest.hash.slice(0, 7)}${c.rest.pushed ? ', pushed' : c.held ? ', pushed along once you approve' : ', not pushed'}: ${c.rest.files.join(', ')}.`
       else if (c.rest) run.output += `\n⚠ Other changes in the project weren’t committed: ${c.rest.problem}`
       if (c.waiting.length) run.output += `\nLeft for the unfinished to-dos they belong to, committed when those are done: ${c.waiting.join(', ')}.`
       if (c.left.length) run.output += `\n⚠ Still not committed (changes from before the run): ${c.left.join(', ')}.`
@@ -2293,7 +2297,7 @@ export class Automations {
         this.setPending(id, { ...this.pending(id)!, sent: true })
       } else if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
-      const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + (commits && a.permission === 'all' && run.tasks?.length ? CHECKS_NOTE : '') + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
+      const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + (commits && a.permission === 'all' && run.tasks?.length ? CHECKS_NOTE : '') + (commits && p.reviewFirst ? REVIEW_FIRST_NOTE : '') + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined

@@ -4,6 +4,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
 import { keyboardPlaced } from '../lib/keyboardGlide'
+import { namesCommit } from '../lib/review'
+import { isSyncConfigured } from '../lib/settings'
 import { onTap } from './noteButton'
 import { fullWhen, noteMadeAt, replyAt, whenLabel } from './replyTime'
 
@@ -106,6 +108,12 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
     node.forEach((child, _o, i) => {
       if (i > 0 && child.type.name === 'paragraph' && NEEDS.test(child.textContent.trim())) lastNeeds = i
     })
+    // the last ✅ line with a commit: what was changed can be looked at from there (all of the to-do's commits)
+    let lastCommit = -1
+    if (isSyncConfigured())
+      node.forEach((child, _o, i) => {
+        if (i > 0 && child.type.name === 'paragraph' && namesCommit(child.textContent.trim())) lastCommit = i
+      })
     const times = replyTimes(node)
     // (said once for lines of the same side written together: a ✅ and its 👉)
     let said = ''
@@ -129,6 +137,7 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
         }
         said = `${whose} ${when}`
       } else said = ''
+      if (i === lastCommit) decos.push(Decoration.widget(to, () => reviewButton(aiId), { side: -2, ignoreSelection: true, stopEvent: () => true, key: `ai-review:${aiId}` }))
       // still over to you, on a finished to-do: answer right here, in the box at the bottom of this to-do
       if (i === lastNeeds && node.attrs.aiNeeds && node.attrs.aiStatus === 'done')
         decos.push(Decoration.widget(to - 1, replyButton, { side: 1, ignoreSelection: true, key: `ai-needs-reply:${aiId}` }))
@@ -136,6 +145,19 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
     return true
   })
   return DecorationSet.create(doc, decos)
+}
+
+/** "Review changes" under a ✅ line that names a commit: the code it changed, to comment on line by line. */
+function reviewButton(aiId: string): HTMLElement {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'ai-review'
+  b.contentEditable = 'false'
+  b.textContent = 'Review changes'
+  b.title = 'See what it changed in the code, and say what should be different'
+  // (AiPillMenu.tsx knows which note this is)
+  onTap(b, () => b.dispatchEvent(new CustomEvent('ai-review', { bubbles: true, detail: { aiId } })))
+  return b
 }
 
 /** "Reply" at the end of a 👉 For you line: goes to the box at the bottom of the same to-do and puts the cursor in it. */

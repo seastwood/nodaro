@@ -65,6 +65,7 @@ import { board, closeBoard, openBoard } from './lib/board'
 import { closeReading, openReading, reading } from './lib/readOrder'
 import { presenting } from './lib/present'
 import { packageAsk } from './lib/packageAsk'
+import { reviewing } from './lib/review'
 import { filming, openVideo } from './lib/videos'
 import { countSettings } from './lib/wordCount'
 import { booksPage, closeBooks, showBooks } from './lib/booksPage'
@@ -127,6 +128,7 @@ const MoveDialog = lazy(() => import('./components/MoveDialog').then((m) => ({ d
 const VideoScenes = lazy(() => import('./components/VideoScenes').then((m) => ({ default: m.VideoScenes })))
 const ReadThrough = lazy(() => import('./components/ReadThrough').then((m) => ({ default: m.ReadThrough })))
 const Present = lazy(() => import('./components/Present').then((m) => ({ default: m.Present })))
+const ReviewChanges = lazy(() => import('./components/ReviewChanges').then((m) => ({ default: m.ReviewChanges })))
 const PackageDialog = lazy(() => import('./components/PackageDialog').then((m) => ({ default: m.PackageDialog })))
 const WordGoal = lazy(() => import('./components/WordGoal').then((m) => ({ default: m.WordGoal })))
 const BooksPage = lazy(() => import('./components/BooksPage').then((m) => ({ default: m.BooksPage })))
@@ -672,6 +674,7 @@ export function App() {
   const filmOf = useStore(filming, (s) => s.folderId)
   const counting = useStore(countSettings, (s) => s.of)
   const packaging = useStore(packageAsk, (s) => s.ask)
+  const reviewed = useStore(reviewing, (s) => s.ref)
   const study = useStore(studying, (s) => s)
   const booksOpen = useStore(booksPage, (s) => s.open)
   const picture = useStore(imageViewer, (s) => s.target)
@@ -1396,6 +1399,7 @@ export function App() {
         {presented && <Present key={presented.id} onOpenNote={(id) => (closeReading(), openNote(id))} />}
         {counting && <WordGoal key={counting.id} of={counting} />}
         {packaging && <PackageDialog ask={packaging} />}
+        {reviewed && <ReviewChanges key={reviewed} task={reviewed} />}
         {moving && <MoveDialog target={moving} onClose={() => setMoving(null)} />}
       </Suspense>
       {/* the way back from a link: centred on the whole screen, where "Back to chat" sits (above it when both show) */}

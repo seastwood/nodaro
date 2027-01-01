@@ -61,6 +61,9 @@ import { sh, type UserSsh } from './userSsh'
  * Not chosen: main when the project has CI (.github/workflows, .gitlab-ci.yml),
  * else off.
  *
+ * Reviewed by you first (Project.reviewFirst, "Wait for my review before pushing"): the same commits are made, and
+ * nothing is pushed until you approve it under the to-do (reviewChanges.ts).
+ *
  * A project with more repositories: each has its own snapshot, and gets a commit
  * of its own when the run changed it (Automations.commitRun), with the same mode
  * and message. The ✅ line then has one "· committed …" for each.
@@ -115,6 +118,8 @@ export interface CommitResult {
   rest?: { hash: string; pushed: boolean; files: string[]; problem?: string } | { problem: string }
   /** Project.commitRest is on */
   restOn?: boolean
+  /** not pushed on purpose: you review it first (Project.reviewFirst) */
+  held?: boolean
   /** what went wrong pushing, said plainly */
   problem: string | null
   /** one of the project's other repositories, by name; none: the main one */
@@ -224,10 +229,11 @@ export function tryAfterCommit(t: Try, before: Snapshot, now: Snapshot, committe
   return { before: t.before, end: { ...t.end, files } }
 }
 
+export const REST_SUBJECT = 'Add changes left uncommitted in the project'
 /** The message of the commit for changes that no to-do made (Project.commitRest). */
 export function restMessage(files: string[]): string {
   const more = files.length - 20
-  return `Add changes left uncommitted in the project\n\nMade outside the AI to-dos, in:\n${files.slice(0, 20).map((f) => `- ${f}`).join('\n')}${more > 0 ? `\n- and ${more} more` : ''}`
+  return `${REST_SUBJECT}\n\nMade outside the AI to-dos, in:\n${files.slice(0, 20).map((f) => `- ${f}`).join('\n')}${more > 0 ? `\n- and ${more} more` : ''}`
 }
 
 /** Files by name for a line under a to-do: three at most (long paths by their end), then how many more. */
@@ -389,7 +395,7 @@ export function branchFor(subject: string, aiId: string): string {
   return `ai/${words || 'todo'}-${aiId.replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase()}`
 }
 
-const PUSH_ENV = 'GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"'
+export const PUSH_ENV = 'GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"'
 
 /**
  * The shell script that commits the files (commitInput, on stdin) and pushes. Prints
@@ -402,7 +408,7 @@ const PUSH_ENV = 'GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh 
  * undo: the typecheck always runs, and when it fails the commit is taken back ("@@undone"; "@@moved": not, as another
  * commit was made on top meanwhile). Folders (a repository inside this one, a submodule) stay out: "@@skip <path>".
  */
-export function commitScript(o: { dir: string; message: string; mode: Exclude<CommitMode, 'off'>; branch?: string; push: boolean; undo?: boolean }): string {
+export function commitScript(o: { dir: string; message: string; mode: Exclude<CommitMode, 'off'>; branch?: string; push: boolean; undo?: boolean; /** typecheck it though it isn't pushed yet */ check?: boolean }): string {
   const cut = o.message.lastIndexOf('\n\nNodaro-Todo: ')
   const body = cut >= 0 ? o.message.slice(0, cut) : o.message
   const trailer = cut >= 0 ? o.message.slice(cut + 2) : ''
@@ -415,7 +421,8 @@ export function commitScript(o: { dir: string; message: string; mode: Exclude<Co
     `idx="$(git rev-parse --absolute-git-dir)/nodaro-index-$$"; trap 'rm -rf "$t"; rm -f "$idx" "$idx.lock"' EXIT`,
     `while IFS= read -r -d '' rec; do case "$rec" in W$'\\t'*) ${o.undo ? `f=\${rec:2}; if [ -d "$f" ] && [ ! -L "$f" ]; then printf '@@skip %s\\n' "$f"; continue; fi; ` : ''}printf '%s\\0' "\${rec:2}" >>"$t/ps";; P$'\\t'*) printf '%s\\0' "\${rec:2}" >>"$t/part";; esac; done`,
     'orig=$(git symbolic-ref -q --short HEAD)',
-    o.mode === 'branch' ? `git switch -q -c ${sh(o.branch!)} >>"$said" 2>&1 || { echo '@@said'; cat "$said"; exit 1; }` : '',
+    // (a follow-up may get the same subject, so the same name: -2, -3…)
+    o.mode === 'branch' ? `want=${sh(o.branch!)}; br=$want; n=2; while git show-ref -q --verify "refs/heads/$br"; do br="$want-$n"; n=$((n+1)); done; printf '@@branch %s\\n' "$br"; git switch -q -c "$br" >>"$said" 2>&1 || { echo '@@said'; cat "$said"; exit 1; }` : '',
     `${I} git read-tree HEAD >>"$said" 2>&1 || { ${back}echo '@@said'; cat "$said"; exit 1; }`,
     `if [ -s "$t/ps" ]; then ${I} git add -A --pathspec-from-file="$t/ps" --pathspec-file-nul >>"$said" 2>&1; cat "$t/ps" >>"$t/all"; fi`,
     // a file changed before the run: the run's change (its content then → now) merged onto the committed version
@@ -432,12 +439,12 @@ export function commitScript(o: { dir: string; message: string; mode: Exclude<Co
     `set -- -m ${sh(body)}`,
     `if [ -s "$t/whole" ]; then set -- "$@" -m "Also carries changes made before this run (an earlier to-do or your own work, not committed) in: $(paste -sd, "$t/whole" | sed 's/,/, /g')"; sed 's/^/@@whole /' "$t/whole"; fi`,
     trailer ? `set -- "$@" -m ${sh(trailer)}` : '',
-    `${I} git commit -q "$@" >>"$said" 2>&1 || { ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; git branch -q -D ' + sh(o.branch!) + ' 2>/dev/null; ' : ''}echo '@@said'; cat "$said"; exit 1; }`,
+    `${I} git commit -q "$@" >>"$said" 2>&1 || { ${o.mode === 'branch' ? 'git switch -q "$orig" 2>/dev/null; git branch -q -D "$br" 2>/dev/null; ' : ''}echo '@@said'; cat "$said"; exit 1; }`,
     o.undo ? 'cp "$(git rev-parse --absolute-git-dir)/index" "$t/index" 2>/dev/null' : '',
     // the real index: these paths as just committed (what was left out of a file shows as not staged)
     `git reset -q HEAD --pathspec-from-file="$t/all" --pathspec-file-nul >>"$said" 2>&1`,
     `made=$(git rev-parse HEAD); printf '@@commit %s\\n' "$made"`,
-    o.push || o.undo ? checkAlone(o.undo) : '',
+    o.push || o.undo || o.check ? checkAlone(o.undo) : '',
     o.undo ? `if [ -n "$failed" ]; then if [ "$(git rev-parse HEAD)" != "$made" ]; then echo '@@moved'; exit 0; fi; git reset -q --soft HEAD~1 && [ -f "$t/index" ] && cp "$t/index" "$(git rev-parse --absolute-git-dir)/index"; echo '@@undone'; exit 0; fi` : '',
     o.push
       ? [
@@ -445,7 +452,7 @@ export function commitScript(o: { dir: string; message: string; mode: Exclude<Co
           o.mode === 'main'
             ? // the remote moved on meanwhile: put this commit on top of it (never a merge), then push again
               `if push; then echo '@@pushed yes'; elif grep -qiE 'rejected|non-fast-forward|fetch first' "$said" && ${PUSH_ENV} timeout 90 git pull -q --rebase --autostash >>"$said" 2>&1 && push; then echo '@@pushed yes'; printf '@@commit %s\\n' "$(git rev-parse HEAD)"; else git rebase --abort >/dev/null 2>&1; echo '@@pushed no'; fi`
-            : `if push; then echo '@@pushed yes'; if command -v gh >/dev/null 2>&1; then pr=$(timeout 60 gh pr create --head ${sh(o.branch!)} --fill 2>>"$said" | tail -n 1); [ -n "$pr" ] && printf '@@pr %s\\n' "$pr"; fi; else echo '@@pushed no'; fi`,
+            : `if push; then echo '@@pushed yes'; if command -v gh >/dev/null 2>&1; then pr=$(timeout 60 gh pr create --head "$br" --fill 2>>"$said" | tail -n 1); [ -n "$pr" ] && printf '@@pr %s\\n' "$pr"; fi; else echo '@@pushed no'; fi`,
         ].join('\n')
       : `echo '@@pushed no'`,
     o.mode === 'branch' ? 'git switch -q "$orig" >>"$said" 2>&1' : '',
@@ -499,6 +506,19 @@ export function pushProblem(said: string, hasOrigin: boolean): string {
   return said.trim().split('\n').slice(-2).join(' ').slice(0, 200) || 'git failed'
 }
 
+/** What a 👉 For you starts with when a commit waits for your review: it goes once you approve (reviewChanges.ts). */
+export const REVIEW_ASK = 'Review its changes'
+
+/** Where a commit went, as written at the end of a ✅ line: read back by commitsOf (aiQueue.ts). */
+export function writeCommit(text: Y.XmlText, at: number, c: Pick<CommitResult, 'hash' | 'branch' | 'pushed' | 'pr' | 'url' | 'repo'>): void {
+  const where = c.pr ? `on ${c.branch} (pull request)` : `${c.pushed ? 'pushed to' : 'on'} ${c.branch || 'this branch'}`
+  const short = c.hash.slice(0, 7)
+  const lead = ' · committed '
+  text.insert(at, lead, {})
+  text.insert(at + lead.length, short, c.url ? { link: { href: c.url, target: '_blank', rel: 'noopener noreferrer nofollow', class: null } } : {})
+  text.insert(at + lead.length + short.length, `${c.repo ? ` in ${c.repo}` : ''} ${where}${c.pushed ? '' : ' (not pushed)'}`, {})
+}
+
 interface Ctx {
   store: Store
   sync: SyncEngine
@@ -534,7 +554,7 @@ export class AutoCommit {
    * rest: commit the other changes from before the run too, on their own (Project.commitRest).
    * null: nothing to do (off, no changes). { error }: it should have been committed and wasn't (said on the to-do).
    */
-  async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[]; keep?: boolean; rest?: boolean; waiting?: (now: Snapshot, committed: string[]) => Waiting }): Promise<CommitResult | { error: string } | null> {
+  async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[]; keep?: boolean; rest?: boolean; /** push nothing: you review it first */ review?: boolean; waiting?: (now: Snapshot, committed: string[]) => Waiting }): Promise<CommitResult | { error: string } | null> {
     if (!o.done.length) return null
     const mode = modeFor(o.mode, o.before)
     if (mode === 'off') return null
@@ -557,22 +577,23 @@ export class AutoCommit {
       o.done.length === 1
         ? commitMessage({ written: this.written.get(first), summary: todo.summary, ref: first })
         : manyMessage(o.done.map((r) => ({ written: this.written.get(r), summary: this.todo(r).summary, ref: r })))
-    const branch = mode === 'branch' ? branchFor(message.split('\n')[0], first.split(':')[1] ?? first) : after.branch
+    let branch = mode === 'branch' ? branchFor(message.split('\n')[0], first.split(':')[1] ?? first) : after.branch
     const hasOrigin = Boolean(after.origin)
+    const held = Boolean(o.review && hasOrigin)
     if (!files.length) {
       // nothing of ours to commit: only push what Claude committed
-      const r = await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`, { timeoutMs: 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
+      const r = held ? null : await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`, { timeoutMs: 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
       if (!o.keep) this.forget(o.done)
-      const pushed = hasOrigin && r.code === 0
+      const pushed = hasOrigin && r?.code === 0
       const head = after.head
       const { keepOut, ...l } = this.sortLeft(o, after, [])
-      const c: CommitResult = { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], ...l, say: [], restOn: o.rest, problem: pushed ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
-      if (o.rest && mode === 'main') await this.commitRest(o, c, after, after, [], hasOrigin, keepOut)
+      const c: CommitResult = { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], ...l, say: [], restOn: o.rest, ...(held ? { held } : {}), problem: pushed || !r ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
+      if (o.rest && mode === 'main') await this.commitRest(o, c, after, after, [], hasOrigin && !held, keepOut)
       c.say = this.tell(o.dir, o.before, c)
       return c
     }
     const input = commitInput(files, o.before, mode === 'main') + named.map((f) => `W\t${f}\0`).join('')
-    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin }), { input, timeoutMs: COMMIT_TIMEOUT })
+    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin && !held, check: held }), { input, timeoutMs: COMMIT_TIMEOUT })
     // (not before: closed meanwhile, the next start makes this commit with the same message)
     if (!o.keep) this.forget(o.done)
     if (r.code === 3) return { error: `${o.dir} isn’t there any more.` }
@@ -581,20 +602,21 @@ export class AutoCommit {
     const said = r.stdout.split('@@said\n')[1] ?? r.stderr
     const hash = [...r.stdout.matchAll(/^@@commit (\w+)$/gm)].pop()?.[1]
     if (r.code !== 0 || !hash) return { error: `Couldn’t commit: ${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'git failed'}` }
+    if (mode === 'branch') branch = /^@@branch (\S+)$/m.exec(r.stdout)?.[1] ?? branch
     const pushed = /^@@pushed yes$/m.test(r.stdout)
     const pr = /^@@pr (https?:\/\/\S+)$/m.exec(r.stdout)?.[1] ?? null
     const kept = /^@@stash kept$/m.test(r.stdout) ? ' Your other uncommitted changes are in `git stash` (run `git stash pop`).' : ''
     const problem = /^@@check failed$/m.test(r.stdout)
-      ? `it doesn’t pass typecheck without other changes that weren’t committed – commit those too, then push${checkErrors(r.stdout)}.${kept}`
-      : pushed
-        ? null
+      ? `it doesn’t pass typecheck without other changes that weren’t committed – commit those too${held ? '' : ', then push'}${checkErrors(r.stdout)}.${kept}`
+      : pushed || held
+        ? kept.trim() || null
         : pushProblem(said, hasOrigin) + kept
     const carried = [...r.stdout.matchAll(/^@@whole (.+)$/gm)].map((m) => m[1])
     const now = o.before.files.size ? await this.snapshot(o.ssh, o.dir) : null
     const { left, waiting, keepOut } = now ? this.sortLeft(o, now, files) : { left: [], waiting: [], keepOut: null }
-    const c: CommitResult = { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files: [...files, ...named], skipped, carried, named, left, say: [], waiting, restOn: o.rest, problem }
+    const c: CommitResult = { hash, branch, pushed, url: pr ?? this.commitUrl(after.origin, hash), pr, files: [...files, ...named], skipped, carried, named, left, say: [], waiting, restOn: o.rest, ...(held ? { held } : {}), problem }
     // (not while your changes are in the stash)
-    if (o.rest && mode === 'main' && now && !kept) await this.commitRest(o, c, after, now, files, hasOrigin, keepOut)
+    if (o.rest && mode === 'main' && now && !kept) await this.commitRest(o, c, after, now, files, hasOrigin && !held, keepOut)
     c.say = this.tell(o.dir, o.before, c)
     return c
   }
@@ -603,7 +625,7 @@ export class AutoCommit {
    * The other changes in the folder get a commit of their own. Only files that stayed as they were while the run went
    * on, but for what it changed in them itself: one being edited just now isn't taken halfway.
    */
-  private async commitRest(o: { ssh: UserSsh; dir: string; before: Snapshot }, c: CommitResult, after: Snapshot, now: Snapshot, changed: string[], hasOrigin: boolean, keepOut: Set<string> | null): Promise<void> {
+  private async commitRest(o: { ssh: UserSsh; dir: string; before: Snapshot }, c: CommitResult, after: Snapshot, now: Snapshot, changed: string[], push: boolean, keepOut: Set<string> | null): Promise<void> {
     if (!keepOut) return
     const aside = new Set(o.before.aside ?? [])
     let files = c.left.filter((f) => {
@@ -612,7 +634,7 @@ export class AutoCommit {
     })
     if (!files.length) return
     const r = await o.ssh
-      .exec(commitScript({ dir: o.dir, message: restMessage(files), mode: 'main', push: hasOrigin, undo: true }), { input: files.map((f) => `W\t${f}\0`).join(''), timeoutMs: COMMIT_TIMEOUT })
+      .exec(commitScript({ dir: o.dir, message: restMessage(files), mode: 'main', push, undo: true }), { input: files.map((f) => `W\t${f}\0`).join(''), timeoutMs: COMMIT_TIMEOUT })
       .catch((e: Error) => ({ code: 1, stdout: '', stderr: e.message }))
     const stash = /^@@stash kept$/m.test(r.stdout) ? ' Your other uncommitted changes are in `git stash` (run `git stash pop`).' : ''
     if (/^@@undone$/m.test(r.stdout)) return void (c.rest = { problem: `the project doesn’t pass typecheck with them${checkErrors(r.stdout)}.${stash}` })
@@ -623,7 +645,7 @@ export class AutoCommit {
     const pushed = /^@@pushed yes$/m.test(r.stdout)
     const skip = [...r.stdout.matchAll(/^@@skip (.+)$/gm)].map((m) => m[1])
     files = files.filter((f) => !skip.includes(f))
-    const why = pushed ? undefined : /^@@moved$/m.test(r.stdout) ? `the project doesn’t pass typecheck with it${checkErrors(r.stdout)}, and another commit was made on top meanwhile` : pushProblem(r.stdout.split('@@said\n')[1] ?? r.stderr, hasOrigin)
+    const why = pushed ? undefined : /^@@moved$/m.test(r.stdout) ? `the project doesn’t pass typecheck with it${checkErrors(r.stdout)}, and another commit was made on top meanwhile` : c.held ? undefined : pushProblem(r.stdout.split('@@said\n')[1] ?? r.stderr, push)
     c.rest = { hash: made[made.length - 1], pushed, files, ...(why ? { problem: why } : {}) }
     c.left = c.left.filter((f) => !files.includes(f))
     if (stash) c.problem = `${c.problem ?? ''}${stash}`.trim()
@@ -765,7 +787,6 @@ export class AutoCommit {
   async link(ref: string, c: CommitResult): Promise<void> {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const short = c.hash.slice(0, 7)
-    const where = c.pr ? `on ${c.branch} (pull request)` : `${c.pushed ? 'pushed to' : 'on'} ${c.branch || 'this branch'}`
     await changeTask(this.ctx, noteId, aiId, (t) => {
       const line = t.el
         .toArray()
@@ -778,12 +799,13 @@ export class AutoCommit {
         text = new Y.XmlText()
         line.push([text])
       }
-      text.insert(text.length, ' · committed ', {})
-      text.insert(text.length, short, c.url ? { link: { href: c.url, target: '_blank', rel: 'noopener noreferrer nofollow', class: null } } : {})
-      text.insert(text.length, `${c.repo ? ` in ${c.repo}` : ''} ${where}${c.pushed ? '' : ' (not pushed)'}`, {})
+      writeCommit(text, text.length, c)
     }).catch(() => {})
     // what's left for you: a pull request to merge, or a commit that's only here (a project with no remote: nothing to push to)
-    const left = c.pr
+    const inIt = c.repo ? ` in ${c.repo}` : ''
+    const left = c.held
+      ? `${REVIEW_ASK}${inIt}, then push them: tap “Review changes” on this to-do.${c.problem ? ` (${c.problem.replace(/[.\s]+$/, '')})` : ''}`
+      : c.pr
       ? `Review and merge the pull request: ${c.pr}`
       : c.pushed && c.branch.startsWith('ai/')
         ? `Its work${c.repo ? ` in ${c.repo}` : ''} is on the branch ${c.branch}: open a pull request for it and merge it.`
@@ -793,7 +815,7 @@ export class AutoCommit {
     const inRepo = c.repo ? ` in ${c.repo}` : ''
     const files = nameFiles(c.say)
     const hint = c.restOn || c.branch.startsWith('ai/') ? '' : ', or turn on “Commit other changes too” in Edit project'
-    if (c.rest && 'hash' in c.rest && !c.rest.pushed && !c.rest.problem?.startsWith('the project has no remote'))
+    if (c.rest && 'hash' in c.rest && !c.rest.pushed && !c.held && !c.rest.problem?.startsWith('the project has no remote'))
       await addNeedsYou(this.ctx, noteId, aiId, `The commit with other changes, ${c.rest.hash.slice(0, 7)}${inRepo}, isn’t pushed: ${(c.rest.problem ?? 'git failed').replace(/[.\s]+$/, '')}. See Workspace › Git.`)
     if (files && c.rest && !('hash' in c.rest)) await addNeedsYou(this.ctx, noteId, aiId, `Other changes${inRepo} aren’t committed (${files}): ${c.rest.problem}`)
     else if (files) await addNeedsYou(this.ctx, noteId, aiId, `Not in the commit${inRepo}: ${files} (changed before this run). Commit them in Workspace › Git${hint}.`)

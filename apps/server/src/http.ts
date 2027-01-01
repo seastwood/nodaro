@@ -60,6 +60,7 @@ import { CODEX_MODELS } from './codingAgents'
 import { TmuxSetup } from './tmuxSetup'
 import { checkWorkspace } from './workspaceCheck'
 import { AutoCommit } from './autoCommit'
+import { ReviewChanges, type ReviewComment } from './reviewChanges'
 import { GithubWatch } from './githubWatch'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Automation, type Engine } from './automations'
 import { EngineChecks, enginesOf } from './engines'
@@ -84,7 +85,7 @@ import { findReferences, setIgnoredRef } from './references'
 import { askRefs, chatModel, markModelPlaced, deleteConversation, listAllChats, markChatSeen, listConversations, scopeKey, setAskRefs } from './askHistory'
 import type * as Y from 'yjs'
 import { Tasks, repeatingDue, type TaskPlace } from './tasks'
-import { ItemIndex, giveItemId } from './itemLinks'
+import { ItemIndex, currentRef, giveItemId } from './itemLinks'
 import { aiQueue } from './aiQueue'
 import { TaskGraph, forgetNote } from './taskGraph'
 import { caCertificate, loadTls } from './tls'
@@ -219,7 +220,19 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     }
   }
   const commits = new AutoCommit({ store, sync })
-  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, checks: engineChecks, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() })
+  let reviews: ReviewChanges | null = null
+  const automations = new Automations({ store, sync, keys: agentKeys, ssh: userSsh, projects, notifier, ready: () => Boolean(terminal.user), engines, checks: engineChecks, commits, onChange: () => jobs.poke(), signedOut: (where, agent) => (agent === 'codex' ? codexSignIn : claudeSignIn).signedOut(where), held: (): boolean => autoUpdate.holding() || Boolean(reviews?.busy()) })
+  // a finished to-do's diffs, your comments on them, and the push that waits for your approval
+  const review = (reviews = new ReviewChanges({
+    sync,
+    keys: agentKeys,
+    projects,
+    ranIn: (ref) => {
+      const run = automations.runs().filter((r) => r.tasks?.some((t) => t.ref.split(':')[1] === ref.split(':')[1])).sort((a, b) => b.at - a.at)[0]
+      return automations.list().find((a) => a.id === run?.automationId)?.projectId ?? null
+    },
+    busy: (projectId) => automations.list(projectId).some((a) => a.running),
+  }))
   automations.start()
   // new issues and failed workflow runs on a project's GitHub, as to-dos (githubWatch.ts)
   const githubWatch = new GithubWatch({ store, sync, projects, notifier, ready: () => Boolean(terminal.user), held: (): boolean => autoUpdate.holding(), limitUntil: (projectId, model) => automations.limitUntil({ projectId, engine: 'claude', model }), used: (projectId, u) => automations.countSession(projectId, 'Judging new GitHub issues', u), onReady: () => void automations.tick().catch(() => {}) })
@@ -680,6 +693,29 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', `/api/projects/${ID}/diff`, async (req, res, [id], url) => {
     unlocked(req)
     json(res, 200, { diff: await projects.diff(id, path_(url), repo_(url)) })
+  })
+  // --- reviewing what an AI to-do changed (reviewChanges.ts): ?task=noteId:aiId. Code, so behind the unlock too
+  const reviewed = (req: http.IncomingMessage, url: URL, write: boolean) => {
+    unlocked(req)
+    const ref = url.searchParams.get('task') ?? ''
+    if (!ITEM_REF.test(ref)) throw new HttpError(400, 'task is needed')
+    const { noteId } = currentRef(sync, ref)
+    const meta = sync.noteMeta().get(noteId)
+    if (!meta || !unlockedFilter(sync, scopeFromQuery(url.searchParams).unlocked)(noteId)) throw new HttpError(404, 'No such note.')
+    const ws = sync.getDoc(WORKSPACE_DOC)
+    if (write && ws && noteReadOnly(meta, folderRules(listFolders(ws))).readOnly) throw new HttpError(403, 'That note is read only.')
+    return ref
+  }
+  route('GET', '/api/ai/review', async (req, res, _p, url) => json(res, 200, await review.look(reviewed(req, url, false))))
+  route('POST', '/api/ai/review/approve', async (req, res, _p, url) => {
+    const ref = reviewed(req, url, false)
+    const b = await readJson<{ hashes?: unknown }>(req)
+    json(res, 200, await review.approve(ref, Array.isArray(b.hashes) ? b.hashes.map(String) : []))
+  })
+  route('POST', '/api/ai/review/comments', async (req, res, _p, url) => {
+    const ref = reviewed(req, url, true)
+    const b = await readJson<{ comments?: unknown; general?: unknown }>(req)
+    json(res, 200, await review.comment(ref, (Array.isArray(b.comments) ? b.comments : []) as ReviewComment[], typeof b.general === 'string' ? b.general : ''))
   })
   // 3D models: made and changed by a job (the model in the note shows how it goes)
   // add-ons the server uses (Settings › Add-ons): their versions, updating (tried first; the one before kept), rolling back, automatic updates

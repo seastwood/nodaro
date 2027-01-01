@@ -81,6 +81,20 @@
   cursor: pointer;
   white-space: nowrap;
 }
+/* under a ✅ line with a commit: to what it changed (ReviewChanges.tsx) */
+.ai-review {
+  display: block;
+  margin: 6px 0 2px;
+  padding: 3px 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+}
 .ProseMirror[contenteditable='false'] .ai-needs-reply {
   display: none;
 }

@@ -114,6 +114,7 @@ export function NewProject({
   const [alsoOn, setAlsoOn] = useState<string[]>(editing?.alsoOn ?? [])
   const [commitMode, setCommitMode] = useState<string>(editing?.commitMode ?? '')
   const [commitRest, setCommitRest] = useState(editing?.commitRest === true)
+  const [reviewFirst, setReviewFirst] = useState(editing?.reviewFirst === true)
   // the computers it isn't on: the server, and each confirmed machine
   const others = [{ id: 'server', name: 'This server', online: true as boolean | null }, ...info.machines.filter((m) => m.ready).map((m) => ({ id: m.id, name: m.name, online: m.online }))].filter((c) => c.id !== (machineId || 'server'))
   const moved = Boolean(editing) && (machineId !== (editing?.machineId ?? '') || dir.trim() !== '')
@@ -139,6 +140,7 @@ export function NewProject({
           if (keep.slice().sort().join() !== (editing.alsoOn ?? []).slice().sort().join()) body.alsoOn = keep
           if (commitMode !== (editing.commitMode ?? '')) body.commitMode = commitMode || null
           if (commitRest !== (editing.commitRest === true)) body.commitRest = commitRest
+          if (reviewFirst !== (editing.reviewFirst === true)) body.reviewFirst = reviewFirst
           void wapi<{ project: Project; messages: string[] }>('PATCH', `/api/projects/${editing.id}`, body)
             .then((r) => onMade(r.project, r.messages.length ? r.messages : ['Saved.']), (err: Error) => setError(err.message))
             .finally(() => setBusy(false))
@@ -226,6 +228,15 @@ export function NewProject({
             <option value="off">Don’t commit</option>
           </select>
           <small className="hint">For Automations: only the files Claude changed for that to-do go in one commit, named after the to-do and what Claude did, and linked from its ✅ line. Secrets (.env, keys, settings.local.json) never do.</small>
+        </label>
+      )}
+      {editing && commitMode !== 'off' && (
+        <label className="ws-check">
+          <input type="checkbox" checked={reviewFirst} onChange={(e) => setReviewFirst(e.target.checked)} />
+          <span>
+            Wait for my review before pushing
+            <small className="hint"> Changes are committed only in the project’s folder, and the to-do is marked For you. Look at them with Review changes under it, then approve to push, or comment on lines to send it back to AI. Work on other to-dos goes on meanwhile. Off: they’re pushed right away, and you can still review them at any time. Turning it off lets what’s still waiting go along with the next push.</small>
+          </span>
         </label>
       )}
       {editing && (commitMode === '' || commitMode === 'main') && (

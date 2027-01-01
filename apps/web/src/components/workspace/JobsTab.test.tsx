@@ -108,7 +108,8 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
     expect([...done.querySelectorAll('.wjob-text')].map((e) => e.textContent)).toEqual(['New fix', 'Explained', 'Old fix', 'Nightly: every 60 min'])
     expect(texts('.wjob-note')).toContain('Fixed the new thing.')
     // where the changes went
-    expect(texts('.job-commit').map((t) => t?.trim())).toEqual(['Committed, not pushed · def5678', 'No commit', 'Pushed · abc1234'])
+    expect(texts('.job-commit:not(.review)').map((t) => t?.trim())).toEqual(['Committed, not pushed · def5678', 'No commit', 'Pushed · abc1234'])
+    expect(texts('.job-commit.review').map((t) => t?.trim())).toEqual(['Review and push', 'Review'])
     expect(done.querySelector('a.job-commit')?.getAttribute('href')).toBe('https://x/commit/abc1234')
     // how long the run took
     expect(done.textContent).toContain('took 7 min')

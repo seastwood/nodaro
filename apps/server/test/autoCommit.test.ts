@@ -17,6 +17,8 @@ const local = {
       c.stdout.on('data', (d) => (stdout += d))
       c.stderr.on('data', (d) => (stderr += d))
       c.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }))
+      // (a command that doesn't read its input may be gone before it's written)
+      c.stdin.on('error', () => {})
       c.stdin.end(opts.input ?? '')
     }),
 } as never

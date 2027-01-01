@@ -1,5 +1,6 @@
-import { GitCommitHorizontal } from 'lucide-react'
+import { FileDiff, GitCommitHorizontal } from 'lucide-react'
 import type { QueueCommit, QueueItem } from '../lib/aiQueue'
+import { reviewChanges } from '../lib/review'
 
 /** Where a finished to-do's changes went, as small badges: one for each repository it changed. */
 export function CommitBadge({ t, mode }: { t: QueueItem; mode?: string | null }) {
@@ -19,6 +20,9 @@ export function CommitBadge({ t, mode }: { t: QueueItem; mode?: string | null })
       {all.map((c) => (
         <OneCommit key={`${c.repo ?? ''}/${c.hash}`} c={c} />
       ))}
+      <button className="job-commit review" title="See what it changed in the code, and say what should be different" onClick={(e) => (e.stopPropagation(), reviewChanges(t.noteId, t.aiId))}>
+        <FileDiff size={12} /> Review{all.some((c) => !c.pushed && !c.pr) ? ' and push' : ''}
+      </button>
     </>
   )
 }

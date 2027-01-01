@@ -88,6 +88,26 @@ const REPLY = /^(✅|🚫|💡|❓)\s*/
 // (a repository's name never has a "·", see repoName in projects.ts: so one commit's match can't run into the next)
 const COMMITTED = /\s·\s*committed ([0-9a-f]{7,40})(?: in ([^·]+?))? (pushed to|on) (\S+)( \(pull request\))?( \(not pushed\))?\s*$/
 
+/** The commits linked at the end of a reply line, and the line's text without them. */
+function commitsIn(line: Y.XmlElement): { rest: string; commits: TaskCommit[] } {
+  let rest = plainOf(line).trim()
+  const commits: TaskCommit[] = []
+  // from the end: one for each repository
+  for (let m = COMMITTED.exec(rest); m; m = COMMITTED.exec(rest)) {
+    commits.unshift({ hash: m[1], repo: m[2] ?? null, branch: m[4], pushed: m[3] === 'pushed to' && !m[6], pr: Boolean(m[5]), url: linkOf(line, m[1]) })
+    rest = rest.slice(0, m.index).trim()
+  }
+  return { rest, commits }
+}
+
+/** Every commit a to-do got, oldest first: a follow-up's ✅ line has its own. */
+export function allCommitsOf(el: Y.XmlElement): TaskCommit[] {
+  const out = new Map<string, TaskCommit>()
+  for (const c of el.toArray())
+    if (c instanceof Y.XmlElement && c.nodeName === 'paragraph' && plainOf(c).trim().startsWith('✅')) for (const x of commitsIn(c).commits) out.set(`${x.repo ?? ''}/${x.hash}`, x)
+  return [...out.values()]
+}
+
 /** The AI's last reply line under a to-do, as text, and the commits linked at its end (see AutoCommit.link). */
 export function replyOf(el: Y.XmlElement): { summary: string | null; commit: TaskCommit | null; commits: TaskCommit[] } {
   const line = el
@@ -96,14 +116,8 @@ export function replyOf(el: Y.XmlElement): { summary: string | null; commit: Tas
     .reverse()
     .find((p) => REPLY.test(plainOf(p).trim()))
   if (!line) return { summary: null, commit: null, commits: [] }
-  let text = plainOf(line).trim()
-  const commits: TaskCommit[] = []
-  // from the end: one for each repository
-  for (let m = COMMITTED.exec(text); m; m = COMMITTED.exec(text)) {
-    commits.unshift({ hash: m[1], repo: m[2] ?? null, branch: m[4], pushed: m[3] === 'pushed to' && !m[6], pr: Boolean(m[5]), url: linkOf(line, m[1]) })
-    text = text.slice(0, m.index).trim()
-  }
-  text = text.replace(REPLY, '').replace(/\s*→\s*\[\[[^\]]*\]\]\s*$/, '').trim()
+  const { rest, commits } = commitsIn(line)
+  const text = rest.replace(REPLY, '').replace(/\s*→\s*\[\[[^\]]*\]\]\s*$/, '').trim()
   return { summary: text ? (text.length > 400 ? `${text.slice(0, 399).trimEnd()}…` : text) : null, commit: commits[0] ?? null, commits }
 }
 
