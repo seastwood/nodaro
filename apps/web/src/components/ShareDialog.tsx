@@ -3,6 +3,7 @@ import { Copy, ExternalLink, Globe, Loader2, Share, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { settings } from '../lib/settings'
 import { refreshShares } from '../lib/shares'
+import { FullAddress } from './FullAddress'
 
 interface ShareState {
   shared: boolean
@@ -73,7 +74,7 @@ export function ShareDialog({ noteId, onClose }: { noteId: string; onClose: () =
           {state?.shared && (
             <>
               <p className="hint">Anyone with this link can read the note. Stop sharing at any time – the link then stops working.</p>
-              <input className="share-url" readOnly value={url} onFocus={(e) => e.target.select()} />
+              <FullAddress label="Link" value={url} copy={false} />
               <div className="row">
                 <button className="primary" onClick={() => void copy()}>
                   <Copy size={15} /> {copied ? 'Copied' : 'Copy link'}

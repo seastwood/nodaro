@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { mergeCopies, shelfOf } from '../lib/bookShelf'
 import { apiUrl } from '../lib/settings'
 import { useWorkspace } from '../lib/workspace'
+import { FullAddress } from './FullAddress'
 
 interface KoreaderBook {
   id: string
@@ -80,10 +81,7 @@ export function KoreaderSection() {
           <p>
             In KOReader, open a book, then the tools menu › <b>Progress sync</b>. Enter this address under <b>Custom sync server</b>, and the name and password under <b>Register / Login</b>, then tap <b>Login</b>. Then switch on <b>Automatically keep documents in sync</b>.
           </p>
-          <label>
-            Custom sync server
-            <input readOnly value={apiUrl('/koreader')} onFocus={(e) => e.target.select()} />
-          </label>
+          <FullAddress label="Custom sync server" value={apiUrl('/koreader')} />
           <label>
             Name
             <input readOnly value={view.username} onFocus={(e) => e.target.select()} />
@@ -106,15 +104,10 @@ export function KoreaderSection() {
               <p>
                 In KOReader’s file browser, open the search menu › <b>OPDS catalog</b>, then <b>Add catalog</b> in its menu, and enter this address with the same name and password. Books you download this way keep their place in both.
               </p>
-              <label>
-                Catalog address
-                <input readOnly value={catalog} onFocus={(e) => e.target.select()} />
-              </label>
-              <label>
-                Only newspapers
-                <input readOnly value={`${catalog}/papers`} onFocus={(e) => e.target.select()} />
+              <FullAddress label="Catalog address" value={catalog} />
+              <FullAddress label="Only newspapers" value={`${catalog}/papers`}>
                 <span className="hint">Add this one as a second catalog with <b>Sync catalog</b> ticked, and KOReader fetches the new ones when you sync.</span>
-              </label>
+              </FullAddress>
             </>
           )}
         </>

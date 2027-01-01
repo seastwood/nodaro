@@ -158,11 +158,6 @@
 .note-snippet.overdue {
   color: var(--danger);
 }
-.feed-url {
-  width: 100%;
-  font-size: 13px;
-}
-
 /* Settings › Backups › Offsite copy */
 .offsite {
   margin-top: 18px;

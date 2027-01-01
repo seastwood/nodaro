@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { openExternal } from '../lib/appLinks'
 import { watchingJob, type Job } from '../lib/jobs'
 import { showToast } from '../lib/toast'
+import { FullAddress } from './FullAddress'
 
 interface Digest {
   enabled: boolean
@@ -124,7 +125,7 @@ export function CalendarDigestSection() {
       </p>
       {feed && (
         <>
-          <input className="mono feed-url" readOnly value={feed} onFocus={(e) => e.target.select()} aria-label="Calendar feed address" />
+          <FullAddress label="Calendar feed address" value={feed} copy={false} />
           <div className="row">
             <button onClick={() => webcal && openExternal(webcal)}>
               <CalendarPlus size={15} /> Subscribe

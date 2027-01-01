@@ -108,12 +108,12 @@ try {
   const ko = p.locator('section', { has: p.locator('h3', { hasText: /^KOReader$/ }) })
   await ko.locator('button', { hasText: 'Turn on' }).click()
   await ko.locator('text=Shown only now').waitFor()
-  const password = await ko.locator('input').nth(2).inputValue()
+  const password = await ko.locator('input').nth(1).inputValue()
   const get = (u) => fetch(u, { headers: { Authorization: `Basic ${Buffer.from(`nodaro:${password}`).toString('base64')}` } })
   const catalog = `http://127.0.0.1:${PORT}/koreader/opds`
   check((await get(catalog)).status === 404, 'books can’t be downloaded until you say so')
   await ko.locator('label.check input').click()
-  await ko.locator(`input[value="${catalog}/papers"]`).waitFor()
+  await ko.locator('.full-address code', { hasText: `${catalog}/papers` }).waitFor()
   await ko.scrollIntoViewIfNeeded()
   await p.screenshot({ path: path.join(SHOTS, '6-koreader.png') })
   const href = /rel="http:\/\/opds-spec.org\/acquisition" href="([^"]+)"/.exec(await (await get(`${catalog}/papers`)).text())?.[1]
