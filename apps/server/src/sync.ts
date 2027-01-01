@@ -61,6 +61,10 @@ export class SyncEngine {
   /** told when a note is stored encrypted: what was kept readable about it goes */
   readonly onSealed: ((noteId: string) => void)[] = []
   readonly onStored: ((noteId: string, doc: Y.Doc) => void)[] = []
+  /** told each time the folders, the notes list and settings are saved */
+  readonly onWorkspaceStored: (() => void)[] = []
+  /** when a document was last changed by an app (not by the server itself) */
+  readonly changedByApp = new Map<string, number>()
   private overviewTimers = new Map<string, NodeJS.Timeout>()
 
   constructor(
@@ -86,6 +90,9 @@ export class SyncEngine {
         const state = store.loadDocument(documentName)
         if (state) Y.applyUpdate(document, state)
         return document
+      },
+      onChange: async ({ documentName, connection }) => {
+        if (connection) this.changedByApp.set(documentName, Date.now())
       },
       onStoreDocument: async ({ documentName, document }) => {
         if (config.demo) return
@@ -142,6 +149,13 @@ export class SyncEngine {
         pruneBookTexts(this.store, this)
       } catch (err) {
         log.error('forgetting the text of deleted books', err)
+      }
+      for (const fn of this.onWorkspaceStored) {
+        try {
+          fn()
+        } catch (err) {
+          log.error('after saving the notes list', err)
+        }
       }
     }
     const noteId = noteIdFromDocName(name)

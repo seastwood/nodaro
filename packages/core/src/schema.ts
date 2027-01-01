@@ -143,6 +143,8 @@ export interface NoteData {
   book: boolean
   /** the books in the note, with what's known of them (kept in step with it) – see bookNote.ts */
   books: ShelfBook[]
+  /** the server keeps its AI to-dos sorted (server/sortTodos.ts) */
+  aiSort: boolean
 }
 
 export type FolderMap = Y.Map<unknown>
@@ -216,6 +218,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     words: (m.get('words') as WordCounting | null | undefined) ?? null,
     book: Boolean(m.get('book')),
     books: (m.get('books') as ShelfBook[] | null | undefined) ?? [],
+    aiSort: Boolean(m.get('aiSort')),
   }
 }
 
