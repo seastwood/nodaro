@@ -106,7 +106,13 @@ export const CLAUDE_TOKEN_FILE = '~/.config/nodaro/claude-token'
 export const LEGACY_CONFIG = `[ -d "$HOME/.config/reconnotes" ] && [ ! -L "$HOME/.config/reconnotes" ] && [ ! -e "$HOME/.config/nodaro" ] && mv "$HOME/.config/reconnotes" "$HOME/.config/nodaro" && ln -s nodaro "$HOME/.config/reconnotes"; `
 /** That token, when it's there (the file wins over an older one already in the environment, e.g. tmux's). */
 export const CLAUDE_TOKEN_ENV = `${LEGACY_CONFIG}[ -s "$HOME/.config/nodaro/claude-token" ] && export CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \\n\\r' < "$HOME/.config/nodaro/claude-token")"; `
-export const OTHER_MACHINE = `export PATH="$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"; command -v timeout >/dev/null || { timeout() { if command -v gtimeout >/dev/null; then gtimeout "$@"; else shift; "$@"; fi; }; export -f timeout; }; ${CLAUDE_TOKEN_ENV}`
+/**
+ * Codex's sign-in made in Nodaro is in a folder of its own, used once it's there (codexSignIn.ts). So it can be another
+ * ChatGPT account than the one in ~/.codex, which the ChatGPT and Codex apps and your own terminal on that computer go on using.
+ */
+export const CODEX_OWN_HOME = '"$HOME/.config/nodaro/codex"'
+export const CODEX_HOME_ENV = `[ -s ${CODEX_OWN_HOME}/auth.json ] && export CODEX_HOME=${CODEX_OWN_HOME}; `
+export const OTHER_MACHINE = `export PATH="$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"; command -v timeout >/dev/null || { timeout() { if command -v gtimeout >/dev/null; then gtimeout "$@"; else shift; "$@"; fi; }; export -f timeout; }; ${CLAUDE_TOKEN_ENV}${CODEX_HOME_ENV}`
 
 /**
  * Before each command on the server: ~/.local/bin (claude, codex) is put on the PATH rather than left to the
@@ -119,7 +125,7 @@ export const SERVER_PATH = 'export PATH="$HOME/.local/bin:$HOME/bin:$PATH"; '
 /** The server itself, as terminal-setup left it. */
 export function serverTarget(config: Pick<Config, 'dataDir' | 'terminalUser' | 'terminalHost' | 'terminalPort'>): SshTarget {
   const p = terminalPaths(config.dataDir)
-  return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server', prefix: SERVER_PATH + CLAUDE_TOKEN_ENV }
+  return { host: config.terminalHost, port: config.terminalPort, username: config.terminalUser!, privateKey: fs.readFileSync(p.key), hostKey: keyBlob(fs.readFileSync(p.hostKey, 'utf8')), label: 'the server', prefix: SERVER_PATH + CLAUDE_TOKEN_ENV + CODEX_HOME_ENV }
 }
 
 /** This machine's port, on IPv4 or IPv6 (Vite on some systems listens on ::1 only). */

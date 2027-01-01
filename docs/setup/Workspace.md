@@ -150,8 +150,12 @@ Good to know:
 
 An automation can run on OpenAI's Codex instead of Claude Code: choose it under **Which AI** in the automation. Each automation has its own choice, so one project can use Claude and another Codex.
 
-1. The box under the form (and at the top of the **Auto** tab) installs Codex on the project's computer if it isn't there.
-2. Tap **Sign in to Codex**, copy the code, open OpenAI's page and enter it. This uses your ChatGPT plan. If it's refused, allow device code sign-in in ChatGPT's security settings first. You can also use an OpenAI API key, which is billed per use.
+1. **Install.** The box under the form (and at the top of the **Auto** tab) says which computer Codex is missing on, such as `you@homeserver`, and installs it there. There's no command to type. It goes on the computer the project is on, which is the one Nodaro itself runs on unless you chose another.
+2. **Sign in.** Tap **Sign in to Codex**, copy the code, open OpenAI's page and enter it. This uses the ChatGPT plan of the account that enters the code. If it's refused, allow device code sign-in in that account's ChatGPT security settings first. You can also use an OpenAI API key, which is billed per use.
+
+**Another account than your own.** Open OpenAI's page in a private window, or on a device where that account is signed in, and enter the code there. Nodaro keeps this sign-in in a folder of its own (`~/.config/nodaro/codex`), for its automations and terminal tabs on that computer. The ChatGPT app there, and `codex` in your own terminal, stay on the account in `~/.codex`. Settings in `~/.codex/config.toml` don't count for a sign-in made in Nodaro. Until you sign in through Nodaro, it uses the one in `~/.codex` if there is one. On a Windows computer, a terminal tab may still use the one in `~/.codex`. **Use another account** changes it. OpenAI's terms say an account may not be made available to anyone else, so using somebody else's is at their risk.
+
+**Limits and credits.** The **Auto** tab shows how much of the ChatGPT plan's 5-hour and weekly limits is used, when they reset, which account it is, and its credits. Asking costs nothing. An API key has no such limits.
 
 Codex gets the same as Claude: the project's notes tools, your #ai-context notes, its memory and its to-dos. It reads the project's `AGENTS.md`, or `CLAUDE.md` when there is none. Nodaro commits its work in the same way.
 
@@ -163,13 +167,23 @@ What it may do without asking differs a little, because Codex runs its commands 
 
 On Linux the sandbox needs user namespaces. Where those are blocked, in some containers for example, Codex's commands fail in the first two.
 
-Not on Codex: **Plan first**, the Claude model chosen for a single to-do, the backup model, and waiting for a limit to reset. When your ChatGPT plan's limit is reached, the run stops and says so, and the automation waits. Tap **Run now** or **Start now** once it resets, or mark another to-do Ready for AI.
+Not on Codex: **Plan first**, the Claude model chosen for a single to-do, and the backup model. When your ChatGPT plan's limit is reached, the run stops and says so, and the automation goes on by itself after the reset. If Codex doesn't say when that is, tap **Run now** or **Start now** once it resets, or mark another to-do Ready for AI.
+
+## Leaving some of a plan unused
+
+In the **Auto** tab, **Automations stop at** sets how much of a plan's 5-hour and weekly limits automations may use, for Claude and for Codex. Codex starts at 50% of each, Claude without a cap.
+
+- It counts everything used on that account, in chats and elsewhere too, as only the total is known. With a cap of 50%, automations stop starting once half is used, by anyone.
+- Once a cap is reached, no new run starts by itself until that limit resets. A run that's going isn't stopped, so it can end a little above.
+- **Run now** and **Start now** go past a cap.
+- Codex's limits are looked at before each run. If they can't be read, nothing starts by itself and the Jobs tab says so. Claude's are known from its last run or **Look now**, so your own use since then isn't counted yet.
+- The caps are for all projects. One model's own weekly limit has no cap. Claude's cap also holds back judging new GitHub issues.
 
 ## What automations used
 
 The **Auto** tab shows the tokens and money your automations used today, in the last 7 days and this month, by automation and model. Tap **This project** to see every project. Each run is counted when it ends; one that was cut off before it said what it used counts as a run without tokens. Judging new GitHub issues is listed too. Money is an estimate, and work on your Claude or ChatGPT plan isn't counted as money.
 
-Automations can look this up themselves, with the **usage** tool. It also tells them how much of your Claude plan's limits is used and what your Claude API keys cost this month, but never a key. For a report, make an automation on a timer that may use *Only your notes*, with a prompt such as "Look up what my automations used with the usage tool, and write it in a note with the totals and what stands out". An automation sees only its own project, and the month's total of the API key it runs on.
+Automations can look this up themselves, with the **usage** tool. It also tells them how much of your Claude and ChatGPT plans' limits is used and what your Claude API keys cost this month, but never a key. For a report, make an automation on a timer that may use *Only your notes*, with a prompt such as "Look up what my automations used with the usage tool, and write it in a note with the totals and what stands out". An automation sees only its own project, and the month's total of the API key it runs on.
 
 ## Automations on a Claude API key
 

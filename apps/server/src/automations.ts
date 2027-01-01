@@ -5,6 +5,8 @@ import { currentRef } from './itemLinks'
 import { AI_MODELS, MODEL_SIZES, allowedPick, beforePause, findAiTasks, noteDocName, readAiModel, readModelName, setAiAttrs, strongerListed, strongerModel, type AiModel, type ListedModel, type ModelSize, type Priority } from '@nodaro/core'
 import { isLoopback, outOfCredit, type EngineChecks } from './engines'
 import { recordSpend, spentThisMonth } from './agents'
+import { CODEX_LIMITS_COMMAND, readCodexLimits, type CodexLimits } from './codexLimits'
+import { capUntil, DEFAULT_CAPS, readCap, type CappedAgent, type UsageCaps } from './usageCaps'
 import { UsageLog, usageText, type ApiSpend, type Payer, type UsageRow, type UsageSummary } from './usage'
 import { TaskGraph, byPriority } from './taskGraph'
 import type { AgentKeys } from './agentKeys'
@@ -407,6 +409,14 @@ interface Unfinished {
 /** the server's limits, and those of the project's other computers by machine id */
 const LIMITS = 'claudeLimits'
 const MACHINE_LIMITS = 'claudeLimitsOn'
+/** Codex's, by computer ("server" or a machine's id) */
+const CODEX_LIMITS = 'codexLimits'
+/** how much of each plan automations may use (usageCaps.ts) */
+const CAPS = 'usageCaps'
+/** Codex's limits seen longer ago than this are asked for again before a run starts (it's free) */
+const CODEX_FRESH = 5 * 60_000
+/** …and this often while they hold an automation back */
+const HELD_LOOK = 30 * 60_000
 /** automations that a ChatGPT limit, or a provider out of credit, stopped, and when: they wait for you (see full) */
 const CODEX_FULL = 'codexLimitReached'
 /** the line the run script ends with: what the run used, for the server (not shown) */
@@ -616,7 +626,8 @@ export function runScript(o: { dir: string; command: string; session: string; pu
           `    tmux kill-session -t ${exact} 2>/dev/null`,
           '    [ -n "$old" ] && [ -f "$old/run.sh" ] && rm -rf "$old"',
           '    echo "$d" > "$log.run"',
-          `    tmux new-session -d -s ${s} -c ${sh(o.dir)} -x 200 -y 50 "bash $d/run.sh $d tmux"`,
+          // (without Codex's folder: tmux would pass it on to your own sessions. The run sets it itself, codexPrepare)
+          `    env -u CODEX_HOME tmux new-session -d -s ${s} -c ${sh(o.dir)} -x 200 -y 50 "bash $d/run.sh $d tmux"`,
           `    tmux set-environment -t ${exact} RN_RUN "$d" 2>/dev/null`,
           // scrolling scrolls its history (see Projects.terminalCommand)
           `    tmux set-option -q -t ${exact} mouse on 2>/dev/null`,
@@ -708,6 +719,15 @@ export class Automations {
   private rejoining = new Map<string, () => void>()
   /** when Claude's limits may be asked for again for low-priority to-dos, by computer (lookForSpare) */
   private nextLook = new Map<string, number>()
+  /** Codex's limits being asked for, and how that last went, by computer */
+  private codexLooking = new Map<string, Promise<CodexLimits | null>>()
+  private codexLooked = new Map<string, { at: number; error: string | null }>()
+  /** when a Codex run last ended there: what was seen before is out of date */
+  private codexUsed = new Map<string, number>()
+  /** the reset each automation's cap was last told about */
+  private capSaid = new Map<string, number>()
+  /** when Codex was last signed in there */
+  private codexAccount = new Map<string, number>()
   /** Nodaro is closing: runs cut off by that aren't over (the next start picks them up) */
   private stopped = false
   private usageLog: UsageLog
@@ -839,7 +859,8 @@ export class Automations {
     return usageText({
       of: mine.length ? `project ${mine.map((p) => p.name).join(', ')}` : 'all projects',
       usage,
-      plans: [...machines].map(([id, computer]) => ({ computer, limits: this.limits(id) })),
+      plans: [...machines].map(([id, computer]) => ({ computer, limits: this.limits(id), codex: this.codexLimits(id) })),
+      caps: this.caps(),
       api: usage.api,
     })
   }
@@ -862,7 +883,7 @@ export class Automations {
     for (const wake of this.rejoining.values()) wake()
   }
 
-  list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null; limitUntil: number | null; codexFull: number | null; creditOut: number | null })[] {
+  list(projectId?: string): (Automation & { running: boolean; session: string; todosGoTo: string | null; limitUntil: number | null; codexFull: number | null; creditOut: number | null; capped: boolean; capTrouble: string | null })[] {
     const all = (this.ctx.store.getSetting<Automation[]>(SETTING) ?? []).map((a) => ({ ...a, pull: a.pull ?? false, prompt: upgradePrompt(a.prompt) }))
     const takers = new Map<string, Automation>()
     for (const a of all) if (!takers.has(a.projectId) && this.takesTodos(a)) takers.set(a.projectId, a)
@@ -871,7 +892,7 @@ export class Automations {
       .filter((a) => !projectId || a.projectId === projectId)
       .map((a) => {
         const taker = takers.get(a.projectId)
-        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null, limitUntil: this.limitUntil({ ...a, model: this.modelFor(a) }), codexFull: a.engine === 'codex' ? this.full(a) : null, creditOut: a.engine === 'codex' ? null : this.full(a) }
+        return { ...a, running: this.running.has(a.id), session: sessionLabel(a.name), todosGoTo: a.onReady && taker && taker.id !== a.id ? taker.name : null, limitUntil: this.limitUntil({ ...a, model: this.modelFor(a) }), capped: this.capped({ ...a, model: this.modelFor(a) }), capTrouble: this.capTrouble(a), codexFull: a.engine === 'codex' ? this.full(a) : null, creditOut: a.engine === 'codex' ? null : this.full(a) }
       })
   }
 
@@ -887,7 +908,7 @@ export class Automations {
   private save(list: Automation[]) {
     this.ctx.store.setSetting(
       SETTING,
-      list.map(({ running: _r, session: _s, todosGoTo: _t, limitUntil: _l, codexFull: _c, creditOut: _o, ...a }: Automation & { creditOut?: number | null; running?: boolean; session?: string; todosGoTo?: string | null; limitUntil?: number | null; codexFull?: number | null }) => a),
+      list.map(({ running: _r, session: _s, todosGoTo: _t, limitUntil: _l, codexFull: _c, creditOut: _o, capped: _k, capTrouble: _e, ...a }: Automation & { capped?: boolean; capTrouble?: string | null; creditOut?: number | null; running?: boolean; session?: string; todosGoTo?: string | null; limitUntil?: number | null; codexFull?: number | null }) => a),
     )
   }
 
@@ -1160,6 +1181,8 @@ export class Automations {
     const t = this.trouble.get(projectId)
     const autos = this.list(projectId)
     const taker = autos.find((a) => this.takesTodos(a))
+    if (taker?.capTrouble && !autos.some((a) => a.onReady && a.running) && this.readyItems(projectId).length)
+      return { at: this.codexLooked.get(this.ctx.projects.get(projectId).machineId ?? 'server')?.at ?? Date.now(), reason: taker.capTrouble }
     if (!t || !taker || autos.some((a) => a.onReady && a.running)) return null
     // (low-priority ones waiting for spare limit start by themselves later: they don't hide that the others won't)
     const ready = this.startable(taker, this.readyItems(projectId))
@@ -1300,6 +1323,7 @@ export class Automations {
       // sent to Claude to find out; you can still start it yourself
       // (a to-do with a model of its own goes by that model's limits, below)
       const held = !again && this.limitUntil({ ...a, model: this.modelFor(a) }, now) !== null
+      if (held && a.engine === 'codex') this.recheckHeld(a, now)
       if (held && !a.onReady) continue
       const full = again ? null : this.full(a)
       let why: string | null = null
@@ -1352,6 +1376,8 @@ export class Automations {
       if (why && this.running.size - this.rejoining.size >= MAX_RUNNING) continue
       // (the same while other runs may still need all that's left of its API key's month)
       if (why && this.waitsForMoney(a)) continue
+      // (Codex's cap: only on limits seen a moment ago)
+      if (why && !again && a.engine === 'codex' && !this.codexSeen(a, now)) continue
       if (why && plan) {
         void this.run(a.id, why, [], { plan }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
         started.push(a.name)
@@ -1651,7 +1677,7 @@ export class Automations {
    * A project's AI work, for the Workspace's Jobs tab: the notes its to-dos come from (its key's view), how it commits,
    * and its automations' runs, newest first (the running ones too), each with its to-dos and what it said at the end.
    */
-  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; limitUntil: number | null; spareWait: { count: number; from: number | null } | null; stopped: { at: number; reason: string } | null; commitMode: string | null; runs: JobRun[] } {
+  jobsOf(projectId: string, limit = 40): { notes: string[]; next: string[]; pausedAt: string | null; limitUntil: number | null; capped: boolean; spareWait: { count: number; from: number | null } | null; stopped: { at: number; reason: string } | null; commitMode: string | null; runs: JobRun[] } {
     const p = this.ctx.projects.get(projectId)
     const key = p.keyId ? this.ctx.keys.get(p.keyId) : null
     const notes: string[] = []
@@ -1714,7 +1740,7 @@ export class Automations {
     } catch {
       // its folder is gone
     }
-    return { notes, next, pausedAt, limitUntil, spareWait, stopped, commitMode: p.commitMode ?? null, runs }
+    return { notes, next, pausedAt, limitUntil, capped: limitUntil !== null && Boolean(taker?.capped), spareWait, stopped, commitMode: p.commitMode ?? null, runs }
   }
 
   /** What became of a to-do: its status and who has it (null: it's gone). */
@@ -1872,25 +1898,164 @@ export class Automations {
     else this.ctx.store.setSetting(MACHINE_LIMITS, { ...(this.ctx.store.getSetting<Record<string, ClaudeLimits>>(MACHINE_LIMITS) ?? {}), [machineId]: l })
   }
 
-  /** Until when your Claude plan's limit holds an automation back (ms); null: it can run. Your own model has no limit. */
-  limitUntil(a: Pick<Automation, 'projectId' | 'engine'> & { model?: string }, now = Date.now()): number | null {
-    if (a.engine && a.engine !== 'claude') return null
+  /** The same of your ChatGPT plan, for Codex there. Null: not seen yet, or it has none (an API key, not signed in). */
+  codexLimits(machineId: string | null = null): CodexLimits | null {
+    return this.ctx.store.getSetting<Record<string, CodexLimits>>(CODEX_LIMITS)?.[machineId ?? 'server'] ?? null
+  }
+
+  private saveCodexLimits(where: string, l: CodexLimits | null) {
+    const { [where]: _was, ...rest } = this.ctx.store.getSetting<Record<string, CodexLimits>>(CODEX_LIMITS) ?? {}
+    this.ctx.store.setSetting(CODEX_LIMITS, l ? { ...rest, [where]: l } : rest)
+  }
+
+  /** Signed in there anew, maybe to another account ("server" or a machine's id). */
+  forgetCodexLimits(where: string) {
+    this.saveCodexLimits(where, null)
+    this.codexLooked.delete(where)
+    this.codexAccount.set(where, Date.now())
+    this.codexUsed.set(where, Date.now())
+  }
+
+  /** Ask Codex for its plan's limits and credits now. Free: no model is asked. */
+  checkCodexLimits(projectId: string): Promise<CodexLimits | null> {
+    const p = this.ctx.projects.get(projectId)
+    const where = p.machineId ?? 'server'
+    const going = this.codexLooking.get(where)
+    if (going) return going
+    const at = Date.now()
+    const look = (async () => {
+      try {
+        const l = readCodexLimits(await this.sshOf(p).exec(CODEX_LIMITS_COMMAND, { timeoutMs: 45_000 }), at)
+        // (signed in to another account meanwhile: this was about the old one)
+        if ((this.codexAccount.get(where) ?? 0) <= at) this.saveCodexLimits(where, l)
+        this.codexLooked.set(where, { at, error: null })
+        return l
+      } catch (e) {
+        this.codexLooked.set(where, { at, error: (e as Error).message })
+        throw new AutomationError(502, `Couldn’t read Codex’s limits: ${(e as Error).message}`)
+      } finally {
+        this.codexLooking.delete(where)
+      }
+    })()
+    this.codexLooking.set(where, look)
+    return look
+  }
+
+  /** How much of each plan automations may use. */
+  caps(): UsageCaps {
+    return { ...DEFAULT_CAPS, ...this.ctx.store.getSetting<Partial<UsageCaps>>(CAPS) }
+  }
+
+  setCap(agent: unknown, cap: unknown): UsageCaps {
+    const c = readCap(cap)
+    if ((agent !== 'claude' && agent !== 'codex') || !c) throw new AutomationError(400, 'A cap is a whole percentage from 1 to 99, or none.')
+    const caps = { ...this.caps(), [agent]: c }
+    this.ctx.store.setSetting(CAPS, caps)
+    return caps
+  }
+
+  private capFor(agent: CappedAgent) {
+    const c = this.caps()[agent]
+    return c.fiveHour === null && c.week === null ? null : c
+  }
+
+  /**
+   * May a run on Codex start by itself, as far as its cap goes? Not before its limits were seen a moment ago: they're asked
+   * for in the background, and the to-dos start after that (limitUntil then says whether the cap holds them back).
+   */
+  private codexSeen(a: Automation, now: number): boolean {
+    if (!this.capFor('codex')) return true
+    const where = this.ctx.projects.get(a.projectId).machineId ?? 'server'
+    const last = this.codexLooked.get(where)
+    // (by this server's own clock: `now` may be another one in tests)
+    const age = Date.now() - (last?.at ?? 0)
+    if (last && !last.error && age < CODEX_FRESH && last.at >= (this.codexUsed.get(where) ?? 0)) return true
+    if (this.codexLooking.has(where) || (last?.error && age < CODEX_FRESH)) return false
+    void this.checkCodexLimits(a.projectId).then(
+      () => (this.sayCapped(a), this.tick(Math.max(now, Date.now()))),
+      (e: Error) => (log.warn(`automation “${a.name}”: ${e.message}`), this.ctx.onChange?.()),
+    ).catch((e: Error) => log.warn(`automations: ${e.message}`))
+    return false
+  }
+
+  /** Its to-dos wait because of your cap: said once per reset, as no run ends to tell you. */
+  private sayCapped(a: Automation): boolean {
+    const model = this.modelFor(a)
+    const until = this.limitUntil({ ...a, model })
+    if (until === null || !this.capped({ ...a, model })) return false
+    if (this.capSaid.get(a.id) === until) return true
+    this.capSaid.set(a.id, until)
+    const name = a.engine === 'codex' ? 'Codex' : 'Claude'
+    this.ctx.notifier.alert({ title: `Your cap for ${name} is reached: ${a.name}`, message: `${this.ctx.projects.get(a.projectId).name}: the to-dos that are left go on by themselves in about ${waitText(until - Date.now())}. Start now goes past the cap.`, link: null, failed: false })
+    return true
+  }
+
+  /** Held back by what was seen a while ago: look again now and then, as another account or plan may be in use since. */
+  private recheckHeld(a: Automation, now: number) {
+    const where = this.ctx.projects.get(a.projectId).machineId ?? 'server'
+    if (this.limitUntil(a, now) === null || Date.now() - (this.codexLooked.get(where)?.at ?? 0) < HELD_LOOK) return
+    void this.checkCodexLimits(a.projectId).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+  }
+
+  /** Why its cap can't be kept, so nothing starts by itself (null: it can). */
+  private capTrouble(a: Pick<Automation, 'projectId' | 'engine'>): string | null {
+    if (a.engine !== 'codex' || !this.capFor('codex')) return null
     try {
-      return blockedUntil(this.limits(this.ctx.projects.get(a.projectId).machineId ?? null), a.model ?? '', now)
+      const error = this.codexLooked.get(this.ctx.projects.get(a.projectId).machineId ?? 'server')?.error
+      return error ? `Codex’s limits couldn’t be read, so your cap can’t be kept (${error})` : null
     } catch {
       return null
     }
   }
 
+  /** Until when your Claude (or ChatGPT) plan would refuse its runs (ms); null: it wouldn't. Your own model has no limit. */
+  private refusedUntil(a: Pick<Automation, 'projectId' | 'engine'> & { model?: string }, now = Date.now()): number | null {
+    const codex = a.engine === 'codex'
+    if (!codex && !this.onClaude(a)) return null
+    try {
+      const machineId = this.ctx.projects.get(a.projectId).machineId ?? null
+      return blockedUntil(codex ? this.codexLimits(machineId) : this.limits(machineId), codex ? '' : (a.model ?? ''), now)
+    } catch {
+      return null
+    }
+  }
+
+  /** Until when a plan's limit, or your cap on it, holds an automation back (ms); null: it can run. */
+  limitUntil(a: Pick<Automation, 'projectId' | 'engine'> & { model?: string }, now = Date.now()): number | null {
+    const codex = a.engine === 'codex'
+    if (!codex && !this.onClaude(a)) return null
+    const refused = this.refusedUntil(a, now)
+    try {
+      const machineId = this.ctx.projects.get(a.projectId).machineId ?? null
+      const cap = capUntil(codex ? this.codexLimits(machineId) : this.limits(machineId), this.caps()[codex ? 'codex' : 'claude'], now)
+      return cap === null ? refused : Math.max(cap, refused ?? 0)
+    } catch {
+      return refused
+    }
+  }
+
+  /** Is it your cap that holds it back, not the plan itself? */
+  private capped(a: Pick<Automation, 'projectId' | 'engine'> & { model?: string }, now = Date.now()): boolean {
+    return this.refusedUntil(a, now) === null && this.limitUntil(a, now) !== null
+  }
+
   /** A run that failed: was it cut off by the limit? Then until when (what its last line says is kept, if Claude Code's data didn't). */
   private cutOff(a: Pick<Automation, 'projectId' | 'engine'> & { model?: string }, output: string, machineId: string | null, now: number): number | null {
-    const known = this.limitUntil(a, now)
+    const known = this.refusedUntil(a, now)
     const line = limitLine(output)
     if (known !== null || !line) return known
     const w = windowFromLine(line, now)
     const l = this.limits(machineId)
     this.saveLimits({ at: now, status: 'rejected', windows: [...(l?.windows ?? []).filter((x) => x.name !== w.name), w] }, machineId)
-    return this.limitUntil(a, now)
+    return this.refusedUntil(a, now)
+  }
+
+  /** Codex said its limit is reached: until when, if it tells (then its to-dos go on by themselves after that). */
+  private async codexReset(a: Automation, p: { id: string; machineId?: string | null }, now: number): Promise<number | null> {
+    this.codexUsed.set(p.machineId ?? 'server', now)
+    await this.codexLooking.get(p.machineId ?? 'server')?.catch(() => {})
+    await this.checkCodexLimits(p.id).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+    return this.refusedUntil({ ...a, engine: 'codex' }, now)
   }
 
   /**
@@ -2500,7 +2665,9 @@ export class Automations {
     const moved = noCredits && !this.lacksCredits(a.projectId, instead) ? instead : null
     // (that wasn't its second try yet)
     if (moved && firstTry) this.retries.set(tasks[0].ref, firstTry)
-    const limited = !run.ok && !chosen && !codex && !signedOut && !noCredits ? this.cutOff({ ...a, engine: on, model }, run.output, p.machineId ?? null, run.ended) : null
+    const codexHit = codex && !run.ok && !signedOut ? codexLimit(run.output) : null
+    const limited = codexHit ? await this.codexReset(a, p, run.ended) : !run.ok && !chosen && !codex && !signedOut && !noCredits ? this.cutOff({ ...a, engine: on, model }, run.output, p.machineId ?? null, run.ended) : null
+    if (codex) this.codexUsed.set(p.machineId ?? 'server', run.ended)
     if (limited) run.limitUntil = limited
     /** Claude (or Codex) got to work, so it's not the sign-in or the computer */
     const worked = timedOut || /^→ /m.test(run.output) || (Boolean(run.usage) && !noCredits)
@@ -2552,8 +2719,8 @@ export class Automations {
       run.output += `\n\n✗ ${chosen!.name} is out of credit (or its key reached its limit), and nothing more starts by itself: add credit there, then tap Start now.`
       failure = failReason(run.output)
     }
-    // when it resets is only in Codex's words, in that computer's time zone: said, not waited for
-    const codexFull = codex && !run.ok ? codexLimit(run.output) : null
+    // when it resets couldn't be asked: it's only in Codex's words, in that computer's time zone, so said, not waited for
+    const codexFull = limited ? null : codexHit
     if (codexFull || broke) this.setFull(id, run.ended)
     if (codexFull) run.output += `\n\n⏸ Your ChatGPT plan’s limit for Codex is reached, and this doesn’t go on by itself: tap Run now (or Start now on the to-do) once it resets. Codex said: ${codexFull}`
     // cut off by the limit: its to-dos aren't marked as started for, so they start by themselves after the reset (see tick).
@@ -2602,7 +2769,7 @@ export class Automations {
         // its project is gone
       }
     }
-    if (run.ok && more) run.output += `\n\n${more} more to-do${more > 1 ? 's are' : ' is'} Ready for AI: a new run starts for the next one${this.limitUntil(a) ? ' when Claude’s limit resets' : ''}.`
+    if (run.ok && more) run.output += `\n\n${more} more to-do${more > 1 ? 's are' : ' is'} Ready for AI: a new run starts for the next one${this.limitUntil(a) ? (this.capped(a) ? ' once the limit you capped resets' : ` when ${agent.name}’s limit resets`) : ''}.`
     else if (a.onReady) {
       try {
         const held = this.queued(a.projectId).find((t) => t.pause)
@@ -2616,17 +2783,21 @@ export class Automations {
     const goesOn = a.enabled && a.onReady && Boolean(run.tasks?.length || planning)
     const refused = model ? claudeName(model) : 'Claude Code’s default model'
     if (moved) run.output += `\n\n↻ ${refused} needs usage credits, and yours are used up. ${goesOn ? 'This goes on' : 'The next run is'} on ${claudeName(moved)}. ${refused} is tried again in a day, or when you tap Start now.`
-    if (limited) run.output += `\n\n⏸ Claude’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
+    if (limited) run.output += `\n\n⏸ ${agent.name}’s limit is reached. ${a.enabled ? 'This goes on by itself once it resets' : 'Start it again once it resets'}.`
     this.remember()
     this.running.delete(id)
     this.delicate.delete(id)
     this.ctx.onChange?.()
     this.ctx.store.setSetting(RUNS, [run, ...(this.ctx.store.getSetting<AutomationRun[]>(RUNS) ?? [])].slice(0, MAX_RUNS))
     // one notification per batch: the last run of it (or one that failed)
-    if ((stronger || (run.ok && more)) && a.enabled) return run
+    if ((stronger || (run.ok && more)) && a.enabled) {
+      // (Codex's use is known only at the next look: said then)
+      if (!stronger && !codex) this.sayCapped(a)
+      return run
+    }
     if (limited) {
       const wait = `resets in about ${waitText(limited - run.ended)}`
-      this.ctx.notifier.alert({ title: `Claude’s limit is reached: ${a.name}`, message: `${p.name}: ${wait}${a.enabled ? ', then this goes on by itself' : ''}.`, link: null, failed: false })
+      this.ctx.notifier.alert({ title: `${agent.name}’s limit is reached: ${a.name}`, message: `${p.name}: ${wait}${a.enabled ? ', then this goes on by itself' : ''}.`, link: null, failed: false })
       return run
     }
     if (moved) {

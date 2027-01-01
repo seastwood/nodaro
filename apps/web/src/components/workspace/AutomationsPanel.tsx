@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, SquareTerminal
 import { api } from '../../lib/api'
 import { wapi } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
+import { PlanLimits, resets, type ClaudeLimits, type CodexLimits, type UsageCaps } from './PlanLimits'
 import type { ListedModel } from '@nodaro/core'
 import { EngineModels } from './EngineModels'
 import { GithubWatch, type GithubWatchView } from './GithubWatch'
@@ -69,6 +70,10 @@ export interface Automation {
   limitUntil?: number | null
   /** your ChatGPT plan's limit stopped it then (ms): it waits for you to start it */
   codexFull?: number | null
+  /** limitUntil is from your own cap, not the plan's limit */
+  capped?: boolean
+  /** why its cap can't be kept, so nothing starts by itself */
+  capTrouble?: string | null
   /** its provider was out of credit then (ms): the same */
   creditOut?: number | null
 }
@@ -102,11 +107,6 @@ export interface RunUsage {
   costUsd: number | null
   /** on a provider that charges: about what it cost (US$); null: not known */
   price?: number | null
-}
-export interface ClaudeLimits {
-  at: number
-  status: string | null
-  windows: { name: string; utilization: number | null; resetsAt: number | null; status: string | null }[]
 }
 export interface AutomationRun {
   id: string
@@ -156,12 +156,14 @@ export interface AutomationList {
   runs: AutomationRun[]
   limits?: ClaudeLimits | null
   /** codex: Codex there, for a project with an automation on it. where: the computer its runs are on ("server" or a machine's id), and that computer's name (null: the server) */
-  projects: { id: string; name: string; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null; /** watching its GitHub (none: an older server) */ github?: GithubWatchView }[]
+  projects: { id: string; name: string; limits?: ClaudeLimits | null; where?: string; computer?: string | null; codex?: ClaudeHere | null; /** your ChatGPT plan there, as Codex told it */ codexLimits?: CodexLimits | null; /** watching its GitHub (none: an older server) */ github?: GithubWatchView }[]
   /** Codex's models, to suggest (none: a server that can't run Codex yet) */
   codexModels?: string[]
   engines?: EngineChoice[]
   /** tokens and money (none: an older server) */
   usage?: Usage
+  /** how much of each plan automations may use (none: an older server) */
+  caps?: UsageCaps
   defaultPrompt: string
 }
 
@@ -210,69 +212,6 @@ export const ago = (t: number) => {
 
 /** a run's size, short: fresh tokens in (what counts most), out, and turns */
 export const usageLine = (u: RunUsage) => `${tokens(u.input + u.cacheWrite)} in · ${tokens(u.output)} out${u.cacheRead ? ` · ${tokens(u.cacheRead)} cached` : ''}${u.turns ? ` · ${u.turns} turns` : ''}${u.model ? ` · ${u.model.replace(/^claude-/, '')}` : ''}${u.price === undefined ? '' : u.price === null ? ' · cost not known' : u.price > 0 && u.price < 0.01 ? ' · under $0.01' : ` · about $${u.price.toFixed(2)}`}`
-
-const WINDOW_NAMES: Record<string, string> = { five_hour: '5 hours', seven_day: 'Week', seven_day_fable: 'Week (Fable)', seven_day_opus: 'Week (Opus)', seven_day_sonnet: 'Week (Sonnet)' }
-const resets = (t: number) => {
-  const d = new Date(t * 1000)
-  const soon = d.getTime() - Date.now() < 86_400_000
-  return d.toLocaleString(undefined, soon ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-}
-
-/** How much of the Claude plan is used (seen at each run, or looked at now), and what the automations used this week. */
-function Limits({ project, limits, runs, onChecked }: { project: string; limits: ClaudeLimits | null | undefined; runs: AutomationRun[]; onChecked: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const week = runs.filter((r) => r.usage && r.at > Date.now() - 7 * 86_400_000)
-  const sum = week.reduce((n, r) => n + r.usage!.input + r.usage!.cacheWrite + r.usage!.output, 0)
-  return (
-    <div className="ws-limits">
-      <div className="ws-limits-head">
-        <strong>Your Claude plan</strong>
-        <button
-          className="text"
-          disabled={busy}
-          title="Asks Claude Code (Haiku, one word): it tells the limits only along with an answer, so this uses a sliver of them"
-          onClick={() => {
-            setBusy(true)
-            setError(null)
-            wapi('POST', `/api/automations/limits?project=${encodeURIComponent(project)}`)
-              .then(onChecked, (e: Error) => setError(e.message))
-              .finally(() => setBusy(false))
-          }}
-        >
-          {busy ? 'Looking…' : 'Look now'}
-        </button>
-      </div>
-      {limits?.windows.length ? (
-        limits.windows.map((w) => {
-          const pct = w.utilization === null ? null : Math.round(w.utilization * 100)
-          return (
-            <div key={w.name} className={`ws-limit${pct !== null && pct >= 80 ? ' high' : ''}`} title={w.status ?? ''}>
-              <span>{WINDOW_NAMES[w.name] ?? w.name.replace(/_/g, ' ')}</span>
-              <span className="ws-limit-bar">
-                <span style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
-              </span>
-              <span>
-                {pct === null ? '?' : `${pct}%`}
-                {w.resetsAt ? <small> · resets {resets(w.resetsAt)}</small> : null}
-              </span>
-            </div>
-          )
-        })
-      ) : (
-        <p className="ws-tree-note">Not seen yet: Claude Code tells it at each run, or look now.</p>
-      )}
-      {limits && <small>As of {ago(limits.at)}.</small>}
-      {week.length > 0 && (
-        <small>
-          {' '}
-          Automations this week: {week.length} run{week.length > 1 ? 's' : ''}, {tokens(sum)} tokens.
-        </small>
-      )}
-      {error && <p className="ws-tree-note">❌ {error}</p>}
-    </div>
-  )
-}
 
 export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: string; onWatch: (session: string) => void; onOpenNote: (id: string) => void }) {
   const [data, setData] = useState<AutomationList | null>(null)
@@ -335,10 +274,11 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
         </button>
       </div>
       <div className="ws-side-body">
-        <p className="ws-tree-note">Claude (or Codex), run on the server by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
+        <p className="ws-tree-note">Claude (or Codex), run on {own?.computer ?? 'the server'} by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
         {error && <p className="ws-tree-note">❌ {error}</p>}
         {mine.some((a) => a.engine === 'codex') && codexSetup}
-        {data && (!mine.length || mine.some((a) => a.engine !== 'codex')) && <Limits project={project} limits={limits} runs={data.usage ? [] : data.runs} onChecked={() => void load()} />}
+        {data && (!mine.length || mine.some((a) => a.engine !== 'codex')) && <PlanLimits agent="claude" project={project} limits={limits} runs={data.usage ? [] : data.runs} cap={data.caps?.claude} onChecked={() => void load()} />}
+        {data?.caps && mine.some((a) => a.engine === 'codex') && own?.codex?.loggedIn && own.codex.method !== 'api_key' && <PlanLimits key={`codex ${own.where}`} agent="codex" project={project} limits={own.codexLimits} runs={[]} cap={data.caps.codex} onChecked={() => void load()} />}
         {data?.usage && <UsageCard project={project} usage={data.usage} />}
         {mine.map((a) => {
           const runs = data!.runs.filter((r) => r.automationId === a.id).slice(0, 5)
@@ -364,7 +304,8 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
                   {runs[0] && runs[0].ok !== null ? (runs[0].ok ? ' · ✓' : runs[0].limitUntil ? '' : ' · ✗ failed') : ''}
                 </p>
               )}
-              {a.enabled && !a.running && a.limitUntil && a.limitUntil > Date.now() ? <p className="ws-auto-brief">⏸ Limit reached, continues {resets(a.limitUntil / 1000)}</p> : null}
+              {a.enabled && !a.running && a.limitUntil && a.limitUntil > Date.now() ? <p className="ws-auto-brief">⏸ {a.capped ? 'Your usage cap is reached (Run now goes past it)' : 'Limit reached'}, continues {resets(a.limitUntil / 1000)}</p> : null}
+              {a.enabled && !a.running && a.capTrouble ? <p className="ws-auto-brief">⏸ {a.capTrouble}. Run now starts it anyway.</p> : null}
               {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}: tap Run now once it resets</p> : null}
               {a.enabled && !a.running && a.creditOut ? <p className="ws-auto-brief">{data!.engines?.find((e) => e.id === a.engine)?.kind === 'anthropic' ? `⏸ Its API key was out of credit or at its monthly limit ${ago(a.creditOut)}: add credit or raise the limit, then tap Run now` : `⏸ Its provider was out of credit ${ago(a.creditOut)}: add some, then tap Run now`}</p> : null}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
@@ -614,7 +555,7 @@ function Editor({
           <>
             <input value={a.codexModel ?? ''} onChange={(e) => set({ codexModel: e.target.value })} list="codex-models" placeholder="Codex’s default model" aria-label="Which Codex model" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <datalist id="codex-models">{codexModels?.map((m) => <option key={m} value={m} />)}</datalist>
-            <small>The model you choose for a single to-do (Fable, Opus, Sonnet, Haiku) is for Claude only: Codex uses this one for all of them. When your ChatGPT plan’s limit is reached, the run stops and says so, and you start it again once it resets.</small>
+            <small>The model you choose for a single to-do (Fable, Opus, Sonnet, Haiku) is for Claude only: Codex uses this one for all of them. When your ChatGPT plan’s limit is reached, the run stops, and goes on by itself once it resets. How much of the plan it may use is set in the Auto tab, under “ChatGPT plan (Codex)”.</small>
           </>
         )}
         {apiKey && !apiKey.limitUsd && <small>❗ {apiKey.name} has no monthly spending limit. Automations use an API key only within one: set it in Settings › AI agents first.</small>}

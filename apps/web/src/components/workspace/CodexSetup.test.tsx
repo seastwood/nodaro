@@ -47,3 +47,28 @@ it('choosing Codex in an automation offers its sign-in, which doesn’t save the
   expect(wapi.mock.lastCall!.slice(0, 2)).toEqual(['POST', '/api/automations'])
   expect(wapi.mock.lastCall![2]).toMatchObject({ engine: 'codex' })
 })
+
+it('shows whose ChatGPT plan it is, what’s left of it, and changes its cap', async () => {
+  const limits = { at: Date.now(), status: null, account: 'sam@example.com', plan: 'plus', credits: { has: true, unlimited: false, balance: '12' }, windows: [{ name: 'five_hour', utilization: 0.55, resetsAt: Date.now() / 1000 + 3600, status: null }] }
+  api.mockResolvedValue({
+    automations: [{ id: 'a', projectId: 'p', name: 'Codex', prompt: 'x', onReady: true, everyMinutes: null, permission: 'edit', engine: 'codex', enabled: true, lastRun: null, running: false, session: 's', capped: true, limitUntil: Date.now() + 3600_000 }],
+    runs: [],
+    projects: [{ id: 'p', name: 'Site', where: 'server', computer: null, codex: { ...out, loggedIn: true, method: 'chatgpt' }, codexLimits: limits }],
+    engines: [],
+    caps: { claude: { fiveHour: null, week: null }, codex: { fiveHour: 50, week: 50 } },
+    defaultPrompt: 'Work',
+  })
+  await act(async () => root.render(<AutomationsPanel project="p" onWatch={() => {}} onOpenNote={() => {}} />))
+  expect(host.textContent).toContain('Signed in as sam@example.com (plus)')
+  expect(host.textContent).toContain('55%')
+  expect(host.textContent).toContain('12 left')
+  expect(host.textContent).toContain('Your usage cap is reached')
+  // (seen a moment ago: not asked for again)
+  expect(wapi.mock.calls.filter((c) => c[1].includes('limits'))).toEqual([])
+  const five = [...host.querySelectorAll<HTMLSelectElement>('.ws-limits-cap select')][0]
+  await act(async () => {
+    five.value = '75'
+    five.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(wapi).toHaveBeenCalledWith('POST', '/api/automations/caps', { agent: 'codex', cap: { fiveHour: 75, week: 50 } })
+})

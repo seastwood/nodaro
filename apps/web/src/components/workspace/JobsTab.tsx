@@ -133,7 +133,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       : stopped
         ? `Stopped: ${stopped.reason}`
         : limited
-          ? `Limit reached, continues ${time(limited)}`
+          ? `${here.capped ? 'Your usage cap is reached (Start now goes past it)' : 'Limit reached'}, continues ${time(limited)}`
           : view.upNext.length
             ? `${view.upNext.length} to-do${view.upNext.length === 1 ? '' : 's'} up next${held > 0 ? `, paused after #${held}` : ''}${spare ? `, ${spare.count} low priority waiting for spare limit${spare.from && spare.from > Date.now() ? ` (from ${time(spare.from)})` : ''}` : ''}`
             : 'Nothing waiting for AI here'

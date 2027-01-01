@@ -562,7 +562,7 @@ const USAGE = {
   name: 'usage',
   title: 'What automations used',
   description:
-    'What the user’s AI automations used: tokens and money today, in the last 7 days and this month, by automation and model, how much of their Claude plan’s limits is used and when they reset, and what their Claude API keys cost against the monthly limit. Markdown tables, ready to report or put in a note. Costs no tokens to look up.',
+    'What the user’s AI automations used: tokens and money today, in the last 7 days and this month, by automation and model, how much of their Claude and ChatGPT (Codex) plans’ limits is used and when they reset, and what their Claude API keys cost against the monthly limit. Markdown tables, ready to report or put in a note. Costs no tokens to look up.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   annotations: { readOnlyHint: true, openWorldHint: false },
 }

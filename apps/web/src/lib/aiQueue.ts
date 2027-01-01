@@ -99,7 +99,7 @@ export interface Queue {
   notHanded?: { noteId: string; title: string; folder: string[]; i: number; text: string }[]
   automations: { onReady: string[]; running: string[] }
   /** per workspace project: the notes its AI work can come from, the order its runs take their to-dos ("noteId:aiId"), and its runs (newest first) */
-  projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; limitUntil?: number | null; spareWait?: { count: number; from: number | null } | null; stopped?: { at: number; reason: string } | null; runs: QueueRun[]; commitMode: string | null }[]
+  projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; limitUntil?: number | null; /** it's your own cap that holds them back, not the plan */ capped?: boolean; spareWait?: { count: number; from: number | null } | null; stopped?: { at: number; reason: string } | null; runs: QueueRun[]; commitMode: string | null }[]
 }
 
 /** A to-do as the server names it. */

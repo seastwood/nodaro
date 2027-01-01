@@ -180,7 +180,7 @@ stop
 # readable only by the user; in a shell of its own, as tmux and the project would take this umask over
 ( umask 077; mkdir -p "$b" && rm -f "$f.code" "$f.go" "$f.pid" "$f.log" "$f.sh" && : > "$f.log" && printf '%s\\n' ${sh(runInner(o))} > "$f.sh" ) || exit 4
 if T; then
-  tmux new-session -d -s "$N" -c ${sh(o.dir)} -x 200 -y 50 "bash -l '$f.sh' '$f'" || exit 4
+  env -u CODEX_HOME tmux new-session -d -s "$N" -c ${sh(o.dir)} -x 200 -y 50 "bash -l '$f.sh' '$f'" || exit 4
   tmux set-option -q -t "=$N" mouse on 2>/dev/null
   tmux pipe-pane -t "=$N:" -o "cat >> '$f.log'" 2>/dev/null
   : > "$f.go"

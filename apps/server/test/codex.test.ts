@@ -5,22 +5,37 @@ import os from 'node:os'
 import path from 'node:path'
 import { Automations, runScript, takeUsage } from '../src/automations'
 import { CODEX, codexCommand, codexLimit, codexPrepare, codexSignInProblem } from '../src/codingAgents'
+import { CODEX_LIMITS_COMMAND, readCodexLimits } from '../src/codexLimits'
+import { capUntil, readCap } from '../src/usageCaps'
+import { CODEX_HOME_ENV } from '../src/userSsh'
 import { CodexSignIn, deviceCodeIn, readCodexStatus } from '../src/codexSignIn'
 
 const notes = { url: 'http://127.0.0.1:9/mcp', keyFile: '"$HOME/.config/nodaro/p1.key"' }
 const LIMIT = 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at 3:53 AM.'
 const settle = () => new Promise((r) => setTimeout(r, 10))
+const soon = (hours: number) => Math.round(Date.now() / 1000 + hours * 3600)
+/** what Codex's app server says: signed in with a ChatGPT plan, this much (%) of its 5 hours and week used */
+const told = (five: number, week: number, credits: unknown = { hasCredits: false, unlimited: false, balance: null }) =>
+  [
+    { id: 1, result: { userAgent: 'x' } },
+    { method: 'remoteControl/status/changed', params: {} },
+    { id: 3, result: { rateLimits: { primary: { usedPercent: five, windowDurationMins: 300, resetsAt: soon(2) }, secondary: { usedPercent: week, windowDurationMins: 10080, resetsAt: soon(50) }, credits, planType: 'plus', rateLimitReachedType: null } } },
+    { id: 2, result: { account: { type: 'chatgpt', email: 'sam@example.com', planType: 'plus' } } },
+  ].map((m) => JSON.stringify(m)).join('\n')
+const API_KEY = JSON.stringify({ error: { code: -32600, message: 'chatgpt authentication required to read rate limits' }, id: 3 })
 
 function make(answer: { code: number; stdout: string } = { code: 0, stdout: '✓ Done.' }) {
   const settings = new Map<string, unknown>()
   const commands: string[] = []
   const alerts: string[] = []
   const signedOut: string[] = []
+  /** what Codex says of its limits (by default: none, an API key) */
+  const limits = { said: API_KEY, asked: 0 }
   const a = new Automations({
     store: { getSetting: (k: string) => settings.get(k) ?? null, setSetting: (k: string, v: unknown) => settings.set(k, v) } as never,
     sync: { getDoc: () => null, noteMeta: () => new Map(), hocuspocus: { documents: new Map() }, store: { db: { prepare: () => ({ all: () => [] }) } } } as never,
     keys: {} as never,
-    ssh: { exec: async (c: string) => (commands.push(c), { stderr: '', ...answer }) } as never,
+    ssh: { exec: async (c: string) => (c === CODEX_LIMITS_COMMAND ? (limits.asked++, { stderr: '', code: 0, stdout: limits.said }) : (commands.push(c), { stderr: '', ...answer })) } as never,
     projects: { get: (id: string) => ({ id, name: 'Site', dir: '/srv/site' }), notesConnection: () => notes } as never,
     notifier: { alert: (n: { title: string }) => alerts.push(n.title) } as never,
     ready: () => true,
@@ -29,7 +44,7 @@ function make(answer: { code: number; stdout: string } = { code: 0, stdout: '✓
   let ready: string[] = []
   const at: Record<string, number> = {}
   a.readyItems = () => ready.map((ref) => ({ ref, text: ref, model: 'opus' as const, at: at[ref] ?? 0 }))
-  return { a, commands, alerts, signedOut, settings, answer, at, setReady: (r: string[]) => (ready = r) }
+  return { a, commands, alerts, signedOut, settings, answer, limits, at, setReady: (r: string[]) => (ready = r) }
 }
 
 describe('automations on Codex', () => {
@@ -142,6 +157,98 @@ describe('automations on Codex', () => {
     expect(a.list()[0].codexFull).toBeNull()
   })
 
+  it('goes on by itself after a reached limit when Codex tells the reset', async () => {
+    const { a, commands, alerts, setReady, limits, answer } = make({ code: 1, stdout: `Codex\n\n✗ ${LIMIT}` })
+    a.setCap('codex', { fiveHour: null, week: null })
+    a.create({ projectId: 'p1', engine: 'codex' })
+    limits.said = told(100, 30)
+    setReady(['n1:t1'])
+    await a.tick()
+    await settle()
+    expect(a.runs()[0].output).toContain('⏸ Codex’s limit is reached. This goes on by itself once it resets.')
+    expect(alerts).toEqual(['Codex’s limit is reached: Work on Ready for AI to-dos'])
+    expect(a.list()[0]).toMatchObject({ codexFull: null, capped: false })
+    expect(await a.tick()).toEqual([])
+    Object.assign(answer, { code: 0, stdout: '✓ Done.' })
+    await a.tick(Date.now() + 3 * 3600_000)
+    await settle()
+    expect(commands).toHaveLength(2)
+  })
+
+  it('starts nothing by itself past its cap (half, unless you choose otherwise), and looks at the limits before each run', async () => {
+    const { a, commands, alerts, setReady, limits } = make()
+    a.create({ projectId: 'p1', engine: 'codex' })
+    limits.said = told(20, 50)
+    setReady(['n1:t1'])
+    await a.tick()
+    await settle()
+    expect(commands).toEqual([])
+    expect(a.list()[0].capped).toBe(true)
+    expect(alerts).toEqual(['Your cap for Codex is reached: Work on Ready for AI to-dos'])
+    expect(a.list()[0].limitUntil).toBeGreaterThan(Date.now() + 49 * 3600_000)
+    // more allowed: it starts, on what was seen a moment ago
+    a.setCap('codex', { fiveHour: 50, week: 75 })
+    await a.tick()
+    await settle()
+    expect(commands).toHaveLength(1)
+    expect(limits.asked).toBe(1)
+    // the run used some: looked at again before the next one
+    limits.said = told(55, 60)
+    setReady(['n1:t2'])
+    await a.tick()
+    await settle()
+    expect(limits.asked).toBe(2)
+    expect(commands).toHaveLength(1)
+    // you ask for it: it goes past the cap
+    expect(await a.tick(Date.now(), true)).toHaveLength(1)
+    await settle()
+    expect(commands).toHaveLength(2)
+  })
+
+  it('doesn’t start by itself when the limits can’t be read, and says so; without a cap it does', async () => {
+    const { a, commands, setReady, limits } = make()
+    a.create({ projectId: 'p1', engine: 'codex' })
+    limits.said = ''
+    setReady(['n1:t1'])
+    await a.tick()
+    await settle()
+    await a.tick()
+    await settle()
+    expect(commands).toEqual([])
+    expect(limits.asked).toBe(1)
+    expect(a.list()[0].capTrouble).toContain('your cap can’t be kept')
+    expect(a.jobsOf('p1').stopped?.reason).toContain('your cap can’t be kept')
+    a.setCap('codex', { fiveHour: null, week: null })
+    await a.tick()
+    await settle()
+    expect(commands).toHaveLength(1)
+  })
+
+  it('forgets the limits of the account before when another one signs in, also those being asked for', async () => {
+    const { a, limits } = make()
+    limits.said = told(10, 20)
+    await a.checkCodexLimits('p1')
+    expect(a.codexLimits()).toMatchObject({ account: 'sam@example.com' })
+    await new Promise((r) => setTimeout(r, 2))
+    const going = a.checkCodexLimits('p1')
+    await new Promise((r) => setTimeout(r, 0))
+    a.forgetCodexLimits('server')
+    await going
+    expect(a.codexLimits()).toBeNull()
+  })
+
+  it('a cap on Claude holds it back too, without taking a failed run for a reached limit', async () => {
+    const { a, commands, setReady, settings } = make({ code: 1, stdout: 'Claude Code 2\n→ Bash x\n✗ it broke' })
+    settings.set('claudeLimits', { at: Date.now(), status: 'allowed', windows: [{ name: 'five_hour', status: 'allowed', utilization: 0.4, resetsAt: soon(2) }] })
+    const x = a.create({ projectId: 'p1', engine: 'claude' })
+    a.setCap('claude', { fiveHour: 40, week: null })
+    setReady(['n1:t1'])
+    expect(await a.tick()).toEqual([])
+    expect(commands).toEqual([])
+    await a.run(x.id)
+    expect(a.runs()[0].limitUntil).toBeUndefined()
+  })
+
   it('picks a run up as what it was started on, also when you chose another AI since', async () => {
     const { a, commands, settings } = make({ code: 1, stdout: `↻ This run was still going from before Nodaro restarted: picked up where it was.\n✗ ${LIMIT}` })
     const x = a.create({ projectId: 'p1', engine: 'claude' })
@@ -167,11 +274,45 @@ describe('automations on Codex', () => {
   })
 })
 
+describe('Codex’s limits and caps', () => {
+  it('reads the limits, the account and the credits', () => {
+    expect(readCodexLimits({ stdout: told(12, 34), stderr: '' }, 5)).toMatchObject({ at: 5, account: 'sam@example.com', plan: 'plus', credits: { has: false }, windows: [{ name: 'five_hour', utilization: 0.12 }, { name: 'seven_day', utilization: 0.34 }] })
+    expect(readCodexLimits({ stdout: told(100, 34, { hasCredits: true, unlimited: false, balance: '12.5' }), stderr: '' }, 5)).toMatchObject({ extra: true, credits: { balance: '12.5' } })
+    expect(readCodexLimits({ stdout: API_KEY, stderr: '' }, 5)).toBeNull()
+    expect(readCodexLimits({ stdout: 'NO-CODEX\n', stderr: '' }, 5)).toBeNull()
+    // an expired sign-in isn't a cap that can't be kept: the run says to sign in again
+    expect(readCodexLimits({ stdout: '{"id":3,"error":{"message":"unexpected status 401 Unauthorized"}}', stderr: '' }, 5)).toBeNull()
+    expect(() => readCodexLimits({ stdout: '{"id":3,"error":{"message":"unknown method"}}', stderr: '' }, 5)).toThrow('unknown method')
+    expect(() => readCodexLimits({ stdout: '', stderr: '' }, 5)).toThrow(/didn’t answer/)
+  })
+
+  it('asks Codex’s app server, and stops as soon as both answers are there', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-codex-limits-'))
+    fs.writeFileSync(`${dir}/codex`, `#!/bin/bash\n[ "$1" = app-server ] || exit 9\nwhile read -r l; do case "$l" in *account/read*) echo '{"id":2,"result":{"account":null}}';; *rateLimits/read*) echo '{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":7,"windowDurationMins":300,"resetsAt":9}}}}';; esac; done\n`, { mode: 0o755 })
+    const started = Date.now()
+    const r = spawnSync('bash', ['-c', CODEX_LIMITS_COMMAND], { env: { HOME: dir, PATH: `${dir}:/usr/bin:/bin` }, encoding: 'utf8' })
+    expect(readCodexLimits(r, 1)?.windows).toEqual([{ name: 'five_hour', utilization: 0.07, resetsAt: 9, status: 'allowed' }])
+    expect(Date.now() - started).toBeLessThan(10_000)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 20_000)
+
+  it('a cap holds until the window it’s about resets', () => {
+    const l = { at: 0, status: null, windows: [{ name: 'five_hour', utilization: 0.5, resetsAt: 100, status: null }, { name: 'seven_day_opus', utilization: 0.9, resetsAt: 900, status: null }] }
+    expect(capUntil(l, { fiveHour: 50, week: 50 }, 0)).toBe(130_000)
+    expect(capUntil(l, { fiveHour: 51, week: 50 }, 0)).toBeNull()
+    expect(capUntil(l, { fiveHour: 50, week: 50 }, 130_000)).toBeNull()
+    // no reset told, or not which limit it is
+    expect(capUntil({ at: 0, status: null, windows: [{ name: 'limit', utilization: 0.5, resetsAt: null, status: null }] }, { fiveHour: 50, week: 80 }, 0)).toBe(3_600_000)
+    expect(readCap({ fiveHour: 50, week: null })).toEqual({ fiveHour: 50, week: null })
+    for (const bad of [null, {}, { fiveHour: 0, week: 1 }, { fiveHour: '50', week: null }, { fiveHour: 101, week: null }]) expect(readCap(bad)).toBeNull()
+  })
+})
+
 describe('signing Codex in on a computer', () => {
   const SHOWN = '1. Open this link\r\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\r\n   \x1b[94mJ2NB-WDJVG\x1b[0m\r\n'
   function computer(login: string) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-codex-'))
-    fs.writeFileSync(`${home}/codex`, `#!/bin/bash\nif [ "$2" = status ]; then if [ -f "$HOME/in" ]; then cat "$HOME/in"; else echo 'Not logged in'; exit 1; fi; exit; fi\nif [ "$2" = --with-api-key ]; then read k; [ "$k" = sk-good567890123456789012 ] || { echo "bad key $k"; exit 1; }; echo 'API key configured' > "$HOME/in"; exit; fi\n${login}\n`, { mode: 0o755 })
+    fs.writeFileSync(`${home}/codex`, `#!/bin/bash\nif [ "$2" = status ]; then if [ -f "$HOME/in" ]; then cat "$HOME/in"; else echo 'Not logged in'; exit 1; fi; exit; fi\nif [ "$2" = --with-api-key ]; then read k; [ "$k" = sk-good567890123456789012 ] || { echo "bad key $k"; exit 1; }; echo 'API key configured' | tee "$HOME/in" > "$CODEX_HOME/auth.json"; exit; fi\n${login}\n`, { mode: 0o755 })
     const env = { HOME: home, PATH: `${home}:/usr/bin:/bin` }
     return {
       exec: async (c: string, o: { input?: string } = {}) => {
@@ -194,7 +335,7 @@ describe('signing Codex in on a computer', () => {
   })
 
   it('shows the code, and is done once you entered it', async () => {
-    const c = computer(`printf '${SHOWN.replace(/\x1b/g, '\\e').replace(/\r\n/g, '\\r\\n')}'; sleep 0.4; echo 'Logged in using ChatGPT' > "$HOME/in"`)
+    const c = computer(`printf '${SHOWN.replace(/\x1b/g, '\\e').replace(/\r\n/g, '\\r\\n')}'; sleep 0.4; echo 'Logged in using ChatGPT' | tee "$HOME/in" > "$CODEX_HOME/auth.json"`)
     const s = new CodexSignIn(() => c)
     s.signedOut('server')
     expect(await s.start('server')).toMatchObject({ state: 'waiting', userCode: 'J2NB-WDJVG' })
@@ -205,6 +346,31 @@ describe('signing Codex in on a computer', () => {
   it('says why when the code was refused', async () => {
     const c = computer('echo "device code login is disabled"; exit 1')
     expect(await new CodexSignIn(() => c).start('server')).toMatchObject({ state: 'failed', error: expect.stringContaining('disabled') })
+  })
+
+  it('keeps its sign-in apart from the one in ~/.codex, which is used until then', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-codex-home-'))
+    fs.writeFileSync(`${home}/codex`, `#!/bin/bash\nh="\${CODEX_HOME:-$HOME/.codex}"\nif [ "$2" = status ]; then [ -s "$h/auth.json" ] && cat "$h/auth.json" && exit; echo 'Not logged in'; exit 1; fi\nread k; echo 'API key configured' > "$h/auth.json"\n`, { mode: 0o755 })
+    fs.mkdirSync(`${home}/.codex`)
+    fs.writeFileSync(`${home}/.codex/auth.json`, 'Logged in using ChatGPT')
+    const env = { HOME: home, PATH: `${home}:/usr/bin:/bin` }
+    const exec = async (c: string, o: { input?: string } = {}) => {
+      const r = spawnSync('bash', ['-c', CODEX_HOME_ENV + c], { input: o.input ?? '', env, encoding: 'utf8' })
+      return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr }
+    }
+    const s = new CodexSignIn(() => ({ exec, pty: async () => { throw new Error('no pty') } }))
+    const anew: string[] = []
+    s.onSignedIn = (w) => anew.push(w)
+    expect(await s.check('server')).toMatchObject({ loggedIn: true, method: 'chatgpt', on: expect.stringContaining('@') })
+    expect(await s.code('server', 'sk-good567890123456789012')).toEqual({ state: 'done', method: 'api_key' })
+    // one that fails leaves the sign-in there alone (codex itself throws it away as it starts)
+    fs.writeFileSync(`${home}/codex`, fs.readFileSync(`${home}/codex`, 'utf8').replace('read k;', 'rm -f "$h/auth.json"; echo refused; exit 1;'))
+    expect(await s.code('server', 'sk-other67890123456789012')).toMatchObject({ state: 'failed' })
+    expect(await s.check('server')).toMatchObject({ loggedIn: true, method: 'api_key' })
+    expect(anew).toEqual(['server'])
+    expect(fs.readFileSync(`${home}/.codex/auth.json`, 'utf8')).toBe('Logged in using ChatGPT')
+    expect(fs.statSync(`${home}/.config/nodaro/codex`).mode & 0o777).toBe(0o700)
+    fs.rmSync(home, { recursive: true, force: true })
   })
 
   it('takes an API key, and never repeats one it refused', async () => {

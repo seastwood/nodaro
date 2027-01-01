@@ -10,7 +10,7 @@ import { refreshMeta } from './aiTaskWrite'
 import { markdownToNodes } from './importNotes'
 import { contextFor, contextMarkdown } from './mcpContext'
 import { viewFor } from './mcp'
-import { OTHER_MACHINE, sh, type UserSsh } from './userSsh'
+import { CODEX_HOME_ENV, OTHER_MACHINE, sh, type UserSsh } from './userSsh'
 import { identityOf } from './githubLogin'
 
 /**
@@ -311,6 +311,12 @@ export function followRun(session: string): string {
  * its Enter doesn't run it (`claude⏎`, as the app types it): off. A real paste still arrives marked as one.
  */
 const tabOptions = (windows: boolean) => `\\; set-option -q mouse on${windows ? ' \\; set-option -q paste-detection off' : ''}`
+
+/**
+ * With a Codex sign-in made in Nodaro, the tab's shell is told where that is. Only that shell: tmux itself is started without
+ * it, as it would pass it on to every session, your own too.
+ */
+const CODEX_TAB = ` \${CODEX_HOME:+"exec env CODEX_HOME='$CODEX_HOME' \${SHELL:-bash} -l"}`
 
 /**
  * An automation's tab where there's tmux: attached to its run's session, never to a new empty one (which looked like
@@ -1182,7 +1188,7 @@ export class Projects {
     const name = this.prefix(p) + l
     const windows = Boolean(p.machineId && this.ctx.machines?.get(p.machineId).os === 'windows')
     // (on Windows it's told to open Git Bash: psmux's own choice may be PowerShell)
-    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : ''}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then ${l.startsWith('auto-') ? attachRun(name, running, windows) : `exec tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)}${windows ? " 'bash -l'" : ''} ${tabOptions(windows)}`}; else ${followRun(name)}exec "\${SHELL:-bash}" -l; fi`)}`
+    const command = `bash -lc ${sh(`${p.machineId ? OTHER_MACHINE : CODEX_HOME_ENV}cd ${sh(p.dir)} 2>/dev/null || cd; if command -v tmux >/dev/null; then ${l.startsWith('auto-') ? attachRun(name, running, windows) : `exec env -u CODEX_HOME tmux new-session -A -s ${sh(name)} -c ${sh(p.dir)}${windows ? " 'bash -l'" : CODEX_TAB} ${tabOptions(windows)}`}; else ${followRun(name)}exec "\${SHELL:-bash}" -l; fi`)}`
     return { command, name, machineId: p.machineId ?? null }
   }
 

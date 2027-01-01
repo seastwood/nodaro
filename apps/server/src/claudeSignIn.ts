@@ -32,6 +32,8 @@ export interface ClaudeHere {
   /** couldn't tell (offline, an answer that can't be read…): the rest is then what was known before, not news */
   error: string | null
   at: number
+  /** which computer that is, and as whom: "seth@homeserver" (none: not told) */
+  on?: string
 }
 
 export type ClaudeLogin =
@@ -52,6 +54,8 @@ export interface SignInSsh {
   pty(command: string, size?: { cols: number; rows: number }): Promise<PtyChannel>
 }
 
+/** says which computer this is, and as whom */
+const WHO = 'echo "NODARO-ON $(id -un 2>/dev/null)@$(uname -n 2>/dev/null)"'
 export const TOKEN_FILE = '"$HOME/.config/nodaro/claude-token"'
 const STATUS = 'command -v claude >/dev/null 2>&1 || { echo NO-CLAUDE; exit 0; }; claude auth status --json 2>&1 </dev/null'
 /** (CLAUDE_CODE_OAUTH_TOKEN off: an old saved token mustn't get in the way of making a new one) */
@@ -175,8 +179,11 @@ export class ClaudeSignIn {
     const going = this.checking.get(where)
     if (going) return going
     const p = this.sshFor(where)
-      .exec(this.statusCommand, { timeoutMs: 30_000 })
-      .then((r) => this.readStatus(r), (e: Error): ClaudeHere => ({ installed: false, loggedIn: false, method: null, error: e.message, at: Date.now() }))
+      .exec(`${WHO}; ${this.statusCommand}`, { timeoutMs: 30_000 })
+      .then((r): ClaudeHere => {
+        const on = /^NODARO-ON (\S+@\S+)$/m.exec(r.stdout)?.[1]
+        return { ...this.readStatus({ ...r, stdout: r.stdout.replace(/^NODARO-ON .*\n?/m, '') }), ...(on ? { on } : {}) }
+      }, (e: Error): ClaudeHere => ({ installed: false, loggedIn: false, method: null, error: e.message, at: Date.now() }))
       .then((now) => {
         const was = this.known.get(where)
         // couldn't tell: what was known stays
@@ -195,7 +202,7 @@ export class ClaudeSignIn {
   signedOut(where: string) {
     const k = this.known.get(where)
     this.refused.set(where, Date.now())
-    this.known.set(where, { installed: true, loggedIn: false, method: null, error: null, at: Date.now(), })
+    this.known.set(where, { installed: true, loggedIn: false, method: null, error: null, at: Date.now(), ...(k?.on ? { on: k.on } : {}) })
     if (k?.loggedIn !== false) this.onChange?.(where)
   }
 
@@ -213,7 +220,11 @@ export class ClaudeSignIn {
     if (r.code !== 0) throw new Error(`The installer failed: ${lastWords(r.stdout + r.stderr) || `exit ${r.code}`}`)
     const k = await this.check(where)
     // it said it worked, yet there's no claude: say so, rather than leave the button as it was
-    if (!k.installed) throw new Error(`The installer finished, but ${this.program} still isn’t found there${lastWords(r.stdout + r.stderr) ? `: ${lastWords(r.stdout + r.stderr)}` : '.'}`)
+    if (!k.installed) throw new Error(
+        k.error
+          ? `The installer finished, but that computer couldn’t be checked after it: ${k.error}`
+          : `The installer finished, but ${this.program} still isn’t found${k.on ? ` on ${k.on}` : ' there'}. Nodaro looks in ~/.local/bin, ~/bin and that user’s PATH. To see where it went, open a terminal on that computer (not on your phone or another one) and run: command -v ${this.program}${lastWords(r.stdout + r.stderr) ? ` – The installer’s last words: ${lastWords(r.stdout + r.stderr)}` : ''}`,
+      )
     return k
   }
 

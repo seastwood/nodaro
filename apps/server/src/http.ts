@@ -236,6 +236,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     },
     busy: (projectId) => automations.list(projectId).some((a) => a.running),
   }))
+  codexSignIn.onSignedIn = (where) => automations.forgetCodexLimits(where)
   automations.start()
   // new issues and failed workflow runs on a project's GitHub, as to-dos (githubWatch.ts)
   const githubWatch = new GithubWatch({ store, sync, projects, notifier, ready: () => Boolean(terminal.user), held: (): boolean => autoUpdate.holding(), limitUntil: (projectId, model) => automations.limitUntil({ projectId, engine: 'claude', model }), used: (projectId, u) => automations.countSession(projectId, 'Judging new GitHub issues', u), onReady: () => void automations.tick().catch(() => {}) })
@@ -916,10 +917,12 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       limits: automations.limits(),
       // (limits: of the computer it runs on, which may be signed in to another Claude account)
       // (codex: is it signed in there; only looked at for a project with an automation on it)
-      projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
+      projects: projects.list().map((p) => ({ codex: automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), codexLimits: automations.codexLimits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
       engines: engines().map(({ id, name, model, kind, paid, limitUsd }) => ({ id, name, model, ...(kind ? { kind, paid } : {}), ...(kind === 'anthropic' ? { limitUsd } : {}) })),
       // tokens and money, by day, week and month (usage.ts)
       usage: automations.usage(),
+      // how much of each plan they may use (usageCaps.ts)
+      caps: automations.caps(),
       // automations can run on Codex too: models to suggest
       codexModels: CODEX_MODELS,
       defaultPrompt: DEFAULT_PROMPT,
@@ -981,7 +984,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   // how much of the Claude plan is used, now (a tiny Haiku call: Claude Code says only along with an answer)
   route('POST', '/api/automations/limits', async (req, res, _p, url) => {
     unlocked(req)
-    json(res, 200, { limits: await automations.checkLimits(url.searchParams.get('project') ?? undefined) })
+    const project = url.searchParams.get('project') ?? undefined
+    // (Codex tells them for free)
+    json(res, 200, { limits: project && url.searchParams.get('agent') === 'codex' ? await automations.checkCodexLimits(project) : await automations.checkLimits(project) })
+  })
+  route('POST', '/api/automations/caps', async (req, res) => {
+    unlocked(req)
+    const b = await readJson<{ agent?: unknown; cap?: unknown }>(req)
+    json(res, 200, { caps: automations.setCap(b.agent, b.cap) })
   })
   route('POST', `/api/automations/${ID}/run`, async (req, res, [id]) => {
     unlocked(req)

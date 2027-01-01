@@ -1,4 +1,4 @@
-import { sh } from './userSsh'
+import { CODEX_HOME_ENV, sh } from './userSsh'
 import type { Effort, Permission } from './automations'
 
 /**
@@ -328,6 +328,8 @@ export function codexCommand(permission: Permission, notes: NotesConnection, o: 
  */
 export function codexPrepare(prompt: string, notes: NotesConnection): string {
   return [
+    // (here too: in tmux the run has tmux's environment)
+    CODEX_HOME_ENV.trim(),
     `mkdir -p ${CODEX_TMP}; find ${CODEX_TMP} -mindepth 1 -mmin +2880 -delete 2>/dev/null`,
     `[ -s ${notes.keyFile} ] || echo '⚠ This project isn’t connected to its notes on this computer: in the Workspace, choose ⋯ › Connect Claude to its notes again (Codex uses the same key).' | tee -a "$d/out"`,
     // (the key on stdin, not in the command: others on the computer can see those)

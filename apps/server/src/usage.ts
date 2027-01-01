@@ -1,6 +1,8 @@
 import { isoDate } from '@nodaro/core'
 import type { ClaudeLimits } from './claudeLimits'
+import type { CodexLimits } from './codexLimits'
 import type { Store } from './store'
+import type { UsageCap, UsageCaps } from './usageCaps'
 
 /**
  * What your automations use: tokens and money
@@ -139,8 +141,10 @@ const cell = (s: string) => s.replace(/[|\r\n]+/g, ' ')
 const local = (t: number) => `${isoDate(new Date(t))} ${new Date(t).toTimeString().slice(0, 5)}`
 const spent = (u: UsageTotal) => `${usd(u.spentUsd)}${u.unpriced ? ` (+ ${u.unpriced} run${u.unpriced > 1 ? 's' : ''} at an unknown cost)` : ''}`
 
+const creditsText = (c: NonNullable<CodexLimits['credits']>) => (c.unlimited ? 'unlimited' : c.has ? `${c.balance ?? 'some'} left` : 'none')
+
 /** The same as Markdown, for an AI to read or put in a note. */
-export function usageText(o: { of: string; usage: UsageSummary; plans: { computer: string; limits: ClaudeLimits | null }[]; api: ApiSpend[] }, now = Date.now()): string {
+export function usageText(o: { of: string; usage: UsageSummary; plans: { computer: string; limits: ClaudeLimits | null; codex?: CodexLimits | null }[]; caps?: UsageCaps; api: ApiSpend[] }, now = Date.now()): string {
   const { usage } = o
   const out = [`# What automations used: ${o.of}`, '', `As of ${local(now)}. Counted since ${isoDate(new Date(usage.since))}, each run when it ends (one still going isn’t in it).`, '']
   out.push('| Period | Runs | Tokens in | Tokens out | Read from cache | Money spent |', '|---|---|---|---|---|---|')
@@ -151,22 +155,37 @@ export function usageText(o: { of: string; usage: UsageSummary; plans: { compute
     for (const r of usage.month.rows.slice(0, 40))
       out.push(`| ${cell(r.name)} | ${cell(r.project)} | ${cell(r.model ?? 'not told')} | ${PAYERS[r.payer]} | ${r.runs} | ${n(r.input + r.cacheWrite)} | ${n(r.output)} | ${spent(r)} |`)
   }
-  for (const { computer, limits } of o.plans) {
+  const windows = (limits: ClaudeLimits) => {
+    for (const w of limits.windows) {
+      const over = w.resetsAt !== null && w.resetsAt * 1000 <= now
+      out.push(`- ${WINDOWS[w.name] ?? w.name.replace(/^seven_day_/, 'week, ').replace(/_/g, ' ')}: ${over ? 'has reset since it was last seen' : `${w.utilization === null ? 'not told how much is' : `${Math.round(w.utilization * 100)}%`} used${w.resetsAt ? `, resets ${local(w.resetsAt * 1000)}` : ''}`}`)
+    }
+  }
+  const cap = (c: UsageCap | undefined) => {
+    const of = [c?.fiveHour ? `${c.fiveHour}% of the 5 hours` : '', c?.week ? `${c.week}% of the week` : ''].filter(Boolean)
+    if (of.length) out.push(`- The user’s cap: automations start nothing by themselves past ${of.join(' or ')}`)
+  }
+  for (const { computer, limits, codex } of o.plans) {
+    if (codex) {
+      out.push('', `## ChatGPT plan’s limits for Codex (${cell(computer)})`, '')
+      windows(codex)
+      if (codex.credits) out.push(`- Credits past the limits: ${creditsText(codex.credits)}`)
+      cap(o.caps?.codex)
+      out.push(`- Last seen ${local(codex.at)}`)
+    }
     out.push('', `## Claude plan’s limits (${cell(computer)})`, '')
     if (!limits) {
       out.push('Not seen yet: Claude Code tells them at each run.')
       continue
     }
-    for (const w of limits.windows) {
-      const over = w.resetsAt !== null && w.resetsAt * 1000 <= now
-      out.push(`- ${WINDOWS[w.name] ?? w.name.replace(/^seven_day_/, 'week, ').replace(/_/g, ' ')}: ${over ? 'has reset since it was last seen' : `${w.utilization === null ? 'not told how much is' : `${Math.round(w.utilization * 100)}%`} used${w.resetsAt ? `, resets ${local(w.resetsAt * 1000)}` : ''}`}`)
-    }
+    windows(limits)
+    cap(o.caps?.claude)
     out.push(`- Usage credits past the limits: ${limits.extra ? 'on (that work is charged; how much isn’t told here)' : 'not on, as far as Claude Code said'}`, `- Last seen ${local(limits.at)}`)
   }
   if (o.api.length) {
     out.push('', '## Claude API keys, this month (all uses in Nodaro)', '')
     for (const a of o.api) out.push(`- ${cell(a.name)}: about ${usd(a.spentUsd)} of ${a.limitUsd ? `its ${usd(a.limitUsd)} limit` : 'no limit (automations need one)'}`)
   }
-  out.push('', 'Money is an estimate from list prices. Work on a Claude or ChatGPT plan isn’t counted as money. Codex doesn’t tell its plan’s limits.')
+  out.push('', 'Money is an estimate from list prices. Work on a Claude or ChatGPT plan isn’t counted as money.')
   return out.join('\n')
 }

@@ -25,6 +25,8 @@ export interface ClaudeHere {
   method: string | null
   error: string | null
   at: number
+  /** which computer that is, and as whom: "seth@homeserver" (none: an older server) */
+  on?: string
 }
 type Login = { state: 'idle' } | { state: 'starting' } | { state: 'waiting'; url: string; userCode?: string } | { state: 'finishing' } | { state: 'done'; method: string | null } | { state: 'failed'; error: string }
 
@@ -103,6 +105,13 @@ export function ClaudeSetup({
     [agent, where],
   )
   const needs = claudeNeeds(here)
+  /** the computer, said so there's no mistaking it for another one */
+  const which = (
+    <>
+      {name}
+      {here?.on && <> (<code>{here.on}</code>{where === 'server' ? ', the computer Nodaro itself runs on' : ''})</>}
+    </>
+  )
   // nothing known yet, or the banner is about to warn: look first
   useEffect(() => {
     if (!needs) {
@@ -200,6 +209,10 @@ export function ClaudeSetup({
             </a>{' '}
             <span className="hint">sign in to ChatGPT and enter the code. This then goes on by itself.</span>
           </li>
+          <li className="hint">
+            The ChatGPT account that enters the code is the one Codex uses. For another account than yours, open the page in a private window, or on a device where that account is signed in:{' '}
+            <code className="ws-user-code">{login.url.replace('https://', '')}</code>
+          </li>
           <li className="hint">Refused? Allow device code sign-in in ChatGPT’s security settings first, then start again.</li>
         </ol>
       )}
@@ -257,7 +270,7 @@ export function ClaudeSetup({
       <p className="hint ws-claude-line">
         {ai} ✓ signed in{here.method === 'oauth_token' ? ' (Nodaro’ sign-in)' : here.method === 'chatgpt' ? ' (your ChatGPT plan)' : agent === 'codex' && here.method === 'api_key' ? ' (OpenAI API key, billed per use)' : ''}{' '}
         <button className="text" disabled={!!busy} onClick={start}>
-          Sign in again
+          {agent === 'codex' ? 'Use another account' : 'Sign in again'}
         </button>
         {login.state === 'done' && flow}
       </p>
@@ -292,7 +305,8 @@ export function ClaudeSetup({
       <div>
         {here && !here.error && !here.installed && (
           <p>
-            {title} isn’t installed on {name}, so {what} can’t run there.{' '}
+            {agent === 'codex' && <strong>Step 1 of 2: install. </strong>}
+            {title} isn’t installed on {which}, so {what} can’t run there. Nodaro installs it there for you: there’s no command to type.{' '}
             <button className="primary" disabled={!!busy || installing} onClick={install}>
               {isInstalling ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {isInstalling ? 'Installing (a minute or two)…' : `Install ${title}`}
             </button>
@@ -300,9 +314,10 @@ export function ClaudeSetup({
         )}
         {here && !here.error && here.installed && !here.loggedIn && login.state === 'idle' && busy !== 'login' && (
           <p>
-            {ai} isn’t signed in on {name}
+            {agent === 'codex' && <strong>Step 2 of 2: sign in. </strong>}
+            {ai} isn’t signed in on {which}
             {where !== 'server' && agent === 'claude' ? ' for Nodaro (it needs its own sign-in there, even if you use Claude on it yourself)' : ''}, so {what} can’t
-            run there.{' '}
+            run there.{agent === 'codex' ? ' This sign-in is only for Nodaro on that computer: the ChatGPT app there stays on its own account.' : ''}{' '}
             <button className="primary" disabled={!!busy} onClick={start}>
               <LogIn size={14} /> Sign in to {ai}
             </button>

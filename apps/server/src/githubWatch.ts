@@ -478,7 +478,7 @@ export class GithubWatch {
     const open = await this.api<Issue[]>(p, r.dir, `repos/${slug}/issues?state=open&sort=created&direction=desc&per_page=100`, '[.[] | select(.pull_request == null) | {number, title, body: ((.body // "")[0:8000]), login: (.user.login // "ghost"), type: (.user.type // "")}]')
     for (const i of open.filter((x) => x.number > since).sort((a, b) => a.number - b.number)) {
       const limit = this.ctx.limitUntil?.(p.id, 'sonnet')
-      if (limit) throw new Error('New issues wait for your Claude plan’s limit to reset')
+      if (limit) throw new Error('New issues wait for your Claude plan’s limit to reset (or your cap on it)')
       const day = new Date().toDateString()
       const w = this.of(p.id)
       if (w.judged?.day === day && w.judged.count >= MAX_JUDGED_A_DAY) throw new Error(`${MAX_JUDGED_A_DAY} new issues were looked at today: the others follow tomorrow`)
