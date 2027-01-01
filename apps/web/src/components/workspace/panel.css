@@ -1,0 +1,65 @@
+.ws-overlay:is(.ws-side-left, .ws-side-right) .ws-side {
+  position: relative;
+  width: clamp(240px, var(--ws-side-w, var(--ws-default-width, 360px)), 100% - min(180px, 28%));
+}
+.ws-docked .ws-side {
+  --ws-default-width: 240px;
+}
+.ws-overlay:is(.ws-side-top, .ws-side-bottom) .ws-body > .ws-side {
+  min-height: min(120px, 45%);
+  max-height: calc(100% - min(140px, 35%));
+}
+.ws-overlay:is(.ws-side-top, .ws-side-bottom) .ws-body > .ws-main {
+  min-height: min(140px, 35%);
+}
+.ws-overlay .ws-body > .ws-side.ws-expanded {
+  flex: 1;
+  min-width: 0;
+  max-height: none;
+  border: none;
+}
+.ws-side-resizer:is(.at-left, .at-right) {
+  inset: 0 -4px 0 auto;
+  width: 9px;
+  height: auto;
+  cursor: col-resize;
+}
+.ws-side-resizer.at-right {
+  inset: 0 auto 0 -4px;
+}
+.ws-side-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 32px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--ws-border);
+}
+.ws-side-resizer[aria-orientation=vertical]::after {
+  width: 4px;
+  height: 32px;
+}
+.ws-side-tabs button.ws-expand {
+  flex: none;
+  margin-left: auto;
+  padding-inline: 7px;
+}
+@container (max-width: 300px) {
+  .ws-side-tabs button:not(.on), .ws-side-tabs button.on {
+    flex: 1 1 0;
+    padding-inline: 2px;
+  }
+  .ws-side-tabs .ws-side-label {
+    display: none;
+  }
+}
+/* Keep the grab area above the terminal tab strip. */
+.ws-side .ws-side-resizer {
+  z-index: 7;
+}
+/* In a shallow dock even the panel's own toolbar may need to scroll. */
+.ws-overlay:is(.ws-side-top, .ws-side-bottom) .ws-side > :is(.ws-files, .ws-git, .ws-notes, .ws-auto, .ws-jobs) {
+  overflow: auto;
+}

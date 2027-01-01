@@ -1,6 +1,7 @@
+import './panel.css'
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useEdgeSwipeClose } from './edgeSwipe'
-import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, ListTodo, Loader2, Pencil, Play, Zap, Lock, LogIn, Maximize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
+import { Bot, Columns2, ListOrdered, FileCode, FileDiff, FolderTree, GitBranch, Laptop, ListChecks, ListTodo, Loader2, Pencil, Play, Zap, Lock, LogIn, Maximize2, Minimize2, MoreHorizontal, NotebookText, Plus, SquareTerminal, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { Setup, usable, type WorkspaceCheck } from './Setup'
 import { useMedia } from '../../lib/media'
@@ -143,7 +144,10 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   const [side, setSideOnly] = useState<Side>('files')
   /** big screens: hide the side panel to give the tabs all the room */
   const [sideOpen, setSideOpenState] = useState(() => safeLocalGet<{ v: boolean }>(SIDE_OPEN_KEY, { v: true }).v)
-  const setSideOpen = (v: boolean) => (setSideOpenState(v), safeLocalSet(SIDE_OPEN_KEY, { v }), setTimeout(() => window.dispatchEvent(new Event('resize'))))
+  const [expanded, setExpanded] = useState(false)
+  const fullPanel = !phone && sideOpen && expanded
+  const expandLabel = fullPanel ? 'Restore split view' : 'Expand panel'
+  const setSideOpen = (v: boolean) => (setExpanded(false), setSideOpenState(v), safeLocalSet(SIDE_OPEN_KEY, { v }), setTimeout(() => window.dispatchEvent(new Event('resize'))))
   /** picking a side tab (Auto, after a run…) shows the side panel again */
   const setSide = (s: Side) => (setSideOnly(s), sideOpen || setSideOpen(true))
   const [view, setView] = useState<PhoneView>('files')
@@ -357,12 +361,14 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
     if (!current) return
     if (id) intoSplit(id)
     setActiveBy((m) => ({ ...m, [current]: id }))
+    if (id) setExpanded(false)
     if (phone && id) setView('tabs')
     const t = tabs.find((x) => x.id === id)
     if (t?.kind === 'term') lastTerm.current[current] = id!
   }
 
   const openTab = (t: Tab) => {
+    setExpanded(false)
     const same = tabs.find((x) => (x.kind === 'preview' && t.kind === 'preview') || (x.kind === t.kind && 'path' in x && 'path' in t && x.path === t.path && x.repo === t.repo) || (x.kind === 'term' && t.kind === 'term' && x.session === t.session && !endedTabs.current.has(x.id)))
     if (same) return activate(same.id)
     // a tab of an earlier run of this session that has ended: a fresh tab takes its place
@@ -805,7 +811,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
       {!newOpen && !showSetup && !machinesOpen && project && (
         <div className="ws-body">
           {(phone ? view !== 'tabs' : sideOpen) && (
-            <aside className="ws-side">
+            <aside className={fullPanel ? 'ws-side ws-expanded' : 'ws-side'}>
               {!phone && (
                 <div className="ws-side-tabs">
                   {sideTabs.map((t) => (
@@ -814,13 +820,16 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
                       <span className="ws-side-label">{t.label}</span>
                     </button>
                   ))}
+                  <button className="ws-expand" title={expandLabel} aria-label={expandLabel} onClick={() => setExpanded(!expanded)}>
+                    {fullPanel ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                  </button>
                 </div>
               )}
               {sideBody(shownSide)}
-              {!phone && (sidePlace === 'top' || sidePlace === 'bottom') && <SideResizer at={sidePlace} />}
+              {!phone && !fullPanel && <SideResizer at={sidePlace} />}
             </aside>
           )}
-          <main className="ws-main" style={{ display: phone && view !== 'tabs' ? 'none' : undefined }}>
+          <main className="ws-main" style={{ display: fullPanel || (phone && view !== 'tabs') ? 'none' : undefined }}>
             <div className="ws-tabs">
               {/* only the tabs scroll: a scrolling box would clip the + menu that drops below it */}
               <div className="ws-tab-list">

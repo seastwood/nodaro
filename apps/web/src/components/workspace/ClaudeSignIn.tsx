@@ -211,7 +211,7 @@ export function ClaudeSetup({
           </li>
           <li className="hint">
             The ChatGPT account that enters the code is the one Codex uses. For another account than yours, open the page in a private window, or on a device where that account is signed in:{' '}
-            <code className="ws-user-code">{login.url.replace('https://', '')}</code>
+            <a className="ws-login-url" href={login.url} target="_blank" rel="noreferrer">{login.url}</a>
           </li>
           <li className="hint">Refused? Allow device code sign-in in ChatGPT’s security settings first, then start again.</li>
         </ol>
@@ -345,6 +345,7 @@ export function ClaudeSetup({
             </button>
           </p>
         )}
+        <p className="hint">All Nodaro projects that run {ai} on {name} under the same computer account share this sign-in. If you run {ai} on another computer, sign in there too.</p>
         {flow}
         {apiKey}
         {error && <p className="status">❌ {error}</p>}

@@ -266,3 +266,12 @@
   overflow-wrap: normal;
   font-family: var(--mono);
 }
+.ws-claude, .ws-claude > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-claude .ws-login-url {
+  display: block;
+  white-space: normal;
+  user-select: all;
+}

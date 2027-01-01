@@ -85,26 +85,30 @@ export function SideToggle({ open, at, onToggle }: { open: boolean; at: WsSide; 
   )
 }
 
-/** the side panel above or below the tabs: its height, dragged at its edge toward them (double-click: the usual) */
-const SIDE_H_KEY = 'nodaro.workspaceSideHeight'
-export function SideResizer({ at }: { at: 'top' | 'bottom' }) {
+/** Keep width and height independently when the panel changes sides. */
+export function SideResizer({ at }: { at: WsSide }) {
+  const vertical = at === 'left' || at === 'right'
+  const key = vertical ? 'nodaro.workspaceSideWidth' : 'nodaro.workspaceSideHeight'
+  const name = vertical ? '--ws-side-w' : '--ws-side-h'
   useEffect(() => {
-    const h = safeLocalGet<{ v: number | null }>(SIDE_H_KEY, { v: null }).v
-    setVar('--ws-side-h', typeof h === 'number' ? h : null)
-  }, [])
-  const start = barDrag('--ws-side-h', SIDE_H_KEY, (ev) => {
-    const body = document.querySelector('.ws-overlay .ws-body')?.getBoundingClientRect()
-    if (!body) return 240
-    return clamp(at === 'top' ? ev.clientY - body.top : body.bottom - ev.clientY, 120, body.height - 140)
+    const { v } = safeLocalGet<{ v: number | null }>(key, { v: null })
+    setVar(name, typeof v === 'number' ? v : null)
+  }, [name, key])
+  const start = barDrag(name, key, (ev) => {
+    const body = (ev.currentTarget as HTMLElement).closest('.ws-body')!.getBoundingClientRect()
+    if (vertical) return clamp(at === 'left' ? ev.clientX - body.left : body.right - ev.clientX, 240, body.width - Math.min(180, body.width * 0.28))
+    return clamp(at === 'top' ? ev.clientY - body.top : body.bottom - ev.clientY, Math.min(120, body.height * 0.45), body.height - Math.min(140, body.height * 0.35))
   })
+  const label = 'Drag to resize the panel. Double-click to reset.'
   return (
     <div
       className={`ws-side-resizer at-${at}`}
       role="separator"
-      aria-orientation="horizontal"
-      aria-label="Drag to share the height between Files, Git… and the tabs"
+      aria-orientation={vertical ? 'vertical' : 'horizontal'}
+      aria-label={label}
+      title={label}
       onPointerDown={start}
-      onDoubleClick={() => (setVar('--ws-side-h', null), safeLocalSet(SIDE_H_KEY, { v: null }), window.dispatchEvent(new Event('resize')))}
+      onDoubleClick={() => (setVar(name, null), safeLocalSet(key, { v: null }), window.dispatchEvent(new Event('resize')))}
     />
   )
 }
