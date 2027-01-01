@@ -200,7 +200,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
       {groups.filter((g) => g.last).map(group)}
       {notHanded.length > 0 && (
         <li className="due-group ai-jobs">
-          <div className="due-group-label" title="In a For AI list, but not marked Ready for AI: nothing picks them up until you do">
+          <div className="due-group-label" title="In an AI Task List, but not marked Ready for AI: nothing picks them up until you do">
             Not handed over yet <span className="muted">· {notHanded.length}</span>
           </div>
           <ul role="grid" aria-label="Not handed over yet">

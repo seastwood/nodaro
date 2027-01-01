@@ -1,6 +1,7 @@
 import { Editor, Node } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { TaskList } from '@tiptap/extension-task-list'
+import { KindedTaskList as TaskList } from './checklistKind'
+import { ItemAddRow } from './itemAddRow'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // the app's stores aren't needed to draw a note's AI to-dos
@@ -50,7 +51,7 @@ function make(content: object[], editable = true, noteId: string | null = null) 
   editor = new Editor({
     element,
     editable,
-    extensions: [StarterKit.configure({ undoRedo: false }), TaskList, AiTaskItem.configure({ nested: true }), SectionFold, NoteLink, ReplyTime.configure({ noteId })],
+    extensions: [StarterKit.configure({ undoRedo: false }), TaskList, ItemAddRow, AiTaskItem.configure({ nested: true }), SectionFold, NoteLink, ReplyTime.configure({ noteId })],
     content: { type: 'doc', content },
   })
   return editor
@@ -447,4 +448,24 @@ it('a link to a to-do opens the folded section it’s in', () => {
   expect(dom().querySelectorAll('.sec-hidden')).toHaveLength(1)
   expect(goToItem(editor!, 'ai1', false)).toBe(true)
   expect(dom().querySelectorAll('.sec-hidden')).toHaveLength(0)
+})
+
+describe('Add item under an AI card', () => {
+  const card = aiItem('Work', { aiStatus: 'done', aiId: 'work' })
+  const add = () => Array.from(dom().querySelectorAll<HTMLButtonElement>('.item-add-button')).pop()!.click()
+  it.each([true, false])('continues older cards and preserves ordinary tasks (mixed %s)', (mixed) => {
+    const ed = make([{ type: 'taskList', content: mixed ? [aiItem('Mine', {}), card] : [card] }])
+    add()
+    add()
+    expect(dom().querySelectorAll('.ai-card-draft')).toHaveLength(1)
+    expect(ed.state.selection.$from.node(-2).attrs.kind).toBe('ai')
+    if (mixed) expect(ed.state.doc.firstChild?.attrs.kind).toBeNull()
+  })
+  it('skips a checked blank row in an AI Task List', () => {
+    make([{ type: 'taskList', attrs: { kind: 'ai' }, content: [
+      { type: 'taskItem', attrs: { checked: true }, content: [{ type: 'paragraph' }] },
+    ] }])
+    add()
+    expect(dom().querySelectorAll('.ai-card-draft')).toHaveLength(1)
+  })
 })

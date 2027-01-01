@@ -126,11 +126,28 @@ export function addItemAtEnd(state: EditorState, listEnd: number): Transaction |
   const list = state.doc.resolve(listEnd).nodeBefore
   if (!list || list.type.name !== 'taskList') return null
   const last = list.lastChild
-  const inside = listEnd - 1 // just inside the list's end
-  if (last && last.childCount === 1 && last.firstChild?.isTextblock && !last.firstChild.content.size) {
+  let inside = listEnd - 1 // just inside the list's end
+  if (last && !last.attrs.checked && !last.attrs.aiStatus && last.childCount === 1 && last.firstChild?.isTextblock && !last.firstChild.content.size) {
     return state.tr.setSelection(TextSelection.create(state.doc, inside - last.nodeSize + 2)).scrollIntoView()
   }
   const { taskItem, paragraph } = state.schema.nodes
-  const tr = state.tr.insert(inside, taskItem.create({ checked: false }, paragraph.create()))
+  const tr = state.tr
+  // Older notes can end a regular list with AI cards. Keep any ordinary
+  // prefix in its own list so it doesn't acquire Ready for AI buttons.
+  if (!list.attrs.kind && last?.attrs.aiStatus && last.attrs.aiId) {
+    let start = inside
+    for (let i = list.childCount - 1; i >= 0; i--) {
+      const { attrs, nodeSize } = list.child(i)
+      if (!attrs.aiStatus || !attrs.aiId) break
+      start -= nodeSize
+    }
+    const attrs = { ...list.attrs, kind: 'ai' }
+    if (start === listEnd - list.nodeSize + 1) tr.setNodeMarkup(start - 1, undefined, attrs)
+    else {
+      tr.split(start, 1, [{ type: list.type, attrs }])
+      inside += 2
+    }
+  }
+  tr.insert(inside, taskItem.create({ checked: false }, paragraph.create()))
   return tr.setSelection(TextSelection.create(tr.doc, inside + 2)).scrollIntoView()
 }

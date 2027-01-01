@@ -103,7 +103,7 @@ const LISTS: { key: 'bullet' | 'numbered' | 'check' | 'list' | 'ai'; label: stri
   { key: 'numbered', label: 'Numbered list', icon: ListOrdered },
   { key: 'check', label: 'To-do list', hint: 'Shows in Tasks', icon: ListChecks },
   { key: 'list', label: 'Checklist', hint: 'Shopping, packing – not tasks', icon: CircleCheck },
-  { key: 'ai', label: 'For AI list', hint: 'To-dos to hand to AI, shown as cards', icon: Bot },
+  { key: 'ai', label: 'AI Task List', hint: 'To-dos to hand to AI, shown as cards', icon: Bot },
 ]
 
 // cook mode: loaded when a recipe is cooked (Recipes can be turned off, and most notes aren't recipes)
@@ -424,7 +424,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               { label: 'Numbered', icon: ListOrdered, on: state.list === 'numbered', run: () => applyStyle(editor, 'numbered') },
               { label: 'To-do', icon: ListChecks, on: state.list === 'check', run: () => applyStyle(editor, 'check') },
               { label: 'Checklist', icon: CircleCheck, on: state.list === 'list', run: () => applyStyle(editor, 'list') },
-              { label: 'For AI', icon: Bot, on: state.list === 'ai', run: () => applyStyle(editor, 'ai') },
+              { label: 'AI Task List', icon: Bot, on: state.list === 'ai', run: () => applyStyle(editor, 'ai') },
               { label: 'Outdent', icon: IndentDecrease, disabled: !state.canOutdent, run: () => indent(editor, -1) },
               { label: 'Indent', icon: IndentIncrease, disabled: !state.canIndent, run: () => indent(editor, 1) },
               { label: state.table ? 'Table…' : 'Table', icon: Table2, on: state.table, run: () => (state.table ? setTimeout(() => setMenu('table')) : editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()) },

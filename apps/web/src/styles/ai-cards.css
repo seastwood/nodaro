@@ -264,7 +264,7 @@
   --card: var(--muted);
   background: transparent;
 }
-/* in a For AI list, a to-do not handed over yet: an empty card */
+/* in an AI Task List, a to-do not handed over yet: an empty card */
 .note-content ul[data-type='taskList'] li.ai-card-draft {
   --card: var(--muted);
   border-style: dashed;
@@ -294,9 +294,9 @@
 .note-content ul[data-type='taskList'] li.ai-card-working:focus-within {
   border-left-color: transparent;
 }
-/* a For AI list says so above its cards */
+/* an AI Task List says so above its cards */
 .note-content ul[data-type='taskList'][data-kind='ai']::before {
-  content: 'For AI';
+  content: 'AI Task List';
   display: block;
   margin: 4px 0 2px;
   font-size: 0.72em;

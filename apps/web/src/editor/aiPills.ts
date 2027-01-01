@@ -188,7 +188,7 @@ export function pills(doc: PMNode): DecorationSet {
           ),
         );
     } else if (isDraft(node, parent)) {
-      // in a For AI list, a to-do not handed over yet: an empty card waiting for its Ready for AI
+      // in an AI Task List, a to-do not handed over yet: an empty card waiting for its Ready for AI
       decos.push(
         Decoration.node(pos, pos + node.nodeSize, {
           class: "ai-card ai-card-draft",

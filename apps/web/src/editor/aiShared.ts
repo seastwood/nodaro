@@ -345,7 +345,7 @@ export function shortLabel(
   return "AI";
 }
 
-/** In a For AI list, a to-do not handed over yet: a card too, with Ready for AI in its header. */
+/** In an AI Task List, a to-do not handed over yet: a card too, with Ready for AI in its header. */
 export const isDraft = (node: PMNode, list: PMNode | null | undefined) =>
   list?.type.name === "taskList" &&
   list.attrs.kind === "ai" &&

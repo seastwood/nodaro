@@ -103,7 +103,7 @@ export async function noteFromMarkdown(markdown: string, fileName: string, folde
     .replace(/!\[([^\]]*)\]\((https?:[^)\s]+)[^)]*\)/g, (_m, alt: string, url: string) => `[${alt || 'Picture'}](${url})`)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_m, alt: string) => (alt ? `[${alt}]` : ''))
   // "<!-- list -->" before a checklist: a plain one (shopping, packing), not to-dos
-  // "<!-- for ai -->": a For AI list
+  // "<!-- for ai -->": an AI Task List
   const html = markdownToHtml(md)
     .replace(/<!--\s*list\s*-->\s*<ul/gi, '<ul data-kind="list"')
     .replace(/<!--\s*for ai\s*-->\s*<ul/gi, '<ul data-kind="ai"')
