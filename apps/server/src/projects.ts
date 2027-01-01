@@ -825,6 +825,22 @@ export class Projects {
     }
   }
 
+  private contextHook(p: Project, legacy = false) {
+    const { url: mcpUrl, keyFile } = this.notesConnection(p)
+    return `curl -fsS -H "Authorization: Bearer $(cat ${keyFile})" ${mcpUrl}/context${legacy ? '' : '"${NODARO_ASSIGNED:+?assigned=1}"'}`
+  }
+
+  // Older projects have a fixed URL. Only replace our exact command, leaving custom hooks alone.
+  async upgradeContextHook(p: Project) {
+    const ssh = this.sshOf(p)
+    const file = inside(p.dir, '.claude/settings.local.json')
+    const raw = (await ssh.read(file, 1024 * 1024)).toString('utf8')
+    const old = JSON.stringify(this.contextHook(p, true))
+    if (!raw.includes(old)) return
+    JSON.parse(raw)
+    await ssh.write(file, Buffer.from(raw.replace(old, () => JSON.stringify(this.contextHook(p)))))
+  }
+
   /**
    * Connect Claude Code in the project's folder to its notes: a key of its own (in
    * ~/.config/nodaro, readable only by the user), Nodaro as an MCP server for
@@ -836,12 +852,12 @@ export class Projects {
     if (p.keyId) this.ctx.keys.revoke(p.keyId)
     const { key, token } = this.ctx.keys.add(`Claude – ${p.name}`, { all: false, folders: p.folderId ? [p.folderId] : [], tasks: true, write: true })
     this.patch(id, { keyId: key.id })
-    const { url: mcpUrl, keyFile } = this.notesConnection(p)
+    const { keyFile } = this.notesConnection(p)
     const w = await this.sshOf(p).exec(`umask 077 && mkdir -p "$HOME/.config/nodaro" && cat > ${keyFile}`, { input: token })
     if (w.code !== 0) return [`Couldn’t save the key for its notes: ${w.stderr.trim()}`]
 
     // the hook: what to know, as each session starts
-    const hook = `curl -fsS -H "Authorization: Bearer $(cat ${keyFile})" ${mcpUrl}/context`
+    const hook = this.contextHook(p)
     const settingsFile = inside(p.dir, '.claude/settings.local.json')
     const existing = (await this.sshOf(p).read(settingsFile, 1024 * 1024).catch(() => Buffer.from(''))).toString('utf8')
     await this.sshOf(p).exec(`mkdir -p ${sh(inside(p.dir, '.claude'))}`)
@@ -887,7 +903,7 @@ export class Projects {
   }
 
   /** What Claude should know as a session starts in a project (the SessionStart hook). */
-  context(key: AgentKeyRow): string | null {
+  context(key: AgentKeyRow, assigned = false): string | null {
     const p = this.list().find((x) => x.keyId === key.id)
     if (!p) return null
     const v = viewFor(this.ctx.sync, key)
@@ -910,28 +926,33 @@ export class Projects {
       const left = room - words - (own ? own.length + 2 : 0)
       return [...(own ? [own] : []), ...(readable ? [section(recentMemory(md, Math.min(MEMORY_CHARS, Math.max(500, left))))] : [])]
     }
-    // its open to-dos for AI
-    const found: { line: string; priority: AiTask['priority']; order: number | null; at: number | null }[] = []
-    let waiting = 0
-    const graph = TaskGraph.build(this.ctx.sync)
-    for (const n of v.meta.values()) {
-      if (!v.canRead(n) || effectiveFolderId(n, v.liveFolders) !== p.folderId) continue
-      const doc = this.ctx.sync.getDoc(noteDocName(n.id))
-      if (!doc) continue
-      for (const t of findAiTasks(doc)) {
-        if (!(t.status === 'ready' || t.stale)) continue
-        if (graph.blocked(`${n.id}:${t.id}`)) waiting++
-        else found.push({ line: `- ${n.id}:${t.id} – ${clip(t.text, TASK_CHARS)}${t.priority ? ` (${t.priority} priority)` : ''} (in “${clip(n.title, 60)}”)`, priority: t.priority, order: t.order, at: t.at })
+    const filing = `File work you find along the way with create_task, linking the notes it refers to with [[Note title]]. A to-do you file or mention links as [[noteId:itemId]] (its id): the user can tap it to go to it.`
+    if (assigned) {
+      parts.push("Use claim_task first for the assigned to-do’s brief. " + filing)
+    } else {
+      // its open to-dos for AI
+      const found: { line: string; priority: AiTask['priority']; order: number | null; at: number | null }[] = []
+      let waiting = 0
+      const graph = TaskGraph.build(this.ctx.sync)
+      for (const n of v.meta.values()) {
+        if (!v.canRead(n) || effectiveFolderId(n, v.liveFolders) !== p.folderId) continue
+        const doc = this.ctx.sync.getDoc(noteDocName(n.id))
+        if (!doc) continue
+        for (const t of findAiTasks(doc)) {
+          if (!(t.status === 'ready' || t.stale)) continue
+          if (graph.blocked(`${n.id}:${t.id}`)) waiting++
+          else found.push({ line: `- ${n.id}:${t.id} – ${clip(t.text, TASK_CHARS)}${t.priority ? ` (${t.priority} priority)` : ''} (in “${clip(n.title, 60)}”)`, priority: t.priority, order: t.order, at: t.at })
+        }
       }
+      const tasks = byPriority(found).map((f) => f.line)
+      if (tasks.length || waiting)
+        parts.push(
+          `## To-dos marked Ready for AI\n\n${tasks.slice(0, TASKS_NAMED).join('\n') || '(none can start yet)'}${tasks.length > TASKS_NAMED ? `\n\n${tasks.length - TASKS_NAMED} more can start too (list_tasks).` : ''}${waiting ? `\n\n${waiting} more wait for other to-dos to be finished first (list_tasks with status "blocked").` : ''}\n\nThe user may ask you to work on these: claim_task first (it gives each one's brief). ${filing}`,
+        )
+      const day = Date.now() - 86_400_000
+      const recent = [...v.meta.values()].filter((n) => v.canRead(n) && n.updatedAt >= day && n.id !== p.memoryNoteId).sort((a, b) => b.updatedAt - a.updatedAt)
+      if (recent.length) parts.push(`## Notes edited in the last day\n\n${recent.slice(0, 5).map((n) => `- ${clip(n.title || 'Untitled', 80)} (id: ${n.id})`).join('\n')}`)
     }
-    const tasks = byPriority(found).map((f) => f.line)
-    if (tasks.length || waiting)
-      parts.push(
-        `## To-dos marked Ready for AI\n\n${tasks.slice(0, TASKS_NAMED).join('\n') || '(none can start yet)'}${tasks.length > TASKS_NAMED ? `\n\n${tasks.length - TASKS_NAMED} more can start too (list_tasks).` : ''}${waiting ? `\n\n${waiting} more wait for other to-dos to be finished first (list_tasks with status "blocked").` : ''}\n\nThe user may ask you to work on these: claim_task first (it gives each one's brief). File work you find along the way with create_task, linking the notes it refers to with [[Note title]]. A to-do you file or mention links as [[noteId:itemId]] (its id): the user can tap it to go to it.`,
-      )
-    const day = Date.now() - 86_400_000
-    const recent = [...v.meta.values()].filter((n) => v.canRead(n) && n.updatedAt >= day && n.id !== p.memoryNoteId).sort((a, b) => b.updatedAt - a.updatedAt)
-    if (recent.length) parts.push(`## Notes edited in the last day\n\n${recent.slice(0, 5).map((n) => `- ${clip(n.title || 'Untitled', 80)} (id: ${n.id})`).join('\n')}`)
     const others = this.computersOf(p)
     if (others.length)
       parts.push(

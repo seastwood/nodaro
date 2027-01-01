@@ -472,6 +472,7 @@ describe('automations', () => {
 
   it.each([
     [{ model: 'sonnet' }, 'Claude Sonnet – Site'],
+    [{ model: 'sonnet', prompt: 'Use list_tasks to compare the queue' }, 'Claude Sonnet – Site'],
     [{ engine: 'codex', codexModel: 'gpt-5' }, 'Codex gpt-5 – Site'],
   ] as const)('credits %s on its project connection', async (choice, author) => {
     let finish!: () => void
@@ -487,6 +488,8 @@ describe('automations', () => {
     try {
       await settle()
       expect(commands.join(' ')).toContain(`http://x/mcp?automation=${automation.id}`)
+      const marker = 'engine' in choice ? '/context?assigned=1' : 'NODARO_ASSIGNED=1 claude'
+      expect(commands.join(' ').includes(marker)).toBe(!('prompt' in choice))
       expect(a.agentName('k1', 'note0001:aitask1')).toBe(author)
       expect(a.agentName('k1', null)).toBeNull()
       expect(a.agentName('k1', null, automation.id)).toBe(author)

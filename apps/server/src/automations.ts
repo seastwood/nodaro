@@ -2587,15 +2587,17 @@ export class Automations {
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined
-      // Keep the context URL unchanged. Only tool calls need the automation id (also across restarts).
+      const assigned = !opts.plan && a.prompt === DEFAULT_PROMPT && run.tasks?.length === 1
+      if (assigned && ownWay && !opts.adoptOnly) await this.ctx.projects.upgradeContextHook?.(p).catch(() => {})
+      // Only tool calls need the automation id (also across restarts).
       const forTools = (n: NotesConnection) => ({ ...n, url: `${n.url}?automation=${id}` })
       const prepare = [api ? KEY_AWAY : '', ownWay ? notesConfig(forTools(ownWay)) : ''].filter(Boolean).join('\n')
       const script = (adoptOnly: boolean, wanted: string[]) =>
         runScript({
           dir: p.dir,
           ...(notes
-            ? { agent, prepare: codexPrepare(say, notes), command: codexCommand(a.permission, forTools(notes), { model, effort: a.codexEffort, dirs }) }
-            : { command: claudeCommand(say, a.permission, engine, model, { effort: own ? SIZE_EFFORT[this.sizeOf(a, model)] : a.effort, fallback: a.fallback, dirs, ...(api ? { budget } : {}), ownNotes: Boolean(ownWay) }), ...(prepare ? { prepare } : {}) }),
+            ? { agent, prepare: codexPrepare(say, notes, assigned), command: codexCommand(a.permission, forTools(notes), { model, effort: a.codexEffort, dirs }) }
+            : { command: (assigned ? 'NODARO_ASSIGNED=1 ' : '') + claudeCommand(say, a.permission, engine, model, { effort: own ? SIZE_EFFORT[this.sizeOf(a, model)] : a.effort, fallback: a.fallback, dirs, ...(api ? { budget } : {}), ownNotes: Boolean(ownWay) }), ...(prepare ? { prepare } : {}) }),
           session,
           pull: a.pull,
           repos: p.repos?.map((r) => r.dir),

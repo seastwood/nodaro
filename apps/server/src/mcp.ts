@@ -114,7 +114,7 @@ interface Ctx {
   /** which version the server runs, and whether it's behind GitHub */
   updates?: UpdateCheck
   /** what Claude should know as a session starts in a project (projects.ts), for that project's key */
-  projectContext?: (key: AgentKeyRow) => string | null
+  projectContext?: (key: AgentKeyRow, assigned: boolean) => string | null
   /** 3D models in notes (models3d.ts) */
   models3d?: Models3d
   /** pictures made in notes (pictures.ts) */
@@ -1882,7 +1882,7 @@ export async function serveMcp(ctx: Ctx, req: http.IncomingMessage, res: http.Se
   if (url.pathname === '/mcp/context' && req.method === 'GET' && !req.headers.origin) {
     const auth = req.headers.authorization ?? ''
     const key = ctx.keys.check(auth.startsWith('Bearer ') ? auth.slice(7).trim() : '')
-    const text = key ? (ctx.projectContext?.(key) ?? null) : null
+    const text = key ? (ctx.projectContext?.(key, url.searchParams.get('assigned') === '1') ?? null) : null
     if (key) ctx.keys.used(key.id, 'context')
     res.writeHead(text ? 200 : key ? 404 : 401, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
     res.end(text ?? (key ? 'This key isn’t a project’s.\n' : 'A Nodaro key for AI apps is needed.\n'))

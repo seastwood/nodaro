@@ -365,14 +365,14 @@ export function codexTabScript(notes: NotesConnection, projectId: string, dirs: 
  * Shell lines before it starts: what it's told, in a file. Claude gets the project's context from its start hook;
  * Codex gets the same text here, before the prompt.
  */
-export function codexPrepare(prompt: string, notes: NotesConnection): string {
+export function codexPrepare(prompt: string, notes: NotesConnection, assigned = false): string {
   return [
     // (here too: in tmux the run has tmux's environment)
     CODEX_HOME_ENV.trim(),
     `mkdir -p ${CODEX_TMP}; find ${CODEX_TMP} -mindepth 1 -mmin +2880 -delete 2>/dev/null`,
     `[ -s ${notes.keyFile} ] || echo '⚠ This project isn’t connected to its notes on this computer: in the Workspace, choose ⋯ › Connect AI to its notes again (Codex uses the same key).' | tee -a "$d/out"`,
     // (the key on stdin, not in the command: others on the computer can see those)
-    `printf 'Authorization: Bearer %s' "$(cat ${notes.keyFile} 2>/dev/null)" | curl -fsS -m 30 -H @- ${sh(`${notes.url}/context`)} > "$d/prompt" 2>/dev/null || { : > "$d/prompt"; echo '⚠ Couldn’t get the project’s context from Nodaro: Codex starts without it.' | tee -a "$d/out"; }`,
+    `printf 'Authorization: Bearer %s' "$(cat ${notes.keyFile} 2>/dev/null)" | curl -fsS -m 30 -H @- ${sh(`${notes.url}/context${assigned ? '?assigned=1' : ''}`)} > "$d/prompt" 2>/dev/null || { : > "$d/prompt"; echo '⚠ Couldn’t get the project’s context from Nodaro: Codex starts without it.' | tee -a "$d/out"; }`,
     `printf '%s' ${sh(`\n\n---\n\nThat was the project's context. This is what to do now:\n\n${prompt}`)} >> "$d/prompt"`,
   ].join('\n')
 }

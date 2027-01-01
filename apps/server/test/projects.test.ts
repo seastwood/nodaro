@@ -201,6 +201,14 @@ describe('the workspace on the server', () => {
     expect(text).toContain('the login fix needed a cache bust')
     expect(text).toContain('append_to_note')
     expect(text).toContain('noteprojtodo0001:aitaskproj0001 – Make the footer sticky')
+    expect(text).toContain('Notes edited in the last day')
+    const assigned = await (await fetch(`${base}/mcp/context?assigned=1`, { headers: { Authorization: `Bearer ${token}` } })).text()
+    expect(assigned).toContain('Tests before pushing.')
+    expect(assigned).toContain('the login fix needed a cache bust')
+    expect(assigned).toContain('create_task')
+    expect(assigned).not.toContain('Make the footer sticky')
+    expect(assigned).not.toContain('Notes edited in the last day')
+    expect(assigned.length).toBeLessThan(text.length)
     // however much there is, it stays within what Claude Code takes from a hook, with the newest memory in it, once
     const { START_CHARS } = await import('../src/projects')
     await app.sync.change(noteDocName('noteprojctx00001'), (d) => getContent(d).push([para('rule '.repeat(800))]))
@@ -229,6 +237,10 @@ describe('the workspace on the server', () => {
     expect(full).toContain('Tests before pushing.')
     expect(full).toContain('More rules (id: noteprojctx00002)')
     expect(full).toContain('33 more can start too')
+    const focused = await (await fetch(`${base}/mcp/context?assigned=1`, { headers: { Authorization: `Bearer ${token}` } })).text()
+    expect(focused.length).toBeLessThanOrEqual(START_CHARS + 1)
+    expect(focused).toContain('- The newest entry')
+    expect(focused).not.toContain('more can start too')
     // the memory only mentions the tag, so it's no context note for a to-do's brief either; on a line of its own it is
     const { allContext } = await import('../src/mcpContext')
     const { viewFor } = await import('../src/mcp')
@@ -433,7 +445,16 @@ describe('moving a project to another computer (two "computers": folders here, r
     expect(fs.readFileSync(path.join(there, 'a.txt'), 'utf8')).toBe('1\n')
     expect(r.messages.join('\n')).toMatch(/Cloned .*origin\.git into .* on MacBook/)
     expect(r.messages.join('\n')).toMatch(/1 uncommitted change and 1 unpushed commit/)
-    expect(fs.readFileSync(path.join(there, '.claude/settings.local.json'), 'utf8')).toContain('127.0.0.1:9/mcp/context')
+    const settings = path.join(there, '.claude/settings.local.json')
+    const saved = fs.readFileSync(settings, 'utf8')
+    expect(saved).toContain('127.0.0.1:9/mcp/context')
+    expect(saved).toContain('NODARO_ASSIGNED')
+    const old = JSON.parse(saved)
+    const hook = old.hooks.SessionStart[0].hooks[0]
+    hook.command = hook.command.split('/context')[0] + '/context'
+    fs.writeFileSync(settings, JSON.stringify(old))
+    await projects.upgradeContextHook(r.project)
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual(JSON.parse(saved))
     expect(fs.existsSync(path.join(root, 'mac/.config/nodaro/p1.key'))).toBe(true)
   })
   it('just renames without touching the code or its key', async () => {
