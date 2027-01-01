@@ -32,6 +32,13 @@ const ai = (id: string, aiStatus: string, more = {}) => ({ aiId: id, aiStatus, .
 const columns = (doc: Y.Doc) => Object.fromEntries(boardCards(doc, 1000).map((c) => [c.text, c.column]))
 
 describe('board', () => {
+  it('identifies AI list drafts independently of their manual column and links', () => {
+    const doc = make(list([item('Plain')]), list([
+      item('Draft', { aiId: 'aaaaaa1' }), item('Busy', { board: 'doing' }), item('Queued', ai('aaaaaa2', 'ready')),
+    ], 'ai'))
+    expect(boardCards(doc).filter(c => c.aiDraft).map(c => c.text)).toEqual(['Draft', 'Busy'])
+  })
+
   it('puts your to-dos and the ones for AI in their columns', () => {
     const doc = make(
       list([item('Milk')], 'list'),

@@ -75,6 +75,8 @@ export interface BoardCard {
   id?: string
   /** a step inside an AI's to-do: part of that one's work */
   step?: true
+  /** In an AI Task List, without an AI assignment. Kept on ticked cards for undo. */
+  aiDraft?: true
   /** handed to AI: the board only shows it */
   ai?: {
     status: AiStatus
@@ -166,6 +168,7 @@ export function boardCards(doc: Y.Doc, now = Date.now(), steps = false): BoardCa
       text: t.text,
       ...(label && label !== t.text ? { label } : {}),
       column,
+      ...(!ai && el.parent instanceof Y.XmlElement && el.parent.getAttribute('kind') === 'ai' ? { aiDraft: true as const } : {}),
       ...(start ? { start } : {}),
       ...(t.due ? { due: t.due } : {}),
       ...(t.repeat ? { repeat: t.repeat } : {}),

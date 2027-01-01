@@ -1,14 +1,15 @@
-import { AI_STATUS_LABELS, type BoardCard, type BoardColumn } from '@nodaro/core'
+import { AI_STATUS_LABELS, shownColumn, type ProjectColumn, type BoardCard, type BoardColumn } from '@nodaro/core'
 
 /**
  * The colours and names of how a to-do is going, in one place: the board uses them, and any other view of the same
  * to-dos should too. They match the AI cards in the notes (styles/ai-cards.css).
  */
-export type CardState = 'ready' | 'waits' | 'working' | 'question' | 'needs' | 'later' | 'done' | 'dropped' | 'ticked'
+export type CardState = 'draft' | 'ready' | 'waits' | 'working' | 'question' | 'needs' | 'later' | 'done' | 'dropped' | 'ticked'
 
 export const CARD_STATES: Record<CardState, { label: string; color: string }> = {
+  draft: { label: 'Not queued', color: 'var(--muted)' },
   ready: { label: AI_STATUS_LABELS.ready, color: 'var(--accent)' },
-  waits: { label: 'After another to-do', color: 'var(--muted)' },
+  waits: { label: 'After another to-do', color: 'var(--blue)' },
   working: { label: AI_STATUS_LABELS.working, color: 'var(--working)' },
   question: { label: AI_STATUS_LABELS.question, color: 'var(--attention)' },
   needs: { label: 'For you', color: 'var(--attention)' },
@@ -20,15 +21,22 @@ export const CARD_STATES: Record<CardState, { label: string; color: string }> = 
   ticked: { label: 'Done', color: 'var(--success)' },
 }
 
-const COLUMN_COLORS: Record<string, string> = { todo: 'var(--accent)', doing: 'var(--working)', waiting: 'var(--attention)', done: 'var(--success)' }
+// Display only. Moving a draft back here writes the ordinary To do column.
+export const DRAFT_SECTION = { id: ':draft', name: CARD_STATES.draft.label }
+export function boardSection(c: Pick<BoardCard, 'column' | 'aiDraft'>, cols: ProjectColumn[]) {
+  return c.aiDraft && c.column === 'todo' ? DRAFT_SECTION.id : shownColumn(c.column, cols)
+}
+
+const COLUMN_COLORS: Record<string, string> = { [DRAFT_SECTION.id]: CARD_STATES.draft.color, todo: 'var(--accent)', doing: 'var(--working)', waiting: 'var(--attention)', done: 'var(--success)' }
 /** a column's colour; one a project added has its own */
 export const columnColor = (column: BoardColumn): string => COLUMN_COLORS[column] ?? 'var(--blue)'
 
 /** How a card is going, or null for a to-do of yours that waits for nothing: its column says it all. */
-export function cardState(c: Pick<BoardCard, 'column' | 'ai'> & { waits?: string[] }): CardState | null {
+export function cardState(c: Pick<BoardCard, 'column' | 'ai' | 'aiDraft'> & { waits?: string[] }): CardState | null {
   if (c.ai && c.column === 'done') return c.ai.status === 'dropped' || c.ai.status === 'done' ? c.ai.status : 'ticked'
   if (c.ai && c.column === 'waiting') return c.ai.later ? 'later' : c.ai.needs ? 'needs' : 'question'
   if (c.ai && c.column === 'doing') return 'working'
+  if (c.aiDraft && c.column === 'todo') return 'draft'
   if (c.waits?.length && c.column === 'todo') return 'waits'
   // (also one whose AI went quiet: free to be taken again)
   return c.ai ? 'ready' : null

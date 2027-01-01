@@ -5,7 +5,7 @@ import { daysUntil, formatDue, projectColumns, projectsOf, shownColumn, type Boa
 import { api } from '../lib/api'
 import { closeBoard, openBoard, useProjectOf, type BoardTarget } from '../lib/board'
 import { lastingKeys, useCards, type Card } from '../lib/boardCards'
-import { CARD_STATES, cardColor, cardState, columnColor } from '../lib/boardStates'
+import { boardSection, DRAFT_SECTION, CARD_STATES, cardColor, cardState, columnColor } from '../lib/boardStates'
 import { findTextFor } from '../lib/findText'
 import { useFolderAccess } from '../lib/folderLock'
 import { openItem } from '../lib/itemJump'
@@ -83,6 +83,10 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
   }, [])
 
   const move = async (card: Card, column: BoardColumn) => {
+    if (column === DRAFT_SECTION.id) {
+      if (!card.aiDraft) return
+      column = 'todo'
+    } else if (column === 'todo' && card.aiDraft) return
     if (card.ai || column === shownColumn(card.column, cols) || refuseIfReadOnly(card.noteId)) return
     outdate()
     const repeats = column === 'done' && card.repeat && card.due
@@ -167,14 +171,15 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
   moveRef.current = move
 
   const by = useMemo(() => {
-    const out: Record<BoardColumn, Card[]> = Object.fromEntries(cols.map((c) => [c.id, []]))
-    for (const c of data?.cards ?? []) out[shownColumn(c.column, cols)].push(c)
+    const out: Record<BoardColumn, Card[]> = Object.fromEntries([DRAFT_SECTION, ...cols].map((c) => [c.id, []]))
+    for (const c of data?.cards ?? []) out[boardSection(c, cols)].push(c)
     // dated ones first, soonest on top (finished ones stay in their notes' order)
-    for (const { id } of cols) if (id !== 'done') out[id].sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'))
+    for (const { id } of [DRAFT_SECTION, ...cols]) if (id !== 'done') out[id].sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'))
     return out
   }, [data, cols])
 
   const keys = useMemo(() => lastingKeys(data?.cards ?? []), [data])
+  const sections = data?.cards.some(c => c.aiDraft) ? [DRAFT_SECTION, ...cols] : cols
   const totalOf = (col: BoardColumn) => (col === 'done' ? (data?.done ?? 0) : by[col].length)
   /** from the counts on a phone: that column, open and in view */
   const goTo = (col: BoardColumn) => {
@@ -223,7 +228,7 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
       {data && !data.cards.length && <p className="board-hint">No to-dos here yet. Add one in {noteId ? 'the note' : 'a note'} (type [ ] and a space) and it shows up as a card. Encrypted notes aren’t on the board.</p>}
       {data && data.cards.length > 0 && (
         <nav className="board-counts" aria-label="Columns">
-          {cols.map(({ id: col, name: label }) => (
+          {sections.map(({ id: col, name: label }) => (
             <button key={col} style={{ '--state': columnColor(col) } as React.CSSProperties} onClick={() => goTo(col)}>
               <span className="board-dot" aria-hidden />
               <span className="board-counts-name">{label}</span> <b>{totalOf(col)}</b>
@@ -232,14 +237,14 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
         </nav>
       )}
       <div className="board-columns" ref={columns} data-scroll-x>
-        {cols.map(({ id: col, name: label }) => {
+        {sections.map(({ id: col, name: label }) => {
           const cards = col === 'done' && !allDone ? by.done.slice(0, DONE_SHOWN) : by[col]
           const closed = Boolean(folded[col])
           return (
             <section
               key={col}
               data-column={col}
-              className={`board-column${closed ? ' folded' : ''}${drag?.over === col && shownColumn(drag.card.column, cols) !== col ? ' over' : ''}`}
+              className={`board-column${closed ? ' folded' : ''}${drag?.over === col && boardSection(drag.card, cols) !== col && (col === DRAFT_SECTION.id ? drag.card.aiDraft : col !== 'todo' || !drag.card.aiDraft) ? ' over' : ''}`}
               style={{ '--state': columnColor(col) } as React.CSSProperties}
               aria-label={label}
             >
@@ -260,7 +265,7 @@ export function Board({ target, onOpenNote }: { target: BoardTarget; onOpenNote:
                         key={key}
                         card={c}
                         column={col}
-                        cols={cols}
+                        cols={c.aiDraft ? cols.map(x => x.id === 'todo' ? DRAFT_SECTION : x) : cols}
                         own={elsewhere(c)}
                         where={!noteId}
                         open={opened.has(key)}
