@@ -16,10 +16,12 @@ import {
   readTracker,
   sortNotes,
   trackerDone,
+  trackerNotes,
   trackerSets,
   trashFolder,
   updateFolder,
   updateNote,
+  setDayNote,
   updateTracker,
   videoOf,
   type NoteData,
@@ -184,7 +186,7 @@ export async function makePackage(folderId: string, opts: PackageOptions, onProg
       category: t.category,
       fields: t.fields,
       graph: t.graph,
-      ...(opts.progress ? { sets: trackerSets(ws, id).map(({ id: _id, ...s }) => s), done: [...trackerDone(ws, id)] } : {}),
+      ...(opts.progress ? { sets: trackerSets(ws, id).map(({ id: _id, ...s }) => s), done: [...trackerDone(ws, id)], notes: Object.fromEntries(trackerNotes(ws, id)) } : {}),
     }
   })
   const title = opts.title.trim() || folders[0].name
@@ -315,6 +317,7 @@ export async function importPackage(pack: ReadPackage, into: string | null): Pro
         for (const s of t.sets ?? []) sets.set(newId(), s)
         const done = m.get('done') as Y.Map<unknown>
         for (const d of t.done ?? []) done.set(d, Date.now())
+        for (const [d, text] of Object.entries(t.notes ?? {})) setDayNote(ws, id, d, text)
       })
     }
     const orders = new Map([...folders.keys()].map((f) => [f, generateNKeysBetween(null, null, pack.notes.filter((n) => n.info.folder === f).length)]))

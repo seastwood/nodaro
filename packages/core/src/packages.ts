@@ -10,7 +10,7 @@ import { transcriptSourceKey } from './render'
 import { noteFileIds, replaceFileIds } from './sealed'
 import { SCENE_FIELD, SCENE_SECONDS, VIDEO_SHAPES, VIDEO_SIZES, type FolderVideo } from './scene'
 import { extractNote, extractTags } from './text'
-import { readFields, readGraph, type TrackerField, type TrackerGraph, type TrackerSet } from './trackers'
+import { MAX_DAY_NOTE, readFields, readGraph, type TrackerField, type TrackerGraph, type TrackerSet } from './trackers'
 
 /**
  * Packages: a folder to give to someone else (web: lib/packages.ts makes and reads the zip)
@@ -67,6 +67,8 @@ export interface PackTracker {
   graph: TrackerGraph
   sets?: Omit<TrackerSet, 'id'>[]
   done?: string[]
+  /** day → what was written about it */
+  notes?: Record<string, string>
 }
 export interface PackFile {
   path: string
@@ -589,7 +591,9 @@ export function readManifest(json: string): PackManifest {
       sets.push({ day: s.day as string, t: (num(0, 1e14)(s.t) as number | undefined) ?? 0, v })
     }
     const done = Array.isArray(t.done) ? t.done.slice(0, 50_000).filter((d): d is string => Boolean(day(d))) : []
-    trackers.push({ id: t.id, name: extractTags(line(t.name, 120)).some((x) => AI_TAGS.includes(x)) ? line(t.name, 120).replaceAll('#', '') : line(t.name, 120), description: String(text(2000)(t.description) ?? ''), category: line(t.category, 40), fields, graph: readGraph(t.graph, fields), ...(sets.length ? { sets } : {}), ...(done.length ? { done } : {}) })
+    const notes: Record<string, string> = {}
+    for (const [d, x] of Object.entries(obj(t.notes)).slice(0, 50_000)) if (day(d) && typeof x === 'string' && x.trim()) notes[d] = x.slice(0, MAX_DAY_NOTE)
+    trackers.push({ id: t.id, name: extractTags(line(t.name, 120)).some((x) => AI_TAGS.includes(x)) ? line(t.name, 120).replaceAll('#', '') : line(t.name, 120), description: String(text(2000)(t.description) ?? ''), category: line(t.category, 40), fields, graph: readGraph(t.graph, fields), ...(sets.length ? { sets } : {}), ...(done.length ? { done } : {}), ...(Object.keys(notes).length ? { notes } : {}) })
   }
   const files: Record<string, PackFile> = {}
   const given = entries(o.files)

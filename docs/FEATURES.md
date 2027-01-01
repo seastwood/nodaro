@@ -39,6 +39,8 @@ It's built for one person's daily notes, and anyone can run it.
 - **Write anywhere.** Tap or click the space above, below or between trackers, pictures, drawings, tables and other blocks
   to get an empty line there with the cursor in it. *Line above* and *Line below* do the same from the phone's formatting panel,
   a tracker's ⋯ menu and ⌘K; a tracker's menu also has *Tracker above* and *Tracker below*.
+- **A note for a day in a tracker.** *Note* beside *+ Set* keeps a few words with that day (“assisted today”). It shows with the day,
+  in the history and beside *Last time*; exports, connected AI apps and *Ask* get it too. For a past day, tap it in the history first.
 - **Apple Pencil.** Pressure-sensitive pen, pencil, marker and highlighter. Lean the pencil over to shade
   with the side of its lead: wider, lighter and grainier the further it leans, darker as you press or go over
   it again. Rolling an Apple Pencil Pro turns the flat tip of the marker and highlighter. Eraser that removes

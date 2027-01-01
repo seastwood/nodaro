@@ -1,7 +1,7 @@
 // Trackers (tracker.tsx): a new tracker, or one you already have.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, TrendingUp, X } from 'lucide-react'
-import { PRESETS, createTracker, listTrackers, sessionDayLabel, sessionSummary, trackerCategories, trackerMatches, updateTracker, withIds, type TrackerData } from '@nodaro/core'
+import { PRESETS, createTracker, listTrackers, sessionDayLabel, sessionSummary, trackerCategories, trackerMatches, updateTracker, wasLogged, withIds, type TrackerData } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 import { tap } from './nodes'
 import { calm } from './tracker'
@@ -15,7 +15,7 @@ type ChooseSort = 'recent' | 'name' | 'most' | 'new'
 export const SORTS: Record<ChooseSort, { label: string; by: (a: Mine, b: Mine) => number }> = {
   recent: { label: 'Last logged', by: (a, b) => b.live.lastT - a.live.lastT || a.t.name.localeCompare(b.t.name) },
   name: { label: 'Name A–Z', by: (a, b) => a.t.name.localeCompare(b.t.name, undefined, { numeric: true, sensitivity: 'base' }) },
-  most: { label: 'Most logged', by: (a, b) => b.live.all.length - a.live.all.length || b.live.lastT - a.live.lastT },
+  most: { label: 'Most logged', by: (a, b) => b.live.all.filter(wasLogged).length - a.live.all.filter(wasLogged).length || b.live.lastT - a.live.lastT },
   new: { label: 'Newest', by: (a, b) => b.t.createdAt - a.t.createdAt },
 }
 const SORT_KEY = 'rn-tracker-sort'
@@ -147,7 +147,7 @@ export function Choose({ pick, cancel }: { pick: (id: string, name: string, byKe
           {/* a scrolling area that shows more as it nears its end, so a long list isn't all drawn at once */}
           <div className="tk-scroll tk-picks" onScroll={(e) => nearEnd(e.currentTarget) && shown < found.length && setShown((n) => n + PAGE)}>
             {found.slice(0, shown).map(({ t, live }) => {
-              const last = live.all[0]
+              const last = live.all.find(wasLogged)
               if (sorting && !q.trim())
                 return (
                   <div key={t.id} className="tk-sort-row">

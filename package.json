@@ -33,6 +33,7 @@
     "e2e:make-cards": "node scripts/e2e-make-cards.mjs",
     "e2e:marks": "node scripts/e2e-marks.mjs",
     "e2e:quiz": "node scripts/e2e-quiz.mjs",
+    "e2e:tracker-note": "node scripts/e2e-tracker-note.mjs",
     "e2e:line-between": "node scripts/e2e-line-between.mjs",
     "e2e:packages": "node scripts/e2e-packages.mjs",
     "e2e:original-file": "node scripts/e2e-original-file.mjs",

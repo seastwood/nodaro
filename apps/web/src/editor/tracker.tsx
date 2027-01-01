@@ -1,8 +1,8 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, mergeAttributes, type Editor } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { CalendarDays, Check, ChevronDown, ChevronRight, MoreHorizontal, Pencil, Plus, RotateCcw, TrendingUp, X } from 'lucide-react'
-import { addSet, deleteSet, trackerSets, formatValue, graphPoints, parseValue, sessionDayLabel, sessionSummary, setDone, setText, updateSet, updateTracker, type FieldKind, type Session, type TrackerField, type TrackerSet, type TrackerValue } from '@nodaro/core'
+import { CalendarDays, Check, ChevronDown, ChevronRight, MoreHorizontal, NotebookPen, Pencil, Plus, RotateCcw, TrendingUp, X } from 'lucide-react'
+import { addSet, deleteSet, trackerSets, formatValue, graphPoints, parseValue, sessionDayLabel, sessionSummary, setDone, setText, updateSet, updateTracker, wasLogged, type FieldKind, type Session, type TrackerField, type TrackerSet, type TrackerValue } from '@nodaro/core'
 import { workspaceDoc, useWorkspace } from '../lib/workspace'
 import { showToast } from '../lib/toast'
 import { holdCaretScroll, keyboardNext, keyboardUp } from '../lib/keyboard'
@@ -13,7 +13,7 @@ import { copyBlock } from './blockClipboard'
 import { deleteBlockAt, moveBelowTable, tableAt } from './removeBlock'
 import { lineBeside } from './lineBetween'
 import { Choose } from './trackerChoose'
-import { Menu, Fields, About } from './trackerEdit'
+import { Menu, Fields, About, DayNote } from './trackerEdit'
 import { Spark, Graph } from './trackerGraph'
 import { useTrackersVersion, type Live, readLive, useToday, type NoteTools, openState, PAGE, nearEnd } from './trackerState'
 
@@ -313,14 +313,16 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
   const current = all.find((s) => s.day === day) ?? null
   const earlier = all.filter((s) => s.day !== day)
   // the session before the day being logged: its sets are the hints and what + Set copies
-  const last = all.find((s) => s.day < day) ?? null
+  const last = all.find((s) => s.day < day && wasLogged(s)) ?? null
   const latest = all.find((s) => s.day !== today) ?? null
   const [open, setOpenState] = useState(() => openState.get(t.id) ?? Boolean(todays && todays.sets.length && !todays.done))
   const setOpen = (v: boolean) => (openState.set(t.id, v), setOpenState(v), v || setPicked(null))
   const [panel, setPanel] = useState<'menu' | 'fields' | 'about' | null>(t.fields.length ? null : 'fields')
   const graphField = t.fields.find((f) => f.id === t.graph.field) ?? null
   const points = graphField ? graphPoints(all, t.fields, t.graph) : []
-  const head = todays && (todays.sets.length || todays.done) ? todays : latest
+  const head = todays ?? latest
+  // the day whose note is being written
+  const [noting, setNoting] = useState<string | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const strayTaps = useStrayTaps()
 
@@ -335,6 +337,7 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
           </span>
           {t.description.trim() && <span className="tk-goal-line">{t.description.trim().split('\n')[0]}</span>}
           <span className="tk-last">{head ? `${sessionDayLabel(head.day, today)} · ${sessionSummary(head, t.fields, t.graph.field) || 'no sets'}` : 'Not logged yet – tap to start'}</span>
+          {head?.note && <span className="tk-last">{head.note.split('\n')[0]}</span>}
         </span>
         {points.length > 1 && <Spark points={points} />}
       </button>
@@ -424,9 +427,11 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
             {last && (
               <span className="tk-muted tk-lasttime">
                 {day === today ? 'Last time' : 'Before that'} ({sessionDayLabel(last.day, today)}): {sessionSummary(last, t.fields, t.graph.field) || 'done'}
+                {last.note && ` · “${last.note}”`}
               </span>
             )}
             {current && current.sets.length > 0 && <SetGrid fields={t.fields} sets={current.sets} hints={last?.sets ?? []} trackerId={t.id} />}
+            {(current?.note || noting === day) && <DayNote key={day} trackerId={t.id} day={day} note={current?.note ?? ''} start={noting === day} done={() => setNoting(null)} />}
             <div className="tk-tools">
               <button className="tk-primary" {...calm(newSet)}>
                 <Plus size={15} /> Set
@@ -434,6 +439,11 @@ export function Tracker({ live, today, editable, noteTools }: { live: Live; toda
               {current && current.sets.length > 0 && !current.done && (
                 <button {...calm(markDone)}>
                   <Check size={15} /> {day === today ? 'Done' : 'Done with this day'}
+                </button>
+              )}
+              {!current?.note && noting !== day && (
+                <button title="Write something about this day" {...calm(() => setNoting(day))}>
+                  <NotebookPen size={15} /> Note
                 </button>
               )}
             </div>
@@ -606,6 +616,7 @@ export function History({ fields, earlier, today, graphField, pick }: { fields: 
               ))}
             </span>
           )}
+          {s.note && <span className="tk-muted tk-day-note">{s.note}</span>}
         </button>
       ))}
     </div>

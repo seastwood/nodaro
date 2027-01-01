@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PRESETS, WORKSPACE_DOC, addSet, createFolder, createNote, createTracker, getContent, noteDocName, updateFolder, updateTracker, withIds } from '@nodaro/core'
+import { PRESETS, WORKSPACE_DOC, addSet, createFolder, createNote, createTracker, getContent, noteDocName, setDayNote, updateFolder, updateTracker, withIds } from '@nodaro/core'
 import { askNotes, noteContext } from '../src/ask'
 import { asksAboutTracked } from '../src/trackers'
 import { loadConfig } from '../src/config'
@@ -50,6 +50,7 @@ beforeAll(async () => {
     tracker(ws, 'tnowhere', 'Homeless Lift', [['2026-12-21', 888, 5]])
     tracker(ws, 'tdeleted', 'Deleted Lift', [['2026-12-21', 999, 5]])
     updateTracker(ws, 'tdeleted', { trashedAt: 1 })
+    setDayNote(ws, 'tbench', '2026-12-15', 'with a spotter')
     locked = createFolder(ws, { name: 'Private' })
     updateFolder(ws, locked, { lock: { salt: 's', hash: 'h' } } as never)
     createNote(ws, { id: 'noteupper1', title: 'Upper Body A' })
@@ -124,7 +125,7 @@ describe('Ask and trackers', () => {
     await ask('What is the most for squats?')
     expect(prompts[0]).toContain('highest weight 185 lb × 5')
     await ask('What did I do last week?')
-    expect(prompts[0]).toContain('logged in the time asked about: 2026-12-15')
+    expect(prompts[0]).toMatch(/logged in the time asked about: 2026-12-15.*: 125 lb × 8 \(note: with a spotter\)/)
     expect(prompts[0]).not.toContain('185 lb')
   })
 

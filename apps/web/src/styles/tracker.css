@@ -278,6 +278,11 @@
 .tk-card button.tk-session:hover {
   background: var(--fill-soft);
 }
+/* what was written about a day, in the history */
+.tk-day-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* the goal / notes: under the name (open), a line under it (folded) */
 .tk-card button.tk-goal {
   display: flex;

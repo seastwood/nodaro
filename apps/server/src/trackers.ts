@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, getContent, listTrackers, noteDocName, sessions, setText, trackerDone, trackerLinesFor, trackerSets, trackerSummary, type Session, type TrackerData } from '@nodaro/core'
+import { WORKSPACE_DOC, getContent, listTrackers, noteDocName, sessionLine, trackerLinesFor, trackerSessions, trackerSummary, type Session, type TrackerData } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -98,7 +98,7 @@ export function trackerSources(
   const trackers = new Map((ws ? listTrackers(ws) : []).filter((t) => !t.trashedAt).map((t) => [t.id, t]))
   if (!ws || !trackers.size) return []
   const history = new Map<string, Session[]>()
-  const historyOf = (id: string) => history.get(id) ?? history.set(id, sessions(trackerSets(ws, id), trackerDone(ws, id))).get(id)!
+  const historyOf = (id: string) => history.get(id) ?? history.set(id, trackerSessions(ws, id)).get(id)!
 
   // asked about a time: what was logged then
   const from = o.range ? isoDay(o.range.from, o.tz) : ''
@@ -138,7 +138,7 @@ export function trackerSources(
   let left = 0
   for (const id of order) {
     const t = trackers.get(id)!
-    const logged = then(id).map((s) => `${s.day}: ${s.sets.map((x) => setText(x, t.fields)).filter(Boolean).join('; ') || 'done'}`)
+    const logged = then(id).map((s) => `${s.day}: ${sessionLine(s, t.fields, 120)}`)
     const summary = !o.range || o.pinned || general || named(id) ? trackerSummary(t, historyOf(id)) : `📈 ${t.name || 'Untitled'}`
     const line = logged.length ? `${summary} | logged in the time asked about: ${logged.join(' / ')}`.slice(0, 1500) : summary
     if (used + line.length > TRACKER_CHARS) {

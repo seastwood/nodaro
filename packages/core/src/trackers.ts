@@ -20,7 +20,9 @@ import { dayKey } from './putAway'
  * Each tracker is a Y.Map: plain fields (name, fields, graph…) plus two
  * nested maps, `sets` (set id → one logged line) and `done` (day → when it
  * was marked done). Every set is its own key, so sets added on two devices
- * merge instead of one list overwriting the other.
+ * merge instead of one list overwriting the other. A day's note ("assisted
+ * today") is a key of the tracker itself, `note:<day>`: a nested map made
+ * later, on two devices at once, would lose one of them.
  */
 
 export type FieldKind = 'number' | 'time' | 'check' | 'text'
@@ -73,11 +75,14 @@ export interface Session {
   sets: TrackerSet[]
   /** marked done that day */
   done: boolean
+  /** what you wrote about that day ("assisted today"); '' for nothing */
+  note: string
 }
 
 export const MAX_FIELDS = 8
 const MAX_TEXT = 500
 export const MAX_DESCRIPTION = 2000
+export const MAX_DAY_NOTE = 1000
 const MAX_CATEGORY = 40
 const cleanCategory = (c: string) => c.replace(/\s+/g, ' ').trim().slice(0, MAX_CATEGORY).trim()
 
@@ -296,6 +301,27 @@ export function setDone(ws: Y.Doc, id: string, day: string, done: boolean, now =
   ws.transact(() => (done ? nested(m, 'done').set(day, now) : nested(m, 'done').delete(day)))
 }
 
+const DAY_NOTE = /^note:(\d{4}-\d{2}-\d{2})$/
+
+/** What was written about each day of a tracker (day → note). */
+export function trackerNotes(ws: Y.Doc, id: string): Map<string, string> {
+  const out = new Map<string, string>()
+  getTrackers(ws).get(id)?.forEach((text, key) => {
+    const day = DAY_NOTE.exec(key)?.[1]
+    if (day && typeof text === 'string' && text.trim()) out.set(day, text)
+  })
+  return out
+}
+
+/** Write about a day of a tracker (nothing: its note goes). */
+export function setDayNote(ws: Y.Doc, id: string, day: string, text: string) {
+  const m = getTrackers(ws).get(id)
+  const key = `note:${day}`
+  if (!m || !DAY_NOTE.test(key)) return
+  const note = text.trim().slice(0, MAX_DAY_NOTE).trim()
+  ws.transact(() => (note ? m.set(key, note) : m.delete(key)))
+}
+
 /** Values without the empty ones, text cut to size. */
 function clean(v: Record<string, TrackerValue>): Record<string, TrackerValue> {
   const out: Record<string, TrackerValue> = {}
@@ -307,14 +333,20 @@ function clean(v: Record<string, TrackerValue>): Record<string, TrackerValue> {
   return out
 }
 
-/** Sets grouped by day, newest day first (a day marked done with no sets counts too). */
-export function sessions(sets: TrackerSet[], done: Set<string> = new Set()): Session[] {
+/** Was anything logged that day? (Not when it only has a note.) */
+export const wasLogged = (s: Session) => s.sets.length > 0 || s.done
+
+/** A tracker's history, newest day first. */
+export const trackerSessions = (ws: Y.Doc, id: string): Session[] => sessions(trackerSets(ws, id), trackerDone(ws, id), trackerNotes(ws, id))
+
+/** Sets grouped by day, newest day first (a day marked done or with a note, but no sets, is there too). */
+export function sessions(sets: TrackerSet[], done: Set<string> = new Set(), notes: Map<string, string> = new Map()): Session[] {
   const by = new Map<string, TrackerSet[]>()
   for (const s of sets) (by.get(s.day) ?? by.set(s.day, []).get(s.day)!).push(s)
-  for (const d of done) if (!by.has(d)) by.set(d, [])
+  for (const d of [...done, ...notes.keys()]) if (!by.has(d)) by.set(d, [])
   return [...by.entries()]
     .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
-    .map(([day, ss]) => ({ day, sets: [...ss].sort((a, b) => a.t - b.t), done: done.has(day) }))
+    .map(([day, ss]) => ({ day, sets: [...ss].sort((a, b) => a.t - b.t), done: done.has(day), note: notes.get(day) ?? '' }))
 }
 
 /** One number for a session: its top, total or average value of a field (null: none logged). */
@@ -452,6 +484,14 @@ export function sessionSummary(s: Session, fields: TrackerField[], graphField: s
   return `${s.sets.length} sets${one ? ` · best ${one}` : ''}`
 }
 
+const oneLine = (text: string) => text.trim().replace(/\s*\n\s*/g, ' / ')
+
+/** All of a session in one line, for Markdown and AI: "135 lb × 10; 135 lb × 8 (note: felt easy)" (its note cut to `noteChars`). */
+export function sessionLine(s: Session, fields: TrackerField[], noteChars = MAX_DAY_NOTE * 2): string {
+  const sets = s.sets.map((x) => setText(x, fields)).filter(Boolean).join('; ') || (wasLogged(s) ? 'done' : '')
+  return [sets, s.note && `(note: ${oneLine(s.note).slice(0, noteChars)})`].filter(Boolean).join(' ')
+}
+
 /** "Today", "Yesterday", "Mon 12 Dec", or with the year when it isn't this year. */
 export function sessionDayLabel(day: string, today = dayKey(Date.now())): string {
   if (day === today) return 'Today'
@@ -469,12 +509,19 @@ export function sessionDayLabel(day: string, today = dayKey(Date.now())): string
 export function trackerMarkdown(t: TrackerData, all: Session[], maxSessions = 20): string[] {
   const out = [`📈 **Tracker: ${t.name || 'Untitled'}** (${t.fields.map((f) => f.name + (f.unit ? ` (${f.unit})` : '')).join(', ')})`]
   if (t.category) out.push(`- Category: ${t.category}`)
-  if (t.description.trim()) out.push(`- Goal / notes: ${t.description.trim().replace(/\s*\n\s*/g, ' / ')}`)
-  for (const s of all.slice(0, maxSessions)) {
-    const sets = s.sets.map((x) => setText(x, t.fields)).filter(Boolean)
-    out.push(`- ${s.day}${s.done ? ' ✓' : ''}: ${sets.join('; ') || 'done'}`)
+  if (t.description.trim()) out.push(`- Goal / notes: ${oneLine(t.description)}`)
+  // days with only a note come along, but don't take a session's place
+  let logged = 0
+  let noted = 0
+  for (const s of all) {
+    if (wasLogged(s) ? ++logged > maxSessions : ++noted > maxSessions) {
+      if (wasLogged(s)) break
+      continue
+    }
+    out.push(`- ${s.day}${s.done ? ' ✓' : ''}: ${sessionLine(s, t.fields)}`)
   }
-  if (all.length > maxSessions) out.push(`- … ${all.length - maxSessions} earlier sessions`)
+  const earlier = all.filter(wasLogged).length - maxSessions
+  if (earlier > 0) out.push(`- … ${earlier} earlier sessions`)
   return out
 }
 
@@ -505,13 +552,17 @@ export function oneRepMax(sets: TrackerSet[], fields: TrackerField[]): { value: 
 
 /**
  * A tracker in one line, for an AI with little room: what it is, its latest session, its highest
- * value, how that went over the last sessions, and an estimated one-rep max for a lift. The figures
+ * value, how that went over the last sessions, an estimated one-rep max for a lift, and the latest
+ * notes about a day. The figures
  * are worked out here, so a small model doesn't have to.
  */
-export function trackerSummary(t: TrackerData, all: Session[]): string {
+export function trackerSummary(t: TrackerData, days: Session[]): string {
+  const all = days.filter(wasLogged)
+  const notes = days.filter((s) => s.note).slice(0, 3).map((s) => `${s.day}: ${oneLine(s.note).slice(0, 120)}`)
+  const noted = notes.length ? ` | my notes: ${notes.join('; ')}` : ''
   const about = [t.category, t.description.replace(/\s+/g, ' ').trim().slice(0, 100)].filter(Boolean).join('; ')
   const head = `📈 ${t.name || 'Untitled'}${about ? ` (${about})` : ''}`
-  if (!all.length) return `${head} – nothing logged yet`
+  if (!all.length) return `${head} – nothing logged yet${noted}`
   const last = all[0]
   const lastSets = last.sets.map((s) => setText(s, t.fields)).filter(Boolean)
   const parts = [
@@ -538,7 +589,7 @@ export function trackerSummary(t: TrackerData, all: Session[]): string {
   }
   const max = oneRepMax(sets, t.fields)
   if (max) parts.push(`estimated one-rep max ${Math.round(max.value)} ${max.unit} (from ${setText(max.set, t.fields).slice(0, 80)} on ${max.set.day})`)
-  return `${head} – ${parts.join(' | ')}`
+  return `${head} – ${parts.join(' | ')}${noted}`
 }
 
 /** For noteToMarkdown's `trackerLines`: a tracker's history from the workspace (null: not there). */
@@ -547,7 +598,7 @@ export function trackerLinesFor(ws: Y.Doc | null | undefined, maxSessions = 20):
     const m = ws ? getTrackers(ws).get(id) : undefined
     if (!ws || !m) return null
     const t = readTracker(m)
-    const lines = trackerMarkdown(t, sessions(trackerSets(ws, id), trackerDone(ws, id)), maxSessions)
+    const lines = trackerMarkdown(t, trackerSessions(ws, id), maxSessions)
     if (t.trashedAt) lines[0] += ' (deleted)'
     return lines
   }
@@ -567,10 +618,12 @@ export const TRACKERS_FILE = '_nodaro/trackers.json'
 export interface TrackerExport extends TrackerData {
   sets: TrackerSet[]
   done: string[]
+  /** day → what was written about it */
+  notes: Record<string, string>
 }
 
 export function exportTrackers(ws: Y.Doc): TrackerExport[] {
-  return listTrackers(ws).map((t) => ({ ...t, sets: trackerSets(ws, t.id), done: [...trackerDone(ws, t.id)].sort() }))
+  return listTrackers(ws).map((t) => ({ ...t, sets: trackerSets(ws, t.id), done: [...trackerDone(ws, t.id)].sort(), notes: Object.fromEntries(trackerNotes(ws, t.id)) }))
 }
 
 /** Restores trackers from a backup; returns how many were new or got sets back. */
@@ -614,6 +667,12 @@ export function importTrackers(ws: Y.Doc, raw: unknown): number {
         for (const d of o.done)
           if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !done.has(d)) {
             done.set(d, Date.now())
+            touched = true
+          }
+      if (o.notes && typeof o.notes === 'object')
+        for (const [d, text] of Object.entries(o.notes))
+          if (typeof text === 'string' && text.trim() && DAY_NOTE.test(`note:${d}`) && !m.has(`note:${d}`)) {
+            setDayNote(ws, o.id, d, text)
             touched = true
           }
       if (touched) changed++

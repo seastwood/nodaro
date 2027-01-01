@@ -32,6 +32,10 @@ import {
   trackerMatches,
   trackerSummary,
   oneRepMax,
+  setDayNote,
+  trackerNotes,
+  trackerSessions,
+  wasLogged,
 } from '../src'
 
 const lift = () => withIds(PRESETS.find((p) => p.key === 'lift')!.fields)
@@ -263,6 +267,62 @@ describe('trackers in a backup', () => {
     expect(readTracker(getTrackers(back).get(squat)!).category).toBe('Legs')
     updateTracker(ws, bench, { category: '' })
     expect(get(bench).category).toBe('')
+  })
+})
+
+describe('a note about a day', () => {
+  const setup = () => {
+    const ws = new Y.Doc()
+    const fields = lift()
+    const id = createTracker(ws, { name: 'Pull-ups', fields })
+    addSet(ws, id, { [fields[0].id]: 0, [fields[1].id]: 8 }, { day: '2026-12-30', now: 1 })
+    setDayNote(ws, id, '2026-12-30', ' assisted\ngreen band ')
+    return { ws, id, fields, t: () => readTracker(getTrackers(ws).get(id)!) }
+  }
+  it('is kept with its day, changed and taken away', () => {
+    const { ws, id } = setup()
+    expect(trackerSessions(ws, id)[0].note).toBe('assisted\ngreen band')
+    setDayNote(ws, id, 'yesterday', 'no')
+    expect(trackerNotes(ws, id).size).toBe(1)
+    setDayNote(ws, id, '2026-12-30', '  ')
+    expect(trackerNotes(ws, id).size).toBe(0)
+  })
+  it('can be on a day without sets, which then isn’t a session in the figures', () => {
+    const { ws, id, t } = setup()
+    setDayNote(ws, id, '2026-12-31', 'sore shoulder')
+    const all = trackerSessions(ws, id)
+    expect(all.map((s) => [s.day, wasLogged(s)])).toEqual([['2026-12-31', false], ['2026-12-30', true]])
+    expect(graphPoints(all, t().fields, t().graph)).toHaveLength(1)
+    const line = trackerSummary(t(), all)
+    expect(line).toContain('1 session since 2026-12-30 | latest 2026-12-30')
+    expect(line).toContain('my notes: 2026-12-31: sore shoulder; 2026-12-30: assisted / green band')
+    expect(trackerMarkdown(t(), all).slice(1)).toEqual(['- 2026-12-31: (note: sore shoulder)', '- 2026-12-30: 0 lb × 8 (note: assisted / green band)'])
+  })
+  it('doesn’t push sets out of a short history', () => {
+    const { ws, id, t } = setup()
+    for (const d of ['2026-12-31', '2027-01-01', '2027-01-02']) setDayNote(ws, id, d, 'resting')
+    addSet(ws, id, { [t().fields[1].id]: 7 }, { day: '2026-12-29', now: 2 })
+    const md = trackerMarkdown(t(), trackerSessions(ws, id), 1)
+    expect(md.slice(1)).toEqual(['- 2027-01-02: (note: resting)', '- 2026-12-30: 0 lb × 8 (note: assisted / green band)', '- … 1 earlier sessions'])
+  })
+  it('merges notes first written on two devices', () => {
+    const { ws, id } = setup()
+    const other = new Y.Doc()
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(ws))
+    setDayNote(ws, id, '2026-12-28', 'here')
+    setDayNote(other, id, '2026-12-29', 'there')
+    Y.applyUpdate(ws, Y.encodeStateAsUpdate(other))
+    expect([...trackerNotes(ws, id).keys()].sort()).toEqual(['2026-12-28', '2026-12-29', '2026-12-30'])
+  })
+  it('comes back from a backup, without replacing what is there', () => {
+    const { ws, id } = setup()
+    const saved = JSON.parse(JSON.stringify(exportTrackers(ws)))
+    const back = new Y.Doc()
+    importTrackers(back, saved)
+    expect(exportTrackers(back)).toEqual(exportTrackers(ws))
+    setDayNote(back, id, '2026-12-30', 'mine')
+    expect(importTrackers(back, saved)).toBe(0)
+    expect(trackerNotes(back, id).get('2026-12-30')).toBe('mine')
   })
 })
 

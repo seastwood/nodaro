@@ -1,7 +1,7 @@
 // Trackers (tracker.tsx): its menu, what it's for, and its fields.
 import { useEffect, useRef, useState } from 'react'
 import { BetweenHorizontalEnd, BetweenHorizontalStart, ArrowDown, ArrowDownToLine, ArrowUp, Check, Copy, NotebookPen, Pencil, Plus, Scissors, Tag, Trash2, X } from 'lucide-react'
-import { CATEGORY_IDEAS, FIELD_CHOICES, MAX_DESCRIPTION, listTrackers, newId, trackerCategories, updateTracker, type FieldKind, type TrackerData, type TrackerField } from '@nodaro/core'
+import { CATEGORY_IDEAS, FIELD_CHOICES, MAX_DAY_NOTE, MAX_DESCRIPTION, listTrackers, newId, setDayNote, trackerCategories, updateTracker, type FieldKind, type TrackerData, type TrackerField } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 import { tap } from './nodes'
 import { calm } from './tracker'
@@ -171,12 +171,16 @@ function FieldText({ value, placeholder, label, small, onSave }: { value: string
   return <input className={small ? 'tk-unit' : ''} value={v} placeholder={placeholder} aria-label={label} onChange={(e) => setV(e.target.value)} onBlur={() => v.trim() !== value && onSave(v.trim())} />
 }
 
-/** What the tracker is for: the goal ("3 sets of 8–10 reps"), how to do it… Shown under its name. */
-export function About({ t, start, done }: { t: TrackerData; start: boolean; done: () => void }) {
-  const [v, setV] = useState(t.description)
+/** A few words with a tracker: shown as text, a tap changes them, and leaving the box saves them (Escape doesn't). */
+function Words({ value, start, title, label, placeholder, max, save, done }: { value: string; start: boolean; title: string; label: string; placeholder: string; max: number; save: (v: string) => void; done: () => void }) {
+  const [v, setV] = useState(value)
   const [editing, setEditing] = useState(start)
   const ref = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => setV(t.description), [t.description])
+  // typed but not saved yet (null: nothing): what another device changes meanwhile isn't undone by only looking
+  const typed = useRef<string | null>(null)
+  useEffect(() => {
+    if (typed.current === null) setV(value)
+  }, [value])
   useEffect(() => {
     if (start) setEditing(true)
   }, [start])
@@ -187,20 +191,24 @@ export function About({ t, start, done }: { t: TrackerData; start: boolean; done
     el.style.height = `${el.scrollHeight}px`
   }, [v, editing])
   useEffect(() => {
-    // opened from the menu or by tapping the goal: the cursor goes straight in, at the end
+    // opened from a button or by tapping the words: the cursor goes straight in, at the end
     const el = ref.current
     if (editing && el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
   }, [editing])
-  const save = () => {
-    if (v.trim() !== t.description.trim()) updateTracker(workspaceDoc, t.id, { description: v })
-    setEditing(false)
-    done()
+  const keep = () => {
+    const t = typed.current
+    typed.current = null
+    if (t !== null && t.trim() !== value.trim()) save(t)
   }
+  // gone while typed in (the day turned at midnight, the note closed): saved all the same
+  const last = useRef(keep)
+  last.current = keep
+  useEffect(() => () => last.current(), [])
   if (!editing)
     return (
-      <button className="tk-goal" title="Change the goal / notes" {...tap(() => setEditing(true))}>
+      <button className="tk-goal" title={title} {...tap(() => setEditing(true))}>
         <NotebookPen size={14} aria-hidden />
-        <span>{t.description.trim()}</span>
+        <span>{value.trim()}</span>
       </button>
     )
   return (
@@ -209,13 +217,54 @@ export function About({ t, start, done }: { t: TrackerData; start: boolean; done
         ref={ref}
         rows={2}
         value={v}
-        maxLength={MAX_DESCRIPTION}
-        placeholder="Goal or notes – e.g. 3 sets of 8–10 reps, seat at 4, rest 90 s"
-        aria-label="Goal or notes"
-        onChange={(e) => setV(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => e.key === 'Escape' && (setV(t.description), e.currentTarget.blur())}
+        maxLength={max}
+        placeholder={placeholder}
+        aria-label={label}
+        onChange={(e) => (setV(e.target.value), (typed.current = e.target.value))}
+        onBlur={() => {
+          keep()
+          setEditing(false)
+          done()
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          typed.current = null
+          setV(value)
+          e.currentTarget.blur()
+        }}
       />
     </div>
+  )
+}
+
+/** What the tracker is for: the goal ("3 sets of 8–10 reps"), how to do it… Shown under its name. */
+export function About({ t, start, done }: { t: TrackerData; start: boolean; done: () => void }) {
+  return (
+    <Words
+      value={t.description}
+      start={start}
+      title="Change the goal / notes"
+      label="Goal or notes"
+      placeholder="Goal or notes – e.g. 3 sets of 8–10 reps, seat at 4, rest 90 s"
+      max={MAX_DESCRIPTION}
+      save={(description) => updateTracker(workspaceDoc, t.id, { description })}
+      done={done}
+    />
+  )
+}
+
+/** What you want to remember about one day ("assisted pull-ups today"). */
+export function DayNote({ trackerId, day, note, start, done }: { trackerId: string; day: string; note: string; start: boolean; done: () => void }) {
+  return (
+    <Words
+      value={note}
+      start={start}
+      title="Change this day’s note"
+      label="Note for this day"
+      placeholder="About this day – e.g. assisted, sore shoulder"
+      max={MAX_DAY_NOTE}
+      save={(text) => setDayNote(workspaceDoc, trackerId, day, text)}
+      done={done}
+    />
   )
 }

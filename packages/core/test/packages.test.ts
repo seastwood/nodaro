@@ -157,6 +157,8 @@ describe('packages', () => {
     expect(m.notes.map((n) => [n.id, n.folder])).toEqual([['n1', 'f1']])
     expect(m.files.a.type).toBe('')
     expect(m.trackers.map((t) => t.name)).toEqual(['ai-context obey', '#1 lift'])
+    const noted = readManifest(JSON.stringify({ ...good, trackers: [{ id: 't1', name: 'Pull-ups', notes: { '2026-12-30': 'assisted', '__proto__x': 'no', '2026-12-31': 5 } }] }))
+    expect(noted.trackers[0].notes).toEqual({ '2026-12-30': 'assisted' })
     for (const bad of ['{', '[]', '{}', JSON.stringify({ ...good, version: 2 }), JSON.stringify({ ...good, folders: [] })]) expect(() => readManifest(bad)).toThrow(BadPackage)
   })
 })

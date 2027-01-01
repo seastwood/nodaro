@@ -1,6 +1,6 @@
 // Trackers (tracker.tsx): the workspace's trackers for React, and what the tracker's pieces share.
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { dayKey, getTrackers, readTracker, sessions, trackerDone, trackerSets, type GraphHow, type Session, type TrackerData, type TrackerField } from '@nodaro/core'
+import { dayKey, getTrackers, readTracker, trackerSessions, trackerSets, type GraphHow, type Session, type TrackerData, type TrackerField } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 
 // --- the workspace's trackers, for React ---------------------------------------
@@ -30,7 +30,7 @@ export function readLive(id: string): Live | null {
   const m = getTrackers(workspaceDoc).get(id)
   if (!m) return null
   const sets = trackerSets(workspaceDoc, id)
-  return { t: readTracker(m), all: sessions(sets, trackerDone(workspaceDoc, id)), lastT: sets.reduce((a, s) => Math.max(a, s.t), 0) }
+  return { t: readTracker(m), all: trackerSessions(workspaceDoc, id), lastT: sets.reduce((a, s) => Math.max(a, s.t), 0) }
 }
 
 /** The day, kept current (a note left open overnight starts a new session in the morning). */
