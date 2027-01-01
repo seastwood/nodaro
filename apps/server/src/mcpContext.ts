@@ -69,30 +69,44 @@ function contextText(sync: SyncEngine, n: NoteData): string {
   return md.length > MAX_PER_NOTE ? md.slice(0, MAX_PER_NOTE) + '\n…(the rest of this note was left out)' : md
 }
 
+/** The projects' memory notes (projects.ts). */
+const memoryNotes = (sync: SyncEngine) => new Set((sync.store.getSetting<{ memoryNoteId?: string | null }[]>('projects') ?? []).flatMap((p) => (p.memoryNoteId ? [p.memoryNoteId] : [])))
+
+/** The tag is in the note's title, or on a line with nothing but tags. */
+function taggedOnPurpose(sync: SyncEngine, n: NoteData): boolean {
+  const tag = new RegExp(`(^|\\s)#${CONTEXT_TAG}(?![\\w-])`, 'i')
+  if (tag.test(n.title)) return true
+  const doc = sync.getDoc(noteDocName(n.id))
+  return Boolean(doc) && noteToMarkdown(doc!, { attachmentText: false }).split('\n').some((l) => tag.test(l) && l.trim().split(/\s+/).every((w) => w.startsWith('#')))
+}
+
 /** Every context note the app may read, everywhere first, then by folder. */
 export function allContext(sync: SyncEngine, v: ContextView, max = MAX_TOTAL): ContextNote[] {
   const out: ContextNote[] = []
   const foreign = packageFolders(sync)
+  const memories = memoryNotes(sync)
   for (const n of v.meta.values()) {
     if (!n.tags.includes(CONTEXT_TAG) || !v.canRead(n)) continue
     const folderId = effectiveFolderId(n, v.liveFolders)
     if (folderId && foreign.has(folderId)) continue
     // a plan that mentions the tag isn't context: each to-do's session is told which plan to read
     if (upFrom(v, folderId).some((id) => v.folders.get(id)!.folder.name === PLANS_FOLDER)) continue
+    // a project's memory only mentions the tag (its sessions start with the newest of it), unless you put it in the title or on a line of its own
+    if (memories.has(n.id) && !taggedOnPurpose(sync, n)) continue
     out.push({ note: n, folderId, scope: folderId ? (v.folders.get(folderId)?.path ?? '') : 'everything', text: '' })
   }
   out.sort((a, b) => Number(Boolean(a.folderId)) - Number(Boolean(b.folderId)) || a.scope.localeCompare(b.scope) || a.note.title.localeCompare(b.note.title))
   return fill(sync, out, max)
 }
 
-/** The context notes for work in this folder: everywhere's, then each enclosing folder's, the nearest last. */
-export function contextFor(sync: SyncEngine, v: ContextView, folderId: string | null): ContextNote[] {
+/** The context notes for work in this folder: everywhere's, then each enclosing folder's, the nearest last (skip: a note that's given apart). */
+export function contextFor(sync: SyncEngine, v: ContextView, folderId: string | null, skip?: string): ContextNote[] {
   const chain = upFrom(v, folderId).reverse()
   const rank = (f: string | null) => (f === null ? -1 : chain.indexOf(f))
   return fill(
     sync,
     allContext(sync, v)
-      .filter((c) => c.folderId === null || chain.includes(c.folderId))
+      .filter((c) => c.note.id !== skip && (c.folderId === null || chain.includes(c.folderId)))
       .sort((a, b) => rank(a.folderId) - rank(b.folderId)),
   )
 }

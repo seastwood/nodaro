@@ -13,13 +13,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CODEX } from '../src/codingAgents'
-import { notesConfig, ADOPTED, REVIEW_NOTE, Automations, CHECKS_NOTE, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
+import { notesConfig, ADOPTED, REVIEW_NOTE, TOKENS_NOTE, Automations, CHECKS_NOTE, COMMITS_NOTE, DEFAULT_PROMPT, aboutTodos, claudeStep, outcomeOf, FORMATTER, claudeCommand, contextModelName, didNothing, finalAnswer, localSteps, toolCallsAsText, withEngineContext, runScript, sessionLabel, signInHelp, signInProblem, takeUsage } from '../src/automations'
 import * as Y from 'yjs'
 import { findAiTasks, getContent, setAiAttrs } from '@nodaro/core'
 import { limitsFrom } from '../src/claudeLimits'
 import { OTHER_MACHINE } from '../src/userSsh'
 import { STARTING_NOTE } from '../src/mcp'
-import { attachRun, recentMemory } from '../src/projects'
+import { attachRun, fitContext, recentMemory } from '../src/projects'
 import { planStep, planTitle } from '../src/aiPlans'
 
 function make(ready: string[][] = [], engines: { id: string; name: string; model: string; baseUrl: string }[] = [], gate?: Promise<void>, held?: () => boolean, more: { signedOut?: (where: string) => void; exec?: () => { code: number; stdout: string } } = {}) {
@@ -154,6 +154,16 @@ describe('automations', () => {
     // Codex starts its reviewer with a tool of its own
     expect(CODEX.reviewNote).toContain('spawn_agent')
     expect(CODEX.reviewNote).not.toContain('the Agent tool')
+  })
+
+  it('is told to keep its session lean, but never at the cost of checking', async () => {
+    const { a, commands, setReady } = make()
+    a.create({ projectId: 'p1', onReady: true })
+    setReady(['n1:t1'])
+    await a.tick()
+    await settle()
+    expect(commands.some((c) => c.includes(TOKENS_NOTE.trim().slice(0, 60)))).toBe(true)
+    expect(TOKENS_NOTE).toMatch(/Never skip reading, testing or checking/)
   })
 
   it('is told to run the project’s CI checks itself, when its work gets pushed and it may run commands', async () => {
@@ -858,6 +868,25 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
     expect(out).not.toContain('- Entry 1 ')
     expect(out.split('left out: read_note has them all)\n\n')[1].startsWith('- Entry')).toBe(true)
     expect(recentMemory('short', 1000)).toBe('short')
+    // one entry longer than all there's room for: its start
+    const long = recentMemory('- Old\n- Newest ' + 'y'.repeat(5000), 1000)
+    expect(long).toContain('- Newest yyy')
+    expect(long.length).toBeLessThanOrEqual(1000)
+    // also when it has several lines, and when what's above the entries is long
+    const lines = recentMemory(`${'intro '.repeat(700)}\n\n## 2026-12-09\n\n- Old\n\n## 2027-01-01\n\n${'word word\n'.repeat(400)}`, 1000)
+    expect(lines).toContain('## 2027-01-01')
+    expect(lines.length).toBeLessThanOrEqual(1000)
+  })
+
+  it('fits the context notes in the room there is: cut, then named', () => {
+    const note = (id: string, size: number) => ({ note: { id, title: `T ${id}` } as never, folderId: null, scope: 'everything', text: id + 'x'.repeat(size) })
+    expect(fitContext([], 1000)).toBe('')
+    expect(fitContext([note('a', 3000)], 3200)).not.toContain('cut here')
+    const cut = fitContext([note('a', 3000), ...Array.from({ length: 20 }, (_, i) => note(`n${i}`, 900))], 2000)
+    expect(cut).toContain('cut here')
+    expect(cut).toContain('T n0 (id: n0)')
+    expect(cut).toContain('and 15 more')
+    expect(cut.length).toBeLessThanOrEqual(2000)
   })
 
   it('tells a run that failed for want of a Claude sign-in, with the fix for a Mac', () => {

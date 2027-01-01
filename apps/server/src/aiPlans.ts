@@ -171,7 +171,7 @@ export function planPrompt(tasks: PlanTask[], plan: { noteId: string; title: str
 
 /** Said to a to-do's run when a plan covers it. */
 export function planLine(plan: PlanRecord): string {
-  return `\n\nBefore starting, read the plan "${plan.title}" (read_note "${plan.noteId}", images: false): it was written after looking at all the queued to-dos together. Follow its approach and order for this to-do. If you do it differently, or find something that changes later to-dos, add a line about it to that plan with append_to_note under "## Changes along the way".`
+  return `\n\nBefore starting, read the plan "${plan.title}" (read_note "${plan.noteId}", images: false): it was written after looking at all the queued to-dos together. Follow its approach and order for this to-do. If you do it differently, or find something that changes later to-dos, add a line about it to that plan with append_to_note under "## Changes along the way": two sentences at most, and only what a later to-do has to know, as every later session reads it (what you did goes in your summary).`
 }
 
 /** The "AI Plans" folder inside the project's folder, made the first time. */

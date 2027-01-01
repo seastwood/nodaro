@@ -201,6 +201,13 @@ export const COMMITS_NOTE =
 export const CHECKS_NOTE =
   '\n\nIf the project has automatic checks that run on a push (.github/workflows, .gitlab-ci.yml), a commit that fails them leaves the main branch broken. So before complete_task, if you changed any files, read what they run and run the same checks here (all of them, not just the unit tests: also the build, size limits and browser checks), with the project’s own command for that if it has one. Fix what your change broke, without weakening a check. If a test fails that seems to have nothing to do with your change, run it three times on its own. Passes and failures mixed: it fails now and then, so say so in the summary. Fails all three: see whether it also fails without your change; if not, your change broke it. Passes all three: run the whole set it’s in once more, and if it fails there again, treat it as real. If a check can’t run here or failed before your change too, say which in the summary.'
 
+/**
+ * Said to every run for a to-do. Most of what a run uses is its own conversation, sent again at each step: measured over
+ * 42 runs (January 2027), 2.8M tokens re-read in 20 steps, about 40% of it code looked up earlier.
+ */
+export const TOKENS_NOTE =
+  '\n\nEverything you read stays in this session and is sent again at every later step, so keep it lean without doing the work less carefully: look several things up in one step when they don’t depend on each other; search first, then read the parts you need of a long file; send the output of builds and tests to a file and look at its end and its failures; and don’t read again what you already have. Never skip reading, testing or checking that the work needs.'
+
 /** Said to a run in a project that waits for the user's review before pushing (Project.reviewFirst). */
 export const REVIEW_FIRST_NOTE =
   '\n\nIn this project the user reviews every change before it is pushed: Nodaro commits it here and pushes only once they approve. So never run git push (or git commit) yourself, and don’t say it was pushed.'
@@ -2462,7 +2469,7 @@ export class Automations {
         this.setPending(id, { ...this.pending(id)!, sent: true })
       } else if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
-      const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + (commits && a.permission === 'all' && run.tasks?.length ? CHECKS_NOTE : '') + (commits && p.reviewFirst ? REVIEW_FIRST_NOTE : '') + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
+      const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + (run.tasks?.length && !(own || ollama) ? TOKENS_NOTE : '') + (commits && a.permission === 'all' && run.tasks?.length ? CHECKS_NOTE : '') + (commits && p.reviewFirst ? REVIEW_FIRST_NOTE : '') + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined

@@ -8,7 +8,7 @@ import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { refreshMeta } from './aiTaskWrite'
 import { markdownToNodes } from './importNotes'
-import { contextFor, contextMarkdown } from './mcpContext'
+import { contextFor, contextMarkdown, type ContextNote } from './mcpContext'
 import { viewFor } from './mcp'
 import { CODEX_HOME_ENV, OTHER_MACHINE, sh, type UserSsh } from './userSsh'
 import { identityOf } from './githubLogin'
@@ -854,17 +854,19 @@ export class Projects {
       parts.push(
         `## Its repositories\n\nThis project is split over several git repositories:\n\n${[`- ${p.dir} (the main one, where you start)`, ...p.repos.map((r) => `- ${r.name}: ${r.dir}`)].join('\n')}\n\nA task may need changes in more than one. Before working in another one, read its CLAUDE.md if it has one, and run git there (git -C <folder>). When Nodaro commits a run's changes, it makes one commit in each repository that changed, all with the same message.`,
       )
-    const ctxNotes = contextFor(this.ctx.sync, v, p.folderId)
-    if (ctxNotes.length) parts.push(`## What the user wants you to know\n\n${contextMarkdown(ctxNotes)}`)
+    const top = parts.length
     const memory = p.memoryNoteId ? v.meta.get(p.memoryNoteId) : undefined
-    if (memory && v.canRead(memory)) {
-      const doc = this.ctx.sync.getDoc(noteDocName(memory.id))
-      let md = doc ? noteToMarkdown(doc).trim() : ''
-      // every session (and every automation run) starts with this: only the newest entries, the rest is a read_note away
-      md = recentMemory(md, MEMORY_CHARS)
-      parts.push(
-        `## The project's memory (note “${memory.title}”, id ${memory.id})\n\n${md}\n\nWhen you finish a piece of work, or learn something worth keeping about this project, add a short dated entry to this note with append_to_note: what was done, decisions and why, and what to watch out for. Keep it brief; don't repeat what's there.`,
-      )
+    // what the rest leaves room for: the context notes, and the newest of the memory (its own part, never one of them)
+    const addNotes = (room: number) => {
+      const readable = memory && v.canRead(memory) ? memory : null
+      const doc = readable ? this.ctx.sync.getDoc(noteDocName(readable.id)) : null
+      const md = doc ? noteToMarkdown(doc).trim() : ''
+      const section = (text: string) =>
+        `## The project's memory (note “${clip(readable!.title, 80)}”, id ${readable!.id})\n\n${text}\n\nWhen you finish a piece of work, or learn something worth keeping about this project, add a short dated entry to this note with append_to_note: what was done, decisions and why, and what to watch out for. Keep it brief; don't repeat what's there.`
+      const words = readable ? section('').length + 4 : 0
+      const own = fitContext(contextFor(this.ctx.sync, v, p.folderId, memory?.id), room - words - Math.min(md.length, MEMORY_LEAST))
+      const left = room - words - (own ? own.length + 2 : 0)
+      return [...(own ? [own] : []), ...(readable ? [section(recentMemory(md, Math.min(MEMORY_CHARS, Math.max(500, left))))] : [])]
     }
     // its open to-dos for AI
     const found: { line: string; priority: AiTask['priority']; order: number | null; at: number | null }[] = []
@@ -877,22 +879,23 @@ export class Projects {
       for (const t of findAiTasks(doc)) {
         if (!(t.status === 'ready' || t.stale)) continue
         if (graph.blocked(`${n.id}:${t.id}`)) waiting++
-        else found.push({ line: `- ${n.id}:${t.id} – ${t.text}${t.priority ? ` (${t.priority} priority)` : ''} (in “${n.title}”)`, priority: t.priority, order: t.order, at: t.at })
+        else found.push({ line: `- ${n.id}:${t.id} – ${clip(t.text, TASK_CHARS)}${t.priority ? ` (${t.priority} priority)` : ''} (in “${clip(n.title, 60)}”)`, priority: t.priority, order: t.order, at: t.at })
       }
     }
     const tasks = byPriority(found).map((f) => f.line)
     if (tasks.length || waiting)
       parts.push(
-        `## To-dos marked Ready for AI\n\n${tasks.slice(0, 30).join('\n') || '(none can start yet)'}${waiting ? `\n\n${waiting} more wait for other to-dos to be finished first (list_tasks with status "blocked").` : ''}\n\nThe user may ask you to work on these: claim_task first (it gives each one's brief). File work you find along the way with create_task, linking the notes it refers to with [[Note title]]. A to-do you file or mention links as [[noteId:itemId]] (its id): the user can tap it to go to it.`,
+        `## To-dos marked Ready for AI\n\n${tasks.slice(0, TASKS_NAMED).join('\n') || '(none can start yet)'}${tasks.length > TASKS_NAMED ? `\n\n${tasks.length - TASKS_NAMED} more can start too (list_tasks).` : ''}${waiting ? `\n\n${waiting} more wait for other to-dos to be finished first (list_tasks with status "blocked").` : ''}\n\nThe user may ask you to work on these: claim_task first (it gives each one's brief). File work you find along the way with create_task, linking the notes it refers to with [[Note title]]. A to-do you file or mention links as [[noteId:itemId]] (its id): the user can tap it to go to it.`,
       )
     const day = Date.now() - 86_400_000
     const recent = [...v.meta.values()].filter((n) => v.canRead(n) && n.updatedAt >= day && n.id !== p.memoryNoteId).sort((a, b) => b.updatedAt - a.updatedAt)
-    if (recent.length) parts.push(`## Notes edited in the last day\n\n${recent.slice(0, 15).map((n) => `- ${n.title || 'Untitled'} (id: ${n.id})`).join('\n')}`)
+    if (recent.length) parts.push(`## Notes edited in the last day\n\n${recent.slice(0, 5).map((n) => `- ${clip(n.title || 'Untitled', 80)} (id: ${n.id})`).join('\n')}`)
     const others = this.computersOf(p)
     if (others.length)
       parts.push(
         `## Other computers you can use\n\nThis project is on ${this.machineName(p) ?? 'the server'}. The user also lets you run commands on: ${others.map((c) => c.name).join(', ')}. Use the run_on_computer tool (computer, command, optional cwd) – for example to build or test on a Mac, or check something on the server. Each call is a fresh login shell; files there aren't in this project's folder.`,
       )
+    parts.splice(top, 0, ...addNotes(START_CHARS - parts.join('\n\n').length))
     return parts.join('\n\n') + '\n'
   }
 
@@ -1199,26 +1202,65 @@ export class Projects {
   }
 }
 
-/** How much of the memory note each session starts with (~1,500 tokens). */
+/**
+ * How long what a session starts with may be. Claude Code takes at most 10,000 characters from a hook: of anything
+ * longer, the session only sees the first 2,000 and the name of a file with the rest, so the newest memory is lost.
+ */
+export const START_CHARS = 9_500
+/** how much of the memory note may be in it, and how much always is */
 const MEMORY_CHARS = 6_000
+const MEMORY_LEAST = 2_000
+/** the to-dos named in it (a run is told its own; list_tasks has them all), and how much of each */
+const TASKS_NAMED = 8
+const TASK_CHARS = 140
 
-/** The memory note's newest entries that fit in max characters, cut between entries (lines starting "- " or "## "), with its heading kept. */
+const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s)
+
+/** The context notes in at most max characters: one too long for what's left is cut, and those after it are named. */
+export function fitContext(list: ContextNote[], max: number): string {
+  if (!list.length) return ''
+  const NAMED = 5
+  const name = (c: ContextNote) => `- ${clip(c.note.title || 'Untitled', 60)} (id: ${c.note.id})`
+  const named = (rest: ContextNote[]) =>
+    rest.length ? `Not shown, as there's no room: read these too before you start (get_context, or read_note):\n${rest.slice(0, NAMED).map(name).join('\n')}${rest.length > NAMED ? `\n- and ${rest.length - NAMED} more (get_context)` : ''}` : ''
+  const CUT = '\n…(cut here: read_note has the rest, read it before you start)'
+  let out = '## What the user wants you to know'
+  for (let i = 0; i < list.length; i++) {
+    const full = contextMarkdown([list[i]])
+    const after = named(list.slice(i + 1))
+    const room = max - out.length - 2
+    // it fits whole, and so does naming the ones after it
+    if (full.length + (after ? after.length + 2 : 0) <= room) {
+      out += `\n\n${full}`
+      continue
+    }
+    const part = room - CUT.length - (after ? after.length + 2 : 0)
+    if (part >= 500) return `${out}\n\n${full.slice(0, part).trimEnd()}${CUT}${after ? `\n\n${after}` : ''}`
+    return `${out}\n\n${named(list.slice(i))}`
+  }
+  return out
+}
+
+/** The memory note's newest entries that fit in max characters, cut between entries (lines starting "- " or "## "), with the start of what's above them kept. */
 export function recentMemory(md: string, max: number): string {
   if (md.length <= max) return md
   const lines = md.split('\n')
-  const firstEntry = lines.findIndex((l) => /^(- |## )/.test(l))
-  const head = (firstEntry > 0 ? lines.slice(0, firstEntry) : []).join('\n').trim()
-  const kept: string[] = []
-  let size = 0
-  for (let i = lines.length - 1; i >= Math.max(firstEntry, 0); i--) {
+  const isEntry = (l: string) => /^(- |## )/.test(l)
+  const firstEntry = lines.findIndex(isEntry)
+  const note = '…(older entries left out: read_note has them all)'
+  if (firstEntry < 0) return `${note}\n\n${md.slice(-Math.max(0, max - note.length - 2))}`
+  const head = clip(lines.slice(0, firstEntry).join('\n').trim(), Math.floor(max / 4))
+  const room = max - note.length - 2 - (head ? head.length + 2 : 0)
+  let from = lines.length
+  let last = -1
+  for (let i = lines.length - 1, size = 0; i >= firstEntry; i--) {
     size += lines[i].length + 1
-    if (size > max && kept.length) {
-      // start at an entry, not in the middle of one
-      while (kept.length && !/^(- |## )/.test(kept[0])) kept.shift()
-      break
-    }
-    kept.unshift(lines[i])
+    if (!isEntry(lines[i])) continue
+    if (last < 0) last = i
+    if (size > room) break
+    from = i
   }
-  if (!kept.length) kept.push(md.slice(-max))
-  return `${head ? head + '\n\n' : ''}…(older entries left out: read_note has them all)\n\n${kept.join('\n').trim()}`
+  // (the newest entry alone can be longer: its start says what it's about)
+  const kept = from < lines.length ? lines.slice(from).join('\n').trim() : clip(lines.slice(last).join('\n').trim(), room)
+  return [head, from > firstEntry ? note : '', kept].filter(Boolean).join('\n\n')
 }

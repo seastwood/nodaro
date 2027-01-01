@@ -201,6 +201,43 @@ describe('the workspace on the server', () => {
     expect(text).toContain('the login fix needed a cache bust')
     expect(text).toContain('append_to_note')
     expect(text).toContain('noteprojtodo0001:aitaskproj0001 – Make the footer sticky')
+    // however much there is, it stays within what Claude Code takes from a hook, with the newest memory in it, once
+    const { START_CHARS } = await import('../src/projects')
+    await app.sync.change(noteDocName('noteprojctx00001'), (d) => getContent(d).push([para('rule '.repeat(800))]))
+    await app.sync.change(WORKSPACE_DOC, (ws) => {
+      createNote(ws, { id: 'noteprojctx00002', title: 'More rules', folderId: FOLDER })
+      updateNote(ws, 'noteprojctx00002', { tags: ['ai-context'] })
+      updateNote(ws, 'noteprojmem00001', { tags: ['ai-context'] })
+    })
+    await app.sync.change(noteDocName('noteprojctx00002'), (d) => getContent(d).insert(0, [para('More rules'), para('more '.repeat(1100))]))
+    await app.sync.change(noteDocName('noteprojmem00001'), (d) => getContent(d).push([...Array.from({ length: 60 }, (_, i) => para(`- Entry ${i}: the #ai-context tag ${'z'.repeat(200)}`)), para('- The newest entry')]))
+    await app.sync.change(noteDocName('noteprojtodo0001'), (d) => {
+      const many = new Y.XmlElement('taskList')
+      many.insert(0, Array.from({ length: 40 }, (_, i) => {
+        const t = new Y.XmlElement('taskItem')
+        t.setAttribute('aiId', `aitaskmany${String(i).padStart(4, '0')}`)
+        t.setAttribute('aiStatus', 'ready')
+        t.insert(0, [para(`Long ${i} ${'w '.repeat(300)}`)])
+        return t
+      }))
+      getContent(d).push([many])
+    })
+    const full = await (await fetch(`${base}/mcp/context`, { headers: { Authorization: `Bearer ${token}` } })).text()
+    expect(full.length).toBeLessThanOrEqual(START_CHARS + 1)
+    expect(full).toContain('- The newest entry')
+    expect(full.split('- The newest entry')).toHaveLength(2)
+    expect(full).toContain('Tests before pushing.')
+    expect(full).toContain('More rules (id: noteprojctx00002)')
+    expect(full).toContain('33 more can start too')
+    // the memory only mentions the tag, so it's no context note for a to-do's brief either; on a line of its own it is
+    const { allContext } = await import('../src/mcpContext')
+    const { viewFor } = await import('../src/mcp')
+    const row = { ...key, all: true, folders: [] }
+    const ids = () => allContext(app.sync, viewFor(app.sync, row as never), 1e6).map((c) => c.note.id)
+    expect(ids()).toContain('noteprojctx00001')
+    expect(ids()).not.toContain('noteprojmem00001')
+    await app.sync.change(noteDocName('noteprojmem00001'), (d) => getContent(d).insert(1, [para('#ai-context')]))
+    expect(ids()).toContain('noteprojmem00001')
     // another app's key isn't a project's; no key, nothing
     const other = (await call('POST', '/api/agent-keys', { name: 'Other', all: true })).body.token as string
     expect((await fetch(`${base}/mcp/context`, { headers: { Authorization: `Bearer ${other}` } })).status).toBe(404)
