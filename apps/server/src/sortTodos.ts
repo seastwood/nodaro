@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, compareQueue, encryptedFolderOf, extractNote, findAiTasks, folderRules, getContent, listFolders, noteArchived, noteDocName, noteReadOnly, readAiTask, updateNote, type AiTask, type NoteData } from '@nodaro/core'
+import { WORKSPACE_DOC, compareQueue, encryptedFolderOf, extractNote, findAiTasks, folderRules, getContent, goAheadOf, listFolders, noteArchived, noteDocName, noteReadOnly, readAiTask, updateNote, type AiTask, type NoteData } from '@nodaro/core'
 import { log } from './log'
 import { snapshotNow } from './versions'
 import { TaskGraph } from './taskGraph'
@@ -10,7 +10,7 @@ import type { SyncEngine } from './sync'
  * =================================
  *
  * A note can keep its AI to-dos in order by itself (`aiSort` on the note, off by default): in each list, those
- * waiting on you first, then what's being worked on, what's ready in the order it will be taken (compareQueue), what
+ * waiting on you first (also for your go-ahead), then what's being worked on, what's ready in the order it will be taken (compareQueue), what
  * waits for other to-dos, what you saved for later, and the finished ones, newest first. Your own to-dos keep their
  * places in the list, and the AI ones sort around them.
  *
@@ -59,9 +59,13 @@ export function sortAiTodos(doc: Y.Doc, { blocked = () => false, held = new Set(
   let waiting = false
   const sortList = (list: Y.XmlElement) => {
     const kids = list.toArray() as (Y.XmlElement | Y.XmlText)[]
-    const ai = kids.flatMap((el, i) => {
-      const t = el instanceof Y.XmlElement && el.nodeName === 'taskItem' ? readAiTask(el, now) : null
-      return t ? [{ t, i, rank: rankOf(t, blocked) }] : []
+    const ai = kids.flatMap((el, i): { t: Pick<AiTask, 'id' | 'at' | 'priority' | 'order'>; i: number; rank: number }[] => {
+      if (!(el instanceof Y.XmlElement) || el.nodeName !== 'taskItem') return []
+      const t = readAiTask(el, now)
+      if (t) return [{ t, i, rank: rankOf(t, blocked) }]
+      // one that waits for your go-ahead: with what's for you
+      const go = goAheadOf(el)
+      return go?.state === 'go' ? [{ t: { id: go.id, at: null, priority: null, order: null }, i, rank: 1 }] : []
     })
     if (ai.length < 2) return
     const order = [...ai].sort((a, b) => a.rank - b.rank || (a.rank === 3 || a.rank === 4 ? compareQueue(a.t, b.t) : (b.t.at ?? 0) - (a.t.at ?? 0)) || a.i - b.i)

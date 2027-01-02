@@ -155,7 +155,7 @@ export class Tasks {
         const stuck = holds ? graph!.needsYou(`${m.id}:${c.id}`) : null
         // (one an AI dropped while others wait for it is always sent)
         if (c.column === 'done' && ++done > DONE_CARDS && !stuck && !only) continue
-        const waits = c.column === 'todo' && c.id ? (graph ??= TaskGraph.build(this.sync)).blockers(`${m.id}:${c.id}`).map(words) : []
+        const waits = (c.column === 'todo' || (c.go && c.column === 'waiting')) && c.id ? (graph ??= TaskGraph.build(this.sync)).blockers(`${m.id}:${c.id}`).map(words) : []
         const after = links && c.id ? (graph ??= TaskGraph.build(this.sync)).comesAfter(`${m.id}:${c.id}`).map((b) => ({ ref: b.ref, text: words(b), done: b.done })) : []
         const from = links && c.id ? source(`${m.id}:${c.id}`) : undefined
         cards.push({ ...c, noteId: m.id, title: m.title, folder, ...(waits.length ? { waits } : {}), ...(after.length ? { after } : {}), ...(holds ? { holds } : {}), ...(stuck ? { stuck } : {}), ...(from ? { from } : {}) })

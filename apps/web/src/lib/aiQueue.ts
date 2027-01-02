@@ -104,6 +104,8 @@ export interface Queue {
   items: QueueItem[]
   /** open to-dos in an AI Task List that aren't handed over yet (older servers don't send it) */
   notHanded?: { noteId: string; title: string; folder: string[]; i: number; text: string }[]
+  /** to-dos an AI filed, or decisions, that wait for your go-ahead (older servers don't send it) */
+  goAhead?: { noteId: string; title: string; folder: string[]; aiId: string; text: string }[]
   /** plans with questions you haven't answered, while AI still has to-dos of theirs to do (older servers don't send it) */
   planQuestions?: PlanAsks[]
   automations: { onReady: string[]; running: string[] }

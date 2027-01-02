@@ -93,7 +93,14 @@
 .ai-head .ai-status {
   margin-left: 4px;
 }
-.ai-head .ai-status:is(.question, .needs) {
+/* (only says it: nothing opens) */
+.ai-head span.ai-status {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+}
+.ai-head .ai-status:is(.question, .needs, .go) {
   border-color: color-mix(in srgb, var(--attention) 60%, transparent);
   background: color-mix(in srgb, var(--attention) 14%, transparent);
 }
@@ -151,7 +158,7 @@
   --dot: var(--success);
 }
 /* waiting on you: red, with a ring so it's found at a glance */
-.ai-status:is(.question, .needs) .ai-dot {
+.ai-status:is(.question, .needs, .go) .ai-dot {
   --dot: var(--attention);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 28%, transparent);
 }
@@ -246,7 +253,7 @@
     animation: none;
   }
 }
-.note-content ul[data-type='taskList'] :is(li.ai-card-question, li.ai-card-needs) {
+.note-content ul[data-type='taskList'] :is(li.ai-card-question, li.ai-card-needs, li.ai-card-go) {
   --card: var(--attention);
 }
 .note-content ul[data-type='taskList'] li.ai-card-done {

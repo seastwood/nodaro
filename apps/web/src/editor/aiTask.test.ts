@@ -14,7 +14,7 @@ vi.mock('../lib/putAway', () => ({ putAwayFinished: vi.fn(), countFinished: () =
 import { createNote } from '@nodaro/core'
 import { AiTaskItem } from './aiTask'
 import { goToItem } from './AiPillMenu'
-import { followUp } from './aiActions'
+import { cleared, followUp, patchItem } from './aiActions'
 import { addressesIn } from './aiReplies'
 import { ReplyTime, fullWhen, whenLabel } from './replyTime'
 import { SectionFold } from './sectionFold'
@@ -475,6 +475,28 @@ describe('Add item under an AI card', () => {
     add()
     expect(dom().querySelectorAll('.ai-card-draft')).toHaveLength(1)
   })
+})
+
+it('shows what waits for your go-ahead as a card, until you take it on or hand it over', () => {
+  const e = make([{ type: 'taskList', content: [
+    aiItem('Filed', { aiId: 'filed1', aiFrom: 'n:x' }), aiItem('Mine', { aiId: 'mine1' }),
+    { type: 'taskItem', attrs: { aiId: 'big1', aiStatus: 'working' }, content: [p('Big'), { type: 'taskList', content: [aiItem('Step', { aiId: 'step1', aiFrom: 'n:big1' })] }] },
+  ] }])
+  const cards = () => [...dom().querySelectorAll('.ai-card-go')]
+  expect(cards()).toHaveLength(1)
+  expect(cards()[0].querySelector('.ai-status.go')!.textContent).toBe('Waiting for your go-ahead')
+  const buttons = () => [...dom().querySelectorAll('.ai-chat.ask .ai-chat-open')].map((b) => b.textContent)
+  expect(buttons()).toEqual(['Do it', 'Ask about this', 'I’ll do it'])
+  patchItem(e, 'filed1', { board: 'todo' })
+  expect(cards()).toHaveLength(0)
+  expect(buttons()).toEqual(['Do it', 'Ask about this'])
+  patchItem(e, 'filed1', { aiStatus: 'ready', board: null })
+  expect(cards()).toHaveLength(0)
+  expect(dom().querySelectorAll('.ai-card-ready')).toHaveLength(1)
+  // not for AI after all: yours, not asking again
+  patchItem(e, 'filed1', cleared({ aiFrom: 'n:x' }, 'Filed'))
+  expect(cards()).toHaveLength(0)
+  expect(buttons()).toEqual(['Do it', 'Ask about this'])
 })
 
 it('keeps cards and replies aligned while typing above them and in task titles', () => {

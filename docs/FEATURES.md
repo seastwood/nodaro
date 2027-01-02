@@ -346,6 +346,8 @@ It's built for one person's daily notes, and anyone can run it.
   and the Workspace's *Jobs* list what's running now first, then what only you can settle under *Held up by you* (a question, a to-do no AI has, one it
   dropped, and in *Tasks › AI* a paused or stopped queue), the one holding up most first, with its fix beside it. When an AI asks you
   something, its likely answers are buttons under the question, with the one it suggests marked: tap one or write your own, then send.
+  A to-do an AI files for you to decide on is a card marked *Waiting for your go-ahead*: *Do it* hands it to AI, *Ask about this*
+  gets an answer first, *I’ll do it* makes it one of your own. They have a list of their own in *Tasks › AI* and are under *Waiting* on the board.
   Questions in a *Plan* note (under *Questions for you*) are answered the same way, and the plan is listed under *Waiting on you*
   until they are. What you can't do
   yet (a *For you*, or a question) can be put aside with *Save for later* and a reason: it moves to a folded *Saved for

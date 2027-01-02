@@ -51,7 +51,6 @@ import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
 import { addTab, besideTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setSplit, setTabOpener, tabs as tabsStore, useSplit, useTabs, type SplitPlace } from './lib/noteTabs'
 import { moveTabBy, NoteTabs } from './components/NoteTabs'
-import { SideNote } from './components/SideNote'
 import { SplitResizer } from './components/SplitResizer'
 import { PaneDropLayer } from './components/PaneDrag'
 import { registerCommands, type Command } from './lib/commands'
@@ -104,11 +103,12 @@ import { loadLater } from './lib/later'
  * useEditor destroys its editor if the render isn't committed within 1 ms ("The editor view is not
  * available"). Rendered from state once the module is here, the editor mounts in one go as before.
  */
-type EditorModule = typeof import('./editor/Editor')
+// (the second note beside the open one comes with it: it only shows once there's an editor)
+type EditorModule = Pick<typeof import('./editor/Editor') & typeof import('./components/SideNote'), 'NoteEditor' | 'SideNote'>
 let editorModule: EditorModule | null = null
 let editorLoading: Promise<EditorModule> | null = null
 const loadEditor = () =>
-  (editorLoading ??= import('./editor/Editor').then((m) => (editorModule = m)).catch((err) => {
+  (editorLoading ??= Promise.all([import('./editor/Editor'), import('./components/SideNote')]).then(([{ NoteEditor }, { SideNote }]) => (editorModule = { NoteEditor, SideNote })).catch((err) => {
     editorLoading = null
     throw err
   }))
@@ -1341,7 +1341,7 @@ export function App() {
         {/* a second note beside or under the open one (lib/noteTabs) */}
         {sideShown && Editor && <SplitResizer />}
         {sideShown && Editor && (
-        <SideNote
+        <Editor.SideNote
           noteId={openTabs.side!}
           Editor={Editor.NoteEditor}
           onFollow={(id) => (id === nav.noteId ? undefined : setSide(id))}

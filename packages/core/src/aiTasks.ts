@@ -474,6 +474,34 @@ export function plainOf(el: Y.XmlElement | Y.XmlText): string {
     .join('')
 }
 
+/** A to-do you can hand to AI with one tap, or ask about first: one an AI filed for you, or a "Decide: …" one, not handed to AI or ticked. */
+export const askable = (a: Record<string, unknown>, text: string): boolean => !a.aiStatus && Boolean(a.aiId) && !a.checked && (Boolean(a.aiFrom) || isDecision(text))
+export const isDecision = (text: string): boolean => /^decide\b/i.test(text.trim())
+
+/**
+ * Does it wait for your go-ahead? Worked out, never stored: an askable one you haven't taken on yourself, by putting it in a
+ * column of the board other than Waiting ("I'll do it" puts it in To do). `inAi`: it's a step inside an AI's to-do, so part
+ * of that one's work, unless it's a decision for you.
+ */
+export const awaitsGo = (a: Record<string, unknown>, text: string, inAi: boolean): boolean => askable(a, text) && (!a.board || a.board === 'waiting') && (!inAi || isDecision(text))
+
+/** One of those you took on yourself: an ordinary to-do of yours, also in an AI Task List. */
+export const takenOn = (a: Record<string, unknown>, text: string, inAi: boolean): boolean => askable({ ...a, checked: false }, text) && Boolean(a.board) && a.board !== 'waiting' && (!inAi || isDecision(text))
+
+/** The same for an item in a note, with its id and first line: 'go' waits for your go-ahead, 'mine' you took on. Null: neither. */
+export function goAheadOf(el: Y.XmlElement): { id: string; text: string; state: 'go' | 'mine' } | null {
+  const id = el.getAttribute(AI_ATTRS.id) as unknown
+  if (typeof id !== 'string' || !id || el.getAttribute(AI_ATTRS.status)) return null
+  const first = el.toArray().find((c): c is Y.XmlElement => c instanceof Y.XmlElement)
+  const text = first ? plainOf(first).trim() : ''
+  if (!text) return null
+  const checked = el.getAttribute('checked') as unknown
+  const a = { aiId: id, aiFrom: el.getAttribute(AI_ATTRS.from), board: el.getAttribute('board'), checked: checked === true || checked === 'true' }
+  let inAi = false
+  for (let p = el.parent; p instanceof Y.XmlElement && !inAi; p = p.parent) inAi = p.nodeName === 'taskItem' && Boolean(p.getAttribute(AI_ATTRS.status))
+  return awaitsGo(a, text, inAi) ? { id, text, state: 'go' } : takenOn(a, text, inAi) ? { id, text, state: 'mine' } : null
+}
+
 /** A to-do's first line as a link to it shows it: note links as their words, no due date, not too long. */
 export function itemLabel(text: string): string {
   const t = text

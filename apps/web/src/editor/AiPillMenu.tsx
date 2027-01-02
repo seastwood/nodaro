@@ -265,6 +265,7 @@ export function AiPillMenu({
       quickAt = Date.now();
       if (since < 800 || puttingAway.current.has(aiId)) return;
       if (act === "handled") patchItem(editor, aiId, HANDLED);
+      else if (act === "mine") patchItem(editor, aiId, { board: "todo" });
       else if (act === "later") setSaving({ aiId, why: "" });
       else if (act === "back") patchItem(editor, aiId, NOT_LATER);
       else {
@@ -881,7 +882,7 @@ export function AiPillMenu({
               </button>
             )}
             {editable && (
-              <button onClick={() => act(cleared())}>
+              <button onClick={() => act(cleared(a, itemTextOf(editor, open.aiId)))}>
                 <X size={16} />{" "}
                 {status === "ready"
                   ? "Not for AI"

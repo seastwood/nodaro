@@ -2607,7 +2607,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('GET', '/api/tasks', (_req, res, _p, url) => {
     const state = url.searchParams.get('state') ?? 'open'
     const list = tasks.list(noteFilter(sync, { ...scopeFromQuery(url.searchParams), folders: null }), state === 'all' ? {} : { done: state === 'done' })
-    json(res, 200, { tasks: list.filter((t) => !t.ai) })
+    json(res, 200, { tasks: list.filter((t) => !t.ai && !t.go) })
   })
   // every to-do handed to AI, across the notes: a question for you, being worked on, queued, waiting, finished lately
   route('GET', '/api/ai-queue', (_req, res, _p, url) => {
@@ -2640,8 +2640,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       return { id: p.id, name: p.name, ...j, notes: j.notes.filter(allowed), next: j.next.filter((r) => allowed(r.split(':')[0])) }
     })
     // in a For AI list but not handed over yet: not in Tasks › To do, so the AI tab lists them
-    const notHanded = tasks.list(allowed, { done: false }).filter((t) => t.ai === 'list').map(({ noteId, title, folder, i, text }) => ({ noteId, title, folder, i, text }))
-    json(res, 200, { items, notHanded, planQuestions: automations.planQuestions(allowed, stillOpen), automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
+    const mine = tasks.list(allowed, { done: false })
+    // …nor those that wait for your go-ahead before an AI does them
+    const goAhead = mine.flatMap(({ noteId, title, folder, go }) => (go ? [{ noteId, title, folder, aiId: go.id, text: itemLabel(go.text) }] : []))
+    const notHanded = mine.filter((t) => t.ai === 'list' && !t.go).map(({ noteId, title, folder, i, text }) => ({ noteId, title, folder, i, text }))
+    json(res, 200, { items, notHanded, goAhead, planQuestions: automations.planQuestions(allowed, stillOpen), automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
   })
   // where a to-do is now (a link to it names the note it was in; it may have been moved or put away since)
   route('GET', '/api/items/where', (_req, res, _p, url) => {

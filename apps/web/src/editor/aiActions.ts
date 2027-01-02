@@ -1,7 +1,7 @@
 // AI to-dos (aiTask.tsx): what the pill menu and the box do to the item – hand it to AI, answer, follow up, order it.
 import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { AI_ATTRS, ASK_PREFIX, FOLLOW_UP_PREFIX, MESSAGE_PREFIX, REPLY_AT, YOUR_AI, newId } from '@nodaro/core'
+import { isDecision, AI_ATTRS, ASK_PREFIX, FOLLOW_UP_PREFIX, MESSAGE_PREFIX, REPLY_AT, YOUR_AI, newId } from '@nodaro/core'
 import { api } from '../lib/api'
 import { showToast } from '../lib/toast'
 export { startNow } from '../lib/aiStart'
@@ -24,7 +24,11 @@ export function patchItem(editor: Editor, aiId: string, patch: Record<string, un
 
 /** No longer for AI: its state goes, but not its id, order or priority (other to-dos may wait for it). */
 const KEPT: string[] = [AI_ATTRS.id, AI_ATTRS.after, AI_ATTRS.priority, AI_ATTRS.order, AI_ATTRS.from, AI_ATTRS.model, AI_ATTRS.kind]
-export const cleared = () => Object.fromEntries(ATTR_NAMES.filter((a) => !KEPT.includes(a)).map((a) => [a, null]))
+export const cleared = (attrs: Record<string, unknown>, text: string): Record<string, unknown> => ({
+  ...Object.fromEntries(ATTR_NAMES.filter((a) => !KEPT.includes(a)).map((a) => [a, null])),
+  // (you just said no: it's yours now, instead of waiting for your go-ahead)
+  ...((attrs.aiFrom || isDecision(text)) && (!attrs.board || attrs.board === 'waiting') ? { board: 'todo' } : {}),
+})
 export const readyAgain = (attrs: Record<string, unknown>) => ({
   aiStatus: 'ready',
   aiId: (attrs.aiId as string | null) ?? newId(),
@@ -152,9 +156,6 @@ export function askItem(editor: Editor, aiId: string, question: string, pictures
   tr.setNodeMarkup(found, undefined, { ...node.attrs, ...readyAgain(node.attrs), aiAsk: '1', aiFor: node.attrs.aiFor ?? null })
   editor.view.dispatch(tr)
 }
-
-/** A to-do you can ask an AI about before deciding: one an AI filed for you, or a "Decide: …" one, not handed to AI or ticked. */
-export const askable = (a: Record<string, unknown>, text: string) => !a.aiStatus && Boolean(a.aiId) && !a.checked && (Boolean(a.aiFrom) || /^decide\b/i.test(text))
 
 
 /** Text with line breaks as a paragraph's content (hardBreaks between the lines). */

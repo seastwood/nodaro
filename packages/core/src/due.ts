@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { getContent } from './schema'
-import { readAiTask } from './aiTasks'
+import { goAheadOf, readAiTask } from './aiTasks'
 
 /**
  * Due dates
@@ -363,6 +363,8 @@ export interface TaskItem {
   time?: string | null
   /** for AI, not you: 'handed' – it (or the to-do it's nested in) has an AI status; 'list' – in a For AI list, not handed over yet */
   ai?: 'handed' | 'list'
+  /** it waits for your go-ahead before an AI does it (goAheadOf): its id and first line */
+  go?: { id: string; text: string }
 }
 
 /**
@@ -403,7 +405,10 @@ export function extractTasks(doc: Y.Doc): TaskItem[] {
         if (readAiTask(c)) inner = 'handed'
         const checked = c.getAttribute('checked') as unknown
         const o = own(c)
-        if (!plain) out.push({ i: n, text: o.text, done: checked === true || checked === 'true', ...(o.due ? { due: o.due } : {}), ...(o.repeat ? { repeat: o.repeat } : {}), ...(o.time ? { time: o.time } : {}), ...(inner ? { ai: inner } : {}) })
+        const asks = plain ? null : goAheadOf(c)
+        // (one you took on is yours, whatever list it's in)
+        const forAi = asks?.state === 'mine' ? undefined : inner
+        if (!plain) out.push({ i: n, text: o.text, done: checked === true || checked === 'true', ...(o.due ? { due: o.due } : {}), ...(o.repeat ? { repeat: o.repeat } : {}), ...(o.time ? { time: o.time } : {}), ...(forAi ? { ai: forAi } : {}), ...(asks?.state === 'go' ? { go: { id: asks.id, text: asks.text } } : {}) })
       }
       walk(c, plain || isPlainList(c), inner)
     }

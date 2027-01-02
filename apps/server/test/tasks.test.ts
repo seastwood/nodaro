@@ -441,6 +441,33 @@ describe('AI queue', () => {
     expect((await api('GET', '/api/ai-queue')).body.notHanded).toEqual([{ noteId: id, title: 'Ideas', folder: [], i: 0, text: 'Try a new gripper' }])
   })
 
+  it('lists what waits for your go-ahead apart, until you give it', async () => {
+    const id = 'noteaiqueue000004'
+    await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: 'Follow-ups' }))
+    await app.sync.change(noteDocName(id), (doc) => {
+      const list = new Y.XmlElement('taskList')
+      list.setAttribute('kind', 'ai')
+      list.insert(0, [ai('Tidy the logs', { aiId: 'aifiled01', aiFrom: 'noteaiqueue000003:aiidea1' })])
+      getContent(doc).insert(0, [list])
+    })
+    const queue = async () => (await api('GET', '/api/ai-queue')).body as { items: { aiId: string; state: string }[]; notHanded: { noteId: string }[]; goAhead: { noteId: string; aiId: string; text: string }[] }
+    const q = await queue()
+    expect(q.goAhead.filter((t) => t.noteId === id)).toEqual([{ noteId: id, title: 'Follow-ups', folder: [], aiId: 'aifiled01', text: 'Tidy the logs' }])
+    expect(q.notHanded.some((t) => t.noteId === id)).toBe(false)
+    expect(q.items.some((t) => t.aiId === 'aifiled01')).toBe(false)
+    expect(((await api('GET', '/api/tasks?state=open')).body.tasks as { text: string }[]).map((t) => t.text)).not.toContain('Tidy the logs')
+    const open = async () => ((await api('GET', '/api/tasks?state=open')).body.tasks as { text: string }[]).map((t) => t.text)
+    // yours: with your own to-dos, and nowhere in Tasks › AI
+    expect((await api('POST', '/api/board/move', { noteId: id, i: 0, text: 'Tidy the logs', column: 'todo' })).status).toBe(200)
+    expect(await open()).toContain('Tidy the logs')
+    const mine = await queue()
+    expect([...mine.goAhead, ...mine.notHanded].some((t) => t.noteId === id)).toBe(false)
+    expect((await api('POST', '/api/ai-queue/unblock', { noteId: id, aiId: 'aifiled01', how: 'hand' })).status).toBe(200)
+    const after = await queue()
+    expect(after.goAhead.some((t) => t.noteId === id)).toBe(false)
+    expect(after.items.find((t) => t.aiId === 'aifiled01')?.state).toBe('queued')
+  })
+
   it('says what a finished one did, and where its commit is', async () => {
     const id = 'noteaiqueue000002'
     await app.sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: 'Commits' }))

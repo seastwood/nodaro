@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Eye, Check, Clock } from 'lucide-react'
+import { Eye, Check, Clock, Play } from 'lucide-react'
 import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
 import { startNow } from '../lib/aiStart'
@@ -74,6 +74,20 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
     void load()
   }
 
+  // your go-ahead: Ready for AI, as Do it in the note
+  const [going, setGoing] = useState<string | null>(null)
+  const doIt = async (t: { noteId: string; aiId: string }) => {
+    setGoing(refOf(t))
+    setError(null)
+    try {
+      await postQueue('unblock', { noteId: t.noteId, aiId: t.aiId, how: 'hand' })
+    } catch (e) {
+      setError(`Couldn’t hand it to AI: ${(e as Error).message}`)
+    }
+    await load()
+    setGoing(null)
+  }
+
   const [saving, setSaving] = useState<QueueItem | null>(null)
   const later = async (t: QueueItem, why: string) => {
     try {
@@ -92,6 +106,11 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
     return GROUPS.map((g) => ({ ...g, items: (q?.items ?? []).filter((t) => g.state.includes(t.state) && !t.later && !(t.state === 'question' && above.has(refOf(t)))) })).filter((g) => g.items.length || (g.state.includes('question') && q && planAsks(q).length))
   }, [q, held])
   const saved = useMemo(() => (q?.items ?? []).filter((t) => t.later), [q])
+  const goAhead = useMemo(() => {
+    // (one that holds others up is listed there)
+    const above = new Set(held.map((h) => refOf(h.why)))
+    return (q?.goAhead ?? []).filter((t) => !above.has(refOf(t)))
+  }, [q, held])
   const queues = useMemo(() => (q ? queueGroups(q) : []), [q])
 
   if (error && !q) return <li className="empty-hint">{error}</li>
@@ -182,7 +201,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           onSaved={() => unfoldSaved('tasks')}
         />
       </li>
-      {!groups.length && !saved.length && !queues.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
+      {!groups.length && !saved.length && !queues.length && !goAhead.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
       {groups.filter((g) => g.first).map(group)}
       {held.length + halted.length > 0 && (
         <li className="due-group ai-jobs held">
@@ -193,6 +212,28 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
         </li>
       )}
       {groups.filter((g) => !g.first && !g.last).map(group)}
+      {goAhead.length > 0 && (
+        <li className="due-group ai-jobs held">
+          <div className="due-group-label" title="Filed by an AI, or a decision for you: nothing happens until you say so. Open one to read it, ask about it, or do it yourself.">
+            Waiting for your go-ahead <span className="muted">· {goAhead.length}</span>
+          </div>
+          <ul role="grid" aria-label="Waiting for your go-ahead">
+            {goAhead.map((t) => (
+              <JobRow
+                key={refOf(t)}
+                text={t.text}
+                onOpen={() => void openItem(t.noteId, t.aiId, { open: onOpen })}
+                meta={where(t)}
+                foot={
+                  <button className="main" disabled={going === refOf(t)} title="Hand it to AI to do (Ready for AI)" onClick={() => void doIt(t)}>
+                    <Play size={14} /> Do it
+                  </button>
+                }
+              />
+            ))}
+          </ul>
+        </li>
+      )}
       {queues.map((g) => (
         <li key={`next:${g.id}`} className="due-group ai-jobs">
           <div className="due-group-label" title="In the order the next runs take them: priority first, then where you put them, then oldest first. Drag one by its number to move it.">

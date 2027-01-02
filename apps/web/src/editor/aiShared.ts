@@ -1,6 +1,6 @@
 // AI to-dos (aiTask.tsx): what the pills and the menu share – who it's by, what it waits for, its pill's label.
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { AI_ATTRS, YOUR_AI, parseAfter, savedForLater, type AiStatus } from "@nodaro/core";
+import { AI_ATTRS, YOUR_AI, awaitsGo, parseAfter, savedForLater, takenOn, type AiStatus } from "@nodaro/core";
 import { aiQueueStore, isForYou, type QueueWhy } from "../lib/aiQueue";
 
 export const by = (a: Record<string, unknown>) =>
@@ -350,9 +350,22 @@ export const isDraft = (node: PMNode, list: PMNode | null | undefined) =>
   list?.type.name === "taskList" &&
   list.attrs.kind === "ai" &&
   !node.attrs.aiStatus &&
-  !node.attrs.checked;
+  !node.attrs.checked &&
+  !takenOn(node.attrs, node.firstChild?.textContent ?? "", false);
 
-/** Does this item show as an AI card, with its buttons in its header (aiHead.ts)? */
+/** Is what's at `pos` inside an AI's to-do (so part of its work)? */
+export const inAiItem = (doc: PMNode, pos: number) => {
+  const at = doc.resolve(pos);
+  for (let d = at.depth; d > 0; d--) if (at.node(d).type.name === "taskItem" && at.node(d).attrs.aiStatus) return true;
+  return false;
+};
+
+/** Does the item at `pos` wait for your go-ahead before an AI does it? */
+export const isGo = (doc: PMNode, node: PMNode, pos: number) =>
+  Boolean(!node.attrs.aiStatus && node.attrs.aiId && node.firstChild?.isTextblock) &&
+  awaitsGo(node.attrs, node.firstChild!.textContent, inAiItem(doc, pos));
+
+/** Does this item show as an AI card, with its buttons in its header (aiHead.ts)? One that waits for your go-ahead does too (isGo). */
 export const isCard = (node: PMNode, list: PMNode | null | undefined) =>
   Boolean(node.attrs.aiStatus && node.attrs.aiId && node.firstChild?.isTextblock) ||
   isDraft(node, list);

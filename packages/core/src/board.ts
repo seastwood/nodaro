@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { getContent, type FolderData, type FolderProject } from './schema'
-import { plainOf, readAiTask, type AiStatus, type AiTask, type Priority } from './aiTasks'
+import { askable, plainOf, readAiTask, type AiStatus, type AiTask, type Priority } from './aiTasks'
 import { extractTasks, type Repeat } from './due'
 import { startOf } from './timeline'
 
@@ -15,6 +15,7 @@ import { startOf } from './timeline'
  *   can have more columns between To do and Done.
  *
  * - A to-do of yours: Done is its tick; the columns between are kept on the item (`board`), and none is To do.
+ * - One that waits for your go-ahead before an AI does it: Waiting, until you move it (To do is then kept on the item too).
  * - One handed to AI: its column comes from its AI status, and the board never changes that – so moving cards
  *   can't start, stop or finish an AI's work.
  */
@@ -77,6 +78,8 @@ export interface BoardCard {
   step?: true
   /** In an AI Task List, without an AI assignment. Kept on ticked cards for undo. */
   aiDraft?: true
+  /** an AI filed it, or it's a decision: it waits for your go-ahead (goAheadOf) */
+  go?: true
   /** handed to AI: the board only shows it */
   ai?: {
     status: AiStatus
@@ -157,7 +160,7 @@ export function boardCards(doc: Y.Doc, now = Date.now(), steps = false): BoardCa
     if (step && !steps) continue
     const own = el.getAttribute(BOARD_ATTR) as unknown
     const id = el.getAttribute('aiId') as unknown
-    const column = ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : 'todo'
+    const column = ai ? aiColumn(ai) : t.done ? 'done' : typeof own === 'string' && own ? own : t.go ? 'waiting' : 'todo'
     // (a question you saved and then ticked is done)
     const later = Boolean(ai?.later) && column === 'waiting'
     const says = ai && [later && ai.laterWhy, aiSays(ai)].filter(Boolean).join(' · ')
@@ -168,7 +171,8 @@ export function boardCards(doc: Y.Doc, now = Date.now(), steps = false): BoardCa
       text: t.text,
       ...(label && label !== t.text ? { label } : {}),
       column,
-      ...(!ai && el.parent instanceof Y.XmlElement && el.parent.getAttribute('kind') === 'ai' ? { aiDraft: true as const } : {}),
+      ...(t.go ? { go: true as const } : {}),
+      ...(!ai && !t.go && t.ai && el.parent instanceof Y.XmlElement && el.parent.getAttribute('kind') === 'ai' ? { aiDraft: true as const } : {}),
       ...(start ? { start } : {}),
       ...(t.due ? { due: t.due } : {}),
       ...(t.repeat ? { repeat: t.repeat } : {}),
@@ -190,7 +194,10 @@ export function setBoardColumn(doc: Y.Doc, i: number, text: string, column: Boar
   if (!t || !el || t.text !== text) return 'changed'
   if (t.ai === 'handed') return 'ai'
   doc.transact(() => {
-    if (column !== 'todo' && column !== 'done') el.setAttribute(BOARD_ATTR, column)
+    // (To do is said for one that would wait for your go-ahead: it's yours now)
+    const first = el.toArray().find((c): c is Y.XmlElement => c instanceof Y.XmlElement)
+    const asks = askable({ aiId: el.getAttribute('aiId'), aiStatus: el.getAttribute('aiStatus'), aiFrom: el.getAttribute('aiFrom') }, first ? plainOf(first) : '')
+    if (column !== 'done' && (column !== 'todo' || asks)) el.setAttribute(BOARD_ATTR, column)
     else el.removeAttribute(BOARD_ATTR)
     if (t.done !== (column === 'done')) el.setAttribute('checked', (column === 'done') as unknown as string)
   })

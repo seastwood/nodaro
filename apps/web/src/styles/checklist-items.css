@@ -355,6 +355,12 @@
 .ai-chat-go {
   color: var(--accent-text);
 }
+/* waiting for your go-ahead: this is what it waits for */
+li.ai-card-go > div > .ai-chat > .ai-chat-go {
+  padding: 4px 12px 4px 10px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-weight: 600;
+}
 
 /* pictures pasted or picked into the box: they wait here and go with what's typed (no dialog, nothing lost) */
 .ai-chat-pics {

@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
-import { boardCards, createFolder, getContent, listFolders, projectColumns, projectsOf, readAiTask, setBoardColumn, shownColumn, updateFolder } from '../src'
+import { boardCards, createFolder, extractTasks, getContent, listFolders, projectColumns, projectsOf, readAiTask, setBoardColumn, shownColumn, updateFolder } from '../src'
 
 function item(text: string, attrs: Record<string, unknown> = {}, inside: Y.XmlElement[] = [], more: string[] = []) {
   const li = new Y.XmlElement('taskItem')
@@ -59,6 +59,37 @@ describe('board', () => {
       Plain: 'todo', Ticked: 'done', Busy: 'doing', Ready: 'todo', Working: 'doing', 'Went quiet': 'todo',
       Asks: 'waiting', 'For you': 'waiting', Finished: 'done', Dropped: 'done',
     })
+  })
+
+  it('keeps what waits for your go-ahead in Waiting, until you take it on', () => {
+    const doc = make(
+      list([item('Filed', { aiId: 'aaaaaa1', aiFrom: 'n:x' }), item('Decide: red or blue?', { aiId: 'aaaaaa2' }), item('Linked only', { aiId: 'aaaaaa3' }), item('Asked', ai('aaaaaa4', 'ready', { aiFrom: 'n:x' }))]),
+      list([item('In an AI list', { aiId: 'aaaaaa5', aiFrom: 'n:x' })], 'ai'),
+    )
+    expect(boardCards(doc).filter((c) => c.go).map((c) => [c.text, c.column, c.aiDraft])).toEqual([
+      ['Filed', 'waiting', undefined],
+      ['Decide: red or blue?', 'waiting', undefined],
+      ['In an AI list', 'waiting', undefined],
+    ])
+    expect(columns(doc)).toMatchObject({ 'Linked only': 'todo', Asked: 'todo' })
+    // yours from now on: in To do, where it stays
+    expect(setBoardColumn(doc, 0, 'Filed', 'todo')).toBe('ok')
+    expect(boardCards(doc)[0]).toMatchObject({ column: 'todo' })
+    expect(boardCards(doc)[0].go).toBeUndefined()
+    setBoardColumn(doc, 0, 'Filed', 'waiting')
+    expect(boardCards(doc)[0]).toMatchObject({ column: 'waiting', go: true })
+    // also in an AI list: no draft waiting to be handed over
+    expect(setBoardColumn(doc, 4, 'In an AI list', 'todo')).toBe('ok')
+    expect(boardCards(doc)[4]).toMatchObject({ column: 'todo' })
+    expect(boardCards(doc)[4].aiDraft).toBeUndefined()
+    expect(extractTasks(doc)[4].ai).toBeUndefined()
+    setBoardColumn(doc, 0, 'Filed', 'done')
+    expect(boardCards(doc)[0].go).toBeUndefined()
+  })
+
+  it('leaves the steps inside an AI’s to-do to it, except a decision', () => {
+    const doc = make(list([item('Big job', ai('aaaaaa1', 'working'), [item('Step', { aiId: 'aaaaaa2', aiFrom: 'n:aaaaaa1' }), item('Decide: which one', { aiId: 'aaaaaa3', aiFrom: 'n:aaaaaa1' })])]))
+    expect(extractTasks(doc).filter((t) => t.go).map((t) => t.go)).toEqual([{ id: 'aaaaaa3', text: 'Decide: which one' }])
   })
 
   it('keeps one saved for later in Waiting, marked, with your reason', () => {

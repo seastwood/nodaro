@@ -167,7 +167,7 @@ try {
   await until(async () => (await p.locator('.ai-related').allInnerTexts()).map((t) => t.trim()).join('|') === '1 to-do made from this note|2 to-dos made from this|1 to-do made from this|One of 3 related to-dos|See what it was made from', 'a button on each related to-do')
   await shot('related-buttons')
   await p.click('.note-related')
-  await until(async () => (await p.locator('.flow-node').allInnerTexts()).join('|').replace(/\s+/g, ' ') === 'Season Note|Split from the plan To do', 'the button over a plan shows what was made from it')
+  await until(async () => (await p.locator('.flow-node').allInnerTexts()).join('|').replace(/\s+/g, ' ') === 'Season Note|Split from the plan Waiting for your go-ahead', 'the button over a plan shows what was made from it')
   await shot('related-plan')
   await p.keyboard.press('Escape')
   await p.locator('.ProseMirror .ai-related').first().click()

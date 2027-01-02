@@ -2,11 +2,11 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { MESSAGE_PREFIX, isGoAhead } from "@nodaro/core";
+import { MESSAGE_PREFIX, askable, isDecision, isGoAhead } from "@nodaro/core";
 import { aiQueueStore } from "../lib/aiQueue";
 import { relatedStore, relatedText, type Related } from "../lib/related";
 import { levelOf } from "../lib/priority";
-import { cardFoot, cardHead, type HeadInfo } from "./aiHead";
+import { cardFoot, cardHead, goHead, type HeadInfo, type QuickTap } from "./aiHead";
 import { inlineEdit } from "./inlineEdit";
 import { isLongItem } from "./itemFold";
 import { fitsUpload } from "../lib/attachments";
@@ -21,8 +21,9 @@ import {
   label,
   shortLabel,
   isDraft,
+  isGo,
+  inAiItem,
 } from "./aiShared";
-import { askable } from "./aiActions";
 import { hasPicks, onPicked, questionsOf, type Question } from "./aiQuestions";
 
 const pillKey = new PluginKey<DecorationSet>("aiPills");
@@ -84,12 +85,6 @@ function relatedMark(at: number, aiId: string, r: Related): Decoration {
   );
 }
 
-const inAiItem = (doc: PMNode, pos: number) => {
-  const at = doc.resolve(pos);
-  for (let d = at.depth; d > 0; d--) if (at.node(d).type.name === "taskItem" && at.node(d).attrs.aiStatus) return true;
-  return false;
-};
-
 export function pills(doc: PMNode): DecorationSet {
   const decos: Decoration[] = [];
   const known = knownItems(doc);
@@ -105,6 +100,7 @@ export function pills(doc: PMNode): DecorationSet {
       decos.push(waitedMark(pos + 1 + first.nodeSize - 1, a, waiters));
     if (a.aiId && first?.isTextblock && kin[a.aiId as string])
       decos.push(relatedMark(pos + 1 + first.nodeSize - 1, a.aiId as string, kin[a.aiId as string]));
+    const go = isGo(doc, node, pos);
     if (a.aiStatus && a.aiId && first?.isTextblock) {
       const l = label(a, Date.now(), waitsOf(a, known));
       // an AI to-do has a look of its own: a card, tinted by how it's going (a plain to-do stays a checkbox line)
@@ -188,6 +184,14 @@ export function pills(doc: PMNode): DecorationSet {
             },
           ),
         );
+    } else if (go) {
+      // an AI filed it, or it's a decision: a card too, in the colour of what waits on you
+      decos.push(
+        Decoration.node(pos, pos + node.nodeSize, {
+          class: "ai-card ai-card-go",
+        }),
+        goHead(pos + 1),
+      );
     } else if (isDraft(node, parent)) {
       // in an AI Task List, a to-do not handed over yet: an empty card waiting for its Ready for AI
       decos.push(
@@ -202,18 +206,18 @@ export function pills(doc: PMNode): DecorationSet {
       first?.isTextblock &&
       askable(a, first.textContent.trim()) &&
       // (a step inside an AI's to-do is part of its work, unless it's a decision for you)
-      (!inAiItem(doc, pos) || /^decide\b/i.test(first.textContent.trim()))
+      (!inAiItem(doc, pos) || isDecision(first.textContent))
     ) {
       // a decision an AI filed for you: ask about it before deciding
       decos.push(
         Decoration.widget(
           pos + node.nodeSize - 1,
-          () => chatBox(a.aiId as string, "ask", "AI"),
+          () => chatBox(a.aiId as string, "ask", "AI", false, [], go),
           {
             side: -1,
             ignoreSelection: true,
             stopEvent: () => true,
-            key: `ai-chat:${a.aiId}:ask`,
+            key: `ai-chat:${a.aiId}:ask${go ? ":go" : ""}`,
           },
         ),
       );
@@ -294,6 +298,8 @@ function chatBox(
   waiting = false,
   /** its questions with answers to tap */
   asked: Question[] = [],
+  /** it waits for your go-ahead: you can also take it on yourself */
+  canTake = false,
 ): HTMLElement {
   const one = asked.length > 0 && asked[0].n === null;
   const row = document.createElement("div");
@@ -528,6 +534,19 @@ function chatBox(
       "Hand it to AI to do it now (Ready for AI) – no need to ask first";
     onTap(doNow, () => send({ text: "", go: true }));
     row.append(doNow, open);
+    if (canTake) {
+      const mine = document.createElement("button");
+      mine.type = "button";
+      mine.className = "ai-chat-open";
+      mine.innerHTML = `${ICON_ME}<span>I’ll do it</span>`;
+      mine.title = "Not for AI: it goes to your own to-dos";
+      onTap(mine, () =>
+        mine.dispatchEvent(
+          new CustomEvent("ai-quick", { bubbles: true, detail: { aiId, act: "mine" } satisfies QuickTap }),
+        ),
+      );
+      row.append(mine);
+    }
     if (chatOpened.has(aiId) || input.value || draftPics.get(aiId)?.length)
       row.classList.add("opened");
   }
@@ -573,6 +592,7 @@ const ICON_ASK = svg(
   '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
 );
 const ICON_PLAY = svg('<polygon points="6 3 20 12 6 21 6 3"/>');
+const ICON_ME = svg('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>');
 const ICON_REPLY = svg(
   '<path d="M15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
 );

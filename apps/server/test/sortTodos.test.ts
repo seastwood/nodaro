@@ -35,6 +35,12 @@ const note = (...lists: Y.XmlElement[][]) => {
 const lines = (doc: Y.Doc, list = 0) => ((getContent(doc).toArray()[list] as Y.XmlElement).toArray() as Y.XmlElement[]).map((i) => plainOf(i.toArray()[0] as Y.XmlElement))
 
 describe('sorting a note’s AI to-dos', () => {
+  it('puts one that waits for your go-ahead with what waits on you', () => {
+    const doc = note([ai('ready1', 'ready'), todo('mine'), todo('filed', { aiId: 'filed1', aiFrom: 'n:x' }), ai('asks', 'question')])
+    sortAiTodos(doc)
+    expect(lines(doc)).toEqual(['asks', 'mine', 'filed', 'ready1'])
+  })
+
   it('goes by state, then the queue’s order, then the newest finished', () => {
     const doc = note([
       ai('dropped', 'dropped', { aiAt: 3 }),

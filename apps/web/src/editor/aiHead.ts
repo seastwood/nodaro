@@ -50,7 +50,7 @@ const ICON_ARCHIVE = icon(
 );
 
 /** A foot's own button, done in one tap (AiPillMenu.tsx does it). */
-export type QuickAct = "handled" | "putaway" | "later" | "back";
+export type QuickAct = "mine" | "handled" | "putaway" | "later" | "back";
 export interface QuickTap {
   aiId: string;
   act: QuickAct;
@@ -141,6 +141,23 @@ function draftHead(_view: EditorView, getPos: () => number | undefined): Head {
   ready.title = "Hand this to-do to an AI app";
   el.append(ready, more(getPos));
   return el;
+}
+
+/** The header of a to-do that waits for your go-ahead: what it waits for (Do it is under the text), and ⋯. */
+export function goHead(at: number): Decoration {
+  return Decoration.widget(
+    at,
+    (_view, getPos) => {
+      const el = row();
+      const status = document.createElement("span");
+      status.className = "ai-status go";
+      status.title = "An AI does this only once you tap Do it";
+      status.innerHTML = '<span class="ai-dot"></span><span class="ai-status-text">Waiting for your go-ahead</span>';
+      el.append(status, more(getPos));
+      return el;
+    },
+    { side: -1, ignoreSelection: true, stopEvent: () => true, key: "ai-head:go" },
+  );
 }
 
 function head(h: HeadInfo, _view: EditorView, getPos: () => number | undefined): Head {

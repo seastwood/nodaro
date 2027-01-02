@@ -4,10 +4,12 @@ import { AI_STATUS_LABELS, shownColumn, type ProjectColumn, type BoardCard, type
  * The colours and names of how a to-do is going, in one place: the board uses them, and any other view of the same
  * to-dos should too. They match the AI cards in the notes (styles/ai-cards.css).
  */
-export type CardState = 'draft' | 'ready' | 'waits' | 'working' | 'question' | 'needs' | 'later' | 'done' | 'dropped' | 'ticked'
+export type CardState = 'draft' | 'go' | 'ready' | 'waits' | 'working' | 'question' | 'needs' | 'later' | 'done' | 'dropped' | 'ticked'
 
 export const CARD_STATES: Record<CardState, { label: string; color: string }> = {
   draft: { label: 'Not queued', color: 'var(--muted)' },
+  // an AI filed it, or it's a decision: nothing happens until you say so
+  go: { label: 'Waiting for your go-ahead', color: 'var(--attention)' },
   ready: { label: AI_STATUS_LABELS.ready, color: 'var(--accent)' },
   waits: { label: 'After another to-do', color: 'var(--blue)' },
   working: { label: AI_STATUS_LABELS.working, color: 'var(--working)' },
@@ -32,10 +34,11 @@ const COLUMN_COLORS: Record<string, string> = { [DRAFT_SECTION.id]: CARD_STATES.
 export const columnColor = (column: BoardColumn): string => COLUMN_COLORS[column] ?? 'var(--blue)'
 
 /** How a card is going, or null for a to-do of yours that waits for nothing: its column says it all. */
-export function cardState(c: Pick<BoardCard, 'column' | 'ai' | 'aiDraft'> & { waits?: string[] }): CardState | null {
+export function cardState(c: Pick<BoardCard, 'column' | 'ai' | 'aiDraft' | 'go'> & { waits?: string[] }): CardState | null {
   if (c.ai && c.column === 'done') return c.ai.status === 'dropped' || c.ai.status === 'done' ? c.ai.status : 'ticked'
   if (c.ai && c.column === 'waiting') return c.ai.later ? 'later' : c.ai.needs ? 'needs' : 'question'
   if (c.ai && c.column === 'doing') return 'working'
+  if (c.go && c.column === 'waiting') return 'go'
   if (c.aiDraft && c.column === 'todo') return 'draft'
   if (c.waits?.length && c.column === 'todo') return 'waits'
   // (also one whose AI went quiet: free to be taken again)
