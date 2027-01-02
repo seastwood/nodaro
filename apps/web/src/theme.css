@@ -6,7 +6,7 @@
    - Add a colour by adding it to all three blocks, then use var(--name) in styles.css. Don't write a
      hex colour in styles.css unless it really is the same in every theme (black behind photos,
      white glass highlights); theme.test.ts caps how many are left there.
-   - A colour of your own (Settings › General › Accent colour) overrides --accent, --accent-text,
+   - A colour of your own (Settings › General › Accent colour) overrides --accent, --on-accent, --accent-text,
      --active, --blue and --ws-link inline on <html> (lib/settings.ts accentVars).
    - A background colour of your own overrides --bg, --panel, --paper, --line and --muted the same
      way (lib/background.ts).

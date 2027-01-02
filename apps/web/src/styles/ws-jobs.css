@@ -9,30 +9,11 @@
   padding: 0 10px 24px;
 }
 .ws-jobs-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 2px 2px;
-  color: var(--ws-soft);
-  line-height: 1.35;
-}
-.ws-jobs-status {
-  flex: 1;
-  min-width: 0;
-}
-.ws-jobs-status .stopped {
-  color: var(--wjob-attention);
-  overflow-wrap: anywhere;
-}
-.ws-overlay .ws-jobs-start {
-  flex: none;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  font-weight: 600;
+  padding: 12px 0 2px;
 }
 .ws-jobs-group h3 {
-  margin: 18px 2px 7px;
-  font-size: 12px;
+  margin: 20px 4px 8px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ws-soft);
 }
@@ -56,7 +37,8 @@
 }
 
 /* the same rows in Tasks › AI (components/AiQueue.tsx), in the app's own theme */
-.ai-jobs {
+.ai-jobs,
+.ai-queue-bar {
   --ws-text: var(--text);
   --ws-soft: var(--muted);
   --ws-line: var(--line);
@@ -71,7 +53,18 @@
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  background: var(--paper);
   overflow: hidden;
+}
+:root[data-theme='dark'] .ai-jobs :is(ul, ol) {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+/* its headings, as in Jobs */
+.ai-jobs > .due-group-label {
+  padding: 20px 8px 8px;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
 }
 /* in the open note */
 .wjob-where.current {
@@ -87,47 +80,23 @@
   align-items: center;
   gap: 5px;
   width: auto;
-  margin: 12px 0 5px;
-  padding: 4px 2px;
+  margin: 14px 0 4px;
+  padding: 6px 4px;
   border: 0;
   background: none;
   color: var(--ws-soft);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 .ai-jobs > .later-toggle {
-  /* as the other headings there (.due-group-label) */
-  margin: 0;
-  padding: 12px 12px 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  /* level with the other headings there */
+  padding: 6px 8px;
 }
 .later-toggle .wjob-held {
   margin-left: 6px;
   font-weight: 500;
-}
-
-/* …and the way to it from the bar at the top */
-:is(.ws-overlay, .ai-queue-bar) .later-jump {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  width: auto;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.ai-queue-bar .later-jump {
-  color: var(--accent-text);
 }
 
 /* one job (workspace/JobRow.tsx). Not .job-row: that's the Jobs panel's (jobs.css) */
@@ -190,6 +159,7 @@
   flex: none;
   margin-left: 0;
   font-size: 11px;
+  box-shadow: none;
 }
 .wjob-where {
   max-width: 100%;
@@ -252,7 +222,7 @@
   gap: 5px;
   padding: 5px 11px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--ws-raised);
   color: var(--ws-text);
   font: inherit;

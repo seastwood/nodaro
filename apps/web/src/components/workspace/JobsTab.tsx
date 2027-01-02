@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Clock, ListTodo, Play, SquareTerminal } from 'lucide-react'
+import { Check, Clock, ListTodo, SquareTerminal } from 'lucide-react'
 import { CommitBadge } from '../CommitBadge'
 import { JobRow } from './JobRow'
 import { PlanAsksRows } from './PlanAsks'
 import { UpNext } from './UpNext'
+import { QueueBar, someNames } from './QueueBar'
 import { HeldUp } from './HeldUp'
 import { SavedForLater } from './SavedForLater'
 import { SaveLaterDialog } from '../SaveLaterDialog'
@@ -129,7 +130,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   // its runs failed: nothing starts by itself any more
   const stopped = !runNow && held !== 0 && view.upNext.length ? (here.stopped ?? null) : null
   const status = runNow
-    ? `Running: ${running.map((r) => r.name).join(', ')}`
+    ? `Running: ${someNames(running.map((r) => r.name))}`
     : held === 0
       ? 'Paused: nothing starts until you continue'
       : stopped
@@ -149,19 +150,20 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
           onClose={() => setSaving(null)}
         />
       )}
-      <div className="ws-jobs-bar">
-        <div className="ws-jobs-status">
-          <span className={stopped ? 'stopped' : undefined}>{status}</span>
-          {view.saved.length > 0 && (
-            <button className="later-jump" onClick={() => unfoldSaved('jobs')} title="Go to what you saved for later, further down">
-              <Clock size={13} aria-hidden /> Saved for later · {view.saved.length}
-            </button>
-          )}
-        </div>
-        <button className="ws-jobs-start" disabled={starting || !view.upNext.length || held === 0} onClick={() => void start()} title={stopped ? 'Go on with these to-dos: nothing starts by itself until you do' : 'Start the automation that takes these now, instead of at its next look (once a minute)'}>
-          <Play size={13} /> {stopped ? 'Start again' : 'Start now'}
-        </button>
-      </div>
+      <QueueBar
+        className="ws-jobs-bar"
+        tone={runNow ? 'running' : stopped || held === 0 ? 'stopped' : 'off'}
+        status={status}
+        statusTitle={runNow ? running.map((r) => r.name).join(', ') : undefined}
+        start={{
+          label: stopped ? 'Start again' : 'Start now',
+          title: stopped ? 'Go on with these to-dos: nothing starts by itself until you do' : 'Start the automation that takes these now, instead of at its next look (once a minute)',
+          disabled: starting || !view.upNext.length || held === 0,
+          onClick: () => void start(),
+        }}
+        saved={view.saved.length}
+        onSaved={() => unfoldSaved('jobs')}
+      />
 
       {(runNow || view.working.length > 0) && (
         <section className="ws-jobs-group">

@@ -45,7 +45,7 @@
   margin-left: auto;
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--on-strong);
+  color: var(--on-accent);
 }
 .picture-row button:disabled {
   opacity: 0.5;

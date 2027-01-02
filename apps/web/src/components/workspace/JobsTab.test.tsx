@@ -184,7 +184,7 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
       expect(fold.textContent).toBe('Saved for later · 21 holds up others')
       // folded, but the bar at the top goes to it
       const jump = host.querySelector<HTMLElement>('.ws-jobs-bar .later-jump')!
-      expect(jump.textContent).toContain('Saved for later · 2')
+      expect(jump.textContent).toBe(' Saved for later 2')
       act(() => jump.click())
       expect(fold.getAttribute('aria-expanded')).toBe('true')
       const g = fold.parentElement!

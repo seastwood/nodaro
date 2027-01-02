@@ -1,34 +1,140 @@
-/* Tasks › AI: the Ready-for-AI queue across all notes */
-.ai-queue-bar {
-  list-style: none;
+/* The top of Tasks › AI and the Workspace's Jobs (components/workspace/QueueBar.tsx): how it's going, then its
+   buttons. Its colours are the --ws-* ones, which ws-jobs.css sets to the app's own in Tasks › AI */
+.queue-bar {
   display: flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  padding: 0 6px 10px;
+  flex-direction: column;
+  gap: 10px;
 }
-.ai-queue-status {
-  flex: 1;
+.ai-queue-bar {
+  padding: 4px 4px 2px;
+}
+.queue-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ws-soft);
+}
+.queue-status > span:last-child {
   min-width: 0;
-  font-size: 12.5px;
-  color: var(--muted);
+  overflow-wrap: anywhere;
 }
-.ai-queue-start {
+.queue-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--ws-soft);
+  opacity: 0.6;
+}
+.queue-status.on .queue-dot {
+  background: var(--success);
+  opacity: 1;
+}
+.queue-status.running .queue-dot {
+  background: var(--working);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--working) 25%, transparent);
+  opacity: 1;
+}
+.queue-status.stopped {
+  color: var(--wjob-attention);
+}
+.queue-status.stopped .queue-dot {
+  background: var(--attention);
+  opacity: 1;
+}
+
+/* a main button and a quiet one, the same size, side by side (under each other where there's no room) */
+.queue-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 420px;
+}
+.queue-acts .queue-btn {
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  padding: 5px 11px;
-  border: 0;
-  border-radius: var(--radius-pill);
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--radius-sm);
+  background: var(--ws-raised);
+  color: var(--ws-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  color: var(--on-strong);
-  background: var(--accent);
+  white-space: nowrap;
   cursor: pointer;
 }
-.ai-queue-start:disabled {
-  color: var(--muted);
-  background: var(--fill);
+.queue-acts .queue-btn.main {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.queue-acts .queue-btn:disabled {
+  border-color: transparent;
+  background: var(--ws-raised);
+  color: var(--ws-soft);
+  opacity: 0.7;
   cursor: default;
+}
+@media (hover: hover) {
+  .queue-acts .queue-btn:not(:disabled):hover {
+    background: color-mix(in srgb, var(--ws-text) 14%, transparent);
+  }
+  .queue-acts .queue-btn.main:not(:disabled):hover {
+    background: color-mix(in srgb, var(--accent) 88%, var(--on-accent));
+  }
+}
+@media (pointer: coarse) {
+  .queue-acts .queue-btn {
+    min-height: 42px;
+    font-size: 14px;
+  }
+}
+.queue-n {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tasks › To do and Done: each note's to-dos on a card, as in Tasks › AI */
+.tasks-group > ul {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  overflow: hidden;
+}
+:root[data-theme='dark'] .tasks-group > ul {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.tasks-group > .due-group-label {
+  padding: 16px 8px 8px;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.tasks-group .note-row.due-row {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.tasks-group .note-row.due-row + .due-row {
+  border-top: 1px solid var(--line);
+}
+.tasks-group .due-row .note-title {
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

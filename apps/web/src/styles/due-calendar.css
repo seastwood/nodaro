@@ -397,7 +397,7 @@
   height: 24px;
   border-radius: var(--radius-lg);
   background: var(--accent);
-  color: var(--on-strong);
+  color: var(--on-accent);
 }
 .week-day.today .week-wd {
   color: var(--accent-text);

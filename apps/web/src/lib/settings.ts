@@ -11,12 +11,22 @@ export const DARK_THEMES: { id: DarkTheme; label: string }[] = [
   { id: 'nodaro', label: 'Nodaro Dark' },
 ]
 
+/** text on a colour (#rrggbb): the theme's near-black, or white on one dark enough for white to read better */
+function textOn(color: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(color.slice(i, i + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.2 ? '#ffffff' : '#1c1c1e'
+}
+
 /** the accent variables for a colour of your own: a darker shade for text on light, a lighter one on dark */
 export function accentVars(color: string, dark: boolean): Record<string, string> {
   const text = dark ? `color-mix(in srgb, ${color} 72%, white)` : `color-mix(in srgb, ${color} 62%, black)`
   return {
     '--accent': color,
     '--accent-text': text,
+    '--on-accent': textOn(color),
     '--active': `color-mix(in srgb, ${color} ${dark ? 24 : 28}%, var(--panel))`,
     '--blue': text,
     '--ws-link': `color-mix(in srgb, ${color} 70%, white)`,

@@ -53,7 +53,7 @@
 .ws-setup-fix {
   margin-top: 6px;
   background: var(--accent);
-  color: var(--on-strong);
+  color: var(--on-accent);
   border: none;
   border-radius: 7px;
   padding: 7px 12px;

@@ -42,7 +42,7 @@
 .ws-overlay button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--on-strong);
+  color: var(--on-accent);
 }
 .ws-overlay button.icon,
 .ws-overlay button.text {

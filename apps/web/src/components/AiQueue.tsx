@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Play, Eye, Check, Clock } from 'lucide-react'
+import { Eye, Check, Clock } from 'lucide-react'
 import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
 import { startNow } from '../lib/aiStart'
@@ -11,6 +11,7 @@ import { PriorityMark } from './PriorityMark'
 import { JobRow } from './workspace/JobRow'
 import { PlanAsksRows } from './workspace/PlanAsks'
 import { UpNext } from './workspace/UpNext'
+import { QueueBar, someNames } from './workspace/QueueBar'
 import { HeldUp } from './workspace/HeldUp'
 import { SavedForLater } from './workspace/SavedForLater'
 import { SaveLaterDialog } from './SaveLaterDialog'
@@ -102,7 +103,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   const where = (t: { noteId: string; title: string; folder: string[] }) => <span className={`wjob-where${t.noteId === activeNoteId ? ' current' : ''}`}>{[t.title || 'Untitled', t.folder.join(' › ')].filter(Boolean).join(' · ')}</span>
   const asksIn = (g: (typeof groups)[number]) => (g.state.includes('question') ? planAsks(q) : [])
   const group = (g: (typeof groups)[number]) => (
-    <li key={g.label} className="due-group ai-jobs">
+    <li key={g.label} className={`due-group ai-jobs${g.state.includes('question') ? ' held' : ''}`}>
       <div className="due-group-label" title={g.hint}>
         {g.label} <span className="muted">· {g.items.length + asksIn(g).length}</span>
       </div>
@@ -156,22 +157,30 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   return (
     <>
       {saving && <SaveLaterDialog text={saving.text} onSave={(why) => void later(saving, why)} onClose={() => setSaving(null)} />}
-      <li className="ai-queue-bar">
-        <div className="ai-queue-status">
-          {running.length
-            ? `Running: ${running.join(', ')}`
-            : onReady.length
-              ? `${onReady.join(', ')} ${onReady.length === 1 ? 'starts' : 'start'} on Ready for AI (looks every minute)`
-              : 'No automation starts on Ready for AI – a connected AI app picks them up, or make one in the Workspace (Auto)'}
-          {saved.length > 0 && (
-            <button className="later-jump" onClick={() => unfoldSaved('tasks')} title="Go to what you saved for later, further down">
-              <Clock size={13} aria-hidden /> Saved for later · {saved.length}
-            </button>
-          )}
-        </div>
-        <button className="ai-queue-start" disabled={starting || !queued} onClick={() => void start()} title={queued ? 'Start the automations waiting for these now, instead of at their next look' : 'Nothing queued'}>
-          <Play size={13} /> Start now{queued ? ` (${queued})` : ''}
-        </button>
+      <li className="ai-queue-top">
+        <QueueBar
+          className="ai-queue-bar"
+          tone={running.length ? 'running' : onReady.length ? 'on' : 'off'}
+          status={
+            running.length
+              ? `Running: ${someNames(running)}`
+              : onReady.length
+                ? onReady.length === 1
+                  ? `${onReady[0]} starts by itself`
+                  : `${someNames(onReady)} start by themselves`
+                : 'No automation is on. A connected AI app can pick these up, or add one in the Workspace, under Auto.'
+          }
+          statusTitle={running.length ? running.join(', ') : onReady.length ? `Looks for to-dos that are Ready for AI every minute: ${onReady.join(', ')}` : undefined}
+          start={{
+            label: 'Start now',
+            count: queued,
+            title: queued ? 'Start the automations waiting for these now, instead of at their next look' : 'Nothing queued',
+            disabled: starting || !queued,
+            onClick: () => void start(),
+          }}
+          saved={saved.length}
+          onSaved={() => unfoldSaved('tasks')}
+        />
       </li>
       {!groups.length && !saved.length && !queues.length && !notHanded.length && <li className="empty-hint">Nothing handed to AI. Tap the robot on a to-do to mark it Ready for AI, and it shows up here.</li>}
       {groups.filter((g) => g.first).map(group)}

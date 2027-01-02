@@ -61,7 +61,7 @@
 .terminal-keys button.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--on-strong);
+  color: var(--on-accent);
 }
 .terminal-ended {
   display: flex;

@@ -135,7 +135,7 @@
 .model3d-tools button.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--on-strong);
+  color: var(--on-accent);
 }
 .model3d-script {
   display: flex;

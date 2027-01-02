@@ -76,6 +76,7 @@
 .select-tick.on {
   background: var(--accent);
   border-color: var(--accent);
+  color: var(--on-accent);
 }
 .note-row.selected .swipe-content {
   background: color-mix(in srgb, var(--accent) 14%, var(--bg));

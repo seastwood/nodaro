@@ -142,7 +142,7 @@ export function TasksList({ activeNoteId, onOpen }: { activeNoteId: string | nul
     <>
       {switcher}
       {groups.map((list) => (
-        <li key={list[0].noteId} className="due-group">
+        <li key={list[0].noteId} className="due-group tasks-group">
           <div {...row('note')} className={`due-group-label tasks-note${list[0].noteId === activeNoteId ? ' current' : ''}`} title={list[0].noteId === activeNoteId ? 'The note that’s open' : undefined} onClick={() => onOpen(list[0].noteId)}>
             {list[0].title || 'Untitled'}
             {list[0].folder.length > 0 && <span className="muted"> · {list[0].folder.join(' › ')}</span>}
