@@ -991,6 +991,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       // (with how strong each is, for the list its to-dos may use)
       codexListed: CODEX_MODELS,
       defaultPrompt: DEFAULT_PROMPT,
+      // whose clock a set time goes by (also tells the app that this server has set times and tries)
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }),
   )
   route('POST', '/api/automations', async (req, res) => {
@@ -1064,9 +1066,9 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const b = await readJson<{ agent?: unknown; cap?: unknown }>(req)
     json(res, 200, { caps: automations.setCap(b.agent, b.cap) })
   })
-  route('POST', `/api/automations/${ID}/run`, async (req, res, [id]) => {
+  route('POST', `/api/automations/${ID}/run`, async (req, res, [id], url) => {
     unlocked(req)
-    automations.runByHand(id)
+    automations.runByHand(id, url.searchParams.get('try') === '1')
     json(res, 202, { ok: true })
   })
   route('GET', `/api/projects/${ID}/sessions`, async (req, res, [id]) => {

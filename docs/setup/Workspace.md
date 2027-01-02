@@ -111,6 +111,9 @@ In the **Auto** tab, Claude can work on a project on its own, on the server (`cl
 
 - **When a to-do in the project's notes is marked Ready for AI.** The server checks every minute, which costs nothing. Claude runs only when a new to-do is waiting. With **Plan first** on, new to-dos wait about 3 minutes after you mark the last one, so they're planned together in one session. Its plan goes in *AI Plans*, in a binder for the day. **Start now** skips the wait.
 - **And/or on a timer** (every 15 minutes up to every week), for a standing job. **Audit the project every week** fills one in: Claude reads through the project, writes an *Audit* note and files what it finds as to-dos for you to hand over. It changes no files.
+- **And/or at a set time:** the days and the hour you choose, such as every day at 7:00 or Mondays at 18:30, in the time zone of the device you used last (a `TZ` set for the server itself wins). If the server was off or busy then, or AI was at its limit, it runs once, later that day (one set for late in the evening has until 3 hours after its time). Otherwise it waits for the next time. If the project's own computer can't be reached at that time, the run fails, you're told, and it waits for the next time. If its prompt is about Ready for AI to-dos, each time does one to-do, and a time with none ready is skipped.
+
+**Try it once**, on a new automation or one that's off, shows what it would do before you switch it on: AI gets only the *Only your notes* permission, is told to change nothing, and answers with what it would do. The answer is in its list of runs. A try uses tokens like any run.
 
 Each automation has a prompt (by default: work on the Ready for AI to-dos) and a limit on what it may do without asking:
 

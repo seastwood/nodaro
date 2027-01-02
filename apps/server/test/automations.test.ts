@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 
 function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string }> {
@@ -667,6 +667,165 @@ describe('automations', () => {
     await a.tick(Date.now())
     await settle()
     expect(commands).toHaveLength(1)
+  })
+
+  describe('at a set time', () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }))
+    afterEach(() => void vi.useRealTimers())
+    // (local time; 4 January 2027 is a Monday)
+    const look = async (a: Automations, day: number, h: number, m = 0) => {
+      vi.setSystemTime(new Date(2027, 0, day, h, m))
+      await a.tick()
+      await settle()
+    }
+    const prompt = 'Write the morning note'
+    const weekdays = { days: [1, 2, 3, 4, 5], time: '07:00' }
+
+    it('runs once on its days, not at once for a time already past', async () => {
+      const { a, commands } = make()
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      a.create({ projectId: 'p1', prompt, onReady: false, schedule: weekdays })
+      await look(a, 4, 9, 1)
+      await look(a, 5, 6, 59)
+      expect(commands).toHaveLength(0)
+      await look(a, 5, 7)
+      await look(a, 5, 7, 1)
+      await look(a, 5, 20)
+      expect(commands).toHaveLength(1)
+      expect(a.runs()[0].why).toBe('set for 07:00')
+      await look(a, 8, 7)
+      expect(commands).toHaveLength(2)
+      // the weekend
+      await look(a, 9, 8)
+      await look(a, 10, 8)
+      expect(commands).toHaveLength(2)
+    })
+
+    it('missed: runs late the same day, once, and not the day after', async () => {
+      const { a, commands } = make()
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      a.create({ projectId: 'p1', prompt, onReady: false, schedule: { days: [2], time: '07:00' } })
+      await look(a, 6, 6)
+      expect(commands).toHaveLength(0)
+      await look(a, 12, 15)
+      await look(a, 12, 16)
+      expect(commands).toHaveLength(1)
+      expect(a.runs()[0].why).toBe('set for 07:00, started late')
+    })
+
+    it('moved or switched on again: waits for the next time; another edit changes nothing', async () => {
+      const { a, commands } = make()
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      const x = a.create({ projectId: 'p1', prompt, onReady: false, schedule: weekdays })
+      a.setEnabled(x.id, false)
+      await look(a, 5, 8)
+      a.setEnabled(x.id, true)
+      await look(a, 5, 8, 1)
+      a.update(x.id, { schedule: { days: [2], time: '08:00' } })
+      await look(a, 5, 8, 2)
+      expect(commands).toHaveLength(0)
+      vi.setSystemTime(new Date(2027, 0, 12, 8, 30))
+      a.update(x.id, { name: 'Other name' })
+      await look(a, 12, 8, 31)
+      expect(commands).toHaveLength(1)
+    })
+
+    it('a to-do prompt: a time with nothing ready is skipped, not kept for a to-do marked later', async () => {
+      const { a, commands, setReady } = make()
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      a.create({ projectId: 'p1', onReady: false, schedule: weekdays })
+      await look(a, 5, 7)
+      setReady(['n1:t1'])
+      await look(a, 5, 11)
+      expect(commands).toHaveLength(0)
+      await look(a, 6, 7)
+      expect(commands).toHaveLength(1)
+    })
+
+    it('a to-do that only waits (for its model’s limit, say) still starts later that day', async () => {
+      const { a, commands, setReady } = make()
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      a.create({ projectId: 'p1', onReady: false, schedule: weekdays })
+      setReady(['n1:t1'])
+      const inside = a as unknown as { unblocked: (...x: unknown[]) => unknown[] }
+      const real = inside.unblocked
+      inside.unblocked = () => []
+      await look(a, 5, 7)
+      expect(commands).toHaveLength(0)
+      inside.unblocked = real
+      await look(a, 5, 8)
+      expect(commands).toHaveLength(1)
+    })
+
+    it('work of its own goes before the to-dos it also takes, and doesn’t use them up', async () => {
+      const { a, commands, setReady } = make()
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      a.create({ projectId: 'p1', prompt, onReady: true, schedule: weekdays })
+      setReady(['n1:t1'])
+      await look(a, 5, 7)
+      await look(a, 5, 7, 1)
+      await look(a, 5, 7, 2)
+      expect(commands).toHaveLength(2)
+      expect(a.runs().map((r) => r.why)).toEqual(['1 to-do marked Ready for AI', 'set for 07:00'])
+    })
+
+    it('picked up after a restart: still a timed run, and a try is still a try', async () => {
+      const { a, settings } = make([], [], undefined, undefined, { exec: () => ({ code: 1, stdout: `✗ You've hit your 5-hour limit · resets ${new Date(2027, 0, 5, 9).getUTCHours() % 12 || 12}${new Date(2027, 0, 5, 9).getUTCHours() < 12 ? 'am' : 'pm'} (UTC)` }) })
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      const x = a.create({ projectId: 'p1', prompt, onReady: false, schedule: weekdays })
+      let pending: Record<string, unknown> = {}
+      const inside = a as unknown as { setPending: (id: string, v: Record<string, unknown> | null) => void }
+      const real = inside.setPending.bind(a)
+      inside.setPending = (id, v) => (v && (pending = v), real(id, v))
+      await look(a, 5, 7)
+      const before = new Date(2027, 0, 4, 9).getTime()
+      expect(pending).toMatchObject({ timed: before })
+      // as it was while it ran
+      const ran = new Date(2027, 0, 5, 7).getTime()
+      settings.set('automations', (settings.get('automations') as { id: string }[]).map((v) => ({ ...v, timed: ran })))
+      inside.setPending(x.id, { ...pending, at: ran, counted: false })
+      await a.run(x.id, 'still going', [], { adoptOnly: true })
+      expect(a.get(x.id).timed).toBe(before)
+      a.runByHand(x.id, true)
+      await settle()
+      expect(pending).toMatchObject({ trial: true })
+    })
+
+    it('cut off by the plan’s limit: starts again the same day once it resets', async () => {
+      const hour = new Date(2027, 0, 5, 8).getUTCHours()
+      const { a, commands } = make([], [], undefined, undefined, { exec: () => (commands.length > 1 ? { code: 0, stdout: 'Done' } : { code: 1, stdout: `✗ You've hit your 5-hour limit · resets ${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'} (UTC)` }) })
+      vi.setSystemTime(new Date(2027, 0, 4, 9))
+      a.create({ projectId: 'p1', prompt, onReady: false, schedule: weekdays })
+      await look(a, 5, 7)
+      await look(a, 5, 7, 30)
+      expect(commands).toHaveLength(1)
+      await look(a, 5, 9)
+      await look(a, 5, 10)
+      expect(commands).toHaveLength(2)
+    })
+
+    it('refuses no days, or a time there isn’t', () => {
+      const { a } = make()
+      for (const schedule of [{ days: [], time: '07:00' }, { days: [1], time: '24:00' }, { days: [9], time: '07:00' }]) expect(() => a.create({ projectId: 'p1', onReady: false, schedule })).toThrow(/one day/)
+    })
+  })
+
+  it('a try: only your notes, told to change nothing, and its timer and to-dos stay as they were', async () => {
+    const { a, commands, setReady } = make()
+    setReady(['n1:t1'])
+    const x = a.create({ projectId: 'p1', onReady: true, permission: 'all', enabled: false })
+    a.runByHand(x.id, true)
+    await settle()
+    expect(commands[0]).toContain('This is only a try')
+    expect(commands[0]).not.toContain('--dangerously-skip-permissions')
+    expect(commands[0]).not.toContain('This run is for to-do')
+    expect(a.get(x.id)).toMatchObject({ lastRun: null, permission: 'all', onReady: true, enabled: false })
+    expect(a.runs()[0].tasks).toBeUndefined()
+    a.setEnabled(x.id, true)
+    await a.tick()
+    await settle()
+    expect(commands).toHaveLength(2)
+    expect(commands[1]).toContain('--dangerously-skip-permissions')
   })
 
   it('tells a to-do prompt from others', () => {

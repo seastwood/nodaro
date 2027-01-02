@@ -10,7 +10,7 @@ const openItem = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/itemJump', () => ({ openItem }))
 vi.mock('./ClaudeSignIn', () => ({ ClaudeSetup: () => null }))
 vi.mock('../../lib/agents', () => ({ agentsApi: { models: vi.fn(async () => ({ error: null, models: [{ id: 'q/coder', detail: '', vision: null, tools: true, context: 128000 }, { id: 'q/chat', detail: '', vision: null, tools: false }] })) } }))
-import { AutomationsPanel } from './AutomationsPanel'
+import { setTime, AutomationsPanel } from './AutomationsPanel'
 
 it('chooses which models Claude may pick from, always leaving one', async () => {
   const auto = { id: 'a1', projectId: 'p1', name: 'Work', prompt: 'x', onReady: true, everyMinutes: null, permission: 'edit', enabled: true, lastRun: null, running: false, session: 's', pull: true, planFirst: true, autoModel: true, model: 'fable' }
@@ -170,4 +170,40 @@ it('shows each card once, however often it looks again', async () => {
   expect(count('GitHub')).toBe(1)
   act(() => root.unmount())
   host.remove()
+})
+
+it('sets days and a time, and tries a new one switched off first', async () => {
+  api.mockResolvedValue({ automations: [], runs: [], projects: [], defaultPrompt: 'x', timeZone: 'America/Chicago' })
+  wapi.mockReset()
+  wapi.mockImplementation(async (_m: string, path: string) => {
+    if (path.includes('/run')) throw new Error('Its AI agent is gone.')
+    return { automation: { id: 'new1' } }
+  })
+  localStorage.clear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
+  const button = (t: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith(t))!
+  await act(async () => button('Work on Ready').click())
+  const box = [...document.body.querySelectorAll('.ws-auto-edit .ws-check')].find((l) => l.textContent === 'At a set time')!.querySelector('input')!
+  await act(async () => box.click())
+  const days = [...document.body.querySelectorAll<HTMLElement>('.ws-days button')]
+  expect(days.every((d) => d.getAttribute('aria-pressed') === 'true')).toBe(true)
+  await act(async () => days[6].click())
+  await act(async () => days[5].click())
+  await act(async () => button('Try it once').click())
+  expect(wapi.mock.calls.map((c) => c.slice(0, 2))).toEqual([['POST', '/api/automations'], ['POST', '/api/automations/new1/run?try=1']])
+  expect(wapi.mock.calls[0][2]).toMatchObject({ enabled: false, schedule: { days: [1, 2, 3, 4, 5], time: '07:00' } })
+  // it's saved though the try couldn't start: saving again changes that one
+  expect(document.body.querySelector('.ws-auto-edit')!.textContent).toContain('Its AI agent is gone.')
+  await act(async () => button('Save').click())
+  expect(wapi.mock.calls.at(-1)!.slice(0, 2)).toEqual(['PATCH', '/api/automations/new1'])
+  act(() => root.unmount())
+  host.remove()
+})
+
+it('says a set time in words', () => {
+  const at = (days: number[]) => setTime({ days, time: '07:00' }).replace(/ at .*/, '')
+  expect([[0, 1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5], [1], [0, 4]].map(at)).toEqual(['every day', 'on weekdays', 'every Monday', 'on Thu, Sun'])
 })

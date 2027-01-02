@@ -8,7 +8,7 @@ encryption) and `docs/FEATURES.md` lists what exists: search them, don't read th
 
 | Folder | What's in it |
 | --- | --- |
-| `packages/core/src` | Shared by the app and the server: the note format (`schema.ts`), workspace and folders (`workspace.ts`), AI to-dos (`aiTasks.ts`), Markdown, trackers, canvas, flash cards, quizzes, archive, packages |
+| `packages/core/src` | Shared by the app and the server: the note format (`schema.ts`), workspace and folders (`workspace.ts`), AI to-dos (`aiTasks.ts`), Markdown, trackers, folder fields (`noteFields.ts`), canvas, flash cards, quizzes, archive, packages |
 | `apps/web/src/App.tsx` | The app's frame. `components/` has lists, pages and dialogs, `editor/` the note editor and its blocks, `drawing/` ink and canvas, `reader/` books, `lib/` the logic without a screen |
 | `apps/server/src/http.ts` | The routes; each feature is a file beside it (`ask.ts`, `jobs.ts`, `shares.ts`, `newspaper.ts`, `fileLibrary.ts`…) |
 | `apps/server/src/mcp.ts` | The tools AI apps use; `taskBrief.ts` and `mcpContext.ts` make what they're told |

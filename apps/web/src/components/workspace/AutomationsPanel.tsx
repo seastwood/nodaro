@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useRunningAutomations } from '../../lib/jobs'
 import { openItem } from '../../lib/itemJump'
 import { useWorkspace } from '../../lib/workspace'
-import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, Settings, SquareTerminal, Trash2, Zap } from 'lucide-react'
+import { ChevronDown, ChevronRight, FlaskConical, Pencil, Play, Plus, RotateCw, Settings, SquareTerminal, Trash2, Zap } from 'lucide-react'
 import { api } from '../../lib/api'
 import { wapi } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
@@ -21,11 +21,15 @@ const OPEN_KEY = 'nodaro.automationsOpen'
 
 /**
  * Automations (server: automations.ts): Claude run by itself in a project –
- * when a to-do is marked Ready for AI, and/or every so many minutes – with
+ * when a to-do is marked Ready for AI, every so many minutes, and/or at a set time – with
  * what it may do without asking. Switch any off here or in Settings.
  */
 
 export type Permission = 'notes' | 'edit' | 'all'
+export interface Schedule {
+  days: number[]
+  time: string
+}
 export interface Automation {
   id: string
   projectId: string
@@ -33,6 +37,8 @@ export interface Automation {
   prompt: string
   onReady: boolean
   everyMinutes: number | null
+  /** and/or at a set time: days (0 = Sunday) and "07:00" */
+  schedule?: Schedule | null
   permission: Permission
   /** 'claude', 'codex' (ChatGPT), or one of your own AI agents (Ollama, OpenRouter, LM Studio…) Claude Code runs on */
   engine?: string
@@ -177,6 +183,8 @@ export interface AutomationList {
   /** how much of each plan automations may use (none: an older server) */
   caps?: UsageCaps
   defaultPrompt: string
+  /** the time zone set times go by (none: an older server, without set times and tries) */
+  timeZone?: string
 }
 
 export const PERMISSIONS: Record<Permission, { label: string; hint: string }> = {
@@ -215,8 +223,22 @@ const AUDIT: Partial<Automation> = {
   ].join('\n'),
 }
 
-export const when = (a: Pick<Automation, 'onReady' | 'everyMinutes'>) =>
-  [a.onReady && 'when a to-do is marked Ready for AI', a.everyMinutes && `every ${a.everyMinutes === 10080 ? 'week' : a.everyMinutes === 1440 ? 'day' : a.everyMinutes >= 60 && a.everyMinutes % 60 === 0 ? `${a.everyMinutes / 60} h` : `${a.everyMinutes} min`}`].filter(Boolean).join(', and ')
+const dayName = (d: number, weekday: 'short' | 'long') => new Date(2026, 9, 4 + d).toLocaleDateString(undefined, { weekday })
+/** the week as the buttons show it, Monday first */
+const WEEK = [1, 2, 3, 4, 5, 6, 0]
+const WEEKDAYS = '1,2,3,4,5'
+
+/** "every day at 7:00 AM", "on weekdays at…", "every Monday at…", "on Mon, Thu at…" */
+export const setTime = ({ days, time }: Schedule) => {
+  const on = WEEK.filter((d) => days.includes(d))
+  const which = on.length === 7 ? 'every day' : on.join() === WEEKDAYS ? 'on weekdays' : on.length === 1 ? `every ${dayName(on[0], 'long')}` : `on ${on.map((d) => dayName(d, 'short')).join(', ')}`
+  const [h, m] = time.split(':').map(Number)
+  return `${which} at ${new Date(2026, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+}
+
+const every = (m: number) => `every ${m === 10080 ? 'week' : m === 1440 ? 'day' : m >= 60 && m % 60 === 0 ? `${m / 60} h` : `${m} min`}`
+export const when = (a: Pick<Automation, 'onReady' | 'everyMinutes' | 'schedule'>) =>
+  [a.onReady && 'when a to-do is marked Ready for AI', a.everyMinutes && every(a.everyMinutes), a.schedule && setTime(a.schedule)].filter(Boolean).join(', and ')
 
 export const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60_000)
@@ -305,7 +327,7 @@ export function AutomationsPanel({ project, hidden, onWatch, onOpenNote }: { pro
 
   /** when it runs, what it may do, and on what */
   const summary = (a: Automation) => {
-    const whenText = a.onReady && a.todosGoTo ? [`Stands in for “${a.todosGoTo}”: takes Ready for AI to-dos only while that one is off`, when({ onReady: false, everyMinutes: a.everyMinutes })].filter(Boolean).join(', and ') : when(a)
+    const whenText = a.onReady && a.todosGoTo ? [`Stands in for “${a.todosGoTo}”: takes Ready for AI to-dos only while that one is off`, when({ ...a, onReady: false })].filter(Boolean).join(', and ') : when(a)
     const engine = data!.engines?.find((e) => e.id === a.engine)
     const on =
       a.engine === 'codex'
@@ -382,7 +404,7 @@ export function AutomationsPanel({ project, hidden, onWatch, onOpenNote }: { pro
       )
     if (page === 'autos') {
       if (editing)
-        return <Editor key={editing.id ?? editing.name ?? 'new'} value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} codexModels={data?.codexModels} codexListed={data?.codexListed} setup={codexSetup} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
+        return <Editor key={editing.id ?? editing.name ?? 'new'} value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} codexModels={data?.codexModels} codexListed={data?.codexListed} timeZone={data?.timeZone} setup={codexSetup} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} onTried={(id) => (closePage(), opened.includes(id) || toggle(id), void load())} />
       return (
         <>
           {mine.map((a) => (
@@ -505,6 +527,11 @@ export function AutomationsPanel({ project, hidden, onWatch, onOpenNote }: { pro
                 <button onClick={() => void act(wapi('POST', `/api/automations/${a.id}/run`))} disabled={a.running}>
                   <Play size={13} /> Run now
                 </button>
+                {!a.enabled && data!.timeZone && (
+                  <button onClick={() => void act(wapi('POST', `/api/automations/${a.id}/run?try=1`))} disabled={a.running} title="AI says what it would do, and is told to change nothing. Its answer is in the run below">
+                    <FlaskConical size={13} /> Try it once
+                  </button>
+                )}
                 {(a.running || runs.length > 0) && (
                   <button onClick={() => onWatch(a.session)} title="Its terminal: watch it work, or read what it did">
                     <SquareTerminal size={13} /> {a.running ? 'Watch' : 'Its terminal'}
@@ -562,21 +589,30 @@ function Editor({
   engines,
   codexModels,
   codexListed,
+  timeZone,
   setup,
   onCancel,
   onSaved,
+  onTried,
 }: {
   value: Partial<Automation>
   defaultPrompt: string
   engines: EngineChoice[]
   codexModels?: string[]
   codexListed?: ListedModel[]
+  timeZone?: string
   setup: ReactNode
   onCancel: () => void
   onSaved: () => void
+  /** saved switched off, and a try of it started */
+  onTried: (id: string) => void
 }) {
   const [a, setA] = useState<Partial<Automation>>({ prompt: defaultPrompt, ...value })
   const [timer, setTimer] = useState(Boolean(value.everyMinutes))
+  const [timed, setTimed] = useState(Boolean(value.schedule))
+  const [at, setAt] = useState<Schedule>(value.schedule ?? { days: WEEK, time: '07:00' })
+  /** a new one, or one that's off: may be tried before it's switched on */
+  const mayTry = Boolean(timeZone) && (!value.id || !value.enabled)
   // (as typed: a number field is empty or half a number while you type)
   const [budget, setBudget] = useState(String(value.runBudget ?? RUN_BUDGET))
   const [error, setError] = useState<string | null>(null)
@@ -591,17 +627,31 @@ function Editor({
   /** it runs on a list of models you allow */
   const listed = Boolean(provider) || (onCodex && Boolean(codexListed))
   const set = (p: Partial<Automation>) => setA((x) => ({ ...x, ...p }))
+  const save = async (tryIt: boolean) => {
+    if (timed && !at.days.length) return setError('Choose at least one day.')
+    setBusy(true)
+    setError(null)
+    try {
+      const body = { ...a, ...(tryIt ? { enabled: false } : {}), everyMinutes: timer ? (a.everyMinutes ?? 60) : null, ...(timeZone ? { schedule: timed ? at : null } : {}), ...(apiKey ? { runBudget: Number(budget) } : {}) }
+      const { automation } = await (a.id ? wapi<{ automation: Automation }>('PATCH', `/api/automations/${a.id}`, body) : wapi<{ automation: Automation }>('POST', '/api/automations', body))
+      if (!tryIt) return onSaved()
+      // (saved from here on: if the try can't start, saving again mustn't make a second one)
+      set({ id: automation.id, enabled: false })
+      await wapi('POST', `/api/automations/${automation.id}/run?try=1`)
+      onTried(automation.id)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <>
     <form
       className="ws-auto-edit"
       onSubmit={(e) => {
         e.preventDefault()
-        setBusy(true)
-        const body = { ...a, everyMinutes: timer ? (a.everyMinutes ?? 60) : null, ...(apiKey ? { runBudget: Number(budget) } : {}) }
-        ;(a.id ? wapi('PATCH', `/api/automations/${a.id}`, body) : wapi('POST', '/api/automations', body))
-          .then(onSaved, (err: Error) => setError(err.message))
-          .finally(() => setBusy(false))
+        void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'try')
       }}
     >
       <h4>{a.id ? 'Edit the automation' : 'New automation'}</h4>
@@ -689,7 +739,28 @@ function Editor({
             ))}
           </select>
         </label>
-        {timer && /\b(list_tasks|claim_task|complete_task)\b|ready for ai/i.test(a.prompt ?? '') && <p className="hint">On the timer it starts only when a to-do is Ready for AI, so a look that finds nothing costs no tokens.</p>}
+        {timeZone && (
+          <label className="ws-check">
+            <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} />
+            <span>At a set time</span>
+          </label>
+        )}
+        {timeZone && timed && (
+          <div className="ws-set-time">
+            <div className="ws-days" role="group" aria-label="Days">
+              {WEEK.map((d) => (
+                <button key={d} type="button" aria-pressed={at.days.includes(d)} aria-label={dayName(d, 'long')} onClick={() => setAt({ ...at, days: at.days.includes(d) ? at.days.filter((x) => x !== d) : [...at.days, d] })}>
+                  {dayName(d, 'short')}
+                </button>
+              ))}
+            </div>
+            <input type="time" required value={at.time} onChange={(e) => setAt({ ...at, time: e.target.value.slice(0, 5) })} aria-label="Time" />
+            <small>
+              {timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone ? 'In your time zone.' : `In the server’s time zone, ${timeZone.replace(/_/g, ' ')}.`} If the server is off or busy then, it runs once, later that day. If that day is over, it waits for the next one.
+            </small>
+          </div>
+        )}
+        {(timer || timed) && /\b(list_tasks|claim_task|complete_task)\b|ready for ai/i.test(a.prompt ?? '') && <p className="hint">{timed ? 'By the clock' : 'On the timer'} it starts only when a to-do is Ready for AI, so a look that finds nothing costs no tokens. Each time it does one to-do.</p>}
       </fieldset>
       <label>
         Which AI
@@ -806,10 +877,16 @@ function Editor({
         <button className="primary" type="submit" disabled={busy}>
           {busy ? 'Saving…' : 'Save'}
         </button>
+        {mayTry && (
+          <button type="submit" value="try" disabled={busy}>
+            Try it once
+          </button>
+        )}
         <button type="button" className="text" onClick={onCancel}>
           Cancel
         </button>
       </div>
+      {mayTry && <p className="hint">Try it once saves it switched off. AI then tells you what it would do, and is told to change nothing. Switch it on when you like the answer.</p>}
     </form>
     {/* (not in the form: it has buttons and a form of its own) */}
     {onCodex && setup}

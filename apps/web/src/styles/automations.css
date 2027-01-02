@@ -593,3 +593,35 @@
     gap: 0;
   }
 }
+/* a set time: the days, and the hour */
+.ws-auto-edit .ws-set-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-left: 24px;
+}
+.ws-auto-edit .ws-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ws-auto-edit .ws-days button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--ws-border);
+  border-radius: 7px;
+  font-size: 14px;
+}
+.ws-auto-edit .ws-days button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ws-auto-edit .ws-set-time input[type='time'] {
+  width: auto;
+}
+.ws-auto-edit .ws-set-time > small {
+  flex-basis: 100%;
+  color: var(--ws-soft);
+}

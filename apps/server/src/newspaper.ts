@@ -4,6 +4,7 @@ import { folderArchived, folderRules, BOOK_KEY_PART, WORKSPACE_DOC, besidesBook,
 import { noteFilter } from './access'
 import { FeedError, article, feedsInOpml, findFeed, plain, readFeed, readPage, type FeedItem } from './feeds'
 import { jobSignal, reportProgress, type Jobs } from './jobs'
+import { lastDue } from './schedule'
 import { log } from './log'
 import { isPrivateHost } from './netGuard'
 import { paperEpub, type PaperArticle, type PaperPicture } from './paperEpub'
@@ -266,12 +267,7 @@ export function removeFeed(store: Store, id: string, paper = FIRST) {
 
 /** The last time a paper was due, at or before `now`; null when no day is chosen. */
 export function lastPaperTime(s: Pick<PaperSettings, 'hour' | 'days'>, now: number): number | null {
-  for (let back = 0; back <= 7; back++) {
-    const d = new Date(now)
-    const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, s.hour)
-    if (at.getTime() <= now && s.days.includes(at.getDay())) return at.getTime()
-  }
-  return null
+  return lastDue({ days: s.days, time: `${s.hour}:00` }, now)
 }
 
 export function startPaperSchedule(store: Store, jobs: Jobs): () => void {
