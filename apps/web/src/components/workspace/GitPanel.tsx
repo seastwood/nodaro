@@ -186,7 +186,7 @@ export function GitPanel({ project, repo = null, onDiff, onRunInTerminal, refres
             <ArrowUpFromLine size={13} /> Use my GitHub no-reply address and push
           </button>
         )}
-        {s && !s.git && <p className="ws-tree-note">This folder isn’t a git repository. Run git init in a terminal tab, or clone one as a new project.</p>}
+        {s && !s.git && <p className="ws-tree-note">This folder isn’t a git repository. If your code is in another one, add it in Edit project › Repositories and choose “Make main”. To start one here, run git init in a terminal tab.</p>}
         {s?.git && branching && (
           <div className="ws-git-branches">
             {s.branches.map((b) => (

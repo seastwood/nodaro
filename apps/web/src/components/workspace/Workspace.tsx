@@ -325,6 +325,26 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
   const youHere = useMemo(() => (aiQ ? waitingOnYou(aiQ, current ?? null) : 0), [aiQ, current])
   /** Files and Git: the repository chosen in each project with several (none: the main one) */
   const [repoBy, setRepoBy] = useState<Record<string, string | null>>({})
+  // another repository became a project's main one (here or on another device): its open files go with their folders
+  const [before, setBefore] = useState(projects)
+  if (projects !== before) {
+    setBefore(projects)
+    for (const p of projects ?? []) {
+      const was = before?.find((x) => x.id === p.id)
+      const up = was && was.dir !== p.dir ? was.repos?.find((r) => r.dir === p.dir) : undefined
+      if (!was || !up) continue
+      const old = p.repos?.find((r) => r.dir === was.dir)?.id
+      setTabsBy((m) => ({
+        ...m,
+        [p.id]: (m[p.id] ?? []).flatMap((t): Tab[] => {
+          if (t.kind !== 'code' && t.kind !== 'diff') return [t]
+          if (t.repo === up.id) return [{ ...t, repo: undefined }]
+          // (the old main folder, no longer part of the project: its files close)
+          return t.repo ? [t] : old ? [{ ...t, repo: old }] : []
+        }),
+      }))
+    }
+  }
   const repoOf = (id: string | null | undefined) => (id ? (project?.repos?.find((r) => r.id === id) ?? null) : null)
   const repo = repoOf(current && repoBy[current])
   const tabs = (current && tabsBy[current]) || []
@@ -797,9 +817,11 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
         <NewProject
           key={editing?.id ?? 'new'}
           info={info}
-          editing={editing}
+          // (as it is now: its repositories can change places while the form is open)
+          editing={editing && (projects?.find((p) => p.id === editing.id) ?? editing)}
           onComputers={() => setMachinesOpen(true)}
           folders={ws.folders.filter((f) => !f.trashedAt && (!ws.archivedFolderIds.has(f.id) || f.id === editing?.folderId))}
+          unsaved={Boolean(editing && tabsBy[editing.id]?.some((t) => t.kind === 'code' && t.dirty))}
           onChanged={() => void load()}
           onCancel={projects?.length ? () => (setNewOpen(false), setEditing(null)) : onClose}
           onMade={(p, messages) => {

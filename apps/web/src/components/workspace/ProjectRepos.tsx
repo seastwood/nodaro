@@ -34,12 +34,13 @@ export function RepoPicker({ project, repo, onPick }: { project: Project; repo: 
  * or a folder that's there) and taking one off the list. Each acts at once, not
  * with the form's Save; cloning goes on in the background on the server.
  */
-export function ProjectRepos({ project, dirs, onChanged }: { project: Project; /** folders to offer */ dirs: string[]; onChanged: () => void }) {
+export function ProjectRepos({ project, dirs, unsaved = false, onChanged }: { project: Project; /** folders to offer */ dirs: string[]; /** a file open in this project has changes not saved */ unsaved?: boolean; onChanged: () => void }) {
   const [r, setR] = useState<Repos>({ repos: project.repos ?? [], adding: [] })
   const [clone, setClone] = useState('')
   const [dir, setDir] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [said, setSaid] = useState<string[]>([])
   const url = `/api/projects/${project.id}/repos`
   const take = (n: Repos) => {
     setR(n)
@@ -60,6 +61,24 @@ export function ProjectRepos({ project, dirs, onChanged }: { project: Project; /
     } catch (e) {
       setError((e as Error).message)
       return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  const makeMain = async (x: ProjectRepo) => {
+    // (the open files move with their folders, and are read again)
+    if (unsaved) return setError('Save your open files first.')
+    if (!confirm(`Make ${x.name} the main repository? The AI and new terminal tabs will start in ${short(x.dir)}.`)) return
+    setBusy(true)
+    setError(null)
+    setSaid([])
+    try {
+      const done = await wapi<{ project: Project; messages: string[] }>('POST', `${url}/${x.id}/main`)
+      setR((now) => ({ ...now, repos: done.project.repos ?? [] }))
+      setSaid(done.messages)
+      onChanged()
+    } catch (e) {
+      setError((e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -89,6 +108,9 @@ export function ProjectRepos({ project, dirs, onChanged }: { project: Project; /
             <span>
               {x.name} <small>{short(x.dir)}</small>
             </span>
+            <button type="button" className="ws-repo-main" disabled={busy} onClick={() => void makeMain(x)} aria-label={`Make ${x.name} the main repository`} title="The AI and new terminal tabs start in the main repository">
+              Make main
+            </button>
             <button
               type="button"
               className="icon"
@@ -121,6 +143,11 @@ export function ProjectRepos({ project, dirs, onChanged }: { project: Project; /
           <option key={d} value={d} />
         ))}
       </datalist>
+      {said.map((m) => (
+        <p className="hint" key={m} role="status">
+          {m}
+        </p>
+      ))}
       {error && <p className="status">❌ {error}</p>}
       <button type="button" className="ws-repo-add" onClick={() => void add()} disabled={!can}>
         <Plus size={14} /> {busy ? 'Adding…' : 'Add repository'}

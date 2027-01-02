@@ -87,6 +87,31 @@ describe('a project with several repositories', () => {
     expect(projects.get('project1').repos).toHaveLength(1)
   })
 
+  it('makes another one the main one, keeping the old one only if it’s a repository', async () => {
+    const { projects, api, web, home } = setup('main')
+    await projects.startAdd('project1', { dir: api.dir }).done
+    const add = projects.get('project1').repos![0]
+    await expect(projects.makeMain('project1', add.id, { busy: () => true })).rejects.toThrow(/is working/)
+    let was: string | null | undefined
+    await projects.makeMain('project1', add.id, { swapped: (id) => (was = id) })
+    expect(projects.get('project1')).toMatchObject({ dir: api.dir, repos: [{ id: was, name: 'web', dir: web.dir }] })
+
+    // a project started on a plain folder, with its code added after
+    const plain = path.join(home, 'projects', 'plain')
+    fs.mkdirSync(plain)
+    const p = projects.get('project1')
+    const [other] = p.repos!
+    ;(projects as never as { save(l: Project[]): void }).save([{ ...p, dir: plain, repos: [other], run: { kind: 'files', command: '', port: null, where: null, dir: 'public', pull: false } }])
+    const r = await projects.makeMain('project1', other.id, { swapped: (id) => (was = id) })
+    expect(was).toBeNull()
+    expect(r.project).toMatchObject({ dir: web.dir, repos: [], run: { dir: path.join(plain, 'public') } })
+    expect(r.messages.join(' ')).toMatch(/isn’t a git repository/)
+    expect(fs.existsSync(plain)).toBe(true)
+    // nothing to commit in a folder that isn't a repository, so nothing is asked of you
+    const commits = new AutoCommit({ sync: {} as never, store: { getSetting: () => null, setSetting: () => {} } as never })
+    await expect(commits.notCommitted('note:item', 'why', { ssh: computer(home) as never, dir: plain })).resolves.toBeUndefined()
+  })
+
   it('reads files and git in the one asked for, and taking it out leaves its folder', async () => {
     const { projects, api } = setup('read')
     await projects.startAdd('project1', { dir: api.dir }).done

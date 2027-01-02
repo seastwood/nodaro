@@ -815,6 +815,8 @@ export class AutoCommit {
     if (check) {
       const now = await this.snapshot(check.ssh, check.dir)
       if (now && !now.files.size) return
+      // a folder that isn't a repository has nothing to commit (one with a .git that git won't read is still told)
+      if (!now && (await check.ssh.exec(`cd ${sh(check.dir)} && [ ! -e .git ] && ! git rev-parse --git-dir >/dev/null 2>&1`, { timeoutMs: 20_000 }).catch(() => null))?.code === 0) return
     }
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const reason = why.replace(/^\s*⚠?\s*(Not committed|Couldn’t commit):\s*/i, '').replace(/[.\s]+$/, '')

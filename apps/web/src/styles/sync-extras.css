@@ -86,6 +86,11 @@
   width: 100%;
   min-width: 0;
 }
+.ws-new .ws-repo-main {
+  flex: none;
+  font-size: 13px;
+  padding: 4px 10px;
+}
 .ws-new .ws-repo-add {
   align-self: flex-start;
   display: inline-flex;

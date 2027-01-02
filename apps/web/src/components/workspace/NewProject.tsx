@@ -79,6 +79,7 @@ export function NewProject({
   editing = null,
   folders,
   onCancel,
+  unsaved,
   onMade,
   onChanged,
   onComputers,
@@ -88,6 +89,8 @@ export function NewProject({
   editing?: Project | null
   folders: { id: string; name: string; parentId: string | null }[]
   onCancel: () => void
+  /** a file open in the project being edited has changes not saved */
+  unsaved?: boolean
   onMade: (p: Project, messages: string[]) => void
   /** its repositories changed (that's saved at once) */
   onChanged: () => void
@@ -211,7 +214,7 @@ export function NewProject({
         (moved ? (
           editing.repos?.length && machineId !== (editing.machineId ?? '') ? <p className="hint">Its other repositories come along: used if they’re on the new computer already, else cloned from their origin.</p> : null
         ) : (
-          <ProjectRepos project={editing} dirs={where.dirs.map((d) => (where.home ? d.replace(where.home, '~') : d))} onChanged={onChanged} />
+          <ProjectRepos project={editing} dirs={where.dirs.map((d) => (where.home ? d.replace(where.home, '~') : d))} unsaved={unsaved} onChanged={onChanged} />
         ))}
       <label>
         Its notes

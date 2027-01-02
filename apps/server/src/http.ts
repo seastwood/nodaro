@@ -646,6 +646,10 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     projects.removeRepo(id, repo)
     json(res, 200, projects.repos(id))
   })
+  route('POST', `/api/projects/${ID}/repos/${ID}/main`, async (req, res, [id, repo]) => {
+    unlocked(req)
+    json(res, 200, await projects.makeMain(id, repo, { busy: () => automations.list(id).some((a) => a.running), swapped: (was) => (automations.swapMain(id, repo, was), githubWatch.swapMain(id, repo, was)) }))
+  })
   route('GET', `/api/projects/${ID}/files`, async (req, res, [id], url) => {
     unlocked(req)
     json(res, 200, { entries: await projects.files(id, path_(url), repo_(url)) })

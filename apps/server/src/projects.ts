@@ -593,7 +593,7 @@ export class Projects {
       }
       dir = await this.resolveDir(ssh, given, name)
       if (this.list().some((x) => x.id !== id && x.dir === dir && (x.machineId ?? null) === machineId)) throw new ProjectError(409, `${dir} is already a project.`)
-      if (machineId === (p.machineId ?? null) && p.repos?.some((r) => r.dir === dir)) throw new ProjectError(409, `${dir} is one of this project’s other repositories: remove it from the list first.`)
+      if (machineId === (p.machineId ?? null) && p.repos?.some((r) => r.dir === dir)) throw new ProjectError(409, `${dir} is one of this project’s other repositories: choose “Make main” beside it under Repositories.`)
       const there = await ssh.stat(dir)
       const where = machineId ? this.ctx.machines!.get(machineId).name : 'the server'
       const { origin, unsaved } = await this.oldCopy(p, p.dir)
@@ -732,6 +732,57 @@ export class Projects {
     const p = this.get(id)
     this.adding.set(id, (this.adding.get(id) ?? []).filter((x) => x.id !== repo || x.state === 'adding'))
     if (p.repos?.some((r) => r.id === repo)) this.patch(id, { repos: p.repos.filter((r) => r.id !== repo) })
+  }
+
+  /**
+   * Make one of its other repositories the main one: where Claude and the terminal tabs start, and what "the project's
+   * own folder" means. The old main folder stays one of its repositories if it is one, else it's only taken off the
+   * project (a project started on a plain folder). No files are touched.
+   * swapped: called once the folders have changed places (`was`: the old main's id as a repository; null: taken off).
+   */
+  async makeMain(id: string, repo: string, o: { busy?: () => boolean; swapped?: (was: string | null) => void } = {}): Promise<{ project: Project; messages: string[] }> {
+    const working = () => {
+      if (o.busy?.()) throw new ProjectError(409, 'An AI is working in this project: change its main repository once it’s done.')
+    }
+    working()
+    const p = this.get(id)
+    const to = this.at(id, repo).dir
+    const ssh = this.sshOf(p)
+    if (!(await ssh.stat(to))?.dir) throw new ProjectError(400, `There’s no folder ${to}.`)
+    if (this.list().some((x) => x.id !== id && x.dir === to && (x.machineId ?? null) === (p.machineId ?? null))) throw new ProjectError(409, `${to} is another project’s folder.`)
+    // 4: not a repository; 5: a folder inside one; 6: it has a .git that git won't read (never taken for "not one")
+    const r = await ssh.exec(`cd ${sh(p.dir)} 2>/dev/null || exit 3; if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then [ -e .git ] || exit 4; git rev-parse --git-dir >/dev/null; exit 6; fi; [ -z "$(git rev-parse --show-prefix)" ] || exit 5; exit 0`, { timeoutMs: 20_000 })
+    if (![0, 3, 4, 5].includes(r.code)) throw new ProjectError(502, `Couldn’t look at ${p.dir}: ${r.stderr.trim().slice(0, 300) || 'git failed'}`)
+    // (that took a moment: as things are now)
+    working()
+    const now = this.get(id)
+    if (now.dir !== p.dir || (now.machineId ?? null) !== (p.machineId ?? null) || !now.repos?.some((x) => x.id === repo && x.dir === to)) throw new ProjectError(409, 'The project changed meanwhile: try again.')
+    const others = now.repos.filter((x) => x.id !== repo)
+    let was: string | null = null
+    if (r.code === 0) {
+      const base = repoName(now.dir.split('/').pop() ?? '') || 'repository'
+      // (not the new main's name either: commits marked with it are in that folder)
+      const names = new Set(now.repos.map((x) => x.name))
+      let name = base
+      for (let n = 2; names.has(name); n++) name = `${base} ${n}`
+      was = crypto.randomBytes(8).toString('hex')
+      // (in the place of the one that's now main)
+      others.splice(now.repos.findIndex((x) => x.id === repo), 0, { id: was, name, dir: now.dir })
+    }
+    // a folder inside the old main one, set for running it, stays that folder
+    const run = now.run
+    const inOld = run && (run.where === null || run.where === (now.machineId ?? 'server')) && run.dir && !/^(~|\/|[a-zA-Z]:[\\/])/.test(run.dir)
+    this.patch(id, { dir: to, repos: others, ...(inOld ? { run: { ...run, dir: inside(now.dir, run.dir) } } : {}) })
+    o.swapped?.(was)
+    const messages = [`${to} is now the main folder.`]
+    if (!was) messages.push(`${now.dir} ${r.code === 5 ? 'is only a folder inside a git repository' : r.code === 3 ? 'isn’t there any more' : 'isn’t a git repository'}, so it’s no longer part of the project. The folder is left as it was.`)
+    // Claude's config lives in the main folder: set up again there
+    try {
+      messages.push(...(await this.connectClaude(id)))
+    } catch (e) {
+      messages.push(`⚠ Couldn’t connect the AI to its notes there (${(e as Error).message}): use “Connect AI to its notes again”.`)
+    }
+    return { project: this.get(id), messages }
   }
 
   /**

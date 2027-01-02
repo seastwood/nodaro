@@ -359,6 +359,15 @@ export class GithubWatch {
     })
   }
 
+  /** The repository `repo` became the project's main one (Projects.makeMain): what's been seen of each goes with it. */
+  swapMain(id: string, repo: string, was: string | null) {
+    if (!this.all()[id]) return
+    this.patch(id, (w) => {
+      const { [repo]: up, ['']: old, ...rest } = w.repos
+      w.repos = { ...rest, ...(up ? { '': up } : {}), ...(was && old ? { [was]: old } : {}) }
+    })
+  }
+
   view(id: string): WatchView {
     const w = this.of(id)
     const noteId = w.noteId && !this.ctx.sync.noteMeta().get(w.noteId)?.trashedAt ? w.noteId : null

@@ -263,12 +263,15 @@ export class ReviewChanges {
           if (!ran && !c.url && places.length > 1) continue
           for (const project of places) {
             if (ran && project.id !== ran) continue
-            const dir = c.repo ? project.repos?.find((r) => r.name === c.repo)?.dir : project.dir
-            if (!dir) continue
-            const key = JSON.stringify([project.id, dir])
-            const group = groups.get(key) ?? { project, dir, checks: [] as { ref: string; c: TaskCommit }[] }
-            group.checks.push({ ref, c })
-            groups.set(key, group)
+            // the repository it names; else all of them, as the main one may have changed since (the commit is
+            // only taken as sent where it's there)
+            const named = c.repo ? project.repos?.find((r) => r.name === c.repo)?.dir : undefined
+            for (const dir of named ? [named] : [project.dir, ...(project.repos ?? []).map((r) => r.dir)]) {
+              const key = JSON.stringify([project.id, dir])
+              const group = groups.get(key) ?? { project, dir, checks: [] as { ref: string; c: TaskCommit }[] }
+              group.checks.push({ ref, c })
+              groups.set(key, group)
+            }
           }
         }
       }

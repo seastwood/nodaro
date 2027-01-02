@@ -376,6 +376,7 @@ interface Trouble {
 }
 /** a project's git from before a run, as JSON */
 interface SavedBefore {
+  projectId?: string
   before: SavedSnapshot | null
   repos: Record<string, SavedSnapshot>
   /** the same from when that run ended (none: couldn't be read, or kept before this was) */
@@ -424,6 +425,8 @@ const loadRepos = (o: PendingRun['repos'] | null): RepoSnapshots =>
 const saveRepos = (m: RepoSnapshots): Record<string, SavedSnapshot> => Object.fromEntries([...m].map(([k, v]) => [k, saveSnapshot(v)]))
 /** an earlier run for a to-do that didn't finish it: the project's git from before it, and from when it ended */
 interface Unfinished {
+  /** whose folders these are (kept before this was: not said) */
+  projectId?: string
   before: Snapshot | null
   repos: RepoSnapshots
   end: Snapshot | null
@@ -795,11 +798,35 @@ export class Automations {
     this.seedUsage()
   }
 
+  /**
+   * The project's repository `repo` is about to be, or has just become, its main folder (Projects.makeMain): what's kept
+   * of its git for unfinished to-dos changes places with it. was: the old main's id as a repository (null: taken off).
+   */
+  swapMain(projectId: string, repo: string, was: string | null): void {
+    const open = this.openTasks(this.ctx.projects.get(projectId))
+    const moved = (u: Unfinished): Unfinished => {
+      const repos = new Map(u.repos)
+      const endRepos = new Map(u.endRepos)
+      const before = repos.get(repo) ?? null
+      const end = endRepos.get(repo) ?? null
+      repos.delete(repo)
+      endRepos.delete(repo)
+      if (was && u.before) repos.set(was, u.before)
+      if (was && u.end) endRepos.set(was, u.end)
+      return { projectId, before, end, repos, endRepos }
+    }
+    // (a folder's to-dos can be another project's too: theirs stays as it is)
+    const ours = (ref: string, u: Unfinished) => (u.projectId ? u.projectId === projectId : u.repos.has(repo) || open.has(ref))
+    for (const [ref, u] of this.carried) if (ours(ref, u)) this.carried.set(ref, moved(u))
+    for (const [ref, u] of this.retries) if (u && ours(ref, u)) this.retries.set(ref, moved(u))
+    this.remember()
+  }
+
   /** What was kept by remember(), after a restart. */
   private recall() {
     const m = this.ctx.store.getSetting<Partial<Memory>>(MEMORY)
     if (!m) return
-    const load = (o: SavedBefore): Unfinished => ({ before: loadSnapshot(o.before), repos: loadRepos(o.repos), end: loadSnapshot(o.end), endRepos: loadRepos(o.endRepos ?? null) })
+    const load = (o: SavedBefore): Unfinished => ({ projectId: o.projectId, before: loadSnapshot(o.before), repos: loadRepos(o.repos), end: loadSnapshot(o.end), endRepos: loadRepos(o.endRepos ?? null) })
     for (const [k, v] of Object.entries(m.seen ?? {})) this.seen.set(k, new Set(v))
     for (const [k, v] of Object.entries(m.trouble ?? {})) this.trouble.set(k, v)
     for (const [k, v] of Object.entries(m.retries ?? {})) this.retries.set(k, v && load(v))
@@ -808,7 +835,7 @@ export class Automations {
 
   /** Keep which to-dos were started for, tried again or held back, so a restart (an update, say) doesn't start them over. */
   private remember() {
-    const save = (o: Unfinished): SavedBefore => ({ before: o.before && saveSnapshot(o.before), repos: saveRepos(o.repos), end: o.end && saveSnapshot(o.end), endRepos: saveRepos(o.endRepos) })
+    const save = (o: Unfinished): SavedBefore => ({ projectId: o.projectId, before: o.before && saveSnapshot(o.before), repos: saveRepos(o.repos), end: o.end && saveSnapshot(o.end), endRepos: saveRepos(o.endRepos) })
     const m: Memory = {
       seen: Object.fromEntries([...this.seen].filter(([, v]) => v.size).map(([k, v]) => [k, [...v]])),
       trouble: Object.fromEntries(this.trouble),
@@ -1731,7 +1758,7 @@ export class Automations {
     const differs = (was: Snapshot, now: Snapshot | null | undefined) => !now || now.head !== was.head || Boolean(was.aside?.length || was.earlier) || changedPaths(was, now).length > 0
     const changed = Boolean(start && differs(start, end)) || [...starts].some(([id, was]) => differs(was, endRepos.get(id)))
     // (its computer can't be reached any more: end is null, so what it left is named instead of claimed)
-    const v: Unfinished = { before: start, repos: starts, end, endRepos }
+    const v: Unfinished = { projectId: p.id, before: start, repos: starts, end, endRepos }
     for (const { ref } of tasks) {
       const second = this.retries.get(ref)
       if (second) this.retries.set(ref, v)
