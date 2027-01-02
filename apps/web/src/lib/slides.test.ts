@@ -76,3 +76,10 @@ describe('layouts', () => {
     expect(columnSplit([p('a'), p('b')])).toBe(0)
   })
 })
+
+it('presents the first imported slide with its body and notes, without the original file', () => {
+  const file = { type: 'file', attrs: { original: true, name: 'Talk.pptx' } }
+  const { intro, slides } = cutSlides([file, pic, notes('hello'), line, h('Two'), line, h('Three')])
+  expect(intro).toMatchObject({ nodes: [pic], notes: [p('hello')] })
+  expect(slides.map(s => s.nodes)).toEqual([[h('Two')], [h('Three')]])
+})

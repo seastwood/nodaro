@@ -76,3 +76,22 @@ describe('documents as notes', () => {
     expect(text).toContain('Café at 8– ok')
   })
 })
+
+it('keeps adjacent title slides separate and puts speaker notes in a marked quote', async () => {
+  const shape = (s: string) => `<p:sp><p:ph type="body"/><a:p><a:r><a:t>${s}</a:t></a:r></a:p></p:sp>`
+  const slide = (s: string) => `<p:sld xmlns:p="p" xmlns:a="a"><p:spTree>${shape(s)}</p:spTree></p:sld>`
+  const { text } = await md('Talk.pptx', zip({
+    'ppt/presentation.xml': '<presentation/>',
+    'ppt/slides/slide1.xml': slide('One'),
+    'ppt/slides/slide2.xml': slide('Two'),
+    'ppt/slides/_rels/slide2.xml.rels': '<Relationships><Relationship Id="n" Type="x/notesSlide" Target="../notesSlides/n.xml"/></Relationships>',
+    'ppt/notesSlides/n.xml': slide('Private'),
+  }))
+  const { markdownToNodes } = await import('../src/importNotes')
+  const nodes = markdownToNodes(text, { attach: () => null, noteFor: () => null })
+  expect(nodes.map(n => n.nodeName)).toEqual(['heading', 'horizontalRule', 'heading', 'blockquote'])
+  const Y = await import('yjs')
+  new Y.Doc().getXmlFragment('note').insert(0, nodes)
+  expect(nodes[3].toString()).toContain('[!NOTES]')
+  expect(nodes[3].toString()).toContain('Private')
+})

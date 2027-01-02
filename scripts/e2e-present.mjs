@@ -164,6 +164,20 @@ try {
   // (the message about the lines goes first: it lies where the buttons come)
   await until(async () => (await p.locator('.toast').count()) === 0, 'the message about the lines goes away', 12000)
   await p.click('.editor-toolbar [aria-label="More"]')
+  await p.getByRole('button', { name: 'Export', exact: true }).click()
+  const download = p.waitForEvent('download')
+  await p.getByRole('button', { name: 'Export PowerPoint' }).click()
+  const file = await download
+  const { default: JSZip } = await import('jszip')
+  const saved = path.join(SHOTS, 'Tides.pptx')
+  await file.saveAs(saved)
+  const bytes = fs.readFileSync(saved)
+  const deck = await JSZip.loadAsync(bytes)
+  check(file.suggestedFilename() === 'Tides.pptx' && deck.file(/^ppt\/slides\/slide\d+\.xml$/).length === 4, 'PowerPoint has the same four slides')
+  const third = await deck.file('ppt/slides/slide3.xml').async('string')
+  const notes = await deck.file('ppt/notesSlides/notesSlide3.xml').async('string')
+  check(/Sun/.test(third) && !/spring tide/.test(third) && /spring tide/.test(notes), 'PowerPoint keeps the speaker notes off the slide')
+  await p.click('.editor-toolbar [aria-label="More"]')
   await p.locator('.menu button', { hasText: /^\s*Present\s*$/ }).click()
   await p.locator('.present-page').waitFor()
   check((await at()) === '1/4', 'one slide more')
@@ -300,6 +314,15 @@ try {
   check((await at(phone)) === '3/4', 'a button out of sight isn’t pressed')
   await phone.locator('.present-bar [aria-label="Stop presenting"]').tap()
   await until(async () => (await phone.locator('.present').count()) === 0, 'and ✕ stops it')
+  const headers = { Authorization: `Bearer ${TOKEN}` }
+  const api = `http://127.0.0.1:${PORT}/api`
+  const imported = await fetch(`${api}/import`, {
+    method: 'POST', headers: { ...headers, 'X-File-Name': 'Tides.pptx', 'Content-Type': 'application/octet-stream' }, body: bytes,
+  })
+  const { noteIds } = await imported.json()
+  check(imported.ok && noteIds?.length === 1, 'the exported PowerPoint imports as one note')
+  const md = await (await fetch(`${api}/notes/${noteIds[0]}/markdown`, { headers })).text()
+  check(md.split(/^---$/m).length === 4 && md.includes('[!NOTES]') && md.includes('spring tide'), 'the imported note keeps the slide breaks and speaker notes')
   check(!errors.length, `no page errors ${errors.join(' | ')}`)
   console.log('screenshots in', SHOTS)
 } catch (e) {

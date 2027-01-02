@@ -733,8 +733,9 @@ function pptxHtml(data: Buffer, pictures: Pictures): string {
         .filter((sp) => attr(first(sp, 'p:ph'), 'type') === 'body')
         .flatMap((sp) => all(sp, 'a:p').map(paraText))
         .filter(Boolean)
-      if (words.length) body += `<blockquote>${words.map((w) => `<p>${w}</p>`).join('')}</blockquote>`
+      if (words.length) body += `<blockquote><p>[!NOTES]</p>${words.map((w) => `<p>${w}</p>`).join('')}</blockquote>`
     }
+    if (html) html += '<hr>'
     html += `<h2>${title || `Slide ${i + 1}`}</h2>${body}`
   })
   return html

@@ -17,11 +17,16 @@ export interface CutSlide {
 }
 
 export function cutSlides(rest: JSONContent[]): { intro: CutSlide; slides: CutSlide[] } {
+  // Imported decks start with the first slide's heading as the note title.
+  // Keep its whole body with it, leaving the attached original in the editor.
+  const file = rest[0]
+  const deck = file?.type === 'file' && file.attrs?.original && /\.(pptx?|ppsx?|key|sxi|fodp)$/i.test(file.attrs.name)
+  if (deck) rest = rest.slice(1)
   const parts = slideParts(rest).map(([from, to]) => pull(rest.slice(from, to)))
   const first = parts[0]
   const short = first.nodes.length > 0 && first.nodes.length <= 2 && first.nodes.every((n) => n.type === 'paragraph') && first.nodes.reduce((n, p) => n + wordsIn(p).length, 0) <= 200
   const none: CutSlide = { nodes: [], notes: [], layout: 'auto' }
-  const intro = !first.nodes.length || (short && parts.slice(1).some((p) => p.nodes.length)) ? first : none
+  const intro = deck || !first.nodes.length || (short && parts.slice(1).some((p) => p.nodes.length)) ? first : none
   const slides: CutSlide[] = []
   for (const p of parts) {
     if (p === intro) continue

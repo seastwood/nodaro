@@ -826,6 +826,15 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               <button onClick={() => (setMenu(null), void run('Exporting…', exportMarkdown))}>
                 <Download size={16} /> Export Markdown
               </button>
+              {note && (
+                <button onClick={() => (setMenu(null), void run('Exporting…', async () => {
+                  const { exportPowerPoint } = await import('../lib/powerPoint')
+                  const missing = await exportPowerPoint(note.doc, noteTitle())
+                  if (missing) showToast('Some pictures were unavailable and were left out.')
+                }))}>
+                  <Download size={16} /> Export PowerPoint
+                </button>
+              )}
             </MenuGroup>
             <MenuGroup icon={<Copy size={16} />} label="Copy & templates" open={sub === 'note'} onToggle={() => toggleSub('note')}>
               <button onClick={() => (setMenu(null), void run('Copying…', async () => (await copyNoteLink(noteId, noteTitle()), showToast('Link copied: paste it into a note, or anywhere for its web address'))))}>

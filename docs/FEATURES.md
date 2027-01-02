@@ -189,6 +189,10 @@ It's built for one person's daily notes, and anyone can run it.
   slide and the next, and the time; move the slides to the other screen and press *F*. Text is sized to fit. In the *⋯* menu of a folder read in order, it presents all its
   notes, one after the other: a lecture in parts. Go on with the arrows, space, a clicker, a tap or swipe, or a game controller. There's a red dot to point
   with (*L*, or the controller's right stick), a pen to draw on the slide (*D*; it isn't kept), and a dark screen (*B*). *Esc* stops.
+- **PowerPoint.** With a server connected, import a .pptx through *Import › Documents* into an unencrypted folder.
+  The note keeps the original file, slide breaks and speaker notes. The original stays off public links because it can contain
+  private notes. Choose *⋯ › Export › Export PowerPoint* to save a note as a .pptx with editable text and tables, pictures
+  and speaker notes. It uses a simple layout. Themes, animations and exact positions don't carry over.
 - **Phone remote.** Present the same synced note or folder on both devices. In *Phone remote*, choose *Allow phone* on
   the screen, then *Join* on your signed-in phone. Use Next and Back, draw on the preview, or choose *Tilt* and allow
   motion access over HTTPS. Hold the phone comfortably and tap *Re-centre*. You can also drag the pointer on the preview.

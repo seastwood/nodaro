@@ -381,6 +381,11 @@ export function sharedDoc(doc: Y.Doc): Y.Doc {
     const walk = (el: Y.XmlElement | Y.XmlFragment) => {
       for (const c of el.toArray()) {
         if (!(c instanceof Y.XmlElement)) continue
+        // An imported presentation still contains the private speaker notes, even after edits.
+        if (c.nodeName === 'file' && c.getAttribute('original') && /\.(pptx?|ppsx?|key|sxi|fodp)$/i.test(String(c.getAttribute('name')))) {
+          found.push({ quote: c, whole: true })
+          continue
+        }
         const kind = boxOf(c)?.kind
         if (kind && isSpeakerBox(kind)) found.push({ quote: c, whole: kind === 'notes' || c.length < 2 })
         if (kind !== 'notes') walk(c)
