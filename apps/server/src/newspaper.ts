@@ -26,7 +26,16 @@ import { fetchWithLimit, samePicture } from './webImport'
  * - The hour is in your time zone (timeZone.ts sets the server's clock to it).
  */
 
+const kinds = ['Reporting', 'Analysis', 'Opinion'] as const
+type Kind = typeof kinds[number]
+function guess(url: string): Kind {
+  if (/opinion|editorial|commentary|commentisfree|op-ed/i.test(url)) return 'Opinion'
+  if (/analysis|explainer|the-long-read|in-depth/i.test(url)) return 'Analysis'
+  return 'Reporting'
+}
+
 export interface PaperFeed {
+  kind: Kind
   id: string
   url: string
   title: string
@@ -59,6 +68,8 @@ interface State {
   /** per feed: why it couldn't be read last time */
   errors: Record<string, string>
   papers: { noteId: string; at: number }[]
+  /** Issues kept or restored by the reader stay on the shelf, outside automatic cleanup. */
+  saved?: string[]
   /** put in Recently Deleted by itself: when, and the file to free later */
   cleared?: { noteId: string; at: number; file: string }[]
 }
@@ -76,20 +87,56 @@ const MAX_PICTURE = 4 * 1024 * 1024
 const MAX_PER_ARTICLE = 10
 const MAX_PICTURES = 60 * 1024 * 1024
 
-const settings = (store: Store): PaperSettings => ({ ...DEFAULTS, ...(store.getSetting<Partial<PaperSettings>>(KEY) ?? {}) })
-const state = (store: Store): State => ({ seen: {}, errors: {}, papers: [], ...(store.getSetting<Partial<State>>(STATE) ?? {}) })
+// Keep the original keys for the first paper, including its seen history and shared folder.
+const FIRST = 'first'
+const INDEX = 'newspaperIds'
+const ids = (store: Store) => store.getSetting<string[]>(INDEX) ?? [FIRST]
+const key = (base: string, paper: string) => paper === FIRST ? base : base + ':' + paper
+
+function settings(store: Store, paper: string): PaperSettings {
+  if (!ids(store).includes(paper)) throw new FeedError('This newspaper has been removed.')
+  const s = { ...DEFAULTS, ...store.getSetting<Partial<PaperSettings>>(key(KEY, paper)) }
+  return { ...s, feeds: s.feeds.map(f => ({ ...f, kind: f.kind ?? guess(f.url) })) }
+}
+const state = (store: Store, paper = FIRST): State => ({ seen: {}, errors: {}, papers: [], ...store.getSetting<Partial<State>>(key(STATE, paper)) })
+
+export function paperList(store: Store) {
+  return ids(store).map(id => ({ id, name: settings(store, id).name }))
+}
+
+export function paperNotes(store: Store, paper: string) {
+  const st = state(store, paper)
+  return new Set([...(st.saved ?? []), ...st.papers.map(p => p.noteId), ...(st.cleared ?? []).map(p => p.noteId)])
+}
+
+export function createPaper(store: Store, name: unknown) {
+  const paper = newId()
+  const all = ids(store)
+  store.setSetting(INDEX, [...all, paper])
+  savePaper(store, { name: typeof name === 'string' && name.trim() ? name : 'Newspaper ' + (all.length + 1) }, paper)
+  return paper
+}
+
+export function removePaper(store: Store, paper: string) {
+  if (paper === FIRST) throw new FeedError('Keep the first newspaper for your default feeds.')
+  store.setSetting(INDEX, ids(store).filter(id => id !== paper))
+  store.setSetting(key(KEY, paper), null)
+  store.setSetting(key(STATE, paper), null)
+}
+
+export const paperJob = (paper = FIRST) => ({ kind: 'newspaper' as const, input: { paper }, dedupeKey: key(KEY, paper) })
 const mark = (i: FeedItem) => crypto.createHash('sha1').update(i.id).digest('base64url').slice(0, 14)
 
-export function paperView(store: Store, sync: SyncEngine): PaperView {
-  const st = state(store)
+export function paperView(store: Store, sync: SyncEngine, paper = FIRST): PaperView & { id: string; papers: ReturnType<typeof paperList> } {
+  const st = state(store, paper)
   const meta = sync.noteMeta()
   const latest = st.papers.filter((p) => meta.get(p.noteId) && !meta.get(p.noteId)!.trashedAt).sort((a, b) => b.at - a.at)[0] ?? null
-  return { ...settings(store), errors: st.errors, latest }
+  return { id: paper, papers: paperList(store), ...settings(store, paper), errors: st.errors, latest }
 }
 
 /** Change the settings (not the feeds). */
-export function savePaper(store: Store, b: Partial<Record<keyof PaperSettings, unknown>>) {
-  const cur = settings(store)
+export function savePaper(store: Store, b: Partial<Record<keyof PaperSettings, unknown>>, paper = FIRST) {
+  const cur = settings(store, paper)
   const yes = (v: unknown, was: boolean) => (typeof v === 'boolean' ? v : was)
   const within = (v: unknown, from: number, to: number, was: number) => (Number.isInteger(v) && (v as number) >= from && (v as number) <= to ? (v as number) : was)
   const name = typeof b.name === 'string' ? b.name.replace(/[\s[\]|#/\\]+/g, ' ').trim().slice(0, 60) : ''
@@ -104,37 +151,37 @@ export function savePaper(store: Store, b: Partial<Record<keyof PaperSettings, u
     feeds: cur.feeds,
   }
   // turned on, or moved: not at once for an hour that's already past
-  if (next.enabled && (!cur.enabled || next.hour !== cur.hour || next.days.join() !== cur.days.join())) store.setSetting(STATE, { ...state(store), lastRun: Date.now() })
-  store.setSetting(KEY, next)
+  if (next.enabled && (!cur.enabled || next.hour !== cur.hour || next.days.join() !== cur.days.join())) store.setSetting(key(STATE, paper), { ...state(store, paper), lastRun: Date.now() })
+  store.setSetting(key(KEY, paper), next)
 }
 
-const newFeed = (f: { url: string; title: string; local: boolean }): PaperFeed => ({ id: newId(), url: f.url, title: f.title.slice(0, 100), max: 5, whole: true, local: f.local })
+const newFeed = (f: { url: string; title: string; local: boolean }): PaperFeed => ({ id: newId(), kind: guess(f.url), url: f.url, title: f.title.slice(0, 100), max: 5, whole: true, local: f.local })
 
 /** Add a feed by its address or its website's. */
-export async function addFeed(store: Store, typed: string) {
+export async function addFeed(store: Store, typed: string, paper = FIRST) {
   const f = await findFeed(typed.slice(0, 2000))
-  const s = settings(store)
+  const s = settings(store, paper)
   if (s.feeds.some((x) => x.url === f.url)) throw new FeedError(`“${f.title}” is in your newspaper already.`)
   if (s.feeds.length >= MAX_FEEDS) throw new FeedError(`A newspaper has room for ${MAX_FEEDS} feeds.`)
-  store.setSetting(KEY, { ...s, feeds: [...s.feeds, newFeed(f)] })
+  store.setSetting(key(KEY, paper), { ...s, feeds: [...s.feeds, newFeed(f)] })
 }
 
 /** Add the feeds in another reader's OPML file: how many were new, and how many there was no room for. */
-export async function addOpml(store: Store, source: string): Promise<{ added: number; left: number }> {
+export async function addOpml(store: Store, source: string, paper = FIRST): Promise<{ added: number; left: number }> {
   const listed = feedsInOpml(source).slice(0, 500)
   const local = new Map(await Promise.all([...new Set(listed.map((f) => new URL(f.url).hostname))].map(async (h) => [h, await isPrivateHost(h)] as const)))
-  const s = settings(store)
+  const s = settings(store, paper)
   const had = new Set(s.feeds.map((f) => f.url))
   const fresh = listed.filter((f) => !had.has(f.url)).map((f) => ({ ...f, local: local.get(new URL(f.url).hostname) ?? false }))
   const room = fresh.slice(0, Math.max(0, MAX_FEEDS - s.feeds.length))
   if (fresh.length && !room.length) throw new FeedError(`A newspaper has room for ${MAX_FEEDS} feeds.`)
-  store.setSetting(KEY, { ...s, feeds: [...s.feeds, ...room.map(newFeed)] })
+  store.setSetting(key(KEY, paper), { ...s, feeds: [...s.feeds, ...room.map(newFeed)] })
   return { added: room.length, left: fresh.length - room.length }
 }
 
-export function changeFeed(store: Store, id: string, b: { title?: unknown; max?: unknown; whole?: unknown }) {
-  const s = settings(store)
-  store.setSetting(KEY, {
+export function changeFeed(store: Store, id: string, b: { title?: unknown; max?: unknown; whole?: unknown; kind?: unknown }, paper = FIRST) {
+  const s = settings(store, paper)
+  store.setSetting(key(KEY, paper), {
     ...s,
     feeds: s.feeds.map((f) =>
       f.id !== id
@@ -143,18 +190,19 @@ export function changeFeed(store: Store, id: string, b: { title?: unknown; max?:
             ...f,
             title: (typeof b.title === 'string' && b.title.replace(/\s+/g, ' ').trim().slice(0, 100)) || f.title,
             max: Number.isInteger(b.max) && (b.max as number) >= 1 && (b.max as number) <= MAX_EACH ? (b.max as number) : f.max,
+            kind: kinds.find(k => k === b.kind) ?? f.kind,
             whole: typeof b.whole === 'boolean' ? b.whole : f.whole,
           },
     ),
   })
 }
 
-export function removeFeed(store: Store, id: string) {
-  const s = settings(store)
-  store.setSetting(KEY, { ...s, feeds: s.feeds.filter((f) => f.id !== id) })
-  const { [id]: _seen, ...seen } = state(store).seen
-  const { [id]: _error, ...errors } = state(store).errors
-  store.setSetting(STATE, { ...state(store), seen, errors })
+export function removeFeed(store: Store, id: string, paper = FIRST) {
+  const s = settings(store, paper)
+  store.setSetting(key(KEY, paper), { ...s, feeds: s.feeds.filter((f) => f.id !== id) })
+  const { [id]: _seen, ...seen } = state(store, paper).seen
+  const { [id]: _error, ...errors } = state(store, paper).errors
+  store.setSetting(key(STATE, paper), { ...state(store, paper), seen, errors })
 }
 
 /** The last time a paper was due, at or before `now`; null when no day is chosen. */
@@ -168,15 +216,16 @@ export function lastPaperTime(s: Pick<PaperSettings, 'hour' | 'days'>, now: numb
 }
 
 export function startPaperSchedule(store: Store, jobs: Jobs): () => void {
-  const check = () => {
-    const s = settings(store)
+  const checkPaper = (paper: string) => {
+    const s = settings(store, paper)
     if (!s.enabled || !s.feeds.length) return
     const due = lastPaperTime(s, Date.now())
     // (the server was off for a while: this morning's still comes, yesterday's doesn't)
-    if (!due || (state(store).lastRun ?? 0) >= due || Date.now() - due > DAY / 2) return
-    store.setSetting(STATE, { ...state(store), lastRun: Date.now() })
-    jobs.submit({ kind: 'newspaper', title: s.name, input: {}, origin: 'user', dedupeKey: 'newspaper' })
+    if (!due || (state(store, paper).lastRun ?? 0) >= due || Date.now() - due > DAY / 2) return
+    store.setSetting(key(STATE, paper), { ...state(store, paper), lastRun: Date.now() })
+    jobs.submit({ ...paperJob(paper), title: s.name, origin: 'user' })
   }
+  const check = () => ids(store).forEach(checkPaper)
   const timer = setInterval(check, 5 * 60_000)
   timer.unref?.()
   setTimeout(check, 45_000).unref?.()
@@ -238,11 +287,11 @@ export interface PaperResult {
 }
 
 /** Make a paper of what's new, as a note. */
-export async function makePaper(store: Store, sync: SyncEngine, now = new Date()): Promise<PaperResult> {
-  const s = settings(store)
+export async function makePaper(store: Store, sync: SyncEngine, now = new Date(), paper = FIRST): Promise<PaperResult> {
+  const s = settings(store, paper)
   if (!s.feeds.length) throw new Error('Your newspaper has no feeds yet: add some in Settings › Sharing & backups › Newspaper.')
   await paperFolder(store, sync)
-  const seen = state(store).seen
+  const seen = state(store, paper).seen
 
   // 1. what's new in each feed
   const errors: Record<string, string> = {}
@@ -304,7 +353,7 @@ export async function makePaper(store: Store, sync: SyncEngine, now = new Date()
     reportProgress(`Getting article ${++done} of ${todo.length}…`)
   })
   if (!todo.length) {
-    keepState(store, fresh, errors)
+    keepState(store, fresh, errors, paper)
     const failed = Object.keys(errors).length
     // ("can't reach": the job tries again by itself, UNREACHABLE in jobs.ts – the network may be down for a moment)
     if (failed === s.feeds.length) throw new Error(`None of your feeds could be read: your server can't reach them. ${Object.values(errors)[0]}`)
@@ -335,7 +384,7 @@ export async function makePaper(store: Store, sync: SyncEngine, now = new Date()
   const name = `${s.name} · ${dayOf(now)}`
   const sections = fresh.filter(Boolean).flatMap((f) => {
     const articles = todo.filter((t) => t.f === f && t.made).map((t) => ({ ...t.made!, xhtml: placed(t.made!.xhtml) }))
-    return articles.length ? [{ title: f.feed.title, articles }] : []
+    return articles.length ? [{ title: f.feed.title + ' · ' + f.feed.kind, articles }] : []
   })
   const data = paperEpub({
     id: `urn:uuid:${crypto.randomUUID()}`,
@@ -352,24 +401,35 @@ export async function makePaper(store: Store, sync: SyncEngine, now = new Date()
   stopped()
   // (looked at again: it may have been deleted or encrypted meanwhile)
   const folderId = await paperFolder(store, sync)
-  const noteId = await keepPaper(store, sync, { data, title: name, folderId, at: now.getTime() })
-  keepState(store, fresh, errors)
-  await clearOld(store, sync, s.keep, now.getTime()).catch((e) => log.warn(`old newspapers not cleared: ${(e as Error).message}`))
+  if (!ids(store).includes(paper)) throw new FeedError('This newspaper has been removed.')
+  const noteId = await keepPaper(store, sync, { data, title: name, folderId, at: now.getTime() }, paper)
+  keepState(store, fresh, errors, paper)
+  await clearOld(store, sync, s.keep, now.getTime(), paper).catch((e) => log.warn(`old newspapers not cleared: ${(e as Error).message}`))
   const failed = Object.keys(errors).length
   return { noteId, articles: todo.length, text: `${todo.length} article${todo.length === 1 ? '' : 's'} from ${sections.length} feed${sections.length === 1 ? '' : 's'}.${failed ? ` ${failed} feed${failed === 1 ? '' : 's'} couldn’t be read.` : ''}` }
 }
 
 /** Remember what was in it, for the feeds that are still there. */
-function keepState(store: Store, fresh: { feed: PaperFeed; marks: string[] }[], errors: Record<string, string>) {
-  const now = new Set(settings(store).feeds.map((f) => f.id))
-  const st = state(store)
+function keepState(store: Store, fresh: { feed: PaperFeed; marks: string[] }[], errors: Record<string, string>, paper = FIRST) {
+  const now = new Set(settings(store, paper).feeds.map((f) => f.id))
+  const st = state(store, paper)
   const seen = { ...st.seen }
   for (const f of fresh) if (f && now.has(f.feed.id)) seen[f.feed.id] = f.marks
-  store.setSetting(STATE, { ...st, seen, errors: Object.fromEntries(Object.entries(errors).filter(([id]) => now.has(id))) })
+  store.setSetting(key(STATE, paper), { ...st, seen, errors: Object.fromEntries(Object.entries(errors).filter(([id]) => now.has(id))) })
 }
 
 /** The folder for papers: the one made before, wherever you moved it, or a new one. */
-async function paperFolder(store: Store, sync: SyncEngine): Promise<string> {
+const findingFolder = new WeakMap<Store, Promise<string>>()
+function paperFolder(store: Store, sync: SyncEngine): Promise<string> {
+  // Two newspapers can be due at once, including the very first time.
+  const pending = findingFolder.get(store)
+  if (pending) return pending
+  const folder = findPaperFolder(store, sync).finally(() => findingFolder.delete(store))
+  findingFolder.set(store, folder)
+  return folder
+}
+
+async function findPaperFolder(store: Store, sync: SyncEngine): Promise<string> {
   const ws = sync.getDoc(WORKSPACE_DOC)
   const id = state(store).folderId
   const m = id && ws ? getFolders(ws).get(id) : undefined
@@ -384,7 +444,7 @@ async function paperFolder(store: Store, sync: SyncEngine): Promise<string> {
   return made
 }
 
-async function keepPaper(store: Store, sync: SyncEngine, p: { data: Buffer; title: string; folderId: string; at: number }): Promise<string> {
+async function keepPaper(store: Store, sync: SyncEngine, p: { data: Buffer; title: string; folderId: string; at: number }, paper = FIRST): Promise<string> {
   const file = newId()
   const name = `${p.title.replace(/[<>:"/\\|?*·]+/g, ' ').replace(/\s+/g, ' ').trim()}.epub`
   const mime = 'application/epub+zip'
@@ -410,21 +470,22 @@ async function keepPaper(store: Store, sync: SyncEngine, p: { data: Buffer; titl
     createNote(ws, { id: noteId, title: p.title, folderId: p.folderId })
     updateNote(ws, noteId, { book: true, books })
   })
-  store.setSetting(STATE, { ...state(store), papers: [...state(store).papers, { noteId, at: p.at }] })
+  store.setSetting(key(STATE, paper), { ...state(store, paper), papers: [...state(store, paper).papers, { noteId, at: p.at }] })
   return noteId
 }
 
 /** Papers older than you keep them go to Recently Deleted; not one you wrote or marked something in, pinned or moved. */
-async function clearOld(store: Store, sync: SyncEngine, keep: number, now: number) {
-  await deleteCleared(store, sync, now)
+async function clearOld(store: Store, sync: SyncEngine, keep: number, now: number, paper = FIRST) {
+  await deleteCleared(store, sync, now, paper)
   if (!keep) return
-  const st = state(store)
+  const st = state(store, paper)
   const meta = sync.noteMeta()
+  const folderId = state(store).folderId
   const old = st.papers.filter((p) => p.at < now - keep * DAY + DAY / 2)
   const gone: { noteId: string; at: number; file: string }[] = []
   for (const { noteId } of old) {
     const n = meta.get(noteId)
-    if (!n || n.trashedAt || n.sealedMeta || n.pinned || n.archivedAt || n.folderId !== st.folderId) continue
+    if (!n || n.trashedAt || n.sealedMeta || n.pinned || n.archivedAt || n.folderId !== folderId) continue
     const doc = sync.getDoc(noteDocName(noteId))
     if (!doc) continue
     const more = besidesBook(doc)
@@ -434,20 +495,31 @@ async function clearOld(store: Store, sync: SyncEngine, keep: number, now: numbe
     await sync.change(WORKSPACE_DOC, (ws) => {
       for (const { noteId } of gone) if (getNotes(ws).has(noteId)) updateNote(ws, noteId, { trashedAt: now })
     })
-  const looked = new Set(old.map((p) => p.noteId))
-  store.setSetting(STATE, { ...state(store), papers: state(store).papers.filter((p) => !looked.has(p.noteId)), cleared: [...(state(store).cleared ?? []), ...gone] })
+  const looked = new Set(old.map(p => p.noteId))
+  const cleared = new Set(gone.map(p => p.noteId))
+  const current = state(store, paper)
+  const saved = [...(current.saved ?? []), ...[...looked].filter(id => !cleared.has(id))].filter(id => meta.has(id))
+  store.setSetting(key(STATE, paper), {
+    ...current, saved,
+    papers: current.papers.filter(p => !looked.has(p.noteId)),
+    cleared: [...(current.cleared ?? []), ...gone],
+  })
 }
 
 /** Papers cleared a month ago, and still in Recently Deleted as they were put there: gone for good, and their files with them. */
-async function deleteCleared(store: Store, sync: SyncEngine, now: number) {
-  const all = state(store).cleared ?? []
+async function deleteCleared(store: Store, sync: SyncEngine, now: number, paper = FIRST) {
+  const all = state(store, paper).cleared ?? []
   const meta = sync.noteMeta()
+  const saved = state(store, paper).saved ?? []
   const keep: typeof all = []
   const gone: typeof all = []
   for (const c of all) {
     const n = meta.get(c.noteId)
     // (you took it back: yours from now on)
-    if (n && n.trashedAt !== c.at) continue
+    if (n && n.trashedAt !== c.at) {
+      saved.push(c.noteId)
+      continue
+    }
     ;(n && now - c.at < 30 * DAY ? keep : gone).push(c)
   }
   if (keep.length === all.length) return
@@ -456,5 +528,5 @@ async function deleteCleared(store: Store, sync: SyncEngine, now: number) {
   // (a copy of it in another note keeps the file)
   const used = new Set([...sync.noteMeta().values()].filter((n) => !ids.has(n.id)).flatMap((n) => n.books.map((b) => b.file)))
   for (const c of gone) if (!used.has(c.file) && !store.notesReferencing(c.file).some((id) => !ids.has(id))) store.deleteAttachment(c.file)
-  store.setSetting(STATE, { ...state(store), cleared: keep })
+  store.setSetting(key(STATE, paper), { ...state(store, paper), saved, cleared: keep })
 }

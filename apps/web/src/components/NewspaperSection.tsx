@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { FileUp, Loader2, Newspaper, Plus, Trash2 } from 'lucide-react'
+import { FullAddress } from './FullAddress'
+import { apiUrl } from '../lib/settings'
 import { api } from '../lib/api'
 import { errorText, navigateToNote, waitJob, type Job } from '../lib/jobs'
 import { showActionToast, showToast } from '../lib/toast'
 
 interface Feed {
+  kind: string
   id: string
   url: string
   title: string
@@ -12,6 +15,8 @@ interface Feed {
   whole: boolean
 }
 interface Paper {
+  id: string
+  papers: { id: string; name: string }[]
   enabled: boolean
   name: string
   hour: number
@@ -46,6 +51,7 @@ const host = (url: string) => {
 /** Settings › Sharing & backups › Newspaper: the news feeds, and when a paper is made of them (the server's newspaper.ts). */
 export function NewspaperSection() {
   const [paper, setPaper] = useState<Paper | null>(null)
+  const [catalog, setCatalog] = useState<string[][]>([])
   const [address, setAddress] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<'add' | 'save' | 'make' | null>(null)
@@ -62,6 +68,9 @@ export function NewspaperSection() {
   }, [])
   if (!paper) return null
 
+  const base = '/api/newspaper'
+  const path = (id: string) => !id || id === 'first' ? base : base + '/papers/' + id
+  const current = path(paper.id)
   const run = async (what: 'add' | 'save', ask: () => Promise<Paper>) => {
     setBusy(what)
     setError('')
@@ -82,18 +91,18 @@ export function NewspaperSection() {
     setPaper(next)
     if (!(await run('save', ask))) setPaper(paper)
   }
-  const save = (patch: Partial<Paper>) => void atOnce({ ...paper, ...patch }, () => api('PUT', '/api/newspaper', patch))
-  const change = (f: Feed, patch: Partial<Feed>) => void atOnce({ ...paper, feeds: paper.feeds.map((x) => (x.id === f.id ? { ...x, ...patch } : x)) }, () => api('PUT', `/api/newspaper/feeds/${f.id}`, patch))
+  const save = (patch: Partial<Paper>) => void atOnce({ ...paper, ...patch }, () => api('PUT', current, patch))
+  const change = (f: Feed, patch: Partial<Feed>) => void atOnce({ ...paper, feeds: paper.feeds.map((x) => (x.id === f.id ? { ...x, ...patch } : x)) }, () => api('PUT', `${current}/feeds/${f.id}`, patch))
   const add = async (e: FormEvent) => {
     e.preventDefault()
     if (!address.trim() || busy) return
-    if (await run('add', () => api('POST', '/api/newspaper/feeds', { url: address }))) setAddress('')
+    if (await run('add', () => api('POST', current + '/feeds', { url: address }))) setAddress('')
   }
   const take = async (file: File | undefined) => {
     if (!file) return
     const got = { added: 0, left: 0 }
     const ok = await run('add', async () => {
-      const r = await api<Paper & typeof got>('POST', '/api/newspaper/feeds', { opml: await file.text() })
+      const r = await api<Paper & typeof got>('POST', current + '/feeds', { opml: await file.text() })
       Object.assign(got, { added: r.added, left: r.left })
       return r
     })
@@ -104,7 +113,7 @@ export function NewspaperSection() {
     setError('')
     setSaid('')
     try {
-      const { job } = await api<{ job: Job }>('POST', '/api/newspaper/run')
+      const { job } = await api<{ job: Job }>('POST', current + '/run')
       const done = await waitJob(job.id)
       const note = typeof done.result?.noteId === 'string' ? done.result.noteId : null
       const text = String(done.result?.text ?? '')
@@ -112,7 +121,7 @@ export function NewspaperSection() {
       // (Settings may be closed by now)
       if (note) showActionToast('Your newspaper is ready', 'Read', () => navigateToNote(note))
       else showToast(text)
-      setPaper(await api<Paper>('GET', '/api/newspaper'))
+      setPaper(await api<Paper>('GET', current))
     } catch (e) {
       setError(errorText(e) ?? '')
     } finally {
@@ -126,6 +135,46 @@ export function NewspaperSection() {
         The websites, blogs and channels you follow, gathered into a newspaper of your own: a front page, then the articles. Each one is a book in your notes, to read here, also offline, or on
         an e-reader with KOReader. No AI is used.
       </p>
+      {paper.papers && (
+        <div className="row">
+          <select aria-label="Newspaper" value={paper.id} disabled={Boolean(busy)} onChange={e => {
+            const next = path(e.target.value)
+            setAddress('')
+            void run('save', () => api('GET', next))
+          }}>
+            {paper.papers.map((p, i) => <option key={p.id} value={p.id}>{i + 1}. {p.name}</option>)}
+          </select>
+          <button type="button" disabled={Boolean(busy)} onClick={() => {
+            const title = prompt('Name your new newspaper')
+            if (!title?.trim()) return
+            setAddress('')
+            void run('save', () => api('POST', base + '/papers', { name: title }))
+          }}><Plus size={15} /> New newspaper</button>
+          {paper.id !== 'first' && <button type="button" disabled={Boolean(busy)} onClick={() => {
+            if (confirm('Remove “' + paper.name + '” and its feeds? Books already made will stay.')) {
+              setAddress('')
+              void run('save', () => api('DELETE', current))
+            }
+          }}>Remove newspaper</button>}
+        </div>
+      )}
+      <label>
+        Its name
+        <input disabled={Boolean(busy)} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== paper.name && save({ name })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+      </label>
+      <details onToggle={e => {
+        if (e.currentTarget.open && !catalog.length) void import('./newsFeeds').then(m => setCatalog(m.newsFeeds), () => setError('Couldn’t load the feed list.'))
+      }}>
+        <summary>Choose from popular feeds</summary>
+        <div className="row">
+          {catalog.map(([label, url]) => {
+            const added = paper.feeds.some(f => f.url === url)
+            return <button key={url} type="button" disabled={added || Boolean(busy)} onClick={() => void run('add', () => api('POST', current + '/feeds', { url }))}>
+              {added ? '✓ ' : '+ '}{label}
+            </button>
+          })}
+        </div>
+      </details>
       <form className="row" onSubmit={(e) => void add(e)}>
         <input value={address} inputMode="url" placeholder="A website or feed, like example.com" aria-label="Website or feed to add" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(e) => setAddress(e.target.value)} />
         <button type="submit" className={paper.feeds.length ? '' : 'primary'} disabled={Boolean(busy) || !address.trim()}>
@@ -137,8 +186,9 @@ export function NewspaperSection() {
           {error}
         </p>
       )}
+      {paper.feeds.length > 0 && <p className="hint">We guess the label from the feed address. Change it here for all articles from that feed.</p>}
       {paper.feeds.length > 0 && (
-        <ul className="newspaper-feeds">
+        <ul className="newspaper-feeds" aria-label="Feeds">
           {paper.feeds.map((f) => (
             <li key={f.id}>
               <div className="newspaper-feed">
@@ -146,7 +196,12 @@ export function NewspaperSection() {
                 <small>{host(f.url)}</small>
                 {paper.errors[f.id] && <small className="error-text">Couldn’t be read last time: {paper.errors[f.id]}</small>}
               </div>
-              <select value={f.max} disabled={busy === 'save'} aria-label={`Articles from ${f.title}, at most`} onChange={(e) => change(f, { max: Number(e.target.value) })}>
+              <select value={f.kind} disabled={Boolean(busy)} aria-label={`Article type for ${f.title}`} onChange={e => change(f, { kind: e.target.value })}>
+                <option>Reporting</option>
+                <option>Analysis</option>
+                <option>Opinion</option>
+              </select>
+              <select value={f.max} disabled={Boolean(busy)} aria-label={`Articles from ${f.title}, at most`} onChange={(e) => change(f, { max: Number(e.target.value) })}>
                 {[...new Set([...MANY, f.max])].sort((a, b) => a - b).map((n) => (
                   <option key={n} value={n}>
                     {n === 1 ? '1 article' : `Up to ${n} articles`}
@@ -154,9 +209,9 @@ export function NewspaperSection() {
                 ))}
               </select>
               <label className="check" title="When the feed only has a summary, get the article from its website">
-                <input type="checkbox" checked={f.whole} disabled={busy === 'save'} onChange={(e) => change(f, { whole: e.target.checked })} /> Whole articles
+                <input type="checkbox" checked={f.whole} disabled={Boolean(busy)} onChange={(e) => change(f, { whole: e.target.checked })} /> Whole articles
               </label>
-              <button type="button" className="icon" disabled={Boolean(busy)} aria-label={`Remove ${f.title}`} title="Remove" onClick={() => void run('save', () => api('DELETE', `/api/newspaper/feeds/${f.id}`))}>
+              <button type="button" className="icon" disabled={Boolean(busy)} aria-label={`Remove ${f.title}`} title="Remove" onClick={() => void run('save', () => api('DELETE', `${current}/feeds/${f.id}`))}>
                 <Trash2 size={16} />
               </button>
             </li>
@@ -196,18 +251,18 @@ export function NewspaperSection() {
       {paper.feeds.length > 0 && (
         <>
           <label className="check">
-            <input type="checkbox" checked={paper.enabled} disabled={busy === 'save'} onChange={(e) => save({ enabled: e.target.checked })} /> Make one by itself
+            <input type="checkbox" checked={paper.enabled} disabled={Boolean(busy)} onChange={(e) => save({ enabled: e.target.checked })} /> Make one by itself
           </label>
           {paper.enabled && (
             <div className="row newspaper-when">
               <div className="newspaper-days" role="group" aria-label="Days">
                 {DAYS.map((d) => (
-                  <button key={d} type="button" aria-pressed={paper.days.includes(d)} aria-label={dayName(d, 'long')} disabled={busy === 'save'} onClick={() => save({ days: paper.days.includes(d) ? paper.days.filter((x) => x !== d) : [...paper.days, d] })}>
+                  <button key={d} type="button" aria-pressed={paper.days.includes(d)} aria-label={dayName(d, 'long')} disabled={Boolean(busy)} onClick={() => save({ days: paper.days.includes(d) ? paper.days.filter((x) => x !== d) : [...paper.days, d] })}>
                     {dayName(d, 'short')}
                   </button>
                 ))}
               </div>
-              <select value={paper.hour} disabled={busy === 'save'} aria-label="Time" onChange={(e) => save({ hour: Number(e.target.value) })}>
+              <select value={paper.hour} disabled={Boolean(busy)} aria-label="Time" onChange={(e) => save({ hour: Number(e.target.value) })}>
                 {HOURS.map((h, i) => (
                   <option key={i} value={i}>
                     {h}
@@ -216,19 +271,15 @@ export function NewspaperSection() {
               </select>
             </div>
           )}
-          <label>
-            Its name
-            <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== paper.name && save({ name })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+          <label className="check">
+            <input type="checkbox" checked={paper.pictures} disabled={Boolean(busy)} onChange={(e) => save({ pictures: e.target.checked })} /> With pictures
           </label>
           <label className="check">
-            <input type="checkbox" checked={paper.pictures} disabled={busy === 'save'} onChange={(e) => save({ pictures: e.target.checked })} /> With pictures
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={paper.todos} disabled={busy === 'save'} onChange={(e) => save({ todos: e.target.checked })} /> To-dos due that day on the front page
+            <input type="checkbox" checked={paper.todos} disabled={Boolean(busy)} onChange={(e) => save({ todos: e.target.checked })} /> To-dos due that day on the front page
           </label>
           <label>
             Keep a newspaper
-            <select value={paper.keep} disabled={busy === 'save'} onChange={(e) => save({ keep: Number(e.target.value) })}>
+            <select value={paper.keep} disabled={Boolean(busy)} onChange={(e) => save({ keep: Number(e.target.value) })}>
               {KEEP.map(([n, label]) => (
                 <option key={n} value={n}>
                   {label}
@@ -239,6 +290,11 @@ export function NewspaperSection() {
           </label>
         </>
       )}
+      {paper.id && <details>
+        <summary>Read on Kindle with KOReader</summary>
+        <p className="hint">Turn on book downloads in KOReader settings here. In KOReader, add this address as an OPDS catalog using your Nodaro KOReader name and password. Tick Sync catalog to fetch new issues when you sync.</p>
+        <FullAddress label={paper.name} value={apiUrl('/koreader/opds/papers/' + paper.id)} />
+      </details>}
     </div>
   )
 }

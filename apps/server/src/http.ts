@@ -98,7 +98,7 @@ import { announced, likeliest, skillsFor } from './mcpSkills'
 import { SkillLog } from './skillLog'
 import { ownView } from './taskBrief'
 import { SkillError, addSkill, foundSkill, lookForSkills } from './skillImport'
-import { addFeed, addOpml, changeFeed, paperView, removeFeed, savePaper } from './newspaper'
+import { addFeed, addOpml, changeFeed, createPaper, removePaper, paperJob, paperView, removeFeed, savePaper } from './newspaper'
 import { notePieces, whereMatched } from './notePieces'
 import type { Samples } from './bench'
 
@@ -2439,33 +2439,41 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
 
   // --- your own newspaper, from news feeds (newspaper.ts)
-  const paper = (res: http.ServerResponse, status = 200, extra: Record<string, unknown> = {}) => json(res, status, { ...paperView(store, sync), ...extra })
-  route('GET', '/api/newspaper', (_req, res) => paper(res))
-  route('PUT', '/api/newspaper', async (req, res) => {
-    savePaper(store, await readJson(req))
+  const paper = (res: http.ServerResponse, pid?: string, status = 200, extra: Record<string, unknown> = {}) => json(res, status, { ...paperView(store, sync, pid), ...extra })
+  route('POST', '/api/newspaper/papers', async (req, res) => {
+    const { name } = await readJson<{ name?: unknown }>(req)
+    paper(res, createPaper(store, name), 201)
+  })
+  route('DELETE', '/api/newspaper/papers/([a-z0-9]+)', (_req, res, [pid]) => {
+    removePaper(store, pid)
     paper(res)
   })
-  route('POST', '/api/newspaper/feeds', async (req, res) => {
+  route('GET', '/api/newspaper(?:/papers/([a-z0-9]+))?', (_req, res, [pid]) => paper(res, pid))
+  route('PUT', '/api/newspaper(?:/papers/([a-z0-9]+))?', async (req, res, [pid]) => {
+    savePaper(store, await readJson(req), pid)
+    paper(res, pid)
+  })
+  route('POST', '/api/newspaper(?:/papers/([a-z0-9]+))?/feeds', async (req, res, [pid]) => {
     const b = await readJson<{ url?: unknown; opml?: unknown }>(req)
     if (typeof b.opml === 'string') {
-      const r = await addOpml(store, b.opml)
-      return paper(res, 201, r)
+      const r = await addOpml(store, b.opml, pid)
+      return paper(res, pid, 201, r)
     }
     if (typeof b.url !== 'string' || !b.url.trim()) throw new HttpError(400, 'Enter the address of a website or a feed.')
-    await addFeed(store, b.url)
-    paper(res, 201, { added: 1 })
+    await addFeed(store, b.url, pid)
+    paper(res, pid, 201, { added: 1 })
   })
-  route('PUT', '/api/newspaper/feeds/([a-z0-9]{8,64})', async (req, res, [id]) => {
-    changeFeed(store, id, await readJson(req))
-    paper(res)
+  route('PUT', '/api/newspaper(?:/papers/([a-z0-9]+))?/feeds/([a-z0-9]{8,64})', async (req, res, [pid, id]) => {
+    changeFeed(store, id, await readJson(req), pid)
+    paper(res, pid)
   })
-  route('DELETE', '/api/newspaper/feeds/([a-z0-9]{8,64})', (_req, res, [id]) => {
-    removeFeed(store, id)
-    paper(res)
+  route('DELETE', '/api/newspaper(?:/papers/([a-z0-9]+))?/feeds/([a-z0-9]{8,64})', (_req, res, [pid, id]) => {
+    removeFeed(store, id, pid)
+    paper(res, pid)
   })
-  route('POST', '/api/newspaper/run', (req, res) => {
-    if (!paperView(store, sync).feeds.length) throw new HttpError(400, 'Add a news feed first.')
-    json(res, 201, { job: jobs.submit({ kind: 'newspaper', title: paperView(store, sync).name, input: {}, device: deviceName(req), dedupeKey: 'newspaper' }) })
+  route('POST', '/api/newspaper(?:/papers/([a-z0-9]+))?/run', (req, res, [pid]) => {
+    if (!paperView(store, sync, pid).feeds.length) throw new HttpError(400, 'Add a news feed first.')
+    json(res, 201, { job: jobs.submit({ ...paperJob(pid), title: paperView(store, sync, pid).name, device: deviceName(req) }) })
   })
 
   // --- skills: the notes AI apps follow (mcpSkills.ts), and adding some from GitHub (skillImport.ts)

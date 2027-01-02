@@ -4,12 +4,12 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { DOMParser } from 'linkedom'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WORKSPACE_DOC, createFolder, createNote, getContent, isBookNote, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import * as Y from 'yjs'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
-import { lastPaperTime, makePaper } from '../src/newspaper'
+import { lastPaperTime, makePaper, paperNotes, startPaperSchedule } from '../src/newspaper'
 import { readZip } from '../src/zip'
 
 const TOKEN = 'test-token-0123456789abcdef'
@@ -155,6 +155,7 @@ describe('your own newspaper', () => {
     expect(app.sync.noteMeta().has(gone.id)).toBe(false)
     expect(app.store.hasBlob(gone.books[0].file)).toBe(false)
     expect(app.store.hasBlob(back.books[0].file)).toBe(true)
+    expect(paperNotes(app.store, 'first').has(back.id)).toBe(true)
     // (as it was, for the next test)
     await app.sync.change(WORKSPACE_DOC, (ws) => [...app.sync.noteMeta().values()].forEach((n) => n.book && !/31 Dec|25 Feb/.test(n.title) && updateNote(ws, n.id, { trashedAt: 1 })))
   })
@@ -202,6 +203,7 @@ describe('your own newspaper', () => {
     const papers = new DOMParser().parseFromString(await (await get('/papers')).text(), 'text/xml')
     const entries = [...papers.querySelectorAll('entry')] as unknown as Element[]
     expect(entries.map((e) => e.querySelector('title')!.textContent)).toEqual(['The Daily Seth · Thu 25 Feb 2027', 'The Daily Seth · Thu 31 Dec 2026'])
+    expect(await (await get('/papers/first')).text()).toContain('Thu 31 Dec 2026')
     const href = entries[0].querySelector('link')!.getAttribute('href')!
     expect(href).toMatch(/\.epub$/)
     const file = await get(href.replace('/koreader/opds', ''))
@@ -211,5 +213,58 @@ describe('your own newspaper', () => {
     expect([head.status, Number(head.headers.get('content-length')) > 1000]).toEqual([200, true])
     expect(await (await get('/search?q=feb%20daily')).text()).toContain('Thu 25 Feb')
     expect((await fetch(`${base}/api/newspaper`, { headers: { Authorization: `Basic ${Buffer.from(`nodaro:${password}`).toString('base64')}` } })).status).toBe(401)
+  })
+
+  it('keeps schedules, feed history, labels and KOReader shelves separate', async () => {
+    const basePath = '/api/newspaper'
+    const original = (await api('GET', basePath)).body
+    const { id } = (await api('POST', basePath + '/papers', { name: 'Weekend & Sport' })).body
+    const path = basePath + '/papers/' + id
+    const feed = (await api('POST', path + '/feeds', { url })).body.feeds[0]
+    expect(feed.kind).toBe('Reporting')
+    await api('PUT', path + '/feeds/' + feed.id, { kind: 'Opinion', whole: false })
+    await api('PUT', path, { days: [6], hour: 9, enabled: true })
+    expect((await api('GET', path)).body).toMatchObject({ days: [6], hour: 9, enabled: true })
+    expect((await api('GET', basePath)).body).toMatchObject({ enabled: original.enabled, feeds: original.feeds })
+    const made = await makePaper(app.store, app.sync, new Date(), id)
+    expect(paperFile(made.noteId!).text('front.xhtml')).toContain('Opinion')
+    expect((await makePaper(app.store, app.sync, new Date(), id)).articles).toBe(0)
+    expect((await api('GET', basePath)).body.latest).toEqual(original.latest)
+    const { password } = (await api('POST', '/api/koreader')).body
+    await api('PUT', '/api/koreader/catalog', { on: true })
+    const get = async (key: string) => (await fetch(base + '/koreader/opds/papers/' + key, { headers: { Authorization: 'Basic ' + Buffer.from('nodaro:' + password).toString('base64') } })).text()
+    expect(await get(id)).toContain('Weekend &amp; Sport ·')
+    expect(await get(id)).not.toContain('Daily Seth')
+    expect(await get('first')).not.toContain('Weekend')
+    expect((await api('DELETE', path)).body.papers).toHaveLength(1)
+    expect((await api('GET', path)).status).toBe(400)
+  })
+
+  it('queues papers due together once each and waits for the other day', async () => {
+    const ids: string[] = []
+    for (const day of [1, 1, 2]) {
+      const path = '/api/newspaper/papers'
+      const { id } = (await api('POST', path, { name: 'Paper ' + ids.length })).body
+      ids.push(id)
+      await api('POST', path + '/' + id + '/feeds', { url })
+      await api('PUT', path + '/' + id, { days: [day], hour: 9, enabled: true })
+    }
+    const submit = vi.spyOn(app.jobs, 'submit').mockReturnValue({} as ReturnType<typeof app.jobs.submit>)
+    vi.useFakeTimers()
+    const monday = new Date(new Date().getFullYear() + 1, 0, 1, 9)
+    monday.setDate(monday.getDate() + (8 - monday.getDay()) % 7)
+    vi.setSystemTime(monday)
+    const stop = startPaperSchedule(app.store, app.jobs)
+    try {
+      vi.advanceTimersByTime(6 * 60_000)
+      expect(submit.mock.calls.map(([job]) => job.input)).toEqual(ids.slice(0, 2).map(paper => ({ paper })))
+      expect(new Set(submit.mock.calls.map(([job]) => job.dedupeKey)).size).toBe(2)
+      vi.advanceTimersByTime(24 * 60 * 60_000)
+      expect(submit.mock.calls.map(([job]) => job.input)).toEqual(ids.map(paper => ({ paper })))
+    } finally {
+      stop()
+      vi.useRealTimers()
+      submit.mockRestore()
+    }
   })
 })

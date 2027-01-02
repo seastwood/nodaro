@@ -3,7 +3,7 @@ import type http from 'node:http'
 import { WORKSPACE_DOC, bookType, encryptedFolderOf, listFolders, type ShelfBook } from '@nodaro/core'
 import { archivedNotes, unlockedFilter } from './access'
 import { escape } from './feeds'
-import { PAPER_GENRE } from './newspaper'
+import { PAPER_GENRE, paperList, paperNotes } from './newspaper'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 
@@ -26,6 +26,7 @@ const NAVIGATION = 'application/atom+xml;profile=opds-catalog;kind=navigation'
 const ACQUISITION = 'application/atom+xml;profile=opds-catalog;kind=acquisition'
 
 interface Shelved {
+  noteId: string
   book: ShelfBook
   title: string
   at: number
@@ -43,7 +44,7 @@ function shelf(store: Store, sync: SyncEngine): Shelved[] {
     for (const book of n.books) {
       // (the same book in two notes is listed once; a file still on its way isn't)
       const key = book.key ?? book.file
-      if (!out.has(key) && store.hasBlob(book.file)) out.set(key, { book, title: book.title || book.name.replace(/\.\w+$/, ''), at: book.added ?? n.createdAt })
+      if (!out.has(key) && store.hasBlob(book.file)) out.set(key, { noteId: n.id, book, title: book.title || book.name.replace(/\.\w+$/, ''), at: book.added ?? n.createdAt })
     }
   }
   return [...out.values()].sort((a, b) => b.at - a.at)
@@ -89,9 +90,15 @@ export function serveCatalog(store: Store, sync: SyncEngine, req: http.IncomingM
   if (path === '' || path === '/') {
     const papers = all.filter(isPaper).length
     const way = (id: string, title: string, about: string) => `<entry><id>urn:nodaro:${id}</id><title>${title}</title><updated>${now}</updated><content type="text">${about}</content><link rel="subsection" href="${ROOT}/${id}" type="${ACQUISITION}"/></entry>`
-    return feed('books', 'Nodaro', NAVIGATION, way('papers', 'Newspapers', `${papers}, newest first`) + way('new', 'New books', 'The latest first') + way('all', 'All books', `${all.length - papers}, A to Z`))
+    return feed('books', 'Nodaro', NAVIGATION, way('papers', 'Newspapers', `${papers}, newest first`) + paperList(store).map(p => way('papers/' + p.id, escape(p.name), 'Newest first')).join('') + way('new', 'New books', 'The latest first') + way('all', 'All books', `${all.length - papers}, A to Z`))
   }
   if (path === '/papers') return list('papers', 'Newspapers', all.filter(isPaper))
+  if (path.startsWith('/papers/')) {
+    const paper = paperList(store).find(p => path === '/papers/' + p.id)
+    if (!paper) return missing()
+    const notes = paperNotes(store, paper.id)
+    return list('papers/' + paper.id, paper.name, all.filter(s => isPaper(s) && notes.has(s.noteId)))
+  }
   if (path === '/new') return list('new', 'New books', all.filter((s) => !isPaper(s)))
   if (path === '/all') return list('all', 'All books', all.filter((s) => !isPaper(s)).sort((a, b) => a.title.localeCompare(b.title)))
   if (path === '/search') {

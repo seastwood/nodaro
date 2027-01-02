@@ -5,8 +5,12 @@ Nodaro can gather what's new on the websites and blogs you follow into a newspap
 ## Make one
 
 1. Go to *Settings › Sharing & backups › Newspaper*, or *Books › Add › A newspaper from news feeds…*.
-2. Enter a website, like `bbc.co.uk/news`, and tap **Add**. Nodaro looks for its feed. If it finds none, look on the site for a link called RSS or Feed, and enter that. A YouTube channel's address works too: you get the descriptions of its new videos.
+2. Choose a feed from **Choose from popular feeds**, or enter a website, like `bbc.co.uk/news`, and tap **Add**. Nodaro looks for its feed. If it finds none, look on the site for a link called RSS or Feed, and enter that. A YouTube channel's address works too: you get the descriptions of its new videos.
 3. Tap **Make one now**.
+
+Use **New newspaper** to start another paper, then pick its name in the list to change its feeds, days and hour. For example, you can have a weekday news roundup and a Sunday paper for books. Each keeps track of what you’ve already received separately.
+
+Each feed has a label (Reporting, Analysis or Opinion) guessed from its address. Change the label on the feed to change how its articles appear in future issues.
 
 Coming from another news reader? Export your feeds there (the file is called OPML) and choose **Feeds from another reader**.
 
@@ -22,5 +26,7 @@ Tick **Make one by itself**, and choose the days and the hour. Each newspaper ha
 - **Old newspapers** go to Recently Deleted after a week (you can change that), and are deleted for good a month after that, unless you wrote, highlighted or bookmarked something in them, pinned them, or moved them.
 
 ## On a Kindle or other e-reader
+
+For just one paper, select it and open **Read on Kindle with KOReader**. Use that address when adding an OPDS catalog. Tick **Sync catalog** to fetch new issues when you sync.
 
 With KOReader on it, the e-reader can fetch each new newspaper from your server. See [[Reading progress with KOReader]], under *Download your books there too*.

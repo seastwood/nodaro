@@ -983,8 +983,8 @@ The request again: ${request}`
   })
 
   // a newspaper from your feeds (see newspaper.ts)
-  jobs.register('newspaper', async () => {
-    const r = await makePaper(store, sync)
+  jobs.register('newspaper', async (job) => {
+    const r = await makePaper(store, sync, new Date(), (job.input as { paper?: string }).paper)
     return { result: { ...(r.noteId ? { noteId: r.noteId } : {}), text: r.text } }
   }, { aside: true })
 

@@ -58,3 +58,10 @@
   justify-content: center;
   gap: 6px;
 }
+.newspaper select {
+  max-width: 100%;
+}
+.newspaper summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
