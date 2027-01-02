@@ -495,6 +495,10 @@ describe('automations', () => {
       expect(a.agentName('k1', null, automation.id)).toBe(author)
       expect(a.agentName('k1', 'note0001:step', automation.id)).toBe(author)
       expect(a.agentName('k1', null, 'other')).toBeNull()
+      // whose skills it uses: only a run's own connection can tell
+      expect(a.taskOfRun('k1', automation.id)).toBe('note0001:aitask1')
+      expect(a.taskOfRun('k1', null)).toBeNull()
+      expect(a.taskOfRun('k2', automation.id)).toBeNull()
       expect(a.agentName('k2', null, automation.id)).toBeNull()
       expect(a.agentName('k2', null)).toBeNull()
       expect(a.agentName('k1', 'note0001:other')).toBeNull()
@@ -622,6 +626,8 @@ describe('automations', () => {
 echo '{"type":"system","subtype":"init","model":"opus","claude_code_version":"9.0"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at the to-dos."},{"type":"tool_use","name":"mcp__nodaro__list_tasks","input":{}}]}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"no such note"}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s1","name":"Skill","input":{"skill":"pdf"}},{"type":"tool_use","id":"s2","name":"mcp__nodaro__use_skill","input":{"skill":"gone"}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"ok"},{"type":"tool_result","tool_use_id":"s2","is_error":true,"content":"No skill"}]}}'
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.25,"resetsAt":1796958600,"status":"allowed"}}}}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to-do.","num_turns":3,"total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":2000,"cache_read_input_tokens":50000,"cache_creation_input_tokens":12000},"modelUsage":{"claude-sonnet-5-5":{}}}'
 exit 4
@@ -639,6 +645,7 @@ exit 4
     const used = takeUsage(r.stdout)
     expect(used.output.split('\n').pop()).toBe('✓ Done: 1 to-do.')
     expect(used.activity?.['Reading tasks']).toBeGreaterThan(0)
+    expect(used.skills).toEqual(['pdf'])
     expect(used.usage).toEqual({ model: 'claude-sonnet-5-5', turns: 3, input: 10, output: 2000, cacheRead: 50000, cacheWrite: 12000, costUsd: 0.5 })
     expect(limitsFrom(used.limits, 1)).toEqual({ at: 1, status: 'allowed', windows: [{ name: 'five_hour', utilization: 0.25, resetsAt: 1796958600, status: 'allowed' }] })
     fs.rmSync(dir, { recursive: true, force: true })

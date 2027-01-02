@@ -361,7 +361,10 @@ It's built for one person's daily notes, and anyone can run it.
   project), or tag it `#ai-skill` in its first line or on a line of its own. AI sees only names and first lines until the work calls for one.
   *Settings › AI agents › Skills* lists yours and adds more from GitHub: enter a repository's address, read a
   skill, and add it. What's added is the text you read; its scripts and other files stay on GitHub, linked and never run. Your own AI
-  on the server uses skills too: the one a to-do names, or the one it finds fitting.
+  on the server uses skills too: the one a to-do names, or the one it finds fitting. **By itself:** AI gets the likeliest skills with each
+  to-do, and when it works out a way of doing something that will come up again, it saves the steps as a skill in the project's “Skills” folder
+  (a switch in the same place turns that off). It doesn't replace a skill you wrote or edited. **Which skill was used** is said under the
+  to-do and in its *Stats*, and the list in Settings shows how often each was used and which ones AI wrote.
 - **A workspace for your code, with Claude connected to your notes.** *Workspace* in the sidebar puts a
   project's files (browse, find, edit), terminal tabs that keep running (tmux), git's changes and
   pull request, and the project's notes on one screen, on a computer, iPad or phone. Claude in a

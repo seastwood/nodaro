@@ -125,6 +125,8 @@ export interface AutomationRun {
   agent?: string
   planRefs?: string[]
   activity?: Record<string, number>
+  /** the skills it used, by name */
+  skills?: string[]
   allTokens?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>
   /** the to-dos it was started for, and what became of each once it ended */
   tasks?: { ref: string; text: string; status?: string | null; by?: string | null }[]
@@ -408,6 +410,7 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
                           {stats === r.id + t.ref && <TaskStats task={t.ref} runs={data!.runs.filter(run => mine.some(auto => auto.id === run.automationId))} />}
                         </div>
                       ))}
+                      {!!r.skills?.length && <small className="ws-run-usage">Skills used: {r.skills.join(', ')}</small>}
                       {r.usage && <small className="ws-run-usage">{usageLine(r.usage)}</small>}
                       {openRun === r.id && <pre>{r.output || (r.ok === null ? 'Running…' : '(no output)')}</pre>}
                     </li>

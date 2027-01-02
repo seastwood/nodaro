@@ -59,6 +59,7 @@ export function TaskStats({ runs, task }: { runs: AutomationRun[]; task: string 
         <div>{new Date(r.at).toLocaleString()} · {r.agent || r.usage?.model || 'AI'} · {r.ok === null ? 'Running' : r.ok ? 'Finished' : 'Interrupted'}</div>
         {u ? <div>{u.input.toLocaleString()} input · {u.cacheWrite.toLocaleString()} cache writes · {u.cacheRead.toLocaleString()} cache reads · {u.output.toLocaleString()} output</div>
           : <div>{r.ok === null ? 'Waiting for token counts' : 'No token counts reported'}</div>}
+        {!!r.skills?.length && <div>{size > 1 ? 'Skills used by the whole run' : 'Skills used'}: {r.skills.join(', ')}</div>}
         {extra > 0 && <div>Includes {extra.toLocaleString()} tokens beyond the main session, such as subagent work.</div>}
         {entries.length > 0 && <>
           <b>Estimated tokens in prompts and tools</b>

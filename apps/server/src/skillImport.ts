@@ -1,9 +1,12 @@
 import path from 'node:path'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createFolder, createNote, encryptedFolderOf, extractNote, extractTasks, folderRules, getContent, listFolders, newId, noteDocName, type NoteData } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, encryptedFolderOf, extractNote, extractTasks, folderRules, getContent, listFolders, newId, noteDocName, noteToMarkdown, updateNote, type NoteData } from '@nodaro/core'
 import { markdownToNodes } from './importNotes'
-import { isSkillsName } from './mcpSkills'
+import { isSkillsName, type Skill } from './mcpSkills'
+import type { SkillLog } from './skillLog'
+import type { Store } from './store'
 import type { SyncEngine } from './sync'
+import { snapshotNow } from './versions'
 import { fetchWithLimit } from './webImport'
 import { readZip } from './zip'
 
@@ -265,21 +268,104 @@ function skillsFolder(ws: Y.Doc): string {
 export async function addSkill(sync: SyncEngine, key: string, at: string, have: NoteData[]): Promise<string> {
   const { skill } = foundSkill(key, at)
   if (have.some((n) => n.title.trim().toLowerCase() === skill.name.toLowerCase())) throw new SkillError(`You have a skill called “${skill.name}” already. Rename or delete that note first.`)
-  const write = (doc: Y.Doc) => {
-    const title = new Y.XmlElement('heading')
-    title.setAttribute('level', 1 as unknown as string)
-    title.insert(0, [new Y.XmlText(skill.name)])
-    getContent(doc).insert(0, [title, ...markdownToNodes(skill.text, { attach: () => null, noteFor: () => null, keepTags: true })])
-  }
-  // tried on its own first: however it's written, it may not add to-dos, or tell AI more than a skill does
+  const write = writerOf(skill.name, skill.text)
+  if (!onlySteps(write)) throw new SkillError('This one can’t be added: it’s written so that it would put to-dos or AI tags in your notes.')
+  return newSkill(sync, skill.name, write, skillsFolder)
+}
+
+const writerOf = (name: string, text: string, links: Partial<Parameters<typeof markdownToNodes>[1]> = {}) => (doc: Y.Doc) => {
+  const title = new Y.XmlElement('heading')
+  title.setAttribute('level', 1 as unknown as string)
+  title.insert(0, [new Y.XmlText(name)])
+  const root = getContent(doc)
+  if (root.length) root.delete(0, root.length)
+  root.insert(0, [title, ...markdownToNodes(text, { attach: () => null, noteFor: () => null, keepTags: true, ...links })])
+}
+
+/** Tried on its own first: however it's written, a skill may not add to-dos, or tell AI more than a skill does. */
+function onlySteps(write: (doc: Y.Doc) => void): boolean {
   const trial = new Y.Doc()
   write(trial)
-  if (extractTasks(trial).length || extractNote(trial).tags.some((t) => /^ai-(?:context|skill)$/.test(t)))
-    throw new SkillError('This one can’t be added: it’s written so that it would put to-dos or AI tags in your notes.')
+  const ok = !extractTasks(trial).length && !extractNote(trial).tags.some((t) => /^ai-(?:context|skill)$/i.test(t))
   trial.destroy()
+  return ok
+}
+
+async function newSkill(sync: SyncEngine, title: string, write: (doc: Y.Doc) => void, folder: (ws: Y.Doc) => string): Promise<string> {
   const id = newId()
   // (the text first: a note that shows up is never an empty one)
   await sync.change(noteDocName(id), write)
-  await sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title: skill.name, folderId: skillsFolder(ws) }))
+  await sync.change(WORKSPACE_DOC, (ws) => void createNote(ws, { id, title, folderId: folder(ws) }))
   return id
+}
+
+// ---- skills an AI writes itself (mcp.ts save_skill) ---------------------------------------------------------
+
+const MAX_STEPS = 12_000
+const MAX_WHEN = 300
+
+/**
+ * Where an AI's skill goes: the “Skills” folder in a project's folder, or the top-level one for an AI app that sees
+ * everything. Null: there's none yet. One that it may not write in (read only, locked, in the archive) is a no, and not
+ * a reason to make a second one beside it.
+ */
+function skillsFolderIn(ws: Y.Doc | null, parentId: string | null): string | null {
+  const all = ws ? listFolders(ws).filter((f) => !f.trashedAt) : []
+  const rules = folderRules(all)
+  const usable = (id: string) => {
+    const r = rules.get(id)
+    return Boolean(r && !r.lockedBy && !r.noSearch && !r.archivedBy && !r.fromPackage && !r.readOnlyBy)
+  }
+  const no = new SkillError('Skills can’t be saved here: the folder is read only, locked or put away.')
+  const parent = parentId ? all.find((f) => f.id === parentId) : null
+  if (parentId && (!parent || !usable(parentId))) throw no
+  if (parent && isSkillsName(parent.name)) return parent.id
+  const there = all.filter((f) => (f.parentId ?? null) === parentId && isSkillsName(f.name))
+  const ok = there.find((f) => usable(f.id))
+  if (!ok && there.length) throw no
+  return ok?.id ?? null
+}
+
+/**
+ * An AI saves how it did a kind of work, for the next time. It becomes a note like any skill; one with the same name is
+ * replaced only when it's in the same place, an AI wrote it and you haven't changed it since, and then its old text is in its version history.
+ */
+export async function saveSkill(
+  ctx: { store: Store; sync: SyncEngine; log: SkillLog },
+  a: { name: string; when: string; steps: string; by: string; aiId: string | null; /** where a new one goes */ folder: string | null; /** the skills it can see */ have: Skill[]; /** may it change this note? */ mayChange: (n: NoteData) => boolean; links?: Parameters<typeof writerOf>[2] },
+): Promise<{ id: string; title: string; replaced: boolean }> {
+  // nothing in it that you wouldn't see
+  const clean = (s: string) => outsideCode(s.replace(INVISIBLE, ''), (t) => t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[[ xX]\][ \t]+/gm, '$1'))
+  const line = (s: string) => clean(s).replace(/\s+/g, ' ').trim()
+  const name = line(a.name).slice(0, 80).trim()
+  const when = line(a.when)
+  const steps = clean(a.steps).trim()
+  if (!name || !when || !steps) throw new SkillError('Give the skill a name, when to use it, and its steps.')
+  if (when.length > MAX_WHEN) throw new SkillError(`Say when to use it in one line of at most ${MAX_WHEN} characters.`)
+  if (steps.length > MAX_STEPS) throw new SkillError(`Keep the steps under ${MAX_STEPS} characters: only what the next one needs.`)
+  const write = writerOf(name, `${when}\n\n${steps}\n\n*Written by ${a.by}*`, a.links)
+  if (!onlySteps(write)) throw new SkillError('A skill can’t hold to-dos or the tags #ai-context and #ai-skill. Leave them out.')
+  const textOf = (id: string) => {
+    const doc = ctx.sync.getDoc(noteDocName(id))
+    return doc ? noteToMarkdown(doc) : ''
+  }
+  const ws = ctx.sync.getDoc(WORKSPACE_DOC)
+  const home = skillsFolderIn(ws, a.folder)
+  const folders = ws ? listFolders(ws) : []
+  const old = a.have.find((s) => s.note.title.trim().toLowerCase() === name.toLowerCase())?.note
+  let id: string
+  if (old) {
+    // (another project's, or one for every project: not this one's to change)
+    const inside = (id: string | null | undefined, seen = new Set<string>()): boolean => Boolean(id && !seen.has(id) && (id === home || inside(folders.find((f) => f.id === id)?.parentId, seen.add(id))))
+    if (!home || !inside(old.folderId) || !a.mayChange(old)) throw new SkillError(`There is a skill “${old.title}” (id: ${old.id}) already, kept in another place than yours go. Use that one, or choose another name.`)
+    if (!ctx.log.untouched(old.id, textOf(old.id)))
+      throw new SkillError(`There is a skill “${old.title}” (id: ${old.id}) that isn’t yours to replace: the user wrote, added or changed it. Use it as it is, or tell the user what you’d change.`)
+    id = old.id
+    const before = ctx.sync.getDoc(noteDocName(id))
+    if (before) snapshotNow(ctx.store, noteDocName(id), before, `Before ${a.by} changed it`)
+    await ctx.sync.change(noteDocName(id), write)
+    await ctx.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, id, { title: name }))
+  } else id = await newSkill(ctx.sync, name, write, (w) => home ?? createFolder(w, { name: 'Skills', parentId: a.folder }))
+  ctx.log.wrote(id, a.by, textOf(id), a.aiId)
+  return { id, title: name, replaced: Boolean(old) }
 }

@@ -83,6 +83,7 @@ describe('automations on Codex', () => {
       { type: 'item.completed', item: { type: 'command_execution', command: 'x', aggregated_output: 'no such script', exit_code: 1, status: 'failed' } },
       { type: 'item.started', item: { type: 'mcp_tool_call', server: 'nodaro', tool: 'claim_task', arguments: { task: 'n:1' } } },
       { type: 'item.completed', item: { type: 'mcp_tool_call', server: 'nodaro', tool: 'claim_task', result: { content: [{ text: 'private brief' }] } } },
+      { type: 'item.completed', item: { type: 'mcp_tool_call', server: 'nodaro', tool: 'use_skill', arguments: { skill: 'Ship it' }, result: {} } },
       { type: 'item.completed', item: { type: 'file_change', changes: [{ path: 'a.ts' }], status: 'completed' } },
       { type: 'item.completed', item: { type: 'agent_message', text: 'All done.' } },
       { type: 'turn.completed', usage: { input_tokens: 5000, cached_input_tokens: 3000, output_tokens: 250 } },
@@ -99,6 +100,7 @@ describe('automations on Codex', () => {
     const used = takeUsage(r.stdout)
     expect(used.output).toBe('▶ T\nCodex\n\nLooking.\n→ $ npm test\n  ✗ exit 1 no such script\n→ nodaro: claim_task n:1\n→ Changed a.ts\n\nUsed: 2000 tokens in (+3000 from the cache), 250 out\n\n✓ All done.')
     expect(used.activity?.['Reading tasks']).toBeGreaterThan(12)
+    expect(used.skills).toEqual(['Ship it'])
     expect(used.activity?.['Editing files']).toBeUndefined()
     expect(r.stdout).not.toContain('private brief')
     expect(used.activity?.['Tests and builds']).toBeGreaterThan(0)

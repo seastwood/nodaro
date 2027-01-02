@@ -4,9 +4,11 @@ import { api } from '../lib/api'
 import { navigateToNote } from '../lib/jobs'
 
 interface Mine {
-  skills: { id: string; title: string; summary: string }[]
+  skills: { id: string; title: string; summary: string; used?: { times: number; last: number; by: string } | null; madeBy?: string | null }[]
   /** how many of them AI apps hear about as they connect */
   announced: number
+  /** AI saves skills by itself (a server that's older than the app doesn't say) */
+  auto?: boolean
 }
 interface Found {
   key: string
@@ -17,6 +19,13 @@ interface Found {
 
 const IDEAS = ['anthropics/skills', 'obra/superpowers', 'affaan-m/ECC']
 const SHOWN = 50
+
+/** "Used 3 times, last on Jan 2 by Claude Opus – Nodaro" */
+function usedLine(s: Mine['skills'][number]): string {
+  if (s.used === undefined) return ''
+  const day = s.used && new Date(s.used.last).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return [s.madeBy && `Written by ${s.madeBy}`, s.used ? `Used ${s.used.times === 1 ? 'once' : `${s.used.times} times`}, last on ${day} by ${s.used.by}` : 'Not used yet'].filter(Boolean).join(' · ')
+}
 
 /** Settings › AI agents › Skills: the ways of working your AI knows, and adding more from GitHub (the server's skillImport.ts). */
 export function SkillsSection({ onLeave }: { onLeave: () => void }) {
@@ -72,9 +81,29 @@ export function SkillsSection({ onLeave }: { onLeave: () => void }) {
   return (
     <div className="skills">
       <p className="hint">
-        A skill is a note that tells AI how to do one kind of work. AI sees only its name and first line, and reads the rest when the work calls for it. Write your own in a folder called
-        “Skills”, or add one from GitHub. To stop using one, delete its note or move it out of that folder.
+        A skill is a note that tells AI how to do one kind of work. AI sees only its name and first line, and reads the rest when the work calls for it. The to-do then says which skill was used.
+        Write your own in a folder called “Skills”, or add one from GitHub. To stop using one, delete its note or move it out of that folder.
       </p>
+      {mine.auto !== undefined && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={mine.auto}
+              disabled={Boolean(busy)}
+              onChange={(e) => {
+                const on = e.target.checked
+                void run('auto', async () => {
+                  const { auto } = await api<{ auto: boolean }>('PUT', '/api/skills/auto', { on })
+                  setMine((m) => m && { ...m, auto })
+                })
+              }}
+            />{' '}
+            Let AI save skills by itself
+          </label>
+          <p className="hint">When AI works out a way of doing something that will come up again, it keeps the steps as a skill in that project’s “Skills” folder. It doesn’t replace a skill you wrote or edited.</p>
+        </>
+      )}
       {mine.skills.length > 0 && (
         <ul className="skills-list" aria-label="Your skills">
           {mine.skills.map((s) => (
@@ -89,6 +118,7 @@ export function SkillsSection({ onLeave }: { onLeave: () => void }) {
               >
                 <b>{s.title || 'Untitled'}</b>
                 <small>{s.summary}</small>
+                {usedLine(s) && <small className="skills-used">{usedLine(s)}</small>}
               </button>
             </li>
           ))}

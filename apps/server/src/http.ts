@@ -93,7 +93,8 @@ import { TaskGraph, forgetNote } from './taskGraph'
 import { caCertificate, loadTls } from './tls'
 import { digestSettings, type DigestSettings } from './digest'
 import { FeedError } from './feeds'
-import { announced, skillsFor } from './mcpSkills'
+import { announced, likeliest, skillsFor } from './mcpSkills'
+import { SkillLog } from './skillLog'
 import { ownView } from './taskBrief'
 import { SkillError, addSkill, foundSkill, lookForSkills } from './skillImport'
 import { addFeed, addOpml, changeFeed, paperView, removeFeed, savePaper } from './newspaper'
@@ -2441,10 +2442,22 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   })
 
   // --- skills: the notes AI apps follow (mcpSkills.ts), and adding some from GitHub (skillImport.ts)
+  const skillLog = new SkillLog(store)
   const mySkills = () => skillsFor(sync, ownView(sync))
   route('GET', '/api/skills', (_req, res) => {
-    const list = mySkills()
-    json(res, 200, { skills: list.map((s) => ({ id: s.note.id, title: s.note.title, summary: s.summary })), announced: announced(list) })
+    const uses = skillLog.uses()
+    const list = likeliest(mySkills(), [], uses)
+    json(res, 200, {
+      skills: list.map((s) => ({ id: s.note.id, title: s.note.title, summary: s.summary, used: uses[s.note.id] ?? null, madeBy: skillLog.madeBy(s.note.id) })),
+      announced: announced(list),
+      auto: skillLog.auto,
+    })
+  })
+  route('PUT', '/api/skills/auto', async (req, res) => {
+    const b = await readJson<{ on?: unknown } | null>(req)
+    if (typeof b?.on !== 'boolean') throw new HttpError(400, 'On or off?')
+    skillLog.auto = b.on
+    json(res, 200, { auto: skillLog.auto })
   })
   route('POST', '/api/skills/look', async (req, res) => {
     const b = await readJson<{ url?: unknown } | null>(req)
@@ -3188,7 +3201,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
         return res.end(req.method === 'HEAD' ? undefined : tasks.ics(noteFilter(sync), linkBase(req)))
       }
       // AI apps (MCP), with keys of their own
-      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key, assigned) => projects.context(key, assigned), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref, url.searchParams.get('automation')), models: (keyId) => automations.modelsForKey(keyId), usage: (key) => automations.usageFor(key), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
+      if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key, assigned) => projects.context(key, assigned), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref, url.searchParams.get('automation')), runTask: (keyId) => automations.taskOfRun(keyId, url.searchParams.get('automation')), models: (keyId) => automations.modelsForKey(keyId), usage: (key) => automations.usageFor(key), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
       // KOReader's progress sync, with a password of its own
       if (url.pathname.startsWith('/koreader/')) return await koreader.serve(req, res, url.pathname.slice('/koreader'.length), () => readBody(req, 64 * 1024), url.searchParams)
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url)

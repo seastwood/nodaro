@@ -92,3 +92,12 @@ it('counts individual attempts once and keeps shared planning separate', async (
   expect(el.textContent).not.toContain('Unrelated')
   await act(async () => root.unmount())
 })
+
+it('names the skills a run used in its to-do’s stats', async () => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const run = { id: 'r1', automationId: 'a1', at: 1, ended: 2, why: 'x', ok: true, output: '', tasks: [{ ref: 'n:item', text: 'Do it' }], skills: ['Ship it', 'pdf'] }
+  await act(async () => root.render(<TaskStats runs={[run]} task="n:item" />))
+  expect(host.textContent).toContain('Skills used: Ship it, pdf')
+  act(() => root.unmount())
+})

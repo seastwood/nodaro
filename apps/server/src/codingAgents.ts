@@ -43,9 +43,11 @@ const [usageFile, outFile, stateFile, pidFile] = process.argv.slice(2)
 const rl = require('readline').createInterface({ input: process.stdin })
 const tty = process.stdout.isTTY
 const seen = {}
-// Only fixed labels and character counts leave the formatter. No tool payloads.
+// Only fixed labels, character counts and the names of skills leave the formatter. No tool payloads.
 const calls = new Map()
 const activity = {}
+const skills = []
+const skill = (name, args) => { const s = /(^Skill|use_skill)$/.test(name || '') && args && args.skill; if (typeof s === 'string' && s && skills.length < 20 && !skills.includes(s.slice(0, 80))) skills.push(s.slice(0, 80)) }
 const size = v => typeof v === 'string' ? v.length : (JSON.stringify(v) || '').length
 function count(name, args, result) {
   const command = String(args && args.command || '')
@@ -116,7 +118,7 @@ rl.on('line', (l) => {
   let m
   try { m = JSON.parse(l) } catch { if (l.trim() && !/^Warning: -c\\/--config/.test(l)) say(l); return }
 ${events}})
-rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usage || seen.limits)) fs.writeFileSync(usageFile, JSON.stringify({ ...seen, activity })) })
+rl.on('close', () => { clearInterval(tick); clear(); if (usageFile && (seen.usage || seen.limits)) fs.writeFileSync(usageFile, JSON.stringify({ ...seen, activity, ...(skills.length ? { skills } : {}) })) })
 `
 
 /** How a run that couldn't connect to its notes ends (FORMATTER): that's not its to-do's fault (see Automations.run). */
@@ -165,6 +167,7 @@ export const FORMATTER = formatter(
         busy.delete(c.tool_use_id)
         const call = calls.get(c.tool_use_id)
         if (call) count(call[0], call[1], c.content)
+        if (call && !c.is_error) skill(call[0], call[1])
         calls.delete(c.tool_use_id)
       }
       if (c.type === 'tool_result' && !c.is_error && /^nodaro: (complete_task|ask_user|drop_task)$/.test(name)) finished = true
@@ -267,6 +270,7 @@ export const CODEX_FORMATTER = formatter(
     calls.delete(i.id)
     if (i.type === 'command_execution') count(i.type, { command: start.command }, i.aggregated_output)
     else if (i.type === 'mcp_tool_call') count(i.tool || start.tool, i.arguments || start.arguments, i.result || i.error)
+    if (i.type === 'mcp_tool_call' && i.status !== 'failed' && !i.error && !(i.result && (i.result.isError || i.result.is_error))) skill(i.tool || start.tool, i.arguments || start.arguments)
     else if (['web_search','collab_tool_call','todo_list'].includes(i.type)) count(i.type === 'todo_list' ? 'TodoWrite' : i.type, i)
     if (i.type === 'agent_message') { flush(); seen.said = String(i.text || '').trim() }
     else if (i.type === 'reasoning') { if (i.text && i.text.trim()) say('💭 ' + short(i.text, 220)) }

@@ -10,6 +10,8 @@ import { refreshMeta } from './aiTaskWrite'
 import { markdownToNodes } from './importNotes'
 import { contextFor, contextMarkdown, type ContextNote } from './mcpContext'
 import { viewFor } from './mcp'
+import { likeliest, skillsFor, skillsIndex } from './mcpSkills'
+import { SkillLog } from './skillLog'
 import { codexTabScript } from './codingAgents'
 import { CODEX_HOME_ENV, OTHER_MACHINE, sh, type UserSsh } from './userSsh'
 import { identityOf } from './githubLogin'
@@ -956,6 +958,9 @@ export class Projects {
       const recent = [...v.meta.values()].filter((n) => v.canRead(n) && n.updatedAt >= day && n.id !== p.memoryNoteId).sort((a, b) => b.updatedAt - a.updatedAt)
       if (recent.length) parts.push(`## Notes edited in the last day\n\n${recent.slice(0, 5).map((n) => `- ${clip(n.title || 'Untitled', 80)} (id: ${n.id})`).join('\n')}`)
     }
+    // (a to-do's brief names them itself)
+    const skills = assigned ? [] : likeliest(skillsFor(this.ctx.sync, v), [], new SkillLog(this.ctx.store).uses())
+    if (skills.length) parts.push(`## Skills\n\nSteps for kinds of work. Before work that one covers, read it with use_skill and follow it.\n\n${skillsIndex(skills, SKILLS_CHARS)}`)
     const others = this.computersOf(p)
     if (others.length)
       parts.push(
@@ -1275,6 +1280,7 @@ export class Projects {
  * longer, the session only sees the first 2,000 and the name of a file with the rest, so the newest memory is lost.
  */
 export const START_CHARS = 9_500
+const SKILLS_CHARS = 1_200
 /** how much of the memory note may be in it, and how much always is */
 const MEMORY_CHARS = 6_000
 const MEMORY_LEAST = 2_000

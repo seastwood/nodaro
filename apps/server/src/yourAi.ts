@@ -16,6 +16,7 @@ import { todayLabel } from './timeRange'
 import { log } from './log'
 import { TaskGraph } from './taskGraph'
 import { ownView, taskBrief } from './taskBrief'
+import { SkillLog } from './skillLog'
 import { linesOf, skillText, skillsFor, type Skill } from './mcpSkills'
 
 /**
@@ -373,6 +374,7 @@ export class YourAi {
       const skill = await this.skillFor(asked, chat)
       const { text, agent } = await chat(await this.taskPrompt(noteId, aiId, task, skill))
       const out = parseTaskReply(text)
+      if (skill) new SkillLog(this.store).used(skill.note.id, YOUR_AI_NAME, aiId)
       const { link } = await writeOutcome(this.ctx(), note, aiId, { ...out, by: YOUR_AI_NAME, key: YOUR_AI, guard: ours })
       log.info(`your AI (${agent}) ${out.status} a to-do in “${note.title}”`)
       return { result: { status: out.status, summary: out.words, ...(link ? { resultNote: link.id } : {}), ...(skill ? { skill: skill.note.title } : {}) }, agent }

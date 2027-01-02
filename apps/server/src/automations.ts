@@ -286,6 +286,8 @@ export interface AutomationRun {
   usage?: RunUsage
   planRefs?: string[]
   activity?: Record<string, number>
+  /** the skills it used: your notes, and those Claude Code has itself or from a plugin */
+  skills?: string[]
   allTokens?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>
   /** cut off by your Claude plan's limit: when it goes on by itself (ms) */
   limitUntil?: number
@@ -2311,6 +2313,13 @@ export class Automations {
       })
   }
 
+  /** The to-do a running automation works on, when its run is for just one. */
+  taskOfRun(keyId: string, automationId: string | null): string | null {
+    if (!automationId || !this.agentName(keyId, null, automationId)) return null
+    const tasks = this.running.get(automationId)?.tasks ?? []
+    return tasks.length === 1 ? tasks[0].ref : null
+  }
+
   /** The project key is shared with manual tabs. Only automation connections identify their run. */
   agentName(keyId: string, ref: string | null, automationId?: string | null): string | null {
     if (!automationId && !ref) return null
@@ -2858,6 +2867,8 @@ export class Automations {
     if (planning) run.planRefs = planning.refs
     const used = takeUsage(run.output)
     if (used.activity) run.activity = { ...run.activity, ...used.activity }
+    // (an AI may name one by its note's id)
+    if (used.skills) run.skills = [...new Set(used.skills.map((s) => this.ctx.sync.noteMeta().get(s)?.title || s))]
     if (used.all && used.all.input + used.all.cacheRead + used.all.cacheWrite + used.all.output > 0) run.allTokens = used.all
     run.output = used.output
     if (used.usage) run.usage = used.usage
@@ -3076,7 +3087,7 @@ export class Automations {
 }
 
 /** The run script's last line (what the run used) taken off its output. */
-export function takeUsage(out: string): { activity?: Record<string, number>; output: string; usage?: RunUsage; limits?: unknown; all?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'> & { /** the model that did most of it */ main?: string } } {
+export function takeUsage(out: string): { activity?: Record<string, number>; skills?: string[]; output: string; usage?: RunUsage; limits?: unknown; all?: Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'> & { /** the model that did most of it */ main?: string } } {
   const i = out.lastIndexOf('\n' + USAGE_MARK)
   const at = i >= 0 ? i + 1 : out.startsWith(USAGE_MARK) ? 0 : -1
   if (at < 0) return { output: out }
@@ -3085,7 +3096,7 @@ export function takeUsage(out: string): { activity?: Record<string, number>; out
   const output = (out.slice(0, Math.max(0, at - 1)) + (end < 0 ? '' : out.slice(end))).trim()
   try {
     const j = JSON.parse(line) as ReturnType<typeof takeUsage>
-    return { output, ...(j.activity ? { activity: j.activity } : {}), usage: j.usage, limits: j.limits, ...(j.all ? { all: j.all } : {}) }
+    return { output, ...(j.activity ? { activity: j.activity } : {}), ...(Array.isArray(j.skills) ? { skills: j.skills.filter((s) => typeof s === 'string').slice(0, 20) } : {}), usage: j.usage, limits: j.limits, ...(j.all ? { all: j.all } : {}) }
   } catch {
     return { output }
   }

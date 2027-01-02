@@ -26,8 +26,8 @@ import { packageFolders, type ContextView } from './mcpContext'
 
 export const SKILL_TAG = 'ai-skill'
 export const SKILLS_FOLDER = 'skills'
-/** how much of the skills list goes in what an app is told as it connects (~750 tokens) */
-const INDEX_CHARS = 3_000
+/** how much of the skills list goes in what an app is told as it connects (~500 tokens) */
+const INDEX_CHARS = 2_000
 const SUMMARY_CHARS = 160
 
 export interface Skill {
@@ -132,6 +132,19 @@ export function skillsIndex(list: Skill[], max = INDEX_CHARS): string {
     used += l.length + 1
   }
   return lines.join('\n')
+}
+
+/** The likeliest for this work first: those whose name or first line share words with it, then those used most. */
+export function likeliest(list: Skill[], words: string[], uses: Record<string, { times: number }>): Skill[] {
+  const parts = (s: string) => new Set(s.toLowerCase().split(/[^\p{L}\p{N}_]+/u))
+  const score = new Map(
+    list.map((s) => {
+      const title = parts(s.note.title)
+      const summary = parts(s.summary)
+      return [s, words.reduce((n, w) => n + (title.has(w) ? 3 : summary.has(w) ? 1 : 0), 0)]
+    }),
+  )
+  return [...list].sort((a, b) => score.get(b)! - score.get(a)! || (uses[b.note.id]?.times ?? 0) - (uses[a.note.id]?.times ?? 0) || a.note.title.localeCompare(b.note.title))
 }
 
 /** How many of them an app hears about as it connects (the rest it finds with use_skill). */

@@ -727,6 +727,36 @@ describe('skills', () => {
     const missing = await tool(key, 'use_skill', { skill: 'Secret skill' })
     expect(text(missing)).toMatch(/No skill/)
   })
+
+  it('are named with a to-do, and the to-do says which were used and written', async () => {
+    const list = new Y.XmlElement('taskList')
+    const item = new Y.XmlElement('taskItem')
+    item.setAttribute('aiId', 'skilltask0001')
+    item.setAttribute('aiStatus', 'ready')
+    item.insert(0, [para('Release the app to testers')])
+    list.insert(0, [item])
+    await addNote('notemcpskilltask', F.site, 'Releases', [list])
+    const ref = 'notemcpskilltask:skilltask0001'
+    const key = (await api('POST', '/api/agent-keys', { name: 'Writer', folders: [F.work], tasks: true, write: true })).body.token
+    const brief = text(await tool(key, 'claim_task', { task: ref }))
+    expect(brief.slice(brief.indexOf('## Skills'))).toMatch(/^## Skills\n\n[^\n]+\n\n- Release the app /) // the likeliest first
+    expect(brief).toContain('save_skill before you finish')
+    await tool(key, 'use_skill', { skill: 'release' }) // (not said for which to-do: counted, but not under one)
+    await tool(key, 'use_skill', { skill: 'release', task: ref })
+    const saved = await tool(key, 'save_skill', { name: 'Tell the testers', when: 'Use when a test version is out.', steps: '1. Write to them', task: ref })
+    expect(saved.isError).toBeFalsy()
+    await tool(key, 'complete_task', { task: ref, summary: 'Released.' })
+    const md = text(await tool(key, 'read_note', { note: 'notemcpskilltask' }))
+    expect(md).toMatch(/Released\. · used the skill .*Release the app.* · wrote the skill .*Tell the testers/)
+    const mine = (await api('GET', '/api/skills')).body
+    expect(mine.auto).toBe(true)
+    expect(mine.skills.find((s: { title: string }) => s.title === 'Tell the testers')).toMatchObject({ madeBy: 'Writer', used: null })
+    expect(mine.skills.find((s: { title: string }) => s.title === 'Release the app').used.times).toBeGreaterThan(0)
+    // turned off: the tool is gone
+    expect((await api('PUT', '/api/skills/auto', { on: false })).body).toEqual({ auto: false })
+    expect((await rpc(key, 'tools/call', { name: 'save_skill', arguments: {} })).body.error).toBeTruthy()
+    await api('PUT', '/api/skills/auto', { on: true })
+  })
 })
 
 describe('a package from someone else', () => {

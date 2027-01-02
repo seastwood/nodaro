@@ -45,6 +45,8 @@ const TOOL_WORDS: Record<string, string> = {
   search_notes: 'searched',
   read_note: 'read a note',
   get_context: 'read your context notes',
+  use_skill: 'used a skill',
+  save_skill: 'saved a skill',
   recent_changes: 'looked at what changed',
   create_note: 'made a note',
   append_to_note: 'added to a note',

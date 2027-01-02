@@ -36,6 +36,10 @@
   color: var(--muted);
   font-weight: 400;
 }
+small.skills-used {
+  margin-top: 3px;
+  font-size: 0.8em;
+}
 .skills-row[aria-expanded='true'] small {
   display: block;
 }

@@ -6,6 +6,7 @@ import type { SyncEngine } from './sync'
 import { addNeedsYou, changeTask } from './aiTaskWrite'
 import { COMMIT_MODES, behindRemote, webOf, type CommitMode } from './projects'
 import { sh, type UserSsh } from './userSsh'
+import { SKILL_WORDS } from './skillLog'
 
 /**
  * Committing what an AI to-do changed
@@ -384,6 +385,7 @@ export function summaryOf(lines: string[]): string {
     .replace(/^[^:\n]{1,80}:\s+/, '')
     .replace(/\s*→\s*\[?\[?Result:.*$/s, '')
     .replace(/\s*·\s*committed \w+ .*$/s, '')
+    .replace(SKILL_WORDS, '')
     .trim()
 }
 

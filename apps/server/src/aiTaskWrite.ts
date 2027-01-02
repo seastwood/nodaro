@@ -8,6 +8,7 @@ import { clipText, inlineImageAttacher } from './inlineImages'
 import { snapshotNow } from './versions'
 import { forgetNote } from './taskGraph'
 import { log } from './log'
+import { SkillLog, skillWords } from './skillLog'
 
 /**
  * Writing an AI task's outcome into its note
@@ -197,7 +198,7 @@ export const overflows = (md: string) => md.trim().length > MAX_CHARS || flatLin
  * several lists) once lost everything after its 8th line, the very questions the user had to answer,
  * and the link to its result note with them. Now it says where it was cut, and the link always stays.
  */
-export function resultBlocks(md: string, link?: { id: string; title: string }, itemFor?: MdCtx['itemFor'], noteFor?: MdCtx['noteFor']): Y.XmlElement[] {
+export function resultBlocks(md: string, link?: { id: string; title: string }, itemFor?: MdCtx['itemFor'], noteFor?: MdCtx['noteFor'], /** said at the end, however long the rest is */ tail = ''): Y.XmlElement[] {
   const all = flatLines(md.trim()).split('\n\n')
   let lines = all.slice(0, MAX_LINES)
   let cut = lines.length < all.length
@@ -208,6 +209,7 @@ export function resultBlocks(md: string, link?: { id: string; title: string }, i
     return total <= MAX_CHARS || l === lines[0]
   })
   if (cut) lines.push(link ? `… (cut off here: all of it is in the result note)` : '… (cut off here)')
+  lines[lines.length - 1] += tail
   if (link) lines[lines.length - 1] += ` → [[${link.title}]]`
   return markdownToNodes(lines.join('\n\n'), { attach: () => null, noteFor: (t) => (link && t === link.title ? link.id : (noteFor?.(t) ?? null)), ...(itemFor ? { itemFor } : {}) }).filter(
     (b) => b.nodeName === 'paragraph',
@@ -335,6 +337,12 @@ export async function writeOutcome(
     await refreshMeta(ctx, id)
     link = { id, title }
   }
+  // which skills it followed or wrote (skillLog.ts): said under the to-do. A question isn't the end of it yet
+  const skills = o.status === 'question' ? null : skillWords(new SkillLog(ctx.store).take(aiId), (id) => {
+    const n = ctx.sync.noteMeta().get(id)
+    return n && !n.trashedAt ? n.title : null
+  })
+  const skillOr: MdCtx['noteFor'] = (t) => skills?.ids.get(t) ?? o.noteFor?.(t) ?? null
   let asked = false
   // only a finished to-do hands something over (a question already waits on the user)
   const said = o.needs?.replace(/\s+/g, ' ').trim().slice(0, 300)
@@ -354,7 +362,7 @@ export async function writeOutcome(
     }
     const mark = asked && o.status !== 'question' ? (o.status === 'dropped' ? '🚫 Couldn’t answer:' : ANSWER_MARK) : o.status === 'done' ? '✅' : o.status === 'dropped' ? '🚫 Dropped:' : '❓'
     // stamped with who did it: the AI that really worked on it ("qwen3:8b – nodaro"), so every answer says so
-    t.el.push(stamped(resultBlocks(`${mark} *${o.by}:* ${notContext(linkQuoted(o.words, o.noteFor))}`, link, o.itemFor, o.noteFor), now))
+    t.el.push(stamped(resultBlocks(`${mark} *${o.by}:* ${notContext(linkQuoted(o.words, o.noteFor))}`, link, o.itemFor, skillOr, skills?.words), now))
     // its own line (and not only when the AI said it apart): what's over to you can't hide in a long summary
     if (needs) t.el.push(stamped(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(linkQuoted(needs, o.noteFor))}`, undefined, o.itemFor, o.noteFor), now))
   })
