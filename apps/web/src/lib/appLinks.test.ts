@@ -6,7 +6,7 @@ vi.mock('./search', () => ({ knowsItem: (id: string) => id === 'mytodo01' }))
 vi.mock('./workspace', async () => ({ workspaceDoc: new (await import('yjs')).Doc(), knowsNote: (id: string) => id === 'mynote01' }))
 
 import { setLinkAddress } from '@nodaro/core'
-import { ownNoteLink, startAppLinks } from './appLinks'
+import { openableUrl, ownFolderLink, ownNoteLink, startAppLinks } from './appLinks'
 import { workspaceDoc } from './workspace'
 
 describe('web addresses into a note', () => {
@@ -50,5 +50,27 @@ describe('an address of your own Nodaro', () => {
   })
   it.each(['https://elsewhere.example/#note=note0001', `${location.origin}/other/#note=note0001`, `${location.origin}/`, `${location.origin}/#today`, 'mailto:a@b.c', 'nonsense'])('not %s', (href) => {
     expect(ownNoteLink(href)).toBeNull()
+  })
+})
+
+describe('folder links', () => {
+  it('opens a folder from a web address at startup', () => {
+    history.replaceState(null, '', '/#folder=folder0001')
+    const handle = vi.fn()
+    startAppLinks(handle)()
+    expect(handle).toHaveBeenCalledExactlyOnceWith({ kind: 'folder', folderId: 'folder0001' })
+    expect(location.hash).toBe('')
+  })
+
+  it('accepts a local link without a configured server', () => {
+    const href = 'nodaro://folder?id=folder0001'
+    expect(openableUrl(href)).toBe(href)
+    expect(ownFolderLink(href)).toBe('folder0001')
+    expect(openableUrl('nodaro://folder?id=folder0001&extra=1')).toBeNull()
+  })
+
+  it('leaves an unknown folder on another server alone', () => {
+    expect(ownFolderLink(`${location.origin}/#folder=folder0001`)).toBe('folder0001')
+    expect(ownFolderLink('https://elsewhere.example/#folder=folder0001')).toBeNull()
   })
 })

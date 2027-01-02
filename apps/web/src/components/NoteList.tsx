@@ -8,7 +8,7 @@ import { Popover } from './Popover'
 import { ExpandButton } from './ExpandButton'
 import { LockedScreen } from './LockedScreen'
 import { useFolderAccess } from '../lib/folderLock'
-import { ProjectMenuItems } from './ProjectMenuItems'
+import { FieldsMenuItems } from './FieldsMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { StudyMenuItem } from './StudyMenuItem'
 import { PackageMenuItem } from './PackageMenuItem'
@@ -42,7 +42,7 @@ import { newNoteFromTemplate } from '../lib/templates'
 import { startMeeting } from '../lib/meeting'
 import { useProgressive } from '../lib/progressive'
 import { addFilesToFolder, fileKind, formatSize } from '../lib/files'
-import { getDrag, setDrag, type View } from './Sidebar'
+import { getDrag, isFolderDrag, isListDrag, ProjectMenuItems, setDrag, type View } from './Sidebar'
 import { SORT_LABELS, SortChoices, sortDirection } from './SortChoices'
 import { NoteRow } from './NoteRow'
 import { row } from '../lib/keyboardNav'
@@ -52,13 +52,13 @@ import { isLocalSort, setLocalSort, sortByFolder, sortByViewed, useLocalSort, ty
 import { useNoteViews, viewedAt } from '../lib/recentNotes'
 import { type NoteWork, noteWork, useProjectWork, useRunningAutomations } from '../lib/jobs'
 import { watchAutomation } from '../lib/terminal'
-import { archiveNotes, askWhereTo, deleteNotesForever, emptyTrashUndoable, takeOutNotes, moveNotes, okToEncrypt, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
+import { archiveNotes, askWhereTo, deleteNotesForever, emptyTrashUndoable, takeOutNotes, moveFolderTo, moveNotes, okToEncrypt, trashFolderUndoable, pinNotes, restoreNotes, tagNotes, trashNotes } from '../lib/noteActions'
 import { duplicateNote, saveAsTemplate } from '../lib/templates'
 import { openAskChat } from '../lib/askChat'
 import { useStore } from '../lib/store'
 import { openFolder } from '../lib/folderFold'
 import { loadRefs, openRefs, refsStore } from '../lib/refs'
-import { copyNoteLink } from '../lib/copyNoteLink'
+import { copyFolderLink, copyNoteLink } from '../lib/copyNoteLink'
 import { showToast } from '../lib/toast'
 import { NoteIcon } from './NoteIcon'
 import { useGuideHidden } from '../lib/guide'
@@ -249,7 +249,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     for (const f of foldersHere) if (!f.trashedAt && f.parentId) count.set(`/${f.parentId}`, (count.get(`/${f.parentId}`) ?? 0) + 1)
     return count
   }, [allHere, foldersHere, subfolders.length, liveFolders])
-  const [dropOn, setDropOn] = useState<string | null>(null)
+  const [dropOn, setDropOn] = useState<{ id: string; where: 'into' | 'before' | 'after' } | null>(null)
 
   const title =
     view.kind === 'all'
@@ -330,6 +330,40 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     }
   }
 
+  const folderDropPosition = (e: React.DragEvent, folderDrag: boolean) => {
+    if (!folderDrag || !folder) return 'into'
+    const bounds = e.currentTarget.getBoundingClientRect()
+    const y = (e.clientY - bounds.top) / bounds.height
+    return y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'into'
+  }
+
+  const dragOverFolder = (e: React.DragEvent, id: string, up = false) => {
+    if (!isListDrag(e)) return
+    e.preventDefault()
+    const where = up ? 'into' : folderDropPosition(e, isFolderDrag(e))
+    setDropOn((hint) => hint?.id === id && hint.where === where ? hint : { id, where })
+  }
+
+  const dropOnFolder = (e: React.DragEvent, id: string, up = false) => {
+    setDropOn(null)
+    const p = getDrag(e)
+    if (!p) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (p.kind === 'note') return moveNotes(p.ids ?? [p.id], id)
+    if (p.kind !== 'folder' || p.id === id) return
+    const where = up ? 'into' : folderDropPosition(e, true)
+    if (where === 'into') {
+      if (ws.folders.find((f) => f.id === p.id)?.parentId !== id) moveFolderTo(p.id, id)
+      return
+    }
+    if (!folder) return
+    const siblings = sortFolders(subfolders.filter((f) => f.id !== p.id), 'manual')
+    const index = siblings.findIndex((f) => f.id === id)
+    if (index >= 0 && moveFolderTo(p.id, folder.id, index + (where === 'after' ? 1 : 0)) && sort !== 'manual') setSort('manual', false)
+  }
+
+  const folderInPanel = folder && !lockedBy && !selecting ? folder.id : null
   const onDropNote = (e: React.DragEvent, target: NoteData, index: number) => {
     e.preventDefault()
     setDropAt(null)
@@ -398,15 +432,22 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
     <section
       className={`note-list${fileDrop ? ' file-drop' : ''}`}
       onDragOver={(e) => {
+        if (folderInPanel && isFolderDrag(e) && !(e.target as HTMLElement).closest('.subfolder-row, .list-up')) {
+          dragOverFolder(e, folderInPanel, true)
+        }
         if (canAddFiles && e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
           setFileDrop(true)
         }
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) setFileDrop(false)
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setFileDrop(false)
+          setDropOn(null)
+        }
       }}
       onDrop={(e) => {
+        if (folderInPanel && isFolderDrag(e)) return dropOnFolder(e, folderInPanel, true)
         if (!canAddFiles || !e.dataTransfer.files.length) return
         e.preventDefault()
         setFileDrop(false)
@@ -541,6 +582,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
                     )}
                     {folder && !lockedBy && <StudyMenuItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {folder && !lockedBy && <OrderMenuItems folder={folder} onDone={() => setMoreMenu(false)} />}
+                    {folder && !lockedBy && <FieldsMenuItems folder={folder} onDone={() => setMoreMenu(false)} />}
                     {folder && !lockedBy && <PackageMenuItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {folder && !lockedBy && <ArchiveFolderItem folderId={folder.id} onDone={() => setMoreMenu(false)} />}
                     {view.kind !== 'templates' && (
@@ -581,23 +623,18 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
       )}
       {parentFolder && !selecting && (!inArchive || ws.archivedFolderIds.has(parentFolder.id)) && (
         <button
-          className={`list-up${dropOn === parentFolder.id ? ' drop-into' : ''}`}
+          className={`list-up${dropOn?.id === parentFolder.id ? ' drop-into' : ''}`}
           onClick={() => onOpenFolder?.(parentFolder.id)}
           title={`Back to “${parentFolder.name}”`}
-          onDragOver={(e) => (e.preventDefault(), setDropOn(parentFolder.id))}
+          onDragOver={(e) => dragOverFolder(e, parentFolder.id, true)}
           onDragLeave={() => setDropOn(null)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setDropOn(null)
-            const p = getDrag(e)
-            if (p?.kind === 'note') moveNotes(p.ids ?? [p.id], parentFolder.id)
-          }}
+          onDrop={(e) => dropOnFolder(e, parentFolder.id, true)}
         >
           <ChevronLeft size={16} /> <FolderGlyph folder={parentFolder} size={14} /> {parentFolder.name}
         </button>
       )}
       {/* the folder's name on a line of its own, under the buttons – not squeezed between them */}
-      <h2 className="list-title">
+      <h2 className={`list-title${dropOn?.id === folderInPanel ? ' drop-into' : ''}`}>
         {!selecting && folder && (folder.icon || folder.kind === 'binder') && <FolderGlyph folder={folder} size={20} className="title-glyph" />}
         <TintText color={titleTint}>{selecting ? (selected.size ? `${selected.size} selected` : 'Select notes') : title}</TintText>
       </h2>
@@ -644,16 +681,14 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <li
                 key={f.id}
                 {...row('folder', { role: 'row', label: [f.name, f.kind === 'binder' ? 'binder' : 'folder', holds].join(', ') })}
-                className={`note-row subfolder-row${f.kind === 'binder' ? ' binder-row' : ''}${dropOn === f.id ? ' drop-into' : ''}`}
+                className={`note-row subfolder-row${f.kind === 'binder' ? ' binder-row' : ''}${dropOn?.id === f.id ? ` drop-${dropOn.where}` : ''}`}
                 onClick={() => onOpenFolder?.(f.id)}
-                onDragOver={(e) => (e.preventDefault(), setDropOn(f.id))}
+                draggable={!locked}
+                onDragStart={(e) => setDrag(e, { kind: 'folder', id: f.id })}
+                onDragEnd={() => setDropOn(null)}
+                onDragOver={(e) => dragOverFolder(e, f.id)}
                 onDragLeave={() => setDropOn(null)}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  setDropOn(null)
-                  const p = getDrag(e)
-                  if (p?.kind === 'note') moveNotes(p.ids ?? [p.id], f.id)
-                }}
+                onDrop={(e) => dropOnFolder(e, f.id)}
               >
                 <div className="note-title" role="gridcell">
                   {numbers.has(f.id) && <span className="order-number">{numbers.get(f.id)}</span>}
@@ -715,7 +750,7 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               },
               onDragStart: (e) => setDrag(e, { kind: 'note', id: n.id, ids: selected.has(n.id) && selected.size > 1 ? ids : undefined }),
               onDragOver: (e) => {
-                if (view.kind === 'folder') {
+                if (view.kind === 'folder' && isListDrag(e) && !isFolderDrag(e)) {
                   e.preventDefault()
                   setDropAt(n.id)
                 }
@@ -813,10 +848,14 @@ export function NoteList({ view, noteId, onOpen, onBack, onToggleFolders, onHide
               <button onClick={act(() => onMoveFolder(b.id))}>
                 <FolderInput size={14} /> Move to…
               </button>
+              <button onClick={act(() => void copyFolderLink(b.id, b.name).then(() => showToast('Link copied'), () => showToast('Could not copy the link')))}>
+                <Link2 size={14} /> Copy link
+              </button>
               {sort === 'manual' && subfolders.length > 1 && <StepItems kind="folders" id={b.id} among={subfolders.map((x) => x.id)} onDone={() => setFolderMenu(null)} />}
               <StudyMenuItem folderId={b.id} onDone={() => setFolderMenu(null)} />
               <OrderMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <ProjectMenuItems folder={b} onDone={() => setFolderMenu(null)} />
+              <FieldsMenuItems folder={b} onDone={() => setFolderMenu(null)} />
               <PackageMenuItem folderId={b.id} onDone={() => setFolderMenu(null)} />
               <ArchiveFolderItem folderId={b.id} onDone={() => setFolderMenu(null)} />
               {b.kind === 'binder' && (

@@ -184,19 +184,26 @@ const inArchive = (folderId: string | null) => folderArchived(folderId, folderRu
 /** Move a folder into another one (or to the top level). False: called off. */
 export function moveFolderTo(id: string, parentId: string | null, index?: number): boolean {
   const inside = descendantFolderIds(listFolders(workspaceDoc), id)
-  inside.add(id)
+  if (parentId && inside.has(parentId)) return false
+  const source = getFolders(workspaceDoc).get(id)
+  const parent = parentId ? getFolders(workspaceDoc).get(parentId) : null
+  if (!source || source.get('trashedAt') || (parentId && (!parent || parent.get('trashedAt')))) return false
+  if (!parentId && source.get('kind') === 'binder') {
+    showToast('A binder belongs inside a folder')
+    return false
+  }
   const ids: string[] = []
   getNotes(workspaceDoc).forEach((m, noteId) => {
     const f = m.get('folderId')
     if (typeof f === 'string' && inside.has(f)) ids.push(noteId)
   })
   if (!okToEncrypt(ids, parentId)) return false
-  workspaceDoc.transact(() => {
-    moveFolder(workspaceDoc, id, parentId, index)
+  return workspaceDoc.transact(() => {
+    if (!moveFolder(workspaceDoc, id, parentId, index)) return false
     // moved to a folder in use (or the top): out of the archive too
     if (getFolders(workspaceDoc).get(id)?.get('archivedAt') && !inArchive(parentId)) updateFolder(workspaceDoc, id, { archivedAt: null })
+    return true
   })
-  return true
 }
 
 export function moveNotes(ids: string[], folderId: string | null) {

@@ -76,7 +76,7 @@ import { closeFileViewer, fileViewer } from './lib/fileViewer'
 import { quickAction, startAppLinks, type LinkAction } from './lib/appLinks'
 import * as Y from 'yjs'
 import { getContent, noteDocName } from '@nodaro/core'
-import { sync } from './lib/sync'
+import { sync, syncStatus } from './lib/sync'
 import { hideKeyboardIfTyping, holdCaretScroll } from './lib/keyboard'
 import { placeWithoutRoom } from './lib/noteRoom'
 import { rememberScroll, scrollPlace, type Place } from './lib/scrollMemory'
@@ -346,7 +346,9 @@ export function App() {
   useEffect(() => startShareInbox((id) => openFromReminder.current(id)), [])
   // widget, Siri / Shortcuts and home-screen shortcuts: new note, record, scan…
   const onLink = useRef<(a: LinkAction) => void>(() => undefined)
+  const [linkedFolder, setLinkedFolder] = useState<string | null>(null)
   onLink.current = (a) => {
+    if (a.kind === 'folder') return setLinkedFolder(a.folderId)
     if (a.kind === 'open') (closeReading(), closeStudy(), closeBooks(), closeMarks(), closeLibrary()) // (a folder being read in order, or flash cards, lie over the note)
     if (a.kind === 'open') return a.item ? openAt.current(a.noteId, a.item) : openFromReminder.current(a.noteId, a.find)
     if (a.kind === 'search') return showSearch(a.query)
@@ -905,6 +907,32 @@ export function App() {
   }
   const appRef = useRef({ showSaved, nav, showView, openNote, showSearch, setTheme: (t: 'light' | 'dark' | 'system') => settings.set({ theme: t }) })
   appRef.current = { showSaved, nav, showView, openNote, showSearch, setTheme: (t) => settings.set({ theme: t }) }
+  useEffect(() => {
+    if (!linkedFolder || !ws.loaded) return
+    let active = true
+    const open = (expired = false) => {
+      if (!active) return true
+      const folder = getWorkspace().folders.find((f) => f.id === linkedFolder)
+      if (!folder && !expired && isSyncConfigured() && !sync.workspace.synced) return false
+      active = false
+      setLinkedFolder(null)
+      if (!folder || folder.trashedAt) showToast('That folder is unavailable')
+      else {
+        closeReading()
+        closeStudy()
+        appRef.current.showView({ kind: 'folder', folderId: linkedFolder })
+      }
+      return true
+    }
+    if (open()) return
+    const stop = syncStatus.subscribe(() => queueMicrotask(open))
+    const timer = setTimeout(() => open(true), 10_000)
+    return () => {
+      active = false
+      stop()
+      clearTimeout(timer)
+    }
+  }, [linkedFolder, ws.loaded, ws.folders])
   // the buttons on "job finished" messages
   const tabRef = useRef({ openInTab, openBesideNote, closeNoteTab, narrow, noteId: nav.noteId })
   tabRef.current = { openInTab, openBesideNote, closeNoteTab, narrow, noteId: nav.noteId }

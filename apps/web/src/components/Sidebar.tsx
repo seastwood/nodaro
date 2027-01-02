@@ -64,6 +64,8 @@ import {
 } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { isKeptOffline, setKeepOffline, useOffline } from '../lib/offline'
+import { copyFolderLink } from '../lib/copyNoteLink'
+import { showToast } from '../lib/toast'
 import { archiveFolder, archiveNotes, moveFolderTo, moveNotes, trashFolderUndoable, trashNotes } from '../lib/noteActions'
 import { SyncBadge } from './SyncBadge'
 import { useStore } from '../lib/store'
@@ -83,7 +85,7 @@ import { useSavedSearches } from '../lib/searchHistory'
 import type { PasswordMode } from './PasswordDialog'
 import { later } from '../lib/later'
 import { openBoard } from '../lib/board'
-import { ProjectMenuItems } from './ProjectMenuItems'
+import { FieldsMenuItems } from './FieldsMenuItems'
 import { OrderMenuItems, StepItems } from './OrderMenuItems'
 import { StudyMenuItem } from './StudyMenuItem'
 import { PackageMenuItem } from './PackageMenuItem'
@@ -143,7 +145,17 @@ interface Props {
 
 export { SORT_LABELS } from './SortChoices'
 
+const ProjectActions = lazy(() => import('./ProjectMenuItems').then((m) => ({ default: m.ProjectMenuItems })))
+
+export function ProjectMenuItems(props: React.ComponentProps<typeof ProjectActions>) {
+  return <Suspense fallback={null}><ProjectActions {...props} /></Suspense>
+}
+
 const DND_TYPE = 'application/x-nodaro'
+const FOLDER_DND_TYPE = 'application/x-nodaro-folder'
+
+export const isListDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(DND_TYPE)
+export const isFolderDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(FOLDER_DND_TYPE)
 
 export interface DragPayload {
   kind: 'folder' | 'note'
@@ -154,6 +166,7 @@ export interface DragPayload {
 
 export function setDrag(e: React.DragEvent, p: DragPayload) {
   e.dataTransfer.setData(DND_TYPE, JSON.stringify(p))
+  if (p.kind === 'folder') e.dataTransfer.setData(FOLDER_DND_TYPE, p.id)
   e.dataTransfer.effectAllowed = 'move'
 }
 
@@ -542,6 +555,10 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                   <Palette size={14} /> Colour and icon…
                 </button>
                 <button onClick={() => onMoveFolder(f.id)}>Move to…</button>
+                <button onClick={() => {
+                  setMenuFor(null)
+                  void copyFolderLink(f.id, f.name).then(() => showToast('Link copied'), () => showToast('Could not copy the link'))
+                }}>Copy link</button>
                 {inOwnOrder(f) && nodes.length > 1 && <StepItems kind="folders" id={f.id} among={nodes.map((n) => n.folder.id)} onDone={() => setMenuFor(null)} />}
                 {f.parentId && (
                   <button
@@ -587,6 +604,7 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                 <StudyMenuItem folderId={f.id} onDone={() => setMenuFor(null)} />
                 <OrderMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 <ProjectMenuItems folder={f} onDone={() => setMenuFor(null)} />
+                <FieldsMenuItems folder={f} onDone={() => setMenuFor(null)} />
                 <PackageMenuItem folderId={f.id} onDone={() => setMenuFor(null)} />
                 {isSyncConfigured() && !owner && (
                   <button onClick={() => (setMenuFor(null), setSharing(f.id))} title="A read-only link to everything in this folder, for someone you choose">

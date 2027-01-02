@@ -83,11 +83,12 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 860 } })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(e.message))
-  await p.addInitScript(([port, token]) => {
+  const configureDevice = (page) => page.addInitScript(([port, token]) => {
     localStorage.setItem('nodaro.tourSeen', '1')
     localStorage.setItem('nodaro.workspaceShown', JSON.stringify({ v: false })) // not docked over the notes being tested
     localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, token }))
   }, [PORT, TOKEN])
+  await configureDevice(p)
   await p.goto(`http://127.0.0.1:${PORT}/`)
   await p.waitForSelector('.sync-online', { timeout: 10000 })
   const newNote = async () => {
@@ -292,6 +293,60 @@ try {
   await p.waitForFunction(() => document.querySelector('.note-content h2 .find-match.current')?.textContent === 'Assembly (v2.)', null, { timeout: 8000 })
   check(true, 'pasted in another note, the link opens the note at that heading')
   await p.keyboard.press('Escape')
+
+  // ---- folders and binders in the notes list can be reordered, nested and linked
+  const addBinder = async (name) => {
+    await folder.hover()
+    await folder.locator('.row-menu').click()
+    p.once('dialog', (dialog) => dialog.accept(name))
+    await p.getByRole('button', { name: 'New binder', exact: true }).click()
+    await folder.click()
+  }
+  await addBinder('Research binder')
+  await addBinder('Reference binder')
+  const subfolder = (name) => p.locator('.subfolder-row', { hasText: name })
+  const research = subfolder('Research binder')
+  const reference = subfolder('Reference binder')
+  const referenceBox = await reference.boundingBox()
+  await reference.dragTo(research, { targetPosition: { x: 20, y: 2 } })
+  check((await p.locator('.subfolder-row .note-title').first().innerText()).includes('Reference binder'), 'drag a binder before another in the notes list')
+  await research.dragTo(reference, { targetPosition: { x: 20, y: referenceBox.height / 2 } })
+  await research.waitFor({ state: 'detached' })
+  await reference.locator('.row-more').focus()
+  await reference.locator('.row-more').click()
+  await p.getByRole('button', { name: 'Copy link', exact: true }).click()
+  await p.getByText('Link copied', { exact: true }).waitFor()
+  const folderAddress = await p.evaluate(() => navigator.clipboard.readText())
+  check(/#folder=[a-z0-9]+$/.test(folderAddress), 'folder copy link supplies a web address')
+  await newNote()
+  await p.keyboard.press('Control+v')
+  const folderLink = p.locator('.note-content a', { hasText: 'Reference binder' })
+  check(await folderLink.getAttribute('href') === folderAddress, 'folder link can be pasted into a note')
+  await folderLink.click()
+  await p.locator('.list-title').getByText('Reference binder', { exact: true }).waitFor()
+  await research.dragTo(p.locator('.list-up'))
+  await research.waitFor({ state: 'detached' })
+  await p.locator('.list-up').click()
+  await research.waitFor()
+  check(true, 'clicking the pasted link opens the binder and dragging to its parent moves a binder up')
+  const fresh = await browser.newPage({ viewport: { width: 1400, height: 860 } })
+  try {
+    await configureDevice(fresh)
+    await fresh.goto(folderAddress)
+    await fresh.locator('.list-title').getByText('Reference binder', { exact: true }).waitFor({ timeout: 15000 })
+    check(true, 'the copied folder address opens on a device with an empty cache')
+  } finally {
+    await fresh.close()
+  }
+
+  await reference.click()
+  await p.locator('.list-title').getByText('Reference binder', { exact: true }).waitFor()
+  await p.locator('.sidebar button[aria-label="New folder"]').click()
+  await p.locator('.sidebar .rename').fill('Source folder')
+  await p.locator('.sidebar .rename').press('Enter')
+  await p.locator('.folder-row', { hasText: 'Source folder' }).dragTo(p.locator('.list-title'))
+  await subfolder('Source folder').waitFor()
+  check(true, 'an empty binder accepts a folder dropped on its notes panel')
 
   // ---- the sync button counts changes made while the server is away
   server.kill()

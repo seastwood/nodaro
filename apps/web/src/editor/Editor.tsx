@@ -88,7 +88,7 @@ import { VersionHistory } from '../components/VersionHistory'
 import { ShareDialog } from '../components/ShareDialog'
 import { ShareWithDialog } from '../components/ShareWithDialog'
 import { scanIntoNote, scannerAvailable } from '../lib/scanner'
-import { takeQuickAction } from '../lib/appLinks'
+import { localFolderLink, takeQuickAction } from '../lib/appLinks'
 
 import { printNote } from '../lib/printNote'
 import { later } from '../lib/later'
@@ -183,7 +183,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         StarterKit.configure({
           undoRedo: false, // the shared Yjs undo manager handles history
           // listen:<recording>@<seconds> – a meeting note's ▶ link into its recording
-          link: { openOnClick: false, autolink: true, isAllowedUri: (url, ctx) => /^listen:[a-z0-9]+@\d+$/i.test(url) || ctx.defaultValidate(url) },
+          link: { openOnClick: false, autolink: true, protocols: ['nodaro'], isAllowedUri: (url, ctx) => url.startsWith('nodaro:') ? localFolderLink.test(url) : /^listen:[a-z0-9]+@\d+$/i.test(url) || ctx.defaultValidate(url) },
         }),
         Collaboration.configure({ document: doc, field: CONTENT_FIELD, yUndoOptions: { undoManager } }),
         KeepPlace,

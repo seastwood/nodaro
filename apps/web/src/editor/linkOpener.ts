@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
-import { openExternal, openableUrl, ownNoteLink } from '../lib/appLinks'
+import { openExternal, openableUrl, openFolderLink, ownFolderLink, ownNoteLink } from '../lib/appLinks'
 import { openNoteAddress } from '../lib/itemJump'
 import { playListenLink } from '../lib/replay'
 import { showToast } from '../lib/toast'
@@ -49,6 +49,11 @@ export const LinkOpener = Extension.create<{ noteId?: string }>({
                 playListenLink(d.href, showToast)
                 return true
               }
+              const folder = e.metaKey || e.ctrlKey ? null : ownFolderLink(d.href)
+              if (folder) {
+                openFolderLink(folder)
+                return true
+              }
               const own = e.metaKey || e.ctrlKey ? null : ownNoteLink(d.href)
               if (own) openNoteAddress(own, noteId)
               else openExternal(d.href)
@@ -56,8 +61,16 @@ export const LinkOpener = Extension.create<{ noteId?: string }>({
             },
             // the browser's own link following stays off (it would replace the app)
             click: (_view, e) => {
-              if (linkAt(e.target)) e.preventDefault()
-              return isListen(linkAt(e.target))
+              const href = linkAt(e.target)
+              if (href) e.preventDefault()
+              // Keyboard activation has no pointer events.
+              const folder = href && e.detail === 0 && !e.shiftKey && !e.altKey && ownFolderLink(href)
+              if (folder) {
+                if (e.metaKey || e.ctrlKey) openExternal(href)
+                else openFolderLink(folder)
+                return true
+              }
+              return isListen(href)
             },
           },
         },

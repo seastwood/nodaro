@@ -35,6 +35,12 @@ export async function copyHeadingLink(noteId: string, title: string, heading: st
   await copyLink(`${noteUrl(noteId)}&find=${find}`, html)
 }
 
+export async function copyFolderLink(id: string, name: string): Promise<void> {
+  const base = linkAddress(workspaceDoc) ?? addressNow()
+  const url = base ? `${base}/#folder=${id}` : `nodaro://folder?id=${id}`
+  await copyLink(url, `<a href="${esc(url)}">${esc(name || 'Folder')}</a>`)
+}
+
 async function copyLink(url: string, html: string): Promise<void> {
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([url], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })])

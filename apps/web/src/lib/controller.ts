@@ -1,5 +1,5 @@
 import { holdCaretScroll } from './keyboard'
-import { openExternal, openableUrl, ownNoteLink } from './appLinks'
+import { openExternal, openableUrl, openFolderLink, ownFolderLink, ownNoteLink } from './appLinks'
 import { openNoteAddress } from './itemJump'
 import { controlsHelp } from './keyboardNav'
 import { calm, controlsIn, isTextBox, shown, topLayer } from './layers'
@@ -322,6 +322,8 @@ function press(el: HTMLElement) {
   const href = el.closest('.ProseMirror') && el.getAttribute('href')
   if (href && !href.startsWith('listen:')) {
     const url = openableUrl(href)
+    const folder = url && ownFolderLink(url)
+    if (folder) return openFolderLink(folder)
     const own = url && ownNoteLink(url)
     if (own) return openNoteAddress(own, el.closest<HTMLElement>('.ProseMirror')?.dataset.noteId)
     if (url) return openExternal(url)

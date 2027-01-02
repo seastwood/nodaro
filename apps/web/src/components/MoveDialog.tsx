@@ -11,6 +11,7 @@ export type MoveTarget = { kind: 'note' | 'folder'; id: string } | { kind: 'note
 
 export function MoveDialog({ target, onClose }: { target: MoveTarget; onClose: () => void }) {
   const ws = useWorkspace()
+  const binder = target.kind === 'folder' && ws.folders.some((f) => f.id === target.id && f.kind === 'binder')
   const tree = useMemo(() => buildTree(ws.activeFolders, ws.rootSort, ws.rootSortReverse), [ws.activeFolders, ws.rootSort, ws.rootSortReverse])
   const blocked = useMemo(
     () => (target.kind === 'folder' ? descendantFolderIds(ws.folders, target.id) : new Set<string>()),
@@ -43,7 +44,7 @@ export function MoveDialog({ target, onClose }: { target: MoveTarget; onClose: (
           </button>
         </header>
         <div className="move-list">
-          <button className="move-row" onClick={() => choose(null)}>
+          <button className="move-row" disabled={binder} onClick={() => choose(null)}>
             <Inbox size={16} /> {target.kind === 'folder' ? 'Top level' : 'No folder'}
           </button>
           {render(tree, 0)}

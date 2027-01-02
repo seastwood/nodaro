@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Store } from './store'
 import { applyConnectData } from './connectLink'
-import { linkAddress } from '@nodaro/core'
+import { getFolders, linkAddress } from '@nodaro/core'
 import { knowsItem } from './search'
 import { settings } from './settings'
 import { knowsNote, workspaceDoc } from './workspace'
@@ -27,6 +27,7 @@ import { knowsNote, workspaceDoc } from './workspace'
 
 export type LinkAction =
   | { kind: 'new'; text?: string; then?: 'record' | 'scan' }
+  | { kind: 'folder'; folderId: string }
   | { kind: 'open'; noteId: string; find?: string; item?: string }
   | { kind: 'search'; query: string }
   | { kind: 'today' }
@@ -42,6 +43,7 @@ const AppLinks = registerPlugin<AppLinksPlugin>('AppLinks')
 /** Links that may be opened from a note (never javascript: and the like). */
 export function openableUrl(href: string): string | null {
   const h = href.trim()
+  if (localFolderLink.test(h)) return h
   if (/^(https?|mailto|tel|sms|maps|facetime|webcal):/i.test(h)) return h
   if (/^www\./i.test(h)) return `https://${h}`
   return null
@@ -51,6 +53,8 @@ export function openableUrl(href: string): string | null {
 export function openExternal(href: string) {
   const url = openableUrl(href)
   if (!url) return
+  const folder = localFolderLink.exec(url)
+  if (folder) return openFolderLink(folder[1])
   if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('AppLinks')) {
     void AppLinks.openExternal({ url }).catch(() => window.open(url, '_blank', 'noopener'))
   } else window.open(url, '_blank', 'noopener,noreferrer')
@@ -79,6 +83,10 @@ export function parseLink(raw: string): LinkAction | 'connected' | null {
       return { kind: 'today' }
     case 'open':
       return p.get('note') ? { kind: 'open', noteId: p.get('note')!, find: p.get('find') ?? undefined, ...(p.get('item') ? { item: p.get('item')! } : {}) } : null
+    case 'folder': {
+      const folderId = p.get('id') ?? ''
+      return validFolderId.test(folderId) ? { kind: 'folder', folderId } : null
+    }
     case 'search':
       return { kind: 'search', query: p.get('q') ?? '' }
     case 'chat':
@@ -94,6 +102,35 @@ export function parseLink(raw: string): LinkAction | 'connected' | null {
   }
 }
 
+export const localFolderLink = /^nodaro:\/\/folder\?id=([a-z0-9]{8,64})$/
+const validFolderId = /^[a-z0-9]{8,64}$/
+const folderHash = (hash: string) => {
+  const id = hash.startsWith('#folder=') ? hash.slice(8) : ''
+  return validFolderId.test(id) ? id : null
+}
+
+function sameAppAddress(url: URL): boolean {
+  const place = (u: URL) => u.host + u.pathname.replace(/\/$/, '')
+  const own = [settings.get().serverUrl, linkAddress(workspaceDoc), ...(Capacitor.isNativePlatform() ? [] : [location.origin + location.pathname])]
+  return own.some((base) => base && place(new URL(base)) === place(url))
+}
+
+export function ownFolderLink(href: string): string | null {
+  const local = localFolderLink.exec(href)
+  if (local) return local[1]
+  try {
+    const url = new URL(href)
+    const id = /^https?:$/.test(url.protocol) ? folderHash(url.hash) : null
+    return id && (getFolders(workspaceDoc).has(id) || sameAppAddress(url)) ? id : null
+  } catch {
+    return null
+  }
+}
+
+export function openFolderLink(folderId: string) {
+  window.dispatchEvent(new CustomEvent('nodaro:folder-link', { detail: folderId }))
+}
+
 /** `#note=ID[&find=…|&item=ID]` at the end of a web address, as a nodaro:// link (null: something else). */
 function noteHash(hash: string): string | null {
   // (find: a calendar event, lands on its item; item: a copied link to a to-do)
@@ -107,16 +144,13 @@ function noteHash(hash: string): string | null {
  * it's yours whatever it starts with.
  */
 export function ownNoteLink(href: string): Extract<LinkAction, { kind: 'open' }> | null {
-  // host and path only: the same server may be reached over http and https
-  const place = (u: URL) => u.host + u.pathname.replace(/\/$/, '')
   try {
     const url = new URL(href)
     const link = /^https?:$/.test(url.protocol) ? noteHash(url.hash) : null
     if (!link) return null
-    const own = [settings.get().serverUrl, linkAddress(workspaceDoc), ...(Capacitor.isNativePlatform() ? [] : [location.origin + location.pathname])]
     const a = parseLink(link)
     if (!a || a === 'connected' || a.kind !== 'open') return null
-    return knowsNote(a.noteId) || (a.item && knowsItem(a.item)) || own.some((base) => base && place(new URL(base)) === place(url)) ? a : null
+    return knowsNote(a.noteId) || (a.item && knowsItem(a.item)) || sameAppAddress(url) ? a : null
   } catch {
     return null
   }
@@ -144,24 +178,30 @@ export function startAppLinks(handle: (a: LinkAction) => void): () => void {
   const fromHash = () => {
     const m = /^#(new|record|scan|today)$/.exec(location.hash)
     const note = noteHash(location.hash)
+    const folder = folderHash(location.hash)
     // (#clip=<address> – the clipper bookmark)
     const clip = /^#clip=(.+)$/.exec(location.hash)
-    if (!m && !note && !clip) return
+    if (!m && !note && !folder && !clip) return
     history.replaceState(null, '', location.pathname + location.search)
     if (clip) return run(`nodaro://clip?url=${clip[1]}`)
+    if (folder) return handle({ kind: 'folder', folderId: folder })
     run(note ?? `nodaro://${m![1]}`)
   }
   fromHash()
   window.addEventListener('hashchange', fromHash, { signal })
+  window.addEventListener('nodaro:folder-link', (e) => handle({ kind: 'folder', folderId: (e as CustomEvent<string>).detail }), { signal })
   // an address of your own notes in a page of text (an answer, a folder read in order): here, not in a new tab.
   // (In a note being edited: editor/linkOpener.ts)
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     const a = (e.target as Element | null)?.closest?.('a[href]')
-    const own = a && !a.closest('.ProseMirror') && ownNoteLink(a.getAttribute('href')!)
-    if (!own) return
+    if (!a || a.closest('.ProseMirror')) return
+    const href = a.getAttribute('href')!
+    const folderId = ownFolderLink(href)
+    const action = folderId ? { kind: 'folder' as const, folderId } : ownNoteLink(href)
+    if (!action) return
     e.preventDefault()
-    handle(own)
+    handle(action)
   }, { signal })
   if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('AppLinks')) return () => stop.abort()
   const take = () => void AppLinks.take().then(({ urls }) => urls.forEach(run)).catch(() => undefined)
