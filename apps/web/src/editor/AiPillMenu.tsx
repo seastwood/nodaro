@@ -14,6 +14,7 @@ import {
   Clock,
   CheckSquare,
   Cpu,
+  Users,
   CornerDownRight,
   Eye,
   FastForward,
@@ -113,6 +114,8 @@ const CLAUDE_MODELS: { value: string; name: string; hint: string }[] = [
 interface NoteModels {
   claude: boolean;
   models: ListedModel[];
+  /** "Who does what": the kinds of job of the projects that see this note (none: an older server) */
+  kinds?: { id: string; name: string; about: string }[];
 }
 const ONLY_CLAUDE: NoteModels = { claude: true, models: [] };
 const CLAUDE_NAMES = new Set(CLAUDE_MODELS.map((m) => m.value));
@@ -145,6 +148,8 @@ export function AiPillMenu({
   const [ordering, setOrdering] = useState(false);
   // or its page for the model
   const [choosing, setChoosing] = useState(false);
+  // or for the kind of job
+  const [sorting, setSorting] = useState(false);
   // (null: not known, or not yet)
   const [known, setKnown] = useState<NoteModels | null>(null);
   const offered = known ?? ONLY_CLAUDE;
@@ -201,6 +206,7 @@ export function AiPillMenu({
       // the priority symbol goes straight to its page
       setOrdering(Boolean((e as CustomEvent).detail.order));
       setChoosing(false);
+      setSorting(false);
       // your AI may have been set up (or the app opened offline) since it last asked
       void refreshAiApps();
     };
@@ -377,6 +383,8 @@ export function AiPillMenu({
   if (!known && wanted && !CLAUDE_NAMES.has(wanted)) choices.push({ value: wanted, name: wanted, hint: "" });
   // one its automation doesn't have (any more): it runs on Auto
   const model = choices.some((m) => m.value === wanted) ? wanted : null;
+  // one that's gone counts as everything else
+  const kind = offered.kinds?.find((k) => k.id === a.aiKind)?.id ?? null;
   const close = () => {
     shut.current = { button: opener.current, at: Date.now() };
     setOpen(null);
@@ -440,7 +448,30 @@ export function AiPillMenu({
         }}
       />
       <Popover anchorRef={anchor} align="left" onClose={close} keepFocus>
-        {choosing ? (
+        {sorting ? (
+          <>
+            <button data-keep-open onClick={() => setSorting(false)}>
+              <ArrowLeft size={16} /> Back
+            </button>
+            <div className="menu-label">Kind of job (it says which AI does it: Workspace → Automations → Who does what)</div>
+            {[{ id: null, name: "Everything else", about: "" }, ...(offered.kinds ?? [])].map((k) => (
+              <button
+                key={k.id ?? ""}
+                role="menuitemradio"
+                aria-checked={kind === k.id}
+                title={k.about}
+                onClick={() => act({ aiKind: k.id })}
+              >
+                {kind === k.id ? (
+                  <Check size={16} />
+                ) : (
+                  <span style={{ width: 16, flex: "none" }} />
+                )}{" "}
+                {k.name}
+              </button>
+            ))}
+          </>
+        ) : choosing ? (
           <>
             <button data-keep-open onClick={() => setChoosing(false)}>
               <ArrowLeft size={16} /> Back
@@ -874,6 +905,16 @@ export function AiPillMenu({
                 ) : null}
               </button>
             )}
+            {editable &&
+              status !== "done" &&
+              status !== "dropped" &&
+              a.aiFor !== YOUR_AI &&
+              Boolean(offered.kinds?.length) && (
+                <button data-keep-open onClick={() => setSorting(true)}>
+                  <Users size={16} /> Kind of job…
+                  <span className="menu-hint">{offered.kinds?.find((k) => k.id === kind)?.name ?? "everything else"}</span>
+                </button>
+              )}
             {editable &&
               status !== "done" &&
               status !== "dropped" &&

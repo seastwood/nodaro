@@ -477,3 +477,28 @@
 .task-stats-dialog section {
   border-color: var(--muted);
 }
+/* "Who does what": one line per kind of job */
+.ws-jobs-kinds ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ws-jobs-kinds li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 0;
+}
+.ws-jobs-kinds li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-jobs-kinds li small {
+  display: block;
+  color: var(--ws-soft);
+}
+.ws-jobs-kinds .ws-auto-edit {
+  padding: 8px 0 0;
+  overflow: visible;
+}

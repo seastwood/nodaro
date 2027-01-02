@@ -954,7 +954,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       limits: automations.limits(),
       // (limits: of the computer it runs on, which may be signed in to another Claude account)
       // (codex: is it signed in there; only looked at for a project set to it, or with an automation on it)
-      projects: projects.list().map((p) => ({ ai: p.ai ?? 'claude', codex: p.ai === 'codex' || automations.list(p.id).some((a) => a.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), codexLimits: automations.codexLimits(p.machineId ?? null), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
+      projects: projects.list().map((p) => ({ ai: p.ai ?? 'claude', codex: p.ai === 'codex' || automations.list(p.id).some((a) => a.engine === 'codex') || automations.kinds(p.id).some((k) => k.first.engine === 'codex' || k.backup?.engine === 'codex') ? codexSignIn.status(p.machineId ?? 'server') : null, id: p.id, name: p.name, limits: automations.limits(p.machineId ?? null), codexLimits: automations.codexLimits(p.machineId ?? null), kinds: automations.kinds(p.id), where: p.machineId ?? 'server', computer: projects.machineName(p), github: githubWatch.view(p.id) })),
       engines: engines().map(({ id, name, model, kind, paid, limitUsd }) => ({ id, name, model, ...(kind ? { kind, paid } : {}), ...(kind === 'anthropic' ? { limitUsd } : {}) })),
       // tokens and money, by day, week and month (usage.ts)
       usage: automations.usage(),
@@ -982,6 +982,12 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('DELETE', `/api/automations/${ID}`, (_req, res, [id]) => {
     automations.remove(id)
     json(res, 200, { ok: true })
+  })
+  // "Who does what": the kinds of job, and the AI for each (jobKinds.ts)
+  route('PUT', `/api/projects/${ID}/job-kinds`, async (req, res, [id]) => {
+    unlocked(req)
+    const b = await readJson<{ kinds?: unknown }>(req)
+    json(res, 200, { kinds: automations.setKinds(id, b.kinds) })
   })
   // watching a project's GitHub: switching things off needs no unlock, switching on does
   route('PATCH', `/api/projects/${ID}/github-watch`, async (req, res, [id]) => {

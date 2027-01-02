@@ -69,6 +69,8 @@ export interface QueuedTask extends PlanTask {
   /** the model you chose for it, and the one an AI suggested (automations.ts, modelFor) */
   model?: string | null
   pick?: string | null
+  /** the kind of job you said it is (jobKinds.ts) */
+  kind?: string | null
   /** low priority: it may wait for spare limit (automations.ts, startable) */
   low?: boolean
 }

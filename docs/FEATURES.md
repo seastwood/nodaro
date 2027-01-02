@@ -261,6 +261,9 @@ It's built for one person's daily notes, and anyone can run it.
   Google Calendar (*Settings › Calendar & weekly digest*), and a weekly digest note sums up the
   week. In the Calendar, *Move all to…* puts everything overdue on another day in one step (repeating to-dos stay), and
   to-dos that end with a length (“30 min”, “1h 30m”) are added up, so you see how much a day already holds.
+  **Who does what** (Workspace › Automations): name a kind of job (3D models, game code, documents) and give it its own AI and
+  model, and optionally another for when that one is at its limit. Choose the kind in a to-do's menu (*Kind of job…*); the automation
+  that takes the to-dos still says when it runs and what it may do, and everything without a kind uses its own AI.
 - **Board.** *Use as a project* in a folder's *⋯* menu gives that folder, its subfolders and their notes a board; other
   folders don't have one. Open it with the board symbol beside the folder, or *Board…* in the *⋯* menu of the folder or one
   of its notes. It shows the to-dos as cards in *To do*, *Doing*, *Waiting* and *Done*; the button at the top right renames

@@ -1097,6 +1097,114 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done: 1 to
   })
 })
 
+describe('who does what', () => {
+  function setup(kinds: object[]) {
+    const m = make()
+    // (a run that doesn't end: what it was started as is what's looked at)
+    const ctx = (m.a as unknown as { ctx: { ssh: { exec: (c: string) => Promise<unknown> }; signedInPlan?: () => boolean } }).ctx
+    ctx.ssh.exec = (c: string) => (m.commands.push(c), new Promise(() => {}))
+    ctx.signedInPlan = () => true
+    ;(ctx as unknown as { projects: { notesConnection: unknown } }).projects.notesConnection = () => ({ url: 'http://x/mcp', keyFile: 'key' })
+    m.a.setCap('codex', { fiveHour: null, week: null })
+    m.a.checkCodexLimits = async () => null
+    const auto = m.a.create({ projectId: 'p1', onReady: true, model: 'sonnet' })
+    const saved = m.a.setKinds('p1', kinds)
+    const ready = (kind: string | null) => (m.a.readyItems = () => [{ ref: 'n1:t1', text: 'a to-do', kind }])
+    return { ...m, auto, kinds: saved, ready }
+  }
+  const models = { name: '3D models', about: '', first: { engine: 'codex', model: 'gpt-6.3-astra' }, backup: null }
+
+  it('runs a to-do on its kind’s AI and model, and leaves the automation as it was', async () => {
+    const { a, ready, kinds, auto, commands } = setup([models])
+    ready(kinds[0].id)
+    await a.tick()
+    await settle()
+    expect(a.runs()[0]).toMatchObject({ agent: 'Codex gpt-6.3-astra', why: '3D models · 1 to-do marked Ready for AI' })
+    expect(commands.join(' ')).toContain('gpt-6.3-astra')
+    expect(a.get(auto.id)).toMatchObject({ engine: 'claude', model: 'sonnet' })
+    expect(a.get(auto.id).stand).toBeUndefined()
+  })
+
+  it('runs the rest, and a to-do whose kind is gone, on the automation’s own AI', async () => {
+    const { a, ready } = setup([models])
+    ready('gone')
+    await a.tick()
+    await settle()
+    expect(a.runs()[0].agent).toBe('Claude Sonnet')
+  })
+
+  it('keeps Auto on the automation’s own AI at the automation’s model', async () => {
+    const { a, ready, kinds } = setup([{ name: 'Writing', first: { engine: 'claude', model: '' } }])
+    ready(kinds[0].id)
+    await a.tick()
+    await settle()
+    expect(a.runs()[0].agent).toBe('Claude Sonnet')
+  })
+
+  it('waits when its AI is at the limit, or hands it to the other choice', async () => {
+    const now = Date.now()
+    const waiting = setup([{ ...models, first: { engine: 'claude', model: 'opus' } }])
+    waiting.settings.set('claudeLimits', limitsAt(now, 'five_hour'))
+    waiting.ready(waiting.kinds[0].id)
+    expect(await waiting.a.tick(now)).toEqual([])
+
+    const switching = setup([{ ...models, first: { engine: 'claude', model: 'opus' }, backup: { engine: 'codex', model: '' } }])
+    switching.settings.set('claudeLimits', limitsAt(now, 'five_hour'))
+    const ctx = switching.a as unknown as { codexSeen: () => boolean; codexLimits: () => unknown }
+    ctx.codexSeen = () => true
+    ctx.codexLimits = () => ({ at: now, windows: [{ name: 'five_hour', utilization: 0, resetsAt: null }] })
+    switching.ready(switching.kinds[0].id)
+    await switching.a.tick(now)
+    await settle()
+    expect(switching.a.runs()[0].agent).toMatch(/^Codex/)
+    expect(switching.a.runs()[0].why).toContain('because Claude reached its plan limit')
+  })
+
+  it('starts another AI’s kind while the automation’s own is at its limit', async () => {
+    const now = Date.now()
+    const { a, ready, kinds, settings } = setup([models])
+    settings.set('claudeLimits', limitsAt(now, 'five_hour'))
+    ready(kinds[0].id)
+    await a.tick(now)
+    await settle()
+    expect(a.runs()[0].agent).toBe('Codex gpt-6.3-astra')
+  })
+
+  it('keeps the other to-dos going when a kind’s own AI can’t sign in', async () => {
+    const m = setup([models])
+    const ctx = (m.a as unknown as { ctx: { ssh: { exec: (c: string) => Promise<unknown> } } }).ctx
+    ctx.ssh.exec = async () => ({ code: 1, stdout: 'ERROR: Not logged in. Please run codex login.', stderr: '' })
+    m.a.readyItems = () => [{ ref: 'n1:t1', text: 'a model', kind: m.kinds[0].id }, { ref: 'n1:t2', text: 'the rest' }]
+    await m.a.tick()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(m.a.runs()[0]).toMatchObject({ ok: false })
+    ctx.ssh.exec = () => new Promise(() => {})
+    await m.a.tick()
+    await settle()
+    expect(m.a.runs()[0].tasks).toMatchObject([{ ref: 'n1:t2' }])
+  })
+
+  it('says so when a kind’s AI is gone and you start it by hand', () => {
+    const m = setup([])
+    m.engines.push({ id: 'local', name: 'Ollama', model: 'qwen3', baseUrl: 'http://x' })
+    const [kind] = m.a.setKinds('p1', [{ name: 'Notes', first: { engine: 'local', model: '' } }])
+    m.engines.length = 0
+    m.ready(kind.id)
+    expect(() => m.a.runByHand(m.auto.id)).toThrow('The AI for “Notes” is gone')
+  })
+
+  it('checks the list as it’s saved, and forgets it with the project', () => {
+    const { a, kinds } = setup([models])
+    expect(() => a.setKinds('p1', [{ name: '', first: { engine: 'claude', model: '' } }])).toThrow('Name each kind')
+    expect(() => a.setKinds('p1', [models, models])).toThrow('already a kind')
+    expect(() => a.setKinds('p1', [{ name: 'x', first: { engine: 'nobody', model: '' } }])).toThrow('isn’t one of yours')
+    expect(() => a.setKinds('p1', [{ name: 'x', first: { engine: 'claude', model: 'gpt-5' } }])).toThrow('Choose Fable')
+    expect(a.setKinds('p1', [{ ...kinds[0], name: 'Models' }])[0].id).toBe(kinds[0].id)
+    a.removeProject('p1')
+    expect(a.kinds('p1')).toEqual([])
+  })
+})
+
 describe('runs on your own model', () => {
   it('says where the run is (thinking, a tool) and keeps the steps in the output file', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-fmt-'))

@@ -60,6 +60,8 @@ export const AI_ATTRS = {
   model: 'aiModel',
   /** the model an AI suggested for it (the planning session): used on Auto, when its automation lets Claude choose */
   pick: 'aiPick',
+  /** the kind of job you said it is: the id of a line in the project's "Who does what" list, which says the AI and model */
+  kind: 'aiKind',
 } as const
 
 /** On each line written under a to-do (a reply, your answer or message) and a result note's last line: when, in ms. Not shown as text. */
@@ -449,6 +451,8 @@ export interface AiTask {
   model: string | null
   /** the model an AI suggested for it (see AI_ATTRS.pick) */
   pick: string | null
+  /** the kind of job you said it is (AI_ATTRS.kind; null: everything else) */
+  kind: string | null
 }
 
 const isStatus = (s: unknown): s is AiStatus => typeof s === 'string' && (AI_STATUSES as readonly string[]).includes(s)
@@ -541,6 +545,7 @@ export function readAiTask(el: Y.XmlElement, now = Date.now()): AiTask | null {
     pause: Boolean(el.getAttribute(AI_ATTRS.pause)),
     model: readModelName(el.getAttribute(AI_ATTRS.model)),
     pick: readModelName(el.getAttribute(AI_ATTRS.pick)),
+    kind: (el.getAttribute(AI_ATTRS.kind) as string | undefined) || null,
   }
 }
 
