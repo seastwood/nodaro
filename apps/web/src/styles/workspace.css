@@ -560,6 +560,7 @@
 .ws-preview {
   flex: 1;
   min-height: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
 }
@@ -597,10 +598,12 @@
 }
 .ws-preview-note > span {
   flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ws-preview-stage {
   flex: 1;
-  min-height: 0;
+  min-height: 96px;
   position: relative;
   overflow: hidden;
   display: flex;
@@ -722,6 +725,13 @@ body.row-resizing .ws-preview-stage iframe {
   flex-direction: column;
   gap: var(--space-3);
   overflow: auto;
+}
+.ws-run-form {
+  flex: 1;
+  min-height: 0;
+}
+.ws-run-form > * {
+  flex-shrink: 0;
 }
 .ws-new h3 {
   margin: 0;

@@ -62,8 +62,9 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
     return v in SIZES ? v : 'fit'
   })
   const setSize = (v: Size) => (setSizeOnly(v), safeLocalSet(SIZE_KEY, { v }))
-  /** the note about playing here was read, or the address is being set instead */
-  const [hereNote, setHereNote] = useState<'shown' | 'hidden' | 'setup'>('shown')
+  const [hereNoteHidden, setHereNoteHidden] = useState(false)
+  const [addressHelp, setAddressHelp] = useState<'auto' | 'open' | 'closed'>('auto')
+  const addressButton = useRef<HTMLButtonElement>(null)
   /** the port kept although its output names another */
   const [keptPort, setKeptPort] = useState<number | null>(null)
   const frameEl = useRef<HTMLIFrameElement | null>(null)
@@ -277,6 +278,9 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
   // (played here, its errors name addresses with the key in them: never in a to-do)
   const report = () => reportText({ state, command: files ? '' : run.command, errors: pageErrors, log: files ? '' : status!.log, address: frame ? new URL(frame.url).origin : '' }).replace(/(https?:\/\/[^\s/]+)?\/__play\/[\w-]+/g, '')
   const wrong = pageErrors.list.length
+  const addressUnavailable = view.preview.port !== 0 && reach === false
+  const showAddress = addressUnavailable && (addressHelp === 'open' || (addressHelp === 'auto' && !here))
+  const showHereNote = here && !hereNoteHidden && !showAddress
 
   return (
     <div className="ws-preview">
@@ -336,6 +340,11 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
         <button onClick={() => (setEditing(true), setFrame(null))} aria-label="How it’s run" title="How it’s run: the command, port, computer and folder">
           <Settings2 size={14} />
         </button>
+        {addressUnavailable && !showHereNote && (
+          <button ref={addressButton} aria-expanded={showAddress} onClick={() => setAddressHelp(showAddress ? 'closed' : 'open')}>
+            Preview address
+          </button>
+        )}
       </div>
       {error && (
         <p className="ws-preview-note" role="alert">
@@ -368,20 +377,23 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
         <p className="ws-preview-note">
           <span>Previews are switched off on this server (NODARO_PREVIEW_PORT is 0). Running still works.</span>
         </p>
-      ) : (
-        reach === false &&
-        (here && hereNote !== 'setup' ? (
-          hereNote === 'shown' && (
-            <p className="ws-preview-note">
-              <span>Playing through Nodaro’s own address, sealed off from your notes. What the page saves is forgotten when it reloads, and some games need previews set up.</span>
-              <button onClick={() => setHereNote('setup')}>Set up previews</button>
-              <button onClick={() => setHereNote('hidden')}>OK</button>
-            </p>
-          )
-        ) : (
-          <AddressHelp view={view} onAgain={() => void ask()} onSet={(preview) => (setFrame(null), setView({ ...view, preview }))} />
-        ))
-      )}
+      ) : showAddress ? (
+        <AddressHelp
+          view={view}
+          onAgain={() => void ask()}
+          onSet={(preview) => (setFrame(null), setView({ ...view, preview }))}
+          onClose={() => {
+            setAddressHelp('closed')
+            addressButton.current?.focus()
+          }}
+        />
+      ) : showHereNote ? (
+        <p className="ws-preview-note">
+          <span>Playing through Nodaro’s own address, sealed off from your notes. What the page saves is forgotten when it reloads, and some games need previews set up.</span>
+          <button onClick={() => (setHereNoteHidden(true), setAddressHelp('open'))}>Set up previews</button>
+          <button onClick={() => setHereNoteHidden(true)}>OK</button>
+        </p>
+      ) : null}
       {frame ? (
         <div className={`ws-preview-stage${dims ? ' sized' : ''}`} ref={setStage}>
           <iframe
@@ -407,7 +419,7 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
 }
 
 /** The preview address isn't reached from this device: why that can be, and setting another. */
-function AddressHelp({ view, onAgain, onSet }: { view: RunView; onAgain: () => void; onSet: (p: RunView['preview']) => void }) {
+function AddressHelp({ view, onAgain, onSet, onClose }: { view: RunView; onAgain: () => void; onSet: (p: RunView['preview']) => void; onClose: () => void }) {
   const { address, port, listening } = view.preview
   const [value, setValue] = useState(view.preview.addressSet ? address : '')
   const [error, setError] = useState<string | null>(null)
@@ -428,13 +440,14 @@ function AddressHelp({ view, onAgain, onSet }: { view: RunView; onAgain: () => v
         ) : (
           <>The preview port ({port}) isn’t open on the server: another program may be using it. The server’s log says why.</>
         )}
-        {error && <> ❌ {error}</>}
+        {error && <span role="alert"> ❌ {error}</span>}
       </span>
       <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="https://preview.example.com" aria-label="Address for previews" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
       <button type="submit">Save</button>
       <button type="button" onClick={onAgain}>
         Try again
       </button>
+      <button type="button" onClick={onClose}>Close</button>
     </form>
   )
 }
@@ -500,7 +513,7 @@ function RunForm({ project, machines, run, onCancel, onSaved }: { project: Proje
   const plain = { autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }
   return (
     <form
-      className="ws-new"
+      className="ws-new ws-run-form"
       onSubmit={(e) => {
         e.preventDefault()
         void save()
