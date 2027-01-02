@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { setLinkDrag } from '../lib/noteDrag'
 import { ChevronDown, ChevronUp, History } from 'lucide-react'
 import { openInNewTab } from '../lib/noteTabs'
 import { TintText } from '../lib/folderLook'
@@ -48,6 +49,8 @@ export function RecentStrip({ noteId, onOpen }: { noteId: string | null; onOpen:
                 className="recent-strip-note"
                 title={[n.title || 'New Note', folderName(n.folderId)].filter(Boolean).join(' — ')}
                 onClick={() => onOpen(n.id)}
+                draggable
+                onDragStart={(e) => setLinkDrag(e, n.id)}
                 // middle click: in a new tab, as in the list
                 onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openInNewTab(n.id))}
               >

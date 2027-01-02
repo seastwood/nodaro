@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core'
+import { stopAllButNoteDrag } from '../lib/noteDrag'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -256,7 +257,7 @@ export const NoteLink = Node.create<NoteLinkOptions>({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(NoteLinkView, { as: 'span', stopEvent: () => true })
+    return ReactNodeViewRenderer(NoteLinkView, { as: 'span', stopEvent: stopAllButNoteDrag })
   },
 
   addProseMirrorPlugins() {

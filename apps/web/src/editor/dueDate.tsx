@@ -1,4 +1,5 @@
 import { InputRule, Node, mergeAttributes } from '@tiptap/core'
+import { stopAllButNoteDrag } from '../lib/noteDrag'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { useRef, useState } from 'react'
 import { CalendarDays, Repeat as RepeatIcon, X } from 'lucide-react'
@@ -91,7 +92,7 @@ export const DueDate = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(DueView, { as: 'span', stopEvent: () => true })
+    return ReactNodeViewRenderer(DueView, { as: 'span', stopEvent: stopAllButNoteDrag })
   },
 
   /**

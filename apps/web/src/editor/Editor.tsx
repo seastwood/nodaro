@@ -1,5 +1,5 @@
 import { errorText, warmUpAi } from '../lib/jobs'
-import { useWorkspace, workspaceDoc } from '../lib/workspace'
+import { useWorkspace, noteDetails, workspaceDoc } from '../lib/workspace'
 import { colorValue, shownEnds } from '../lib/folderLook'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
@@ -82,6 +82,8 @@ import { ListenButtons } from './listenButtons'
 import { LinkOpener } from './linkOpener'
 import { NoteAddresses } from './noteAddresses'
 import { LinkPicker, LinkedFrom, NoteLink } from './noteLink'
+import { linkNotesAt } from './noteDrop'
+import { draggedNotes } from '../lib/noteDrag'
 import { RelatedNotes } from '../components/RelatedNotes'
 import { OrderNav } from '../components/OrderNav'
 import { WordCount } from '../components/WordCount'
@@ -276,6 +278,19 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         },
         handleDrop: (view, event, _slice, moved) => {
           if (readOnlyRef.current) return true
+          // notes dragged from the side panel: links, right where they're dropped
+          const dragged = moved ? [] : draggedNotes(event.dataTransfer)
+          if (dragged.length) {
+            event.preventDefault()
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+            const notes = dragged.filter((id) => id !== noteId).flatMap((id) => noteDetails(id) ?? [])
+            const tr = at == null ? null : linkNotesAt(view.state, at, notes)
+            if (tr) {
+              view.dispatch(tr)
+              view.focus()
+            }
+            return true
+          }
           const files = Array.from(event.dataTransfer?.files ?? [])
           if (moved || !files.length) return false
           event.preventDefault()

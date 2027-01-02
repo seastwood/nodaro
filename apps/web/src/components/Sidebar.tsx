@@ -1,4 +1,5 @@
 import { type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { DND_TYPE, FOLDER_DND_TYPE, setLinkDrag, type DragPayload } from '../lib/noteDrag'
 import { row } from '../lib/keyboardNav'
 import { keyboardPlaced } from '../lib/keyboardGlide'
 import type { LookTarget } from './LookDialog'
@@ -144,6 +145,7 @@ interface Props {
 }
 
 export { SORT_LABELS } from './SortChoices'
+export type { DragPayload }
 
 const ProjectActions = lazy(() => import('./ProjectMenuItems').then((m) => ({ default: m.ProjectMenuItems })))
 
@@ -151,18 +153,8 @@ export function ProjectMenuItems(props: React.ComponentProps<typeof ProjectActio
   return <Suspense fallback={null}><ProjectActions {...props} /></Suspense>
 }
 
-const DND_TYPE = 'application/x-nodaro'
-const FOLDER_DND_TYPE = 'application/x-nodaro-folder'
-
 export const isListDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(DND_TYPE)
 export const isFolderDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(FOLDER_DND_TYPE)
-
-export interface DragPayload {
-  kind: 'folder' | 'note'
-  id: string
-  /** several selected notes dragged together */
-  ids?: string[]
-}
 
 export function setDrag(e: React.DragEvent, p: DragPayload) {
   e.dataTransfer.setData(DND_TYPE, JSON.stringify(p))
@@ -913,6 +905,8 @@ export function Sidebar({ phone = false, overlay, onClose, view, onView, onSetti
                 className={`folder-row special pinned-note${n.id === activeNoteId ? ' active' : ''}`}
                 onClick={() => onOpenResult(n.id, '')}
                 title={n.title || 'Untitled'}
+                draggable
+                onDragStart={(e) => setLinkDrag(e, n.id)}
               >
                 <Pin size={15} /> <span className="folder-name">{n.title || 'Untitled'}</span>
               </div>

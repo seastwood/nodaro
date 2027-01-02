@@ -1,5 +1,6 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { row } from '../lib/keyboardNav'
+import { setLinkDrag } from '../lib/noteDrag'
 import { Archive, ArrowUpDown, History, Star, AudioLines, File as FileIcon, Folder, Image as ImageIcon, ListFilter, Lock, PenLine, Sparkles, X, Pin, PinOff } from 'lucide-react'
 import { buildTree, effectiveFolderId, folderPaths, foldersNamedIn, type FolderData, type NoteData, type TreeNode } from '@nodaro/core'
 import { localText, searchNotes, type SearchResult } from '../lib/search'
@@ -301,7 +302,7 @@ export function SearchResults({ query, activeNoteId, onOpen }: { query: string; 
           </Suspense>
         )}
         {results?.slice(0, shown.limit).map((r) => (
-          <li key={r.noteId} {...row('note')} className={`note-row${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => (addRecentSearch(q), onOpen(r.noteId, findTermFor(r, parsed)))}>
+          <li key={r.noteId} {...row('note')} draggable onDragStart={(e) => setLinkDrag(e, r.noteId)} className={`note-row${r.noteId === activeNoteId ? ' active' : ''}`} onClick={() => (addRecentSearch(q), onOpen(r.noteId, findTermFor(r, parsed)))}>
             <div className="note-title">
               {books.has(r.noteId) && <NoteIcon note={{ book: true }} size={14} className="file-mark" aria-label="Book" />}{' '}
               {r.title || 'Untitled'}

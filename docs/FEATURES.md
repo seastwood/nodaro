@@ -205,6 +205,8 @@ It's built for one person's daily notes, and anyone can run it.
 - **Organise and connect.** `#tags` (with a Tags section in the sidebar), `[[links]]` between notes
   with *Linked from* at the bottom of each, templates (*Save as template*, then *New from template*),
   version history to look back at or restore any earlier state, and pinned notes.
+- **Drag a note in to link it.** Drag a note from the side panel (the notes list, Pinned, search results or Recently opened)
+  into a note's text: a link to it goes right where you let go.
 - **Insert with a slash.** Type `/` at the start of a line or after a space, then type to narrow the
   choices. Tap one or use the arrows and Enter. Escape keeps what you typed. To include saved text,
   open the ⋯ menu of a template and choose *Piece of text (/)*. Encrypted pieces stay within their
