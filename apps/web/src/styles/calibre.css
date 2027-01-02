@@ -159,7 +159,7 @@
 }
 /* five tabs: their words fit a phone without the icons */
 @media (max-width: 480px) {
-  .import-tabs:has(> :nth-child(5)) svg {
+  .import-tabs.many svg {
     display: none;
   }
 }

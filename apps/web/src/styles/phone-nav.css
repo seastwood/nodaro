@@ -3,7 +3,7 @@
    In a note, scrolling down (or a swipe down on it) shrinks it to one round button; the pills that
    used to float on their own ("Back to chat", "Back to …", a recording) sit just above it, or beside the
    round button when it's shrunk. */
-:root:has(.phone-nav) {
+:root.has-phone-nav {
   /* from the bottom edge: clear of the home indicator, never flush with the screen's edge */
   --nav-b: max(10px, calc(env(safe-area-inset-bottom) - 8px));
   --nav-h: 62px;
@@ -216,7 +216,7 @@
   pointer-events: none;
   transition: none;
 }
-:root:has(.ink-toolbar) .phone-nav {
+:root.has-ink-toolbar .phone-nav {
   display: none;
 }
 @media (prefers-reduced-motion: reduce) {

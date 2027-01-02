@@ -97,6 +97,8 @@ function onKey(e: KeyboardEvent) {
   const active = document.activeElement as HTMLElement | null
   const typing = isTextBox(active)
   const plain = !e.metaKey && !e.ctrlKey && !e.altKey
+  // writing: only F6 and Tab are looked at. Finding what's on top goes through the whole page, too slow for every letter
+  if (typing && e.key !== 'F6' && e.key !== 'Tab') return
   const layer = topLayer()
 
   if (e.key === 'F6' && plain && !layer) {

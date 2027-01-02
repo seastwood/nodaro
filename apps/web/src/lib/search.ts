@@ -15,6 +15,25 @@ const index = new MiniSearch<{ id: string; title: string; text: string }>({
   searchOptions: { boost: { title: 3 }, prefix: true, fuzzy: 0.2, combineWith: 'AND' },
 })
 
+/**
+ * A long note's newest text, not in the index yet: indexing it takes long enough to stall typing (on a phone,
+ * at every pause), so it waits until something searches.
+ */
+const unindexed = new Map<string, { id: string; title: string; text: string }>()
+const LONG_TEXT = 20_000
+function addToIndex(doc: { id: string; title: string; text: string }) {
+  if (index.has(doc.id)) index.replace(doc)
+  else index.add(doc)
+}
+function indexWaiting() {
+  for (const doc of unindexed.values()) addToIndex(doc)
+  unindexed.clear()
+}
+function dropFromIndex(id: string) {
+  unindexed.delete(id)
+  if (index.has(id)) index.discard(id)
+}
+
 /** note → the ids of the to-dos in it, as last seen here: where a to-do is, also offline and in encrypted notes (lib/itemJump.ts) */
 const itemsIn = new Map<string, string[]>()
 
@@ -86,8 +105,11 @@ const ready = (async () => {
 export async function saveNoteText(id: string, title: string, text: string, opts: { memoryOnly?: boolean; items?: string[]; cards?: number[]; words?: number; marks?: [number, number] } = {}) {
   await ready
   const doc = { id, title, text }
-  if (index.has(id)) index.replace(doc)
-  else index.add(doc)
+  if (text.length > LONG_TEXT) unindexed.set(id, doc)
+  else {
+    unindexed.delete(id)
+    addToIndex(doc)
+  }
   if (opts.items?.length) itemsIn.set(id, opts.items)
   else itemsIn.delete(id)
   setCards(id, opts.cards)
@@ -108,7 +130,7 @@ const memoryOnly = new Set<string>()
 /** Forget the encrypted notes' text (a folder locked). */
 export function forgetMemoryOnly() {
   for (const id of memoryOnly) {
-    if (index.has(id)) index.discard(id)
+    dropFromIndex(id)
     itemsIn.delete(id)
     setCards(id, undefined)
     setWords(id, undefined)
@@ -129,7 +151,7 @@ async function forgetStored(id: string) {
 export async function forgetNoteText(id: string) {
   await ready
   if (!memoryOnly.has(id)) {
-    if (index.has(id)) index.discard(id)
+    dropFromIndex(id)
     itemsIn.delete(id)
     setCards(id, undefined)
     setWords(id, undefined)
@@ -152,7 +174,7 @@ export interface SearchResult {
 
 /** A note's searchable text on this device (typed text, handwriting, transcripts…), if indexed here. */
 export function localText(noteId: string): string | null {
-  const doc = index.getStoredFields(noteId) as { title?: string; text?: string } | undefined
+  const doc = (unindexed.get(noteId) ?? index.getStoredFields(noteId)) as { title?: string; text?: string } | undefined
   return doc ? `${doc.title ?? ''}\n${doc.text ?? ''}` : null
 }
 
@@ -181,6 +203,7 @@ export async function searchNotes(query: string, where: SearchWhere = {}): Promi
   const q = query.trim()
   const has = where.has ?? []
   if (!q && !has.length) return []
+  indexWaiting()
   // all the words; if nothing has them all, any of them
   let found = q ? index.search(q) : []
   if (!found.length && q.includes(' ')) found = index.search(q, { combineWith: 'OR' })

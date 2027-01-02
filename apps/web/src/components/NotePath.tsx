@@ -88,7 +88,7 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
   const sep = <ChevronRight size={12} className="crumb-bar-sep" aria-hidden />
   if (!open)
     return (
-      <div className="crumb-bar-hang">
+      <div className="crumb-bar-hang has-tab">
         <button
           className="crumb-bar-tab"
           title="Show where this note is"
@@ -103,7 +103,7 @@ export function NotePath({ noteId, folderId, onShow }: { noteId: string; folderI
     )
   return (
     // over the top of the note (which leaves room for it), so sliding away moves nothing under your finger
-    <div className="crumb-bar-hang">
+    <div className={`crumb-bar-hang has-bar${away ? ' away' : ''}`}>
       <nav ref={bar} className={`crumb-bar${away ? ' away' : ''}`} aria-label="Where this note is" aria-hidden={away || undefined} inert={away || undefined}>
         <div className="crumb-bar-crumbs" ref={crumbs}>
           {archived ? (

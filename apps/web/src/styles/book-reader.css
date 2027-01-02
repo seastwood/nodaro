@@ -14,7 +14,7 @@
   height: var(--crumb-bar-h);
   flex-shrink: 0;
 }
-.editor.reading > .crumb-bar-hang:has(> .crumb-bar-tab) {
+.editor.reading > .crumb-bar-hang.has-tab {
   display: none;
 }
 .editor.reading .crumb-bar.away {
@@ -23,7 +23,7 @@
   pointer-events: auto;
 }
 /* a phone: the whole screen for the book (its arrow goes back to the note) */
-:root:has(.editor.reading) .phone-nav {
+:root.reading-book .phone-nav {
   display: none;
 }
 .book-reader {

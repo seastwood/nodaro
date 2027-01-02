@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useRootClass } from '../lib/rootClass'
 import { SearchCheck } from 'lucide-react'
 import { daysUntil } from '@nodaro/core'
 import { FolderGlyph, TintIcon, WORKSPACE_COLOR } from '../lib/folderLook'
@@ -56,6 +57,7 @@ export function PhoneNav({
     if (phoneNav.get().min === 'scroll') grow()
   }, [where])
 
+  useRootClass('has-phone-nav')
   const { places, folders, searches } = usePhonePlaces()
   const has = (id: PlaceId) => places.includes(id)
   const { notes } = useWorkspace()

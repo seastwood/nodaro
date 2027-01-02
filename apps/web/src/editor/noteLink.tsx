@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, FileText, ListChecks, Plus, SquareCheck } from 'lucide-react'
 import * as Y from 'yjs'
 import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core'
-import { useWorkspace, workspaceDoc } from '../lib/workspace'
+import { useWorkspace, workspaceDoc, useNoteDetails } from '../lib/workspace'
 import { sync } from '../lib/sync'
 import { NoteIcon } from '../components/NoteIcon'
 import { FooterList } from '../components/FooterList'
@@ -43,11 +43,11 @@ function isResultSource({ editor, getPos }: Pick<ReactNodeViewProps, 'editor' | 
 }
 
 function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
-  const ws = useWorkspace()
   const id = node.attrs.noteId as string
-  const note = ws.openNotes.find((n) => n.id === id)
+  const note = useNoteDetails(id, 'openNotes')
   // in a locked folder: not listed, but still there (opening it asks for the password)
-  const hidden = note ? undefined : ws.allNotes.find((n) => n.id === id)
+  const any = useNoteDetails(id, 'allNotes')
+  const hidden = note ? undefined : any
   const title = note?.title || (node.attrs.title as string) || (hidden ? 'Locked note' : 'Untitled')
   // its own words (an imported page's "see G206", "installing it"), else the note's title
   const saved = (node.attrs.label as string) || title

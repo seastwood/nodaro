@@ -17,7 +17,17 @@ import { holdWhile } from './holdPlace'
 const LONG_CHARS = 280
 const LONG_BLOCKS = 4
 
+// ProseMirror shares immutable nodes across edits. Both cards and fold buttons need this answer.
+const lengths = new WeakMap<PMNode, boolean>()
 export const isLongItem = (node: PMNode) => {
+  const cached = lengths.get(node)
+  if (cached !== undefined) return cached
+  const long = measureItem(node)
+  lengths.set(node, long)
+  return long
+}
+
+function measureItem(node: PMNode) {
   if (node.textContent.length > LONG_CHARS) return true
   let lines = 0
   node.descendants((n) => {

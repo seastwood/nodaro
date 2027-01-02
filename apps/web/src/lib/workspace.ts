@@ -152,13 +152,29 @@ unlockedFolders.subscribe(schedule)
 void sync.workspace.loaded.then(recompute)
 
 export function useWorkspace(): WorkspaceSnapshot {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => snapshot,
-  )
+  return useSyncExternalStore(subscribeWorkspace, () => snapshot)
+}
+
+function subscribeWorkspace(l: () => void) {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+
+const byId = new WeakMap<NoteData[], Map<string, NoteData>>()
+function noteMap(notes: NoteData[]) {
+  let map = byId.get(notes)
+  if (!map) byId.set(notes, (map = new Map(notes.map((n) => [n.id, n]))))
+  return map
+}
+
+/**
+ * One note's details (`openNotes`: only if it isn't in a locked folder). For what a note draws many of, like
+ * links: it's drawn again when that note changes, not at every change to any note.
+ */
+export function useNoteDetails(id: string, list: 'openNotes' | 'allNotes'): NoteData | undefined {
+  return useSyncExternalStore(subscribeWorkspace, () => noteMap(snapshot[list]).get(id))
 }
 
 /** The same, outside a component. */

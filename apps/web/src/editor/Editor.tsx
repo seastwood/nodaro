@@ -98,6 +98,7 @@ import { attachmentBlob, attachmentUrl } from '../lib/attachments'
 import { isBookFile } from '../lib/bookFile'
 import { featuresOff } from '../lib/features'
 import { openFile } from '../lib/files'
+import { useRootClass } from '../lib/rootClass'
 import { pageOf, viewKind } from '../lib/fileViewer'
 
 // (its own boundary below: the editor itself must never wait for it, see loadEditor in App.tsx)
@@ -479,6 +480,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   // (its file gets a new id when the note is encrypted: a note's only book is still that one)
   const reading = openBook ? (inNote.find((b) => b.id === openBook) ?? (inNote.length === 1 ? inNote[0] : null)) : null
   const isReading = Boolean(reading)
+  useRootClass('reading-book', isReading)
   const readingRef = useRef(isReading)
   readingRef.current = isReading
   editorForPicker.current = editor
@@ -776,7 +778,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
           {find && <FindBar key={find.n} editor={editor} initial={find.text} focus={find.focus} onClose={() => setFind(null)} canReplace={!readOnly} />}
           {onShowFolder && <NotePath noteId={noteId} folderId={folderId} onShow={onShowFolder} />}
           {/* the second note's bar lies over the note, as the path does */}
-          {secondary && header && <div className="crumb-bar-hang">{header}</div>}
+          {secondary && header && <div className="crumb-bar-hang has-bar">{header}</div>}
           <div className="editor-scroll" ref={scrollRef} onPointerDownCapture={onPointerDownCapture}>
             <SuggestTitleBar editor={editor} noteId={noteId} readOnly={readOnly} />
             {settingUp && (

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { RootClass } from '../lib/rootClass'
 import { BoxSelect, ClipboardPaste, Copy, CopyPlus, Eraser, Grid3x3, PaintBucket, Pencil, Pipette, Redo2, Scissors, Trash2, Undo2 } from 'lucide-react'
 import { MAX_GRID, cleanGrid, type Grid } from '@nodaro/core'
 import { Popover } from '../components/Popover'
@@ -101,6 +102,7 @@ export function PixelToolbar({ selected, used, onAction }: { /** pixels selected
     )
   return (
     <div className="ink-toolbar pixel-toolbar" role="toolbar" aria-label="Pixel tools" onPointerDown={(e) => e.preventDefault()}>
+      <RootClass name="has-ink-toolbar" />
       {undoRedo}
       <span className="sep" />
       {tools}

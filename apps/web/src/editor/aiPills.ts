@@ -7,6 +7,7 @@ import { aiQueueStore } from "../lib/aiQueue";
 import { relatedStore, relatedText, type Related } from "../lib/related";
 import { levelOf } from "../lib/priority";
 import { cardFoot, cardHead, type HeadInfo } from "./aiHead";
+import { inlineEdit } from "./inlineEdit";
 import { isLongItem } from "./itemFold";
 import { fitsUpload } from "../lib/attachments";
 import { onTap } from "./noteButton";
@@ -581,7 +582,18 @@ export function pillPlugin() {
     key: pillKey,
     state: {
       init: (_, state) => pills(state.doc),
-      apply: (tr, old) => (tr.docChanged || tr.getMeta(pillKey) ? pills(tr.doc) : old),
+      apply: (tr, old) => {
+        if (tr.getMeta(pillKey)) return pills(tr.doc);
+        if (!tr.docChanged) return old;
+        // Ordinary typing and drafts without ids cannot change dependencies or status labels.
+        const at = inlineEdit(tr);
+        if (!at) return pills(tr.doc);
+        for (let d = at.depth - 1; d > 0; d--) {
+          const node = at.node(d);
+          if (node.type.name === "taskItem" && (node.attrs.aiId || node.attrs.aiAfter)) return pills(tr.doc);
+        }
+        return old.map(tr.mapping, tr.doc);
+      },
     },
     props: { decorations: (state) => pillKey.getState(state) },
     // what holds a to-do up in another note comes with the queue: the cards are looked at again when that changes

@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import { api } from './api'
 import { isSyncConfigured } from './settings'
 import { Store, useStore } from './store'
-import { getWorkspace, unlockedFolders, useWorkspace } from './workspace'
+import { getWorkspace, unlockedFolders, useNoteDetails } from './workspace'
 
 /**
  * To-dos as they are now, for the links that point at them
@@ -64,7 +64,7 @@ export function useLiveItem(noteId: string, aiId: string | undefined, el: RefObj
   const ref = aiId ? `${noteId}:${aiId}` : ''
   const item = useStore(live, (s) => (ref ? s.items[ref] : undefined))
   const at = item?.noteId ?? noteId
-  const edited = useWorkspace().allNotes.find((n) => n.id === at)?.updatedAt
+  const edited = useNoteDetails(at, 'allNotes')?.updatedAt
   const ids = useStore(unlockedFolders, (s) => s.ids)
   const [seen, setSeen] = useState(false)
   useEffect(() => {

@@ -328,7 +328,7 @@ export function WebImportDialog({
           </>
         ) : !jobId ? (
           <>
-            <div className="import-tabs" role="tablist" aria-label="What to import">
+            <div className={`import-tabs${TABS.length - (calibre ? 0 : 1) >= 5 ? ' many' : ''}`} role="tablist" aria-label="What to import">
               {TABS.filter((t) => t.tab !== 'calibre' || calibre).map(({ tab: t, icon: Icon, label, title }) => (
                 <button key={t} type="button" role="tab" aria-selected={tab === t} title={title} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
                   <Icon size={15} aria-hidden /> {label}

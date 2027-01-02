@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
+import { RootClass } from '../lib/rootClass'
 import { ChevronDown, Eraser, Highlighter, Lasso, PenLine, Pencil, Redo2, Trash2, Undo2, X, Brush, Copy, Scissors, ClipboardPaste, CopyPlus, Type, Square, Circle, Triangle, Minus, MoveUpRight, Shapes } from 'lucide-react'
 import { useInkClipboard } from './inkClipboard'
 import { SHADE, type DrawnShape, type Tool } from '@nodaro/core'
@@ -243,6 +244,7 @@ export function InkToolbar({ hideForPencil = false, convert = true, canvas = fal
 
   return (
     <div className="ink-toolbar" role="toolbar" aria-label="Drawing tools" onPointerDown={(e) => e.preventDefault()}>
+      <RootClass name="has-ink-toolbar" />
       <button onClick={() => um?.undo()} disabled={!canUndo} aria-label="Undo" title="Undo">
         <Undo2 size={20} />
       </button>

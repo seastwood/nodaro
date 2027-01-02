@@ -4,6 +4,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
 import { keyboardPlaced } from '../lib/keyboardGlide'
+import { inlineEdit } from './inlineEdit'
 import { namesCommit } from '../lib/review'
 import { isSyncConfigured } from '../lib/settings'
 import { onTap } from './noteButton'
@@ -212,9 +213,17 @@ export function repliesPlugin() {
     key: repliesKey,
     state: {
       init: (_, state) => ({ opened: new Set(), decos: replies(state.doc, state.selection, new Set()) }),
-      apply: (tr, old, _, state) => {
+      apply: (tr, old, before, state) => {
         const toggle = tr.getMeta(repliesKey) as string | undefined
         if (toggle === undefined && !tr.docChanged && !tr.selectionSet) return old
+        // A task's first paragraph is its title. Typing there or outside a task only
+        // shifts replies, provided the selection didn't enter or leave another line.
+        const at = toggle === undefined && tr.docChanged && inlineEdit(tr)
+        if (at && (at.depth === 1 || at.node(-1).type.name !== 'taskItem' || at.index(-1) === 0)
+          && before.selection.$from.sameParent(at) && before.selection.$to.sameParent(at)
+          && state.selection.$from.start() === at.start() && state.selection.$to.start() === at.start()) {
+          return { opened: old.opened, decos: old.decos.map(tr.mapping, tr.doc) }
+        }
         let opened = old.opened
         if (toggle) {
           opened = new Set(opened)

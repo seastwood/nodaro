@@ -476,3 +476,20 @@ describe('Add item under an AI card', () => {
     expect(dom().querySelectorAll('.ai-card-draft')).toHaveLength(1)
   })
 })
+
+it('keeps cards and replies aligned while typing above them and in task titles', () => {
+  const e = make([p('Intro'), { type: 'taskList', content: [
+    aiItem('Draft', {}), aiItem('Title', { aiId: 'a', aiStatus: 'done' }, ['✅ Result']),
+  ] }])
+  for (const line of ['Intro', 'Draft', 'Title']) {
+    e.commands.setTextSelection(posIn(line))
+    e.view.dispatch(e.state.tr.insertText('more '))
+    expect(replies()[0].textContent).toContain('✅ Result')
+    expect(replies()[0].closest('.ai-card')).toBeTruthy()
+    expect(isOpen(replies()[0])).toBe(false)
+  }
+  e.commands.setTextSelection(posIn('✅ Result'))
+  expect(isOpen(replies()[0])).toBe(true)
+  e.view.dispatch(e.state.tr.insertText('plain '))
+  expect(replies()).toHaveLength(0)
+})
