@@ -80,13 +80,14 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
     fn().catch((e) => setError((e as Error).message))
   }
   const isBook = isBookFile(name, mime)
+  const isVideo = isVideoFile(name, mime)
   const open = (here: boolean) => run(() => openFile(node.attrs.attachmentId, name, mime, { noteId: ctx?.noteId, cardsIn: cardsOn && ctx && editor.isEditable ? ctx.noteId : undefined, here }))
   // (once the file is here: useAttachmentUrl keeps it on this device)
   const { card, at } = useBookCard(ctx?.noteId, node.attrs.attachmentId, name, isBook && Boolean(url))
   const Icon = isBook ? BookOpen : FileText
   return (
     <NodeViewWrapper className="file-block" data-drag-handle="">
-      {url && isVideoFile(name, mime) && (
+      {url && isVideo && (
         <VideoPlayer url={url} name={name} fallback={<div className="file-meta">This browser can’t play this video. Open or save it to watch it.</div>} />
       )}
       <div className={`file-card${isBook ? ' book' : ''}${node.attrs.original ? ' original' : ''}`}>
@@ -142,7 +143,7 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
               <Quote size={16} /> Quote
             </button>
           )}
-          {!isBook && cardsOn && ctx && editor.isEditable && text?.trim() && (
+          {!isBook && !isVideo && cardsOn && ctx && editor.isEditable && text?.trim() && (
             <button
               {...tap(() => makeCards({ noteId: ctx.noteId, text, src: { noteId: ctx.noteId, file: node.attrs.attachmentId, label: name }, title: name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Flash cards', choose: true }))}
               title="Make flash cards from this file’s text"

@@ -141,6 +141,19 @@ try {
   await p.locator('.editor-toolbar input[type=file]:not([accept])').setInputFiles({ name: 'lamps.txt', mimeType: 'text/plain', buffer: Buffer.from('Lamps are lit at dusk.\nThe keeper trims the wick.') })
   const fileButton = p.locator('.file-actions button', { hasText: 'Flash cards' })
   await fileButton.waitFor({ timeout: 15000 })
+  // Keep the indexed text and switch only the file metadata, as for a transcribed video.
+  const setFile = (name, mime) => p.locator('.note-content').evaluate((el, attrs) => {
+    const { state, view } = el.editor
+    const tr = state.tr
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === 'file') tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs })
+    })
+    view.dispatch(tr)
+  }, { name, mime })
+  await setFile('lamps.mp4', 'video/mp4')
+  await p.locator('.file-block').filter({ hasText: 'lamps.mp4' }).waitFor()
+  check((await fileButton.count()) === 0, 'a video with searchable text has no Flash cards button')
+  await setFile('lamps.txt', 'text/plain')
   await fileButton.click()
   await maker.locator('textarea').evaluate((t) => (t.focus(), t.setSelectionRange(0, 22)))
   await maker.locator('text=Use the selected text').click()
