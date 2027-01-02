@@ -1,3 +1,4 @@
+import { studentQuiz } from './quizLinks'
 import fs from 'node:fs'
 import http from 'node:http'
 import * as Y from 'yjs'
@@ -249,6 +250,13 @@ const readForm = (req: http.IncomingMessage) =>
 export async function serveShare(ctx: ShareContext, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   const head = req.method === 'HEAD'
   const path = url.pathname.replace(/\/$/, '')
+  const quiz = new RegExp(`^/s/quiz/${LINK}$`).exec(path)
+  if (quiz) {
+    const page = await studentQuiz(ctx, quiz[1], req)
+    if (page) send(res, page.status, pageShell(page.title, page.html), head, page.status === 200 && req.method !== 'POST')
+    else gone(res, head)
+    return true
+  }
   // cook mode's script (the same for everyone; nothing of anyone's in it)
   if (path === '/s/_/cook.js') {
     res.writeHead(200, { ...SHARE_HEADERS, 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })

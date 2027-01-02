@@ -1,3 +1,4 @@
+import { setupQuizLinks, manageQuiz, quizLinks } from './quizLinks'
 import { Dictionaries, DictionaryError } from './dictionaries'
 import crypto from 'node:crypto'
 import { PROMPTS, listPrompts, setPrompt } from './prompts'
@@ -3082,6 +3083,14 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost').replace(/:\d+$/, '')
     return `http://${host}:${config.sharePort}`
   }
+  const stopPruning = setupQuizLinks(store)
+  route('POST', `/api/notes/${ID}/quiz-links/([A-Za-z0-9_-]{4,64})`, async (req, res, [note, deck]) => {
+    const input = await readJson<Parameters<typeof manageQuiz>[4]>(req)
+    if (!input || typeof input !== 'object') throw new HttpError(400, 'Invalid request.')
+    const response = manageQuiz({ store, sync, shares }, shareBase(req), note, deck, input)
+    if (response.error) throw new HttpError(400, response.error)
+    json(res, 200, response)
+  })
   const shareJson = (req: http.IncomingMessage, r: ShareRow) => ({ ...r, url: `${shareBase(req)}/s/${r.id}` })
   const shareView = (req: http.IncomingMessage, noteId: string) => {
     const row = shares.forNote(noteId)
@@ -3105,6 +3114,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   }
   const personJson = (req: http.IncomingMessage, p: PersonRow) => ({ ...p, url: `${shareBase(req)}/s/${p.id}` })
   const sharesPayload = (req: http.IncomingMessage) => ({
+    quizzes: quizLinks(store),
     shares: shares.all().map((r) => shareJson(req, r)),
     people: shares.people().map((p) => personJson(req, p)),
     pools: shares.pools(),
@@ -3330,6 +3340,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   /** Drop every connection so shutdown is immediate; devices reconnect later. */
   const closeSockets = () => {
+    stopPruning()
     for (const ws of relay.clients) ws.terminate()
     relay.close()
     for (const ws of wss.clients) ws.terminate()

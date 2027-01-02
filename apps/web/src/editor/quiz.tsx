@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react'
 import { Check, ChevronLeft, ChevronRight, CircleHelp, Copy, KeyRound, Layers, ListChecks, Loader2, Pencil, Plus, Printer, RotateCcw, Scissors, Sparkles, Trash2, X } from 'lucide-react'
 import { addCards, isReady, markable, mergeQuestions, newId, newTry, readQuestions, readTries, rightAnswers, scoreOf, shownChoices, withMarks, writeQuestions, writeTries, type Mark, type QuizAnswer, type QuizQuestion, type QuizTry } from '@nodaro/core'
@@ -23,6 +23,8 @@ import { tap, useDragFromHandle } from './nodeCommon'
  * a question at a time. Choices are marked at once, also offline; answers in your own words by your AI,
  * or by you. The last tries are kept in the note, so they sync.
  */
+
+const QuizLink = lazy(() => import('./QuizLink'))
 
 type Panel = 'take' | 'questions' | 'ai' | 'results' | null
 interface Draft {
@@ -199,6 +201,7 @@ export function QuizView({ node, updateAttributes, editor, getPos }: ReactNodeVi
         {panel === 'questions' && editable && (
           <>
             <Questions questions={questions} save={saveQuestions} />
+            {canAsk && noteId && a.deckId && <Suspense fallback={null}><QuizLink key={noteId + ':' + a.deckId} note={noteId} deck={a.deckId} /></Suspense>}
             {ready.length > 0 && (
               <div className="fc-tools">
                 <button title="The questions, with room to write the answers" {...tap(() => void print(false))}>

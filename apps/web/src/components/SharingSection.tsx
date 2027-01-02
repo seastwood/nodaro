@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Check, Copy, ExternalLink, FileText, Folder, KeyRound, Loader2, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react'
 import {
   addPerson,
@@ -26,7 +26,10 @@ import { useWorkspace } from '../lib/workspace'
  * in it, or put one person in several pools; stop a link or a pool at any time. Also single notes'
  * own links, so nothing stays shared by accident.
  */
+const QuizLink = lazy(() => import('../editor/QuizLink'))
+
 export function SharingSection() {
+  const quizzes = useShares((s) => s.quizzes)
   const shares = useShares((s) => s.shares)
   const people = useShares((s) => s.people)
   const pools = useShares((s) => s.pools)
@@ -70,6 +73,15 @@ export function SharingSection() {
         with <code>{address || '…'}</code>.
       </p>
       {!loaded && <Loader2 size={18} className="spin" />}
+
+      {!!quizzes?.length && <>
+        <h3>Quiz links</h3>
+        <p className="hint">Moving or deleting a quiz hides it from students. Stop the link here to delete its results and keep it closed if you restore the quiz.</p>
+        {quizzes.map(q => <div key={q.id}>
+          <strong>{noteName(q.note)} · {q.id.slice(-6)}</strong>
+          <Suspense fallback={null}><QuizLink note={q.note} deck={q.deck} /></Suspense>
+        </div>)}
+      </>}
 
       <h3>People</h3>
       {loaded && !people.length && <p className="hint">Nobody yet.</p>}

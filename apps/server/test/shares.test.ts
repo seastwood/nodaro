@@ -422,3 +422,45 @@ describe('share pools', () => {
     expect(home).toContain('Work')
   })
 })
+
+it('keeps quiz results private, expires them before retention changes and allows deletion after removal', async () => {
+  const note = 'quiznote0001'
+  const deck = 'quizdeck0001'
+  await app.sync.change(WORKSPACE_DOC, ws => createNote(ws, { id: note, title: 'Class' }))
+  await app.sync.change(noteDocName(note), doc => {
+    const block = new Y.XmlElement('flashcards')
+    block.setAttribute('deckId', deck)
+    block.setAttribute('quiz', JSON.stringify([{ id: 'a', q: 'What <now>?', answer: 'Secret' }]))
+    getContent(doc).insert(0, [block])
+  })
+  const api = base + '/api/notes/' + note + '/quiz-links/' + deck
+  const manage = async (body: object) => {
+    const res = await fetch(api, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    expect(res.status).toBe(200)
+    return res.json() as Promise<{ revision: string; url: string; results: { answers: { said: string[] }[] }[] }>
+  }
+  expect((await fetch(api, { method: 'POST', body: '{}' })).ok).toBe(false)
+  const { revision, url } = await manage({ action: 'publish', days: 90 })
+  const address = sharePort + new URL(url).pathname
+  const html = await (await fetch(address)).text()
+  expect(html).toContain('What &lt;now&gt;?')
+  expect(html).not.toContain('Secret')
+  const submission = html.match(/name="submission" value="([^"]+)"/)![1]
+  const send = (name: string) => fetch(address, { method: 'POST', body: new URLSearchParams({ revision, submission, name, q0: 'a\r\n'.repeat(999) + 'xy' }) })
+  expect((await send(' ')).status).toBe(400)
+  expect((await send('Sam')).status).toBe(200)
+  await send('Sam')
+  const { results } = await manage({})
+  expect(results).toHaveLength(1)
+  expect(results[0].answers[0].said[0]).toBe('a\n'.repeat(999) + 'xy')
+  app.store.db.prepare('UPDATE quiz_results SET at=?').run(Date.now() - 91 * 86400000)
+  const extended = await manage({ action: 'days', days: 120, revision })
+  expect(extended.results).toHaveLength(0)
+  expect((await send('Sam')).status).toBe(409)
+  await app.sync.change(noteDocName(note), doc => getContent(doc).delete(0, 1))
+  expect((await fetch(address)).status).toBe(404)
+  const list = await (await fetch(base + '/api/shares', { headers: auth })).json()
+  expect(list.quizzes).toContainEqual(expect.objectContaining({ note, deck }))
+  await manage({ action: 'stop', revision: extended.revision })
+  expect((await manage({})).url).toBeUndefined()
+})

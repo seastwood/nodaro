@@ -40,6 +40,7 @@ export interface SharePool {
 }
 
 interface SharesState {
+  quizzes?: { id: string; note: string; deck: string }[]
   /** single notes' own links */
   shares: ShareLink[]
   people: SharePerson[]

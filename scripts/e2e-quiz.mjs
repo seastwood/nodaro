@@ -36,7 +36,7 @@ const llm = http.createServer(async (req, res) => {
 })
 await new Promise((r) => llm.listen(0, '127.0.0.1', r))
 const server = spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
-  env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_HTTPS_PORT: String(PORT + 1), NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
+  env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_SHARE_PORT: String(PORT + 2), NODARO_HTTPS_PORT: String(PORT + 1), NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
   stdio: 'ignore',
 })
 for (let i = 0; i < 50 && !(await fetch(`http://127.0.0.1:${PORT}/`).then(() => true, () => false)); i++) await new Promise((r) => setTimeout(r, 200))
@@ -120,6 +120,32 @@ try {
 
   // --- by hand
   await button(p, 'Questions').click()
+  await button(p, 'Quiz link and class results').click()
+  await button(p, 'Create quiz link').click()
+  const url = await p.getByLabel('Student link').inputValue()
+  const student = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 375, height: 740 } })
+  await student.goto(url)
+  check(!(await student.content()).match(/The pull of the moon|The note says so|Gravity of the moon|<script/i), 'student page omits keys, explanations and attempts')
+  await student.locator('[name=name]').fill('=Student <A>')
+  await student.getByLabel('Twice a day').check()
+  await student.locator('textarea').fill('Gravity')
+  await student.getByText('Send answers').click()
+  await student.getByText('Answers received').waitFor()
+  await button(p, 'Refresh results').click()
+  const summary = p.locator('.quiz summary', { hasText: '=Student <A>' })
+  await summary.click()
+  check((await summary.innerText()).includes('1/2'), 'server grades choices')
+  await p.locator('.quiz details select').last().selectOption('1')
+  await until(async () => (await summary.innerText()).includes('2/2'), 'teacher reviews written answers')
+  const download = p.waitForEvent('download')
+  await button(p, 'Download CSV').click()
+  check(fs.readFileSync(await (await download).path(), 'utf8').includes("'=Student <A>"), 'CSV protects formula cells')
+  p.once('dialog', d => d.accept())
+  await button(p, 'Stop and delete all results').click()
+  await button(p, 'Create quiz link').waitFor()
+  check((await student.goto(url)).status() === 404, 'revoked link is gone')
+  await student.close()
+  await button(p, 'Hide class results').click()
   await button(p, 'With choices').click()
   await p.keyboard.type('Where do boats settle?')
   await p.locator('[aria-label="Choice 1 of question 3"]').fill('In the mud')
