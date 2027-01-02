@@ -42,6 +42,11 @@ export interface AutoUpdateStatus {
   waitingFor?: string[] | null
   installCommand: string
   manualCommand: string
+  /** room left on the server's disk; these three are left out by older servers */
+  diskFreeMb?: number | null
+  lowDisk?: boolean
+  /** what the updater did lately, newest last */
+  history?: string
   /** it runs in Docker: a newer image is the update (left out by older servers) */
   docker?: boolean
 }
@@ -155,5 +160,8 @@ export function startUpdateWatch() {
 export function runsText(names: string[]): string {
   return names.length === 1 ? `the “${names[0]}” run` : `${names.length} Automation runs (${names.join(', ')})`
 }
+
+export const diskText = (s: AutoUpdateStatus) =>
+  `The server’s disk is almost full (${s.diskFreeMb! < 1000 ? `${s.diskFreeMb} MB` : `${(s.diskFreeMb! / 1024).toFixed(1)} GB`} free). Free some space, or saving and updating may fail.`
 
 export const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : '')

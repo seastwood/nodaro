@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Download, RefreshCw, X } from 'lucide-react'
-import { installUpdate, installable, runsText, short, startUpdateWatch, updates, useUpdates } from '../lib/serverUpdates'
+import { diskText, installUpdate, installable, runsText, short, startUpdateWatch, updates, useUpdates } from '../lib/serverUpdates'
 import { safeLocalGet, safeLocalSet } from '../lib/store'
 import { useSettings } from '../lib/settings'
 
 const LATER = 'nodaro.updateLater'
 /** the update whose "installs in a moment" line was closed: it stays hidden until a newer update waits */
 const WAIT_HIDDEN = 'nodaro.updateWaitHidden'
+/** when the low disk line was last closed: it comes back a day later if the disk is still low */
+const DISK_HIDDEN = 'nodaro.diskWarningHidden'
 
 /**
  * "Update ready – Install" (Settings › Updates: Ask me), "Updating the server…"
@@ -19,6 +21,7 @@ export function UpdateBanner() {
   const [later, setLater] = useState<string>(() => safeLocalGet(LATER, ''))
   const [waitHidden, setWaitHidden] = useState<string>(() => safeLocalGet(WAIT_HIDDEN, ''))
   const [failed, setFailed] = useState<string | null>(null)
+  const [diskHidden, setDiskHidden] = useState<number>(() => safeLocalGet(DISK_HIDDEN, 0))
   const [seenResult, setSeenResult] = useState<number>(() => safeLocalGet('nodaro.updateResultSeen', 0))
   useEffect(() => {
     if (connected) startUpdateWatch()
@@ -33,6 +36,7 @@ export function UpdateBanner() {
   let text: string
   let buttons: ReactNode
   let close: (() => void) | null = null
+  const diskLow = s.lowDisk && s.diskFreeMb != null && Date.now() - diskHidden > 86_400_000
   if (following) {
     text = following.action === 'install' ? 'Updating the server… it restarts, back in a minute or two.' : 'Going back to the version before…'
     buttons = <RefreshCw size={15} className="spin" />
@@ -43,6 +47,13 @@ export function UpdateBanner() {
   } else if (failed) {
     text = `Couldn’t update: ${failed}`
     close = () => setFailed(null)
+  } else if (diskLow) {
+    text = `⚠ ${diskText(s)}`
+    close = () => {
+      const now = Date.now()
+      setDiskHidden(now)
+      safeLocalSet(DISK_HIDDEN, now)
+    }
   } else if (s.last && s.last.state !== 'done' && s.last.state !== 'installing' && s.last.at > seenResult && Date.now() - s.last.at < 3 * 86_400_000) {
     text = `⚠ ${s.last.message ?? 'The update didn’t work.'}`
     close = () => seen(s.last!.at)

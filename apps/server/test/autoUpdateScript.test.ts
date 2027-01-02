@@ -43,14 +43,21 @@ function sandbox() {
   stub('sleep', 'exit 0')
   stub('sync', 'exit 0')
   stub('chown', 'exit 0')
-  stub('journalctl', 'exit 0')
-  stub('systemctl', `case "$1" in cat) [ "$2" = nodaro ];; show) [ "$2" = "-p" ] && [ "$3" = Environment ] && echo "NODARO_DATA_DIR=${data}" || echo "";; is-active) cat "${root}/state" 2>/dev/null || echo active;; restart) echo restart >> "${root}/restarts";; esac`)
+  stub('chgrp', 'exit 0')
+  stub('journalctl', 'echo "Cannot find module boom"')
+  // plenty of room, unless the test says otherwise (in MB)
+  stub('df', `echo Filesystem; echo "disk 0 0 $(( $(cat "${root}/free" 2>/dev/null || echo 9000) * 1024 )) 0% /"`)
+  stub('systemctl', `case "$1" in cat) [ "$2" = nodaro ];; show) [ "$2" = "-p" ] && [ "$3" = Environment ] && echo "NODARO_DATA_DIR=${data}" || echo 4242;; is-active) cat "${root}/state" 2>/dev/null || echo active;; restart) echo restart >> "${root}/restarts";; esac`)
   stub('npm', `if [ "$1" = run ]; then [ -f "${root}/cut" ] && grep -q v2 app.txt && kill -9 0; mkdir -p apps/server/dist && cat app.txt > apps/server/dist/built; grep -q FAILBUILD app.txt && exit 1; exit 0; fi; mkdir -p node_modules; exit 0`)
-  stub('curl', `grep -q BROKEN "${code}/apps/server/dist/built" 2>/dev/null && exit 7; [ -f "${code}/node_modules/missing" ] && exit 7; exit 0`)
+  stub('curl', `[ -f "${root}/hang" ] && ! [ -f "${root}/restarts" ] && exit 28; grep -q BROKEN "${code}/apps/server/dist/built" 2>/dev/null && exit 7; [ -f "${code}/node_modules/missing" ] && exit 7; exit 0`)
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` }
-  const push = (text: string) => {
+  const push = (text: string, added?: string) => {
     git(seed, 'pull', '-q', '--ff-only')
     fs.writeFileSync(path.join(seed, 'app.txt'), text)
+    if (added) {
+      fs.writeFileSync(path.join(seed, added), text)
+      git(seed, 'add', added)
+    }
     git(seed, 'commit', '-qam', text.trim())
     git(seed, 'push', '-q', 'origin', 'main')
     return git(seed, 'rev-parse', 'HEAD')
@@ -62,7 +69,8 @@ function sandbox() {
   // the running build: v1
   execFileSync('npm', ['run', 'build'], { cwd: code, env })
   const file = (name: string, text = '') => (fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }), fs.writeFileSync(path.join(root, name), text))
-  return { root, file, code, upd, push, run, read, built, head: () => git(code, 'rev-parse', 'HEAD'), request: (v: unknown) => (fs.mkdirSync(upd, { recursive: true }), fs.writeFileSync(path.join(upd, 'request.json'), JSON.stringify(v))) }
+  const history = () => fs.readFileSync(path.join(code, '.git/nodaro-history.log'), 'utf8')
+  return { history, root, file, code, upd, push, run, read, built, head: () => git(code, 'rev-parse', 'HEAD'), request: (v: unknown) => (fs.mkdirSync(upd, { recursive: true }), fs.writeFileSync(path.join(upd, 'request.json'), JSON.stringify(v))) }
 }
 
 describe('scripts/auto-update.sh', () => {
@@ -198,5 +206,87 @@ describe('scripts/auto-update.sh', () => {
     expect(s.head()).toBe(v1)
     expect(s.built()).toBe('v1')
     expect(fs.existsSync(path.join(s.code, 'node_modules/missing'))).toBe(false)
+  })
+
+  it('builds nothing on an almost full disk, and says so without blaming the version', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    const v2 = s.push('v2\n')
+    s.file('free', '200')
+    s.request({ action: 'install', sha: v2 })
+    expect(s.run().status).toBe(1)
+    expect(s.head()).toBe(v1)
+    expect(s.built()).toBe('v1')
+    expect(s.read('result.json')).toMatchObject({ state: 'failed', to: '' })
+    expect(s.read('result.json').message).toContain('disk is almost full')
+    expect(s.history()).toContain('disk is almost full')
+
+    s.file('free', '9000')
+    s.request({ action: 'install', sha: v2 })
+    expect(s.run().status).toBe(0)
+    expect(s.built()).toBe('v2')
+  })
+
+  it('puts the libraries back even when git can’t move, and finishes that later', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    const v2 = s.push('v2\n')
+    s.request({ action: 'install', sha: v2 })
+    expect(s.run().status).toBe(0)
+    s.file('code/.git/nodaro-pending', `${v1}\n${v2}\n`)
+    s.file('code/node_modules/missing')
+    // as a full disk does to git: it can't write
+    const git = path.join(s.root, 'bin/git')
+    fs.writeFileSync(git, '#!/usr/bin/env bash\n[ "$1" = reset ] && exit 128\nexec /usr/bin/git "$@"\n', { mode: 0o755 })
+    expect(s.run().status).toBe(0)
+    expect(s.built()).toBe('v1')
+    expect(fs.existsSync(path.join(s.code, 'node_modules/missing'))).toBe(false)
+    expect(fs.existsSync(path.join(s.code, '.git/nodaro-pending'))).toBe(true)
+    fs.rmSync(git)
+    expect(s.run().status).toBe(0)
+    expect(s.head()).toBe(v1)
+    expect(fs.existsSync(path.join(s.code, '.git/nodaro-pending'))).toBe(false)
+  })
+
+  it('isn’t stopped by files a cut-off git command left at another commit', () => {
+    const s = sandbox()
+    const v2 = s.push('v2\n')
+    s.request({ action: 'install', sha: v2 })
+    expect(s.run().status).toBe(0)
+    // HEAD at v2, the files still v1's
+    fs.writeFileSync(path.join(s.code, 'app.txt'), 'v1\n')
+    const v3 = s.push('v3\n')
+    s.request({ action: 'install', sha: v3 })
+    const r = s.run()
+    expect(r.status, r.stdout + r.stderr).toBe(0)
+    expect(s.head()).toBe(v3)
+    expect(s.built()).toBe('v3')
+  })
+
+  it('installs over the new files a cut-off update left behind, and keeps the rollback copy apart', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    const v2 = s.push('v2\n', 'new.txt')
+    s.file('code/new.txt', 'v2\n')
+    s.request({ action: 'install', sha: v2 })
+    const r = s.run()
+    expect(r.status, r.stdout + r.stderr).toBe(0)
+    expect(s.head()).toBe(v2)
+    // rolled back by a cut-off, then built by hand: what's kept doesn't change with it
+    s.file('code/.git/nodaro-pending', `${v1}\n${v2}\n`)
+    expect(s.run().status).toBe(0)
+    s.file('code/apps/server/dist/built', 'by hand\n')
+    expect(fs.readFileSync(path.join(s.code, '.previous-build/apps/server/dist/built'), 'utf8')).toBe('v1\n')
+  })
+
+  it('restarts a server that stopped answering, and keeps its log', () => {
+    const s = sandbox()
+    s.run() // it answers
+    s.file('hang')
+    expect(s.run().status).toBe(0)
+    expect(fs.readFileSync(path.join(s.root, 'restarts'), 'utf8')).toBe('restart\n')
+    const history = s.history()
+    expect(history).toContain('Cannot find module boom')
+    expect(history).toContain('Restarted the server')
   })
 })

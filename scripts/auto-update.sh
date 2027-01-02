@@ -21,6 +21,13 @@
 #   - the server keeps failing to start: the previous build goes back, and if
 #     that doesn't help, the code is built afresh (at most once in 6 hours).
 #     A server you stopped yourself (systemctl stop) is left alone.
+#   - the server runs but no longer answers: it's restarted
+#   - the code's files were left at another commit of main (a git command cut
+#     off, a full disk): they're put back in step, so updates aren't refused
+#
+# Nothing is built on an almost full disk (under NODARO_UPDATE_MIN_MB, 1500),
+# and going back to the build before needs no room. What it did, and the
+# server's log when it had to repair it, is kept in <code>/.git/nodaro-history.log.
 #
 # By hand: sudo nodaro-autoupdate --rollback   (or --status, --recover, --rebuild)
 #
@@ -53,8 +60,11 @@ main() {
   port="$(sed -n 's/^\(NODARO\|RECON\)_PORT=//p' "$envfile" 2>/dev/null | tail -1)"
   port="${port:-8787}"
   local up="$data/updates" keep="$dir/.previous-build" stage="$dir/.next-build"
+  # (not in <data>/updates: root mustn't add to files in a folder the server's user owns)
+  local history="$dir/.git/nodaro-history.log" need_mb="${NODARO_UPDATE_MIN_MB:-1500}" full=""
   # our own notes, where the server's user can't write
   local pending="$dir/.git/nodaro-pending" building="$dir/.git/nodaro-building" repaired="$dir/.git/nodaro-repaired"
+  local answered="$dir/.git/nodaro-answered"
   mkdir -p "$up"
   chown "$user" "$up" 2>/dev/null || true
   chmod 755 "$up"
@@ -72,7 +82,24 @@ main() {
   put() { # put <file> <json>: written whole, readable by the server
     printf '%s\n' "$2" > "$up/.$1.tmp" && chmod 644 "$up/.$1.tmp" && mv -f "$up/.$1.tmp" "$up/$1"
   }
+  # what happened, kept across runs (last.log only has the latest)
+  remember() { printf '%s %s\n' "$(date -Is)" "$1" >> "$history" 2>/dev/null; share; return 0; }
+  # read by the server (Settings › Updates), not by everyone: it quotes the server's log
+  share() { chgrp "$user" "$history" 2>/dev/null; chmod 640 "$history" 2>/dev/null; }
+  keeplog() { tee "$up/last.log" | tee -a "$history"; }
+  trim() {
+    local size
+    size="$(stat -c %s "$history" 2>/dev/null || echo 0)"
+    [ "$size" -gt 400000 ] || return 0
+    tail -c 200000 "$history" > "$history.tmp" && mv -f "$history.tmp" "$history" && share
+  }
+  # the server's own last words: why it didn't start or stopped answering
+  server_log() {
+    echo "The server's log:"
+    journalctl -u "$svc" -n 40 --no-pager 2>&1 || true
+  }
   result() { # result <state> <action> <from> <to> <message>
+    remember "$1: $5"
     put result.json "{\"state\":$(js "$1"),\"action\":$(js "$2"),\"from\":$(js "$3"),\"to\":$(js "$4"),\"message\":$(js "$5"),\"at\":$(now)}"
   }
   heartbeat() {
@@ -80,13 +107,30 @@ main() {
     [ -f "$keep/commit" ] && p="$(cat "$keep/commit")"
     put agent.json "{\"at\":$(now),\"version\":1,\"previous\":$(js "$p"),\"commit\":$(js "$(git rev-parse HEAD 2>/dev/null)")}"
   }
+  # a server that hangs mustn't hang this too
+  answers() { curl -fsS --max-time 5 "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; }
   healthy() {
     local i
     for i in $(seq 1 60); do
-      curl -fsS "http://127.0.0.1:$port/api/health" >/dev/null 2>&1 && return 0
+      answers && return 0
       sleep 1
     done
     return 1
+  }
+  # how much room there is where the code is, in MB (nothing: can't tell)
+  room() { df -Pk "$dir" 2>/dev/null | awk 'NR == 2 { printf "%d", $4 / 1024 }'; }
+  # a second copy of the libraries and a build take room: on an almost full disk nothing is started
+  enough_room() {
+    local free
+    free="$(room)"
+    [ -n "$free" ] || return 0
+    [ "$free" -ge "$need_mb" ] && return 0
+    echo "Only $free MB free: clearing npm's download cache."
+    rm -rf "$keep.new"
+    npm cache clean --force >/dev/null 2>&1 || true
+    free="$(room)"
+    [ -z "$free" ] && return 0
+    [ "$free" -ge "$need_mb" ]
   }
   # an Automation run is just starting or committing its work (the server touches this file meanwhile): wait, 12 minutes at most
   quiet() {
@@ -120,6 +164,8 @@ main() {
     touch "$keep.new/full" && sync && rm -rf "$keep" && mv "$keep.new" "$keep" && sync
   }
   # put the kept build back. It only reads what's kept, so it can be run again if it's cut off.
+  # Hard links, so it works on a full disk; git comes last, so what the server runs is back even
+  # when git can't write (that still counts as a failure: it's tried again).
   restore() {
     local c d
     c="$(cat "$keep/commit" 2>/dev/null)" || return 1
@@ -128,9 +174,11 @@ main() {
     rm -f .git/index.lock
     for d in $(parts "$keep"); do
       rm -rf "$d" && mkdir -p "$(dirname "$d")" || return 1
+      # the dist folders as copies (a build by hand writes into them, which mustn't change what's
+      # kept); with no room for that, and for node_modules, hard links
       case "$d" in
         *node_modules) cp -al "$keep/$d" "$d" || return 1 ;;
-        *) cp -a "$keep/$d" "$d" || return 1 ;;
+        *) cp -a "$keep/$d" "$d" 2>/dev/null || { rm -rf "$d" && cp -al "$keep/$d" "$d"; } || return 1 ;;
       esac
     done
     # a complete copy says which node_modules there were: others came with the newer build
@@ -142,10 +190,29 @@ main() {
     git reset -q --hard "$c" || return 1
     sync
   }
+  # Files that are exactly another commit of main aren't somebody's work but what a git command
+  # that was cut off (or ran out of room) leaves behind: put them in step, or updates are refused.
+  heal() {
+    local c
+    [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || return 0
+    rm -f .git/index.lock
+    for c in $( { git rev-list --max-count=50 HEAD; git rev-list --max-count=50 origin/main; } 2>/dev/null); do
+      git diff --quiet "$c" -- 2>/dev/null || continue
+      git reset -q --hard HEAD || return 0
+      remember "The code's files were at ${c:0:7}, left by an update that was cut off. Put back in step."
+      return 0
+    done
+  }
   clear_stage() { rm -rf "$stage" "$dir/.old-build"; git worktree prune 2>/dev/null || true; rm -f "$building"; }
   # build a commit apart from the running one; why says what went wrong
   prepare() {
+    full=""
     clear_stage
+    if ! enough_room; then
+      full=1
+      why="the server's disk is almost full ($(room) MB free, $need_mb MB needed). Free some space and try again"
+      return 1
+    fi
     printf '%s\n' "$1" > "$building"
     git worktree add -q --force --detach "$stage" "$1" || { why="git couldn't get ${1:0:7} ready"; return 1; }
     (cd "$stage" && npm ci --no-audit --no-fund) || { why="npm ci failed"; return 1; }
@@ -153,6 +220,10 @@ main() {
     # loading the server is enough to find a library that's missing or half there
     if [ -f "$stage/apps/server/dist/index.js" ]; then
       (cd "$stage/apps/server" && node dist/index.js gen-token >/dev/null) || { why="the new server doesn't start"; return 1; }
+    fi
+    # a broken updater could never be replaced by itself
+    if [ -f "$stage/scripts/auto-update.sh" ]; then
+      bash -n "$stage/scripts/auto-update.sh" || { why="the new updater has a mistake in it"; return 1; }
     fi
     sync
   }
@@ -164,6 +235,10 @@ main() {
   switch() {
     local d old="$dir/.old-build"
     rm -rf "$old" && mkdir -p "$old" || return 1
+    # a cut-off update can leave the newer commit's new files behind, which git won't merge over
+    git diff -z --name-only --no-renames --diff-filter=A HEAD "$1" | while IFS= read -r -d '' d; do
+      [ -f "$d" ] && [ "$(git hash-object "$d")" = "$(git rev-parse "$1:$d")" ] && rm -f "$d"
+    done
     git merge -q --ff-only "$1" || return 1
     for d in $( { parts .; parts "$stage"; } | sort -u); do
       if [ -e "$d" ]; then mkdir -p "$old/$(dirname "$d")" && mv "$d" "$old/$d" || return 1; fi
@@ -178,12 +253,22 @@ main() {
       from="$(sed -n 1p "$pending")"; to="$(sed -n 2p "$pending")"
       echo "An update to ${to:0:7} was cut off: going back to the build before."
       result installing rollback "$to" "$from" "An update was cut off. Putting the build before back…"
-      if restore && systemctl restart "$svc" && healthy; then
-        rm -f "$pending"; clear_stage
-        result rolled-back install "$from" "$to" "The update to ${to:0:7} was cut off. Back on ${from:0:7}."
-        return 0
+      if restore; then
+        if systemctl restart "$svc" && healthy; then
+          rm -f "$pending"; clear_stage
+          result rolled-back install "$from" "$to" "The update to ${to:0:7} was cut off. Back on ${from:0:7}."
+          return 0
+        fi
+        rm -f "$pending"
+      else
+        # what could be put back is: run that, and leave the mark so the next run finishes
+        answers || systemctl restart "$svc"
+        if healthy; then
+          result failed install "$from" "$to" "The update to ${to:0:7} was cut off. The server answers, but going back isn't finished (is the disk full?). It's tried again in a few minutes."
+          return 1
+        fi
+        rm -f "$pending"
       fi
-      rm -f "$pending"
       repair "$to"
       return
     fi
@@ -201,7 +286,8 @@ main() {
     c="$(cat "$keep/commit" 2>/dev/null || true)"
     if [ -n "$c" ]; then
       echo "Putting back ${c:0:7}, the build kept."
-      if restore && systemctl restart "$svc" && healthy; then
+      restore || echo "Not all of it could be put back."
+      if systemctl restart "$svc" && healthy; then
         clear_stage
         result rolled-back install "$c" "$bad" "The server couldn't start, so ${c:0:7} was put back."
         return 0
@@ -218,6 +304,8 @@ main() {
       return 0
     fi
     clear_stage
+    # no room isn't a repair that was tried: look again next time
+    [ -z "$full" ] || rm -f "$repaired"
     result failed install "$c" "$bad" "The server can't start, and repairing it didn't work${why:+ ($why)}. See: journalctl -u $svc"
     return 1
   }
@@ -229,6 +317,17 @@ main() {
     [ $(( $(now) - last )) -ge 21600 ] || return 1
     ! healthy
   }
+  # running but not answering, though this same process did before (so it isn't still starting up,
+  # or listening somewhere this can't reach)
+  hung() {
+    [ "$(systemctl is-active "$svc" 2>/dev/null)" = active ] || return 1
+    local pid
+    pid="$(systemctl show -p MainPID --value "$svc" 2>/dev/null)"
+    [ -n "$pid" ] && [ "$pid" != 0 ] || return 1
+    if answers; then printf '%s\n' "$pid" > "$answered"; return 1; fi
+    [ "$(cat "$answered" 2>/dev/null)" = "$pid" ] || return 1
+    ! healthy
+  }
   links() { # the short commands, as update.sh makes them
     [ -d /usr/local/bin ] || return 0
     ln -sf "$dir/scripts/update.sh" /usr/local/bin/nodaro-update
@@ -236,12 +335,17 @@ main() {
   }
 
   heartbeat
+  trim
 
   local action="" sha=""
   case "${1:-}" in
     --rollback) action=rollback ;;
     --status) cat "$up/result.json" 2>/dev/null || echo "No update has run yet."; return 0 ;;
-    --recover) recover; return ;;
+    --recover)
+      recover
+      local recovered=$?
+      heal
+      return $recovered ;;
     --rebuild) action=rebuild ;;
     --install) action=install; sha="${2:-}" ;;
     "") ;;
@@ -250,10 +354,16 @@ main() {
 
   # first, whatever was left unfinished or isn't running
   if [ -f "$pending" ] || [ -f "$building" ]; then
-    recover 2>&1 | tee "$up/last.log"
+    recover 2>&1 | keeplog
     heartbeat
   elif [ -z "$action" ] && [ ! -f "$up/request.json" ] && broken; then
-    repair "$(git rev-parse HEAD)" 2>&1 | tee "$up/last.log"
+    { server_log; repair "$(git rev-parse HEAD)"; } 2>&1 | keeplog
+    heartbeat
+  elif [ -z "$action" ] && [ ! -f "$up/request.json" ] && hung; then
+    { echo "The server stopped answering: restarting it."; server_log; systemctl restart "$svc"; } 2>&1 | keeplog
+    if healthy; then remember "Restarted the server, which had stopped answering."
+    else remember "Restarted the server, which had stopped answering, but it still doesn't."
+    fi
     heartbeat
   fi
 
@@ -268,7 +378,7 @@ main() {
   [ -n "$action" ] || return 0
 
   # all output from here on is kept for Settings
-  exec > >(tee "$up/last.log") 2>&1
+  exec > >(keeplog) 2>&1
   chmod 644 "$up/last.log" 2>/dev/null || true
   prev="$(git rev-parse HEAD)"
   echo "$(date -Is) $action ${sha:-} (running ${prev:0:7})"
@@ -296,6 +406,7 @@ main() {
   # --- install (or build the same commit again)
   [ "$action" = rebuild ] && sha="$prev"
   if [ -z "$sha" ]; then result failed install "$prev" "" "No commit was given."; return 1; fi
+  heal
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     result failed install "$prev" "$sha" "There are local changes to the code in $dir, so nothing was changed. Run: sudo nodaro-update"
     git status --short --untracked-files=no
@@ -320,13 +431,18 @@ main() {
   result installing install "$prev" "$sha" "Building ${sha:0:7}…"
   if ! prepare "$sha"; then
     clear_stage
-    result rolled-back install "$prev" "$sha" "${sha:0:7} wasn't installed: $why. Still on ${prev:0:7}."
+    if [ -n "$full" ]; then
+      # no commit named: Automatically tries it again once there's room
+      result failed install "$prev" "" "${sha:0:7} wasn't installed: $why. Still on ${prev:0:7}."
+    else
+      result rolled-back install "$prev" "$sha" "${sha:0:7} wasn't installed: $why. Still on ${prev:0:7}."
+    fi
     echo "Still on ${prev:0:7}: $why."
     heartbeat
     return 1
   fi
   # a server that isn't answering isn't worth keeping over an earlier copy that worked
-  if [ ! -f "$keep/commit" ] || curl -fsS "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
+  if [ ! -f "$keep/commit" ] || answers; then
     if ! save; then clear_stage; result failed install "$prev" "$sha" "Couldn't keep a copy of the running build, so nothing was changed."; return 1; fi
     echo "Kept ${prev:0:7} in $keep for rolling back."
   fi
@@ -361,6 +477,7 @@ main() {
     fi
     rm -f "$pending"
   else
+    answers || systemctl restart "$svc"
     result failed install "$back" "$sha" "${sha:0:7} failed ($why), and the earlier build couldn't be put back yet. It's tried again in a few minutes."
   fi
   clear_stage

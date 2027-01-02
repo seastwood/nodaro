@@ -10,7 +10,7 @@ const NEW = 'ccccccc2222222222222222222222222222222222'
 const dirs: string[] = []
 afterEach(() => dirs.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true })))
 
-function setup(o: { behind?: number; runs?: { status: string; conclusion: string | null }[]; mode?: UpdateMode; helper?: boolean; busy?: () => string[]; running?: () => string[] } = {}) {
+function setup(o: { behind?: number; runs?: { status: string; conclusion: string | null }[]; mode?: UpdateMode; helper?: boolean; busy?: () => string[]; running?: () => string[]; freeMb?: () => number | null } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodaro-upd-'))
   dirs.push(dataDir)
   const asked: string[] = []
@@ -21,11 +21,11 @@ function setup(o: { behind?: number; runs?: { status: string; conclusion: string
     return Response.json({ check_runs: runs })
   }) as unknown as typeof fetch
   let mode: UpdateMode | null = o.mode ?? null
-  const u = new AutoUpdater({ dataDir, check: new UpdateCheck(true, build, fetchFn), build, fetchFn, busy: o.busy, running: o.running, settings: { get: () => mode, set: (m) => (mode = m) } })
+  const u = new AutoUpdater({ dataDir, check: new UpdateCheck(true, build, fetchFn), build, fetchFn, busy: o.busy, running: o.running, freeMb: o.freeMb, codeDir: dataDir, settings: { get: () => mode, set: (m) => (mode = m) } })
   const put = (name: string, v: unknown) => (fs.mkdirSync(u.dir, { recursive: true }), fs.writeFileSync(path.join(u.dir, name), JSON.stringify(v)))
   if (o.helper !== false) put('agent.json', { at: Math.floor(Date.now() / 1000), previous: 'bbbbbbb' })
   const request = () => (fs.existsSync(path.join(u.dir, 'request.json')) ? JSON.parse(fs.readFileSync(path.join(u.dir, 'request.json'), 'utf8')) : null)
-  return { u, asked, put, request, setRuns: (r: typeof runs) => (runs = r) }
+  return { dataDir, u, asked, put, request, setRuns: (r: typeof runs) => (runs = r) }
 }
 
 describe('CI state from check runs', () => {
@@ -209,5 +209,30 @@ describe('the server updates itself', () => {
     u.setMode('off')
     expect(u.mode()).toBe('off')
     expect(() => u.setMode('sometimes' as UpdateMode)).toThrow()
+  })
+})
+
+describe('a full disk and the update history', () => {
+  it('warns when the disk is low and hands over the end of the history', async () => {
+    const { u, put, dataDir } = setup({ freeMb: () => 300 })
+    put('agent.json', { at: Math.floor(Date.now() / 1000) })
+    expect(await u.status()).toMatchObject({ diskFreeMb: 300, lowDisk: true, history: '' })
+    fs.mkdirSync(path.join(dataDir, '.git'))
+    fs.writeFileSync(path.join(dataDir, '.git/nodaro-history.log'), `${'old line\n'.repeat(3000)}newest line\n`)
+    const { history } = await u.status()
+    expect(history.length).toBeLessThanOrEqual(8000)
+    expect(history.startsWith('old line\n')).toBe(true)
+    expect(history.endsWith('newest line\n')).toBe(true)
+  })
+
+  it('Automatically: after an install found no room, asks again only once there is some', async () => {
+    let free = 300
+    const { u, put, request } = setup({ mode: 'auto', freeMb: () => free })
+    put('result.json', { state: 'failed', action: 'install', to: '', at: Math.floor(Date.now() / 1000) })
+    await u.tick()
+    expect(request()).toBeNull()
+    free = 9000
+    await u.tick()
+    expect(request()).toMatchObject({ action: 'install', sha: NEW })
   })
 })

@@ -416,3 +416,17 @@
     background: transparent;
   }
 }
+
+/* Settings › Updates: what the updater did lately */
+.server-update-history {
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--line);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}

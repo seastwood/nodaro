@@ -22,6 +22,9 @@ import { BUILD, type UpdateCheck, type UpdateStatus } from './updates'
  *   busy          touched here every 5 seconds while an install is under way and a run is starting or
  *                 wrapping up: the helper restarts the server once it's gone or old.
  *
+ * What the helper did across runs, with the server's log when it had to repair it, is in the code's
+ * `.git/nodaro-history.log` (only root writes there; Settings shows its end).
+ *
  * The helper only ever installs commits that are on origin/main, keeps the build
  * before for rolling back, and goes back to it by itself when the new one doesn't
  * answer its health check.
@@ -84,6 +87,11 @@ export interface AutoUpdateStatus {
   waitingFor: string[] | null
   installCommand: string
   manualCommand: string
+  /** room left where the code or the data is, in MB (null: can't tell); lowDisk: time to free some */
+  diskFreeMb: number | null
+  lowDisk: boolean
+  /** the end of the helper's history */
+  history: string
   /** in a container there's no helper: manualCommand gets the newer image */
   docker: boolean
 }
@@ -93,6 +101,12 @@ const MIN = 60_000
 const HELPER_STALE = 15 * MIN
 /** how many of the newest commits are checked for a green one (each is one GitHub request, kept once settled) */
 const LOOK_BACK = 10
+
+/** under this the app warns; under NEED_MB the helper builds nothing (scripts/auto-update.sh) */
+const LOW_MB = 2000
+const NEED_MB = 1500
+/** how much of the helper's history the app gets */
+const HISTORY_BYTES = 8_000
 
 const SHA = /^[0-9a-f]{7,40}$/
 /** how often a waiting install looks whether the runs got through it */
@@ -126,6 +140,10 @@ export class AutoUpdater {
       busy?: () => string[]
       /** names of all the Automation runs going now */
       running?: () => string[]
+      /** room left on the server's disk in MB (tests) */
+      freeMb?: () => number | null
+      /** where the server's code is (tests) */
+      codeDir?: string
     },
   ) {
     this.dir = path.join(ctx.dataDir, 'updates')
@@ -245,6 +263,41 @@ export class AutoUpdater {
     return { installed: seenAt !== null && this.now - seenAt < HELPER_STALE, seenAt, previous: a?.previous && SHA.test(a.previous) ? a.previous : null }
   }
 
+  private get code() {
+    return this.ctx.codeDir ?? codeDir()
+  }
+
+  /** The least room on the disks holding the data and the code. */
+  freeMb(): number | null {
+    if (this.ctx.freeMb) return this.ctx.freeMb()
+    const free = [this.ctx.dataDir, this.code].flatMap((dir) => {
+      try {
+        const s = fs.statfsSync(dir)
+        return [Math.floor((s.bavail * s.bsize) / 1024 / 1024)]
+      } catch {
+        return []
+      }
+    })
+    return free.length ? Math.min(...free) : null
+  }
+
+  private history(): string {
+    let fd: number | null = null
+    try {
+      fd = fs.openSync(path.join(this.code, '.git', 'nodaro-history.log'), 'r')
+      const size = fs.fstatSync(fd).size
+      const buf = Buffer.alloc(Math.min(size, HISTORY_BYTES))
+      fs.readSync(fd, buf, 0, buf.length, size - buf.length)
+      const text = buf.toString('utf8')
+      // not from the middle of a line
+      return size > buf.length ? text.slice(text.indexOf('\n') + 1) : text
+    } catch {
+      return ''
+    } finally {
+      if (fd !== null) fs.closeSync(fd)
+    }
+  }
+
   last(): UpdateResult | null {
     const r = this.read<UpdateResult>('result.json')
     if (!r || typeof r.state !== 'string') return null
@@ -299,6 +352,7 @@ export class AutoUpdater {
     const green = !u.behind || !u.latest ? null : ci === 'green' ? { sha: u.latest, behind: u.behind } : await this.newestGreen(commits.slice(0, -1))
     const helper = this.helper()
     const last = this.last()
+    const diskFreeMb = this.freeMb()
     return {
       mode,
       commit: u.commit,
@@ -318,6 +372,9 @@ export class AutoUpdater {
       installCommand: `sudo bash ${codeDir()}/scripts/install-autoupdate.sh`,
       manualCommand: u.command,
       docker: u.docker,
+      diskFreeMb,
+      lowDisk: diskFreeMb !== null && diskFreeMb < LOW_MB,
+      history: this.history(),
     }
   }
 
@@ -375,6 +432,8 @@ export class AutoUpdater {
     const s = await this.status(true)
     if (mode !== 'auto' || !s.ready || !s.target || s.requested) return
     if (s.last?.state === 'installing' && this.now - s.last.at < 30 * MIN) return
+    // the helper found no room (it names no commit then): not again until there is some
+    if (s.last?.state === 'failed' && !s.last.to && s.diskFreeMb !== null && s.diskFreeMb < NEED_MB) return
     // tried and it didn't come up: not again by itself (Install still can)
     if ((s.last?.state === 'rolled-back' || s.last?.state === 'failed') && s.last.to === s.target) return
     // a restart after every finished to-do is too much: the newest goes in once the runs are done, or later

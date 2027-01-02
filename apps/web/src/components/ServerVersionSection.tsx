@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Copy, RefreshCw, RotateCcw, Download } from 'lucide-react'
-import { installUpdate, installable, loadUpdates, rollBackUpdate, runsText, setUpdateMode, short, useUpdates, type UpdateMode } from '../lib/serverUpdates'
+import { diskText, installUpdate, installable, loadUpdates, rollBackUpdate, runsText, setUpdateMode, short, useUpdates, type UpdateMode } from '../lib/serverUpdates'
 
 const MODES: { id: UpdateMode; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'The server only updates when you run the command below.' },
@@ -8,20 +8,20 @@ const MODES: { id: UpdateMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Automatically', hint: 'When a newer version on main has passed CI, the server installs it by itself (while AI runs are going, at most every 30 minutes). If it doesn’t start, it goes back to the version before.' },
 ]
 
-function CopyCommand({ command }: { command: string }) {
+function CopyCommand({ command, label }: { command: string; label?: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="row">
-      <code className="server-update-command">{command}</code>
+      {!label && <code className="server-update-command">{command}</code>}
       <button
         onClick={async () => {
           await navigator.clipboard.writeText(command).catch(() => {})
           setCopied(true)
           setTimeout(() => setCopied(false), 1400)
         }}
-        title="Copy the command"
+        title={label ?? 'Copy the command'}
       >
-        <Copy size={14} /> {copied ? 'Copied' : 'Copy'}
+        <Copy size={14} /> {copied ? 'Copied' : (label ?? 'Copy')}
       </button>
     </div>
   )
@@ -85,6 +85,8 @@ export function ServerVersionSection() {
             {s.behind === null && s.error}
           </p>
 
+          {s.lowDisk && s.diskFreeMb != null && <p className="status">⚠ {diskText(s)}</p>}
+
           {!s.docker && (
             <label>
               Update the server
@@ -142,6 +144,14 @@ export function ServerVersionSection() {
                 <CopyCommand command={s.installCommand} />
               </>
             )
+          )}
+
+          {!!s.history && (
+            <details>
+              <summary>Update history</summary>
+              <pre className="server-update-history">{s.history}</pre>
+              <CopyCommand command={s.history} label="Copy the history" />
+            </details>
           )}
 
           {s.docker && s.behind !== 0 && (
