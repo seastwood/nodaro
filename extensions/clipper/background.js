@@ -11,6 +11,8 @@ ext.runtime.onInstalled.addListener((details) => {
     ext.contextMenus.create({ id: 'page', title: 'Save page to Nodaro', contexts: ['page'] })
     ext.contextMenus.create({ id: 'selection', title: 'Save selection to Nodaro', contexts: ['selection'] })
     ext.contextMenus.create({ id: 'link', title: 'Save linked page to Nodaro', contexts: ['link'] })
+    ext.contextMenus.create({ id: 'page-newspaper', title: 'Add page to my newspaper', contexts: ['page'] })
+    ext.contextMenus.create({ id: 'link-newspaper', title: 'Add linked page to my newspaper', contexts: ['link'] })
   })
   // downloaded from Nodaro's settings: already connected; otherwise ask for the server and key
   Nodaro.fromConfig().then((s) => {
@@ -34,8 +36,18 @@ async function run(tab, what, linkUrl) {
   }
 }
 
+async function toNewspaper(url, title) {
+  try {
+    notify('Added to your newspaper', await Nodaro.toNewspaper(url, title))
+  } catch (e) {
+    notify('Couldn’t add it', e.message)
+  }
+}
+
 ext.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === 'link') run(tab, 'link', info.linkUrl)
+  if (info.menuItemId === 'page-newspaper') toNewspaper(tab.url, tab.title)
+  else if (info.menuItemId === 'link-newspaper') toNewspaper(info.linkUrl)
+  else if (info.menuItemId === 'link') run(tab, 'link', info.linkUrl)
   else if (info.menuItemId === 'selection') run(tab, 'selection')
   else run(tab, 'page')
 })

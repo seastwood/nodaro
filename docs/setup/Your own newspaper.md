@@ -18,6 +18,18 @@ Coming from another news reader? Export your feeds there (the file is called OPM
 
 Tick **Make one by itself**, and choose the days and the hour. Each newspaper has only what's new since the last one, and at most as many articles per feed as you chose. When nothing is new, none is made.
 
+## Read a page later
+
+Found something to read, but don't need a note of it? Choose **Add to my newspaper**:
+
+- in the [[Browser clipper]]: its button, or right-click a page or a link;
+- on an iPhone or iPad: **Share › Nodaro › My next newspaper**. It's sent when you next open Nodaro;
+- in Nodaro: **Import › Web**, with the page's address.
+
+The next newspaper starts with these pages, under **Saved by you**, and one is made even when nothing else is new. What's waiting is listed in the newspaper settings, where you can take a page out. With several newspapers, saved pages go in the first one; change that under **Saved pages go in**.
+
+Your server fetches the page when it makes the newspaper, so the page has to be public. One it can't reach stays on the list for the next time. Pages on your own network can't be added.
+
 ## Good to know
 
 - **Whole articles:** many feeds only have a summary. With this ticked, Nodaro gets the article from its page. Turn it off for a feed whose articles come out badly.

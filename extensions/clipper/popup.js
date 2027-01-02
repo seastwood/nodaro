@@ -27,7 +27,7 @@ async function start() {
   ;[tab] = await ext.tabs.query({ active: true, currentWindow: true })
   if (!tab || !/^https?:/i.test(tab.url || '')) {
     status('Only web pages (http:// or https://) can be saved.', 'error')
-    $('save-page').disabled = true
+    $('save-page').disabled = $('to-newspaper').disabled = true
     return
   }
   $('page-title').textContent = tab.title || tab.url
@@ -74,5 +74,15 @@ async function save(what) {
 }
 $('save-page').addEventListener('click', () => save('page'))
 $('save-selection').addEventListener('click', () => save('selection'))
+$('to-newspaper').addEventListener('click', async () => {
+  $('to-newspaper').disabled = true
+  status('Sending…')
+  try {
+    status('Added. ' + (await Nodaro.toNewspaper(tab.url, tab.title)), 'ok')
+  } catch (e) {
+    status(e.message, 'error')
+    $('to-newspaper').disabled = false
+  }
+})
 
 start()

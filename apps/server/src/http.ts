@@ -98,7 +98,7 @@ import { announced, likeliest, skillsFor } from './mcpSkills'
 import { SkillLog } from './skillLog'
 import { ownView } from './taskBrief'
 import { SkillError, addSkill, foundSkill, lookForSkills } from './skillImport'
-import { addFeed, addOpml, changeFeed, createPaper, removePaper, paperJob, paperView, removeFeed, savePaper } from './newspaper'
+import { addFeed, addOpml, changeFeed, createPaper, hasSources, removePage, removePaper, paperJob, paperView, removeFeed, savePage, savePaper } from './newspaper'
 import { notePieces, whereMatched } from './notePieces'
 import { fieldReader } from './noteFields'
 import type { Samples } from './bench'
@@ -2481,9 +2481,16 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     removeFeed(store, id, pid)
     paper(res, pid)
   })
+  // (a page to read later: the browser clipper, the iPhone's share sheet and Import send it)
+  route('POST', '/api/newspaper/pages', async (req, res) => json(res, 201, await savePage(store, await readJson(req))))
+  route('DELETE', '/api/newspaper(?:/papers/([a-z0-9]+))?/pages/([a-z0-9]{8,64})', (_req, res, [pid, id]) => {
+    removePage(store, id)
+    paper(res, pid)
+  })
   route('POST', '/api/newspaper(?:/papers/([a-z0-9]+))?/run', (req, res, [pid]) => {
-    if (!paperView(store, sync, pid).feeds.length) throw new HttpError(400, 'Add a news feed first.')
-    json(res, 201, { job: jobs.submit({ ...paperJob(pid), title: paperView(store, sync, pid).name, device: deviceName(req) }) })
+    const { name } = paperView(store, sync, pid)
+    if (!hasSources(store, pid)) throw new HttpError(400, 'Add a news feed or save a web page first.')
+    json(res, 201, { job: jobs.submit({ ...paperJob(pid), title: name, device: deviceName(req) }) })
   })
 
   // --- skills: the notes AI apps follow (mcpSkills.ts), and adding some from GitHub (skillImport.ts)

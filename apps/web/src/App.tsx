@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { ArrowLeft, FolderCode, PanelLeft, X } from 'lucide-react'
@@ -33,7 +34,6 @@ import { AskChatHost } from './components/AskChatHost'
 import { useAskLeft } from './components/AskChatDock'
 import { refsStore } from './lib/refs'
 import { useFolderAccess } from './lib/folderLock'
-import { startShareInbox } from './lib/shareInbox'
 import { Toaster } from './components/Toaster'
 import { DemoBanner } from './components/DemoBanner'
 import { checkDemo } from './lib/demo'
@@ -346,7 +346,10 @@ export function App() {
   // iOS app: tapping a notification from the server opens what it's about
   useEffect(() => startPush({ note: (id, item) => openAt.current(id, item), search: (q) => appRef.current.showSearch(q) }), [])
   // iOS app: things shared to Nodaro become notes
-  useEffect(() => startShareInbox((id) => openFromReminder.current(id)), [])
+  useEffect(() => {
+    // (only there, so it isn't loaded anywhere else)
+    if (Capacitor.isNativePlatform()) void import('./lib/shareInbox').then((m) => m.startShareInbox((id) => openFromReminder.current(id)))
+  }, [])
   // widget, Siri / Shortcuts and home-screen shortcuts: new note, record, scan…
   const onLink = useRef<(a: LinkAction) => void>(() => undefined)
   const [linkedFolder, setLinkedFolder] = useState<string | null>(null)

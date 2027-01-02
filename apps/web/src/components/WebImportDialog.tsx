@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, Camera, ChefHat, ClipboardPaste, FileText, FileUp, Globe, Library, Loader2, Sparkles, PenLine, Plus, RotateCw, ScanLine, Signpost, SlidersHorizontal, Upload, X, type LucideIcon } from 'lucide-react'
+import { BookOpen, Camera, ChefHat, ClipboardPaste, FileText, FileUp, Globe, Library, Loader2, Newspaper, Sparkles, PenLine, Plus, RotateCw, ScanLine, Signpost, SlidersHorizontal, Upload, X, type LucideIcon } from 'lucide-react'
+import { addToNewspaper } from '../lib/readLater'
 import { isFinished, submitJob, useJobs, watchingJob } from '../lib/jobs'
 import { safeLocalGet, safeLocalSet, useStore } from '../lib/store'
 import { calibreOn, loadCalibre } from '../lib/calibre'
@@ -262,6 +263,19 @@ export function WebImportDialog({
     }
   }
 
+  /** read in the next newspaper, instead of a note */
+  const [forPaper, setForPaper] = useState<'sending' | { said: string } | null>(null)
+  const toNewspaper = async () => {
+    setError(null)
+    setForPaper('sending')
+    try {
+      setForPaper({ said: await addToNewspaper(url) })
+    } catch (e) {
+      setForPaper(null)
+      setError((e as Error).message)
+    }
+  }
+
   /** links pasted in Auto: one is imported here (its progress shown), several each as a job of their own */
   const startLinks = async (urls: string[]) => {
     if (urls.length === 1) {
@@ -304,7 +318,7 @@ export function WebImportDialog({
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
-          if (!jobId && tab === 'web') void start()
+          if (!jobId && !forPaper && tab === 'web') void start()
         }}
       >
         <header className="import-head">
@@ -315,7 +329,16 @@ export function WebImportDialog({
             <X size={18} />
           </button>
         </header>
-        {started ? (
+        {forPaper && forPaper !== 'sending' ? (
+          <>
+            <p role="status">✅ Added to your newspaper. {forPaper.said}</p>
+            <div className="row">
+              <button type="button" className="primary" onClick={onClose}>
+                Done
+              </button>
+            </div>
+          </>
+        ) : started ? (
           <>
             <p>
               ✅ Importing {started} web pages. Each becomes a note; they carry on in Jobs, and you’ll be told when they’re done.
@@ -404,6 +427,9 @@ export function WebImportDialog({
               <button type="button" onClick={() => pdfInput.current?.click()}>
                 <FileText size={15} /> Choose a PDF instead
               </button>
+              <button type="button" disabled={!url.trim() || forPaper === 'sending'} title="Read it in your next newspaper, without making a note of it" onClick={() => void toNewspaper()}>
+                {forPaper === 'sending' ? <Loader2 size={15} className="spin" /> : <Newspaper size={15} />} Add to my newspaper
+              </button>
               <input
                 ref={pdfInput}
                 type="file"
@@ -454,7 +480,7 @@ export function WebImportDialog({
               <button type="button" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" className="primary" disabled={!url.trim()}>
+              <button type="submit" className="primary" disabled={!url.trim() || forPaper === 'sending'}>
                 Import
               </button>
             </div>

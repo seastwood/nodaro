@@ -171,7 +171,8 @@ KOReader's paths with the book itself (`bookPlace.ts`) and kept in `reading` as 
 
 The newspaper (`newspaper.ts`, job `newspaper`) reads the feeds in the setting `newspaper` (`feeds.ts`: RSS, Atom, JSON Feed),
 takes articles from the feed or their page as clean XHTML, and writes an EPUB (`paperEpub.ts`) into a book note in its own folder. What it has
-seen, errors and papers made are in `newspaperState`, apart, so a run never writes over your settings. All fetching goes
+seen, errors and papers made are in `newspaperState`, apart, so a run never writes over your settings. Pages saved to read later are one list
+(`newspaperPages`) for the paper in `newspaperPagesTo`; only their addresses are kept, and they're never on your own network. All fetching goes
 through `fetchWithLimit` (`webImport.ts`) and its guard for addresses on your own network.
 
 ## Search

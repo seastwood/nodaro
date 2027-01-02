@@ -44,6 +44,7 @@ Each browser gets its own key, so you can switch one off in *Devices* without to
 
 - **The button:** shows the folder to save into (the last one is remembered) and **Tidy with AI**. With text selected on the page, **Save selection** is offered first; **Save page** saves the whole page. When the note is ready, **Open the note** links to it.
 - **Right-click:** *Save page to Nodaro*, *Save selection to Nodaro*, or, on a link, *Save linked page to Nodaro* (the server fetches that page itself, so it must be public).
+- **Add to my newspaper:** in the button's panel, or right-click a page or a link. You read the page in your next newspaper, and no note is made. Only its address is sent, so the page must be public. See [[Your own newspaper]].
 - **Keyboard:** Alt+Shift+S saves the selection, or the page if nothing is selected. Change it at `chrome://extensions/shortcuts`, or in Firefox under *Add-ons › ⚙ › Manage Extension Shortcuts*.
 
 Clips show in **Jobs** like any import. A selection is saved as it is: what you picked, nothing taken out. It says "Clipped from" the page. Whole pages can be checked for updates later like other imports, but selections can't: an update would bring in the whole page.

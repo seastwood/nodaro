@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /**
  * Your own newspaper, end to end: the real server, a small news site of its own, and a browser. Adds the site in
@@ -106,6 +106,52 @@ try {
   await s.locator('.newspaper-feeds').scrollIntoViewIfNeeded()
   await p.screenshot({ path: path.join(SHOTS, '2-phone.png') })
   await p.setViewportSize({ width: 1200, height: 820 })
+
+  // a page to read later: from the clipper's panel, and from Import
+  const clip = await browser.newPage({ viewport: { width: 320, height: 420 } })
+  clip.on('pageerror', (e) => errors.push(e.stack || e.message))
+  await clip.addInitScript(([server, key]) => {
+    globalThis.chrome = {
+      storage: { local: { get: async () => ({ server, key }), set: async () => {} } },
+      runtime: { getURL: (x) => x, openOptionsPage() {} },
+      tabs: { query: async () => [{ id: 1, url: 'https://93.184.216.34/ferries', title: 'All about ferries' }] },
+      scripting: { executeScript: async () => [{ result: { hasSelection: false } }] },
+    }
+  }, [`http://127.0.0.1:${PORT}`, TOKEN])
+  await clip.goto(pathToFileURL(path.join(ROOT, 'extensions/clipper/popup.html')).href)
+  await clip.getByText('Add to my newspaper').click()
+  await clip.locator('#status.ok', { hasText: 'next “My Newspaper”' }).waitFor()
+  await clip.screenshot({ path: path.join(SHOTS, '2b-clipper.png') })
+  await clip.close()
+  check(true, 'the clipper adds a page to the newspaper')
+  const q = await p.context().newPage()
+  q.setDefaultTimeout(8000)
+  q.on('pageerror', (e) => errors.push(e.stack || e.message))
+  await q.setViewportSize({ width: 375, height: 740 })
+  await q.goto(`http://127.0.0.1:${PORT}/#clip=${encodeURIComponent('https://93.184.216.34/lamps')}`)
+  const add = q.locator('.web-import-dialog button', { hasText: 'Add to my newspaper' })
+  await add.waitFor()
+  await q.waitForTimeout(400)
+  await q.screenshot({ path: path.join(SHOTS, '2c-import.png') })
+  await add.click()
+  await q.locator('.web-import-dialog [role=status]', { hasText: 'Added to your newspaper' }).waitFor()
+  await q.close()
+  check(true, 'so does Import, without making a note')
+  const picker2 = s.locator('select[aria-label="Newspaper"]')
+  await picker2.selectOption({ index: 1 })
+  await s.getByText('Remove newspaper').waitFor()
+  await picker2.selectOption('first')
+  await s.getByText('Remove newspaper').waitFor({ state: 'hidden' })
+  const waiting = s.locator('ul[aria-label="Saved pages"] li')
+  check((await waiting.allTextContents()).join().includes('All about ferries') && (await waiting.count()) === 2, 'both wait in Settings')
+  await waiting.first().scrollIntoViewIfNeeded()
+  await p.screenshot({ path: path.join(SHOTS, '2d-saved.png') })
+  await waiting.first().locator('button').click()
+  await waiting.nth(1).waitFor({ state: 'detached' })
+  await waiting.first().locator('button').click()
+  await waiting.first().waitFor({ state: 'detached' })
+  check(true, 'and can be taken out')
+
   await s.locator('button', { hasText: 'Make one now' }).click()
   await p.locator('.toast button', { hasText: 'Read' }).click({ timeout: 20000 })
   check(true, 'a newspaper is made')

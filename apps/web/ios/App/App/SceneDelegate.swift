@@ -570,7 +570,8 @@ public class PdfSharePlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate {
 ///     ShareInbox.remove({ ids })
 ///     ShareInbox.setTargets({ notes: [{ id, title }] }) – the notes the Share Extension offers to
 ///       add to (pinned and recent ones), written to the App Group as ShareTargets.json; a share
-///       for one of them has `target: <note id>`
+///       for one of them has `target: <note id>`. `newspaper: true` also offers "My next newspaper"
+///       for links; a share for it has `newspaper: true`
 @objc(ShareInboxPlugin)
 public class ShareInboxPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "ShareInboxPlugin"
@@ -643,7 +644,7 @@ public class ShareInboxPlugin: CAPPlugin, CAPBridgedPlugin {
             guard let n = value as? JSObject, let id = n["id"] as? String, let title = n["title"] as? String else { return nil }
             return ["id": id, "title": title]
         }
-        if let data = try? JSONSerialization.data(withJSONObject: ["notes": notes]) {
+        if let data = try? JSONSerialization.data(withJSONObject: ["notes": notes, "newspaper": call.getBool("newspaper") ?? false]) {
             try? data.write(to: group.appendingPathComponent("ShareTargets.json"))
         }
         call.resolve()

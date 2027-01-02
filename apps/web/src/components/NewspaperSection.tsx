@@ -27,6 +27,9 @@ interface Paper {
   feeds: Feed[]
   errors: Record<string, string>
   latest: { noteId: string; at: number } | null
+  /** web pages saved for the next paper, and the paper they go in (an older server has neither) */
+  pages?: { id: string; url: string; title: string; error?: string }[]
+  pagesTo?: string
 }
 
 const dayName = (d: number, weekday: 'short' | 'long') => new Date(2026, 9, 4 + d).toLocaleDateString(undefined, { weekday })
@@ -71,6 +74,8 @@ export function NewspaperSection() {
   const base = '/api/newspaper'
   const path = (id: string) => !id || id === 'first' ? base : base + '/papers/' + id
   const current = path(paper.id)
+  const pages = paper.pages ?? []
+  const canMake = paper.feeds.length > 0 || (pages.length > 0 && paper.pagesTo === paper.id)
   const run = async (what: 'add' | 'save', ask: () => Promise<Paper>) => {
     setBusy(what)
     setError('')
@@ -218,8 +223,46 @@ export function NewspaperSection() {
           ))}
         </ul>
       )}
+      {paper.pages && (
+        <>
+          <h4>Saved pages</h4>
+          <p className="hint">
+            {pages.length ? 'These go in the next newspaper, under “Saved by you”, and then leave this list.' : 'None waiting.'} Save a page with “Add to my newspaper” in Import › Web, the browser clipper or the iPhone’s share sheet.
+          </p>
+          {paper.papers.length > 1 && (
+            <label>
+              Saved pages go in
+              <select value={paper.pagesTo} disabled={Boolean(busy)} onChange={(e) => save({ pagesTo: e.target.value })}>
+                {paper.papers.map((p, i) => (
+                  <option key={p.id} value={p.id}>
+                    {i + 1}. {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {pages.length > 0 && (
+            <ul className="newspaper-feeds" aria-label="Saved pages">
+              {pages.map((p) => (
+                <li key={p.id}>
+                  <div className="newspaper-feed">
+                    <a href={p.url} target="_blank" rel="noopener noreferrer">
+                      {p.title}
+                    </a>
+                    <small>{host(p.url)}</small>
+                    {p.error && <small className="error-text">Couldn’t be read last time: {p.error}</small>}
+                  </div>
+                  <button type="button" className="icon" disabled={Boolean(busy)} aria-label={`Remove ${p.title}`} title="Remove" onClick={() => void run('save', () => api('DELETE', `${current}/pages/${p.id}`))}>
+                    <Trash2 size={16} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
       <div className="row">
-        {paper.feeds.length > 0 && (
+        {canMake && (
           <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => void make()}>
             {busy === 'make' ? <Loader2 size={15} className="spin" /> : <Newspaper size={15} />} {busy === 'make' ? 'Making your newspaper…' : 'Make one now'}
           </button>
@@ -248,7 +291,7 @@ export function NewspaperSection() {
           {said}
         </p>
       )}
-      {paper.feeds.length > 0 && (
+      {(canMake || paper.pages) && (
         <>
           <label className="check">
             <input type="checkbox" checked={paper.enabled} disabled={Boolean(busy)} onChange={(e) => save({ enabled: e.target.checked })} /> Make one by itself

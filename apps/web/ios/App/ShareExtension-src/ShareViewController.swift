@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// recordings, files) into the App Group inbox and closes. Nodaro turns
 /// it into a new note the next time it's opened – or adds it to the end of a
 /// note picked here (your pinned and recent notes, which the app keeps in
-/// ShareTargets.json).
+/// ShareTargets.json). A link can also go in your next newspaper.
 ///
 /// Needs the App Group `group.com.nodaro.app` on both the app and this
 /// extension (Signing & Capabilities › App Groups) – see the README.
@@ -30,8 +30,8 @@ class ShareViewController: UIViewController {
             banner.widthAnchor.constraint(equalToConstant: 260),
             banner.heightAnchor.constraint(equalToConstant: 64),
         ])
-        targets = loadTargets()
-        if targets.isEmpty {
+        loadTargets()
+        if targets.isEmpty && !offersNewspaper {
             Task { await save(target: nil) }
         } else {
             banner.isHidden = true
@@ -43,13 +43,24 @@ class ShareViewController: UIViewController {
 
     private var targets: [(id: String, title: String)] = []
     private let card = UIView()
+    /// A link was shared, and the app has a server to make a newspaper.
+    private var offersNewspaper = false
+    private let newspaperTag = 1000
 
-    private func loadTargets() -> [(id: String, title: String)] {
+    /// A web link among what's shared (a file's address isn't one).
+    private var hasLink: Bool {
+        let items = (extensionContext?.inputItems ?? []).compactMap { $0 as? NSExtensionItem }
+        return items.flatMap { $0.attachments ?? [] }.contains {
+            $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        }
+    }
+
+    private func loadTargets() {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
               let data = try? Data(contentsOf: container.appendingPathComponent("ShareTargets.json")),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let notes = obj["notes"] as? [[String: String]] else { return [] }
-        return notes.prefix(8).compactMap { n in
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        offersNewspaper = obj["newspaper"] as? Bool == true && hasLink
+        targets = (obj["notes"] as? [[String: String]] ?? []).prefix(8).compactMap { n in
             guard let id = n["id"] else { return nil }
             let title = (n["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (id, title.isEmpty ? "Untitled" : title)
@@ -90,12 +101,15 @@ class ShareViewController: UIViewController {
         head.heightAnchor.constraint(equalToConstant: 48).isActive = true
         stack.addArrangedSubview(head)
         stack.addArrangedSubview(row("New note", image: "square.and.pencil", tag: 0, bold: true))
-        let sub = UILabel()
-        sub.text = "   ADD TO THE END OF"
-        sub.font = .preferredFont(forTextStyle: .caption1)
-        sub.textColor = .secondaryLabel
-        sub.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        stack.addArrangedSubview(sub)
+        if offersNewspaper { stack.addArrangedSubview(row("My next newspaper", image: "newspaper", tag: newspaperTag, bold: true)) }
+        if !targets.isEmpty {
+            let sub = UILabel()
+            sub.text = "   ADD TO THE END OF"
+            sub.font = .preferredFont(forTextStyle: .caption1)
+            sub.textColor = .secondaryLabel
+            sub.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            stack.addArrangedSubview(sub)
+        }
         for (i, t) in targets.enumerated() { stack.addArrangedSubview(row(t.title, image: "doc.text", tag: i + 1)) }
         let cancel = row("Cancel", image: "xmark", tag: -1)
         cancel.tintColor = .secondaryLabel
@@ -118,13 +132,14 @@ class ShareViewController: UIViewController {
             extensionContext?.completeRequest(returningItems: nil)
             return
         }
-        let target: (id: String, title: String)? = sender.tag == 0 ? nil : targets[sender.tag - 1]
+        let target: (id: String, title: String)? = targets.indices.contains(sender.tag - 1) ? targets[sender.tag - 1] : nil
         card.removeFromSuperview()
         banner.isHidden = false
-        Task { await save(target: target) }
+        let newspaper = sender.tag == newspaperTag
+        Task { await save(target: target, newspaper: newspaper) }
     }
 
-    private func save(target: (id: String, title: String)?) async {
+    private func save(target: (id: String, title: String)?, newspaper: Bool = false) async {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
             return finish("Turn on the App Group for Nodaro in Xcode (see the README).", ok: false)
         }
@@ -147,10 +162,11 @@ class ShareViewController: UIViewController {
         var share: [String: Any] = ["id": id, "createdAt": Date().timeIntervalSince1970 * 1000, "items": items]
         if let title { share["title"] = title }
         if let target { share["target"] = target.id }
+        if newspaper { share["newspaper"] = true }
         if let data = try? JSONSerialization.data(withJSONObject: share) {
             try? data.write(to: dir.appendingPathComponent("share.json"))
         }
-        finish(target.map { "Added to “\($0.title)” ✓" } ?? "Added to Nodaro ✓", ok: true)
+        finish(newspaper ? "For your next newspaper ✓" : target.map { "Added to “\($0.title)” ✓" } ?? "Added to Nodaro ✓", ok: true)
     }
 
     /// One shared thing: a file (photo, PDF, recording…), a link, or text.

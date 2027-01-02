@@ -802,7 +802,7 @@ interface Page {
   pdfPages?: [number, number]
 }
 
-function titleOf(doc: Document, main: El, url: URL): string {
+export function titleOf(doc: Document, main: El, url: URL): string {
   const h1 = main.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()
   const og = doc.querySelector('meta[property="og:title"]')?.getAttribute('content')?.trim()
   const t = doc.querySelector('title')?.textContent?.replace(/\s+/g, ' ').trim()

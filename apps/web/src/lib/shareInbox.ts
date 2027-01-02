@@ -6,6 +6,7 @@ import { attachTo, fillNewNote, type SealedPlace } from './newItem'
 import { showToast } from './toast'
 import { sync } from './sync'
 import { onWorkspaceChange, type WorkspaceSnapshot } from './workspace'
+import { isSyncConfigured } from './settings'
 import { onRecentNotes, recentNoteIds } from './recentNotes'
 import { isMarkdownFile } from './markdownFile'
 
@@ -37,11 +38,13 @@ interface Share {
   dir: string
   /** a note picked in the share sheet: added to its end (else a new note) */
   target?: string
+  /** picked in the share sheet: for the next newspaper, not a note */
+  newspaper?: boolean
 }
 interface ShareInboxPlugin {
   take(): Promise<{ shares: Share[] }>
   remove(options: { ids: string[] }): Promise<void>
-  setTargets(options: { notes: { id: string; title: string }[] }): Promise<void>
+  setTargets(options: { notes: { id: string; title: string }[]; newspaper: boolean }): Promise<void>
 }
 const ShareInbox = registerPlugin<ShareInboxPlugin>('ShareInbox')
 
@@ -168,7 +171,12 @@ async function check(openNote: (id: string) => void) {
     let last: string | null = null
     for (const share of shares.sort((a, b) => a.createdAt - b.createdAt)) {
       try {
-        last = await toNote(share)
+        const said = share.newspaper && (await (await import('./readLater')).shareToNewspaper(share.items, share.title))
+        if (said) showToast(`Added to your newspaper. ${said}`)
+        else {
+          if (share.newspaper) showToast('That couldn’t go in your newspaper, so it’s a note instead.')
+          last = await toNote(share)
+        }
         await ShareInbox.remove({ ids: [share.id] })
         waiting.delete(share.id)
       } catch (err) {
@@ -199,10 +207,12 @@ function keepTargets() {
     const live = new Map(now.notes.filter((n) => !n.trashedAt && !n.template && !n.file && !now.lockedNoteIds.has(n.id)).map((n) => [n.id, n]))
     const ids = [...[...live.values()].filter((n) => n.pinned).map((n) => n.id), ...recentNoteIds().filter((id) => live.has(id))]
     const notes = [...new Set(ids)].slice(0, 8).map((id) => ({ id, title: live.get(id)!.title || 'Untitled' }))
-    const sig = JSON.stringify(notes)
+    // (the newspaper is made by the server)
+    const targets = { notes, newspaper: isSyncConfigured() }
+    const sig = JSON.stringify(targets)
     if (sig === last) return
     last = sig
-    void ShareInbox.setTargets({ notes }).catch(() => {})
+    void ShareInbox.setTargets(targets).catch(() => {})
   }
   onWorkspaceChange((s) => {
     ws = s

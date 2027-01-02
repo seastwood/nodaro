@@ -135,7 +135,8 @@ It's built for one person's daily notes, and anyone can run it.
   another news reader exported, as OPML), and Nodaro gathers what's new into a newspaper: a front page, then the whole articles with
   their pictures, without the menus and adverts around them. It's a book in your notes, so you can highlight in it, have it read
   aloud, and read it offline or on an e-reader through KOReader. Make one when you like, or have one ready at the hour and on the days you
-  choose, with your to-dos for the day on the front page if you want. It uses no AI. Old ones are put in Recently Deleted by themselves, and deleted for good a month later,
+  choose, with your to-dos for the day on the front page if you want. *Add to my newspaper* in the browser clipper, the iPhone's share sheet
+  or *Import › Web* saves a page to read in the next one, without making a note of it. It uses no AI. Old ones are put in Recently Deleted by themselves, and deleted for good a month later,
   unless you wrote or marked something in them. Articles behind a paywall are only as long as the site gives them. See the guide *Your own newspaper*.
 - **File library.** Point your server at a big folder (a city's as-builts, a company's drawings, years of records) and
   search it in the app, without importing it: every file is found by its name and folders within minutes, and by

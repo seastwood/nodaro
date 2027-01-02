@@ -240,6 +240,77 @@ describe('your own newspaper', () => {
     expect((await api('GET', path)).status).toBe(400)
   })
 
+  it('puts pages you saved in the next paper, also when nothing else is new', async () => {
+    // (an address on the internet, answered by the site here)
+    const web = 'http://93.184.216.34'
+    const real = globalThis.fetch
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((to, init) => real(String(to).replace(web, url), init))
+    const basePath = '/api/newspaper'
+    try {
+      for (const bad of ['', 'ftp://example.com/x', 'http://127.0.0.1:1/x', 'http://192.168.1.1/']) expect((await api('POST', basePath + '/pages', { url: bad })).status).toBe(400)
+      const { id } = (await api('POST', basePath + '/papers', { name: 'Later' })).body
+      const path = basePath + '/papers/' + id
+      expect((await api('POST', path + '/run')).status).toBe(400)
+      expect((await api('GET', path)).body).toMatchObject({ pages: [], pagesTo: 'first' })
+      await api('PUT', path, { pagesTo: id })
+      expect((await api('POST', basePath + '/pages', { url: web + '/story/8', title: 'A tab’s title' })).body).toEqual({ name: 'Later', enabled: false })
+      // (once)
+      await api('POST', basePath + '/pages', { url: web + '/story/8' })
+      await api('POST', basePath + '/pages', { url: web + '/story/9' })
+      await api('POST', basePath + '/pages', { url: web + '/missing', title: 'Missing page' })
+      const { pages } = (await api('GET', path)).body
+      expect(pages.map((p: { title: string }) => p.title)).toEqual(['A tab’s title', '93.184.216.34/story/9', 'Missing page'])
+      expect((await api('DELETE', `${path}/pages/${pages[1].id}`)).body.pages).toHaveLength(2)
+
+      // another paper leaves them alone
+      const other = (await api('POST', basePath + '/papers', { name: 'Other' })).body.id
+      await expect(makePaper(app.store, app.sync, new Date(), other)).rejects.toThrow(/no feeds or saved pages/)
+
+      const r = await makePaper(app.store, app.sync, new Date(), id)
+      expect(r).toMatchObject({ articles: 1, text: '1 page you saved. 1 saved page couldn’t be read, and will be tried again next time.' })
+      const f = paperFile(r.noteId!)
+      expect(f.text('front.xhtml')).toMatch(/Saved by you.*Story 8 &amp; more.*Missing page couldn’t be read/s)
+      expect(f.text('article-1.xhtml')).toContain('nobody on the quay minded')
+      expect(f.text('article-1.xhtml')).toMatch(/<img src="picture-\d+\.jpg" alt="Quay"\/>/)
+      expect(f.text('article-1.xhtml')).not.toMatch(/bad\(\)|Menu/)
+      // the one that was in it is off the list; the other says why not, and makes no paper by itself
+      const left = (await api('GET', path)).body.pages
+      expect(left).toMatchObject([{ title: 'Missing page', error: expect.stringContaining('404') }])
+      expect(await makePaper(app.store, app.sync, new Date(), id)).toMatchObject({ noteId: null, articles: 0 })
+
+      // beside a feed with the same story: first, and once
+      await api('DELETE', `${path}/pages/${left[0].id}`)
+      await api('POST', path + '/feeds', { url })
+      await api('POST', basePath + '/pages', { url: web + '/story/8' })
+      const both = await makePaper(app.store, app.sync, new Date(), id)
+      expect(both.text).toMatch(/^1 page you saved and \d+ articles? from 1 feed\.$/)
+      expect(paperFile(both.noteId!).text('front.xhtml')).toMatch(/Saved by you.*Harbour News/s)
+
+      // a page with nothing to read keeps its saved title, and doesn't push out the feed's own story
+      items.push(77)
+      await api('POST', basePath + '/pages', { url: web + '/empty', title: 'Behind a wall' })
+      spy.mockImplementation((to, init) => (String(to) === web + '/empty' ? Promise.resolve(new Response('<title>Sign in</title>', { headers: { 'Content-Type': 'text/html' } })) : real(String(to).replace(web, url), init)))
+      const wall = paperFile((await makePaper(app.store, app.sync, new Date(), id)).noteId!).text('front.xhtml')
+      expect(wall).toMatch(/Behind a wall.*nothing to read.*Story 77/s)
+
+      // only saved pages, and the network is down: an error the job tries again after
+      await api('DELETE', `${path}/feeds/${(await api('GET', path)).body.feeds[0].id}`)
+      await api('POST', basePath + '/pages', { url: web + '/story/5' })
+      spy.mockImplementation((to, init) => (String(to).startsWith(web) ? Promise.reject(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })) : real(to, init)))
+      await expect(makePaper(app.store, app.sync, new Date(), id)).rejects.toThrow(/can't reach/)
+      const [waiting] = (await api('GET', path)).body.pages
+      expect(waiting.error).toContain('refused')
+      await api('DELETE', `${path}/pages/${waiting.id}`)
+
+      // that paper removed: back to the first
+      await api('DELETE', path)
+      await api('DELETE', basePath + '/papers/' + other)
+      expect((await api('GET', basePath)).body).toMatchObject({ pages: [], pagesTo: 'first' })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('queues papers due together once each and waits for the other day', async () => {
     const ids: string[] = []
     for (const day of [1, 1, 2]) {

@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import * as Y from 'yjs'
 import { folderArchived, folderRules, BOOK_KEY_PART, WORKSPACE_DOC, besidesBook, bookKeyOf, createFolder, createNote, deleteNoteForever, encryptedFolderOf, getContent, getFolders, getNotes, isoDate, listBooks, listFolders, newId, noteDocName, readFolder, setBookDetails, updateNote } from '@nodaro/core'
 import { noteFilter } from './access'
-import { FeedError, article, feedsInOpml, findFeed, plain, readFeed, type FeedItem } from './feeds'
+import { FeedError, article, feedsInOpml, findFeed, plain, readFeed, readPage, type FeedItem } from './feeds'
 import { jobSignal, reportProgress, type Jobs } from './jobs'
 import { log } from './log'
 import { isPrivateHost } from './netGuard'
@@ -10,7 +10,7 @@ import { paperEpub, type PaperArticle, type PaperPicture } from './paperEpub'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { Tasks } from './tasks'
-import { fetchWithLimit, samePicture } from './webImport'
+import { fetchWithLimit, samePicture, unwrapLink } from './webImport'
 
 /**
  * Your own newspaper
@@ -23,6 +23,8 @@ import { fetchWithLimit, samePicture } from './webImport'
  * - Only what's new since the last paper, at most `max` a feed. A feed that can't be reached is tried again next time.
  * - Old papers go to Recently Deleted by themselves, unless you wrote or marked something in them; a month later
  *   they're deleted for good, with their files.
+ * - Web pages you saved to read later ("Add to my newspaper") go in the next paper, in a section of their own, and then
+ *   off the list. One that can't be reached stays on it for the next time.
  * - The hour is in your time zone (timeZone.ts sets the server's clock to it).
  */
 
@@ -73,7 +75,16 @@ interface State {
   /** put in Recently Deleted by itself: when, and the file to free later */
   cleared?: { noteId: string; at: number; file: string }[]
 }
-export type PaperView = PaperSettings & { errors: Record<string, string>; latest: { noteId: string; at: number } | null }
+/** a web page to read in the next newspaper */
+export interface SavedPage {
+  id: string
+  url: string
+  title: string
+  at: number
+  /** why it couldn't be read last time */
+  error?: string
+}
+export type PaperView = PaperSettings & { pages: SavedPage[]; pagesTo: string; errors: Record<string, string>; latest: { noteId: string; at: number } | null }
 
 export const PAPER_GENRE = 'Newspaper'
 const KEY = 'newspaper'
@@ -124,6 +135,53 @@ export function removePaper(store: Store, paper: string) {
   store.setSetting(key(STATE, paper), null)
 }
 
+// Pages to read later: one list for all papers, and which paper they go in.
+const PAGES = 'newspaperPages'
+const PAGES_TO = 'newspaperPagesTo'
+const MAX_PAGES = 100
+const savedPages = (store: Store) => store.getSetting<SavedPage[]>(PAGES) ?? []
+function pagesTo(store: Store): string {
+  const to = store.getSetting<string>(PAGES_TO)
+  return to && ids(store).includes(to) ? to : FIRST
+}
+const pagesFor = (store: Store, paper: string) => (pagesTo(store) === paper ? savedPages(store) : [])
+
+/** Whether there's anything a paper could be made of. */
+export const hasSources = (store: Store, paper = FIRST) => settings(store, paper).feeds.length > 0 || pagesFor(store, paper).length > 0
+
+/** Save a web page for the next newspaper: which paper that is, and whether it's made by itself. */
+export async function savePage(store: Store, b: { url?: unknown; title?: unknown }): Promise<{ name: string; enabled: boolean }> {
+  const typed = typeof b.url === 'string' ? b.url.trim() : ''
+  let u: URL
+  try {
+    if (!typed || typed.length > 4000) throw new Error()
+    u = new URL(unwrapLink(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`))
+  } catch {
+    throw new FeedError('That doesn’t look like a web address.')
+  }
+  if (!/^https?:$/.test(u.protocol)) throw new FeedError('Only web pages (http:// or https://) can go in your newspaper.')
+  // (a name and password in an address aren't kept)
+  u.username = u.password = ''
+  if (await isPrivateHost(u.hostname)) throw new FeedError('That page is on your own network. Only pages on the internet can go in your newspaper.')
+  const s = settings(store, pagesTo(store))
+  const pages = savedPages(store)
+  if (!pages.some((p) => p.url === u.href)) {
+    if (pages.length >= MAX_PAGES) throw new FeedError(`${MAX_PAGES} saved pages are waiting already. Make a newspaper of them first.`)
+    const title = typeof b.title === 'string' ? b.title.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+    store.setSetting(PAGES, [...pages, { id: newId(), url: u.href, title: title || (u.host + u.pathname).replace(/^www\./, '').replace(/\/$/, '').slice(0, 200), at: Date.now() }])
+  }
+  return { name: s.name, enabled: s.enabled }
+}
+
+export function removePage(store: Store, id: string) {
+  store.setSetting(PAGES, savedPages(store).filter((p) => p.id !== id))
+}
+
+/** After a paper: the pages in it are off the list, and the others say why they aren't. */
+function keepPages(store: Store, used: Set<string>, errors: Map<string, string>) {
+  if (used.size || errors.size) store.setSetting(PAGES, savedPages(store).filter((p) => !used.has(p.id)).map((p) => (errors.has(p.id) ? { ...p, error: errors.get(p.id) } : p)))
+}
+
 export const paperJob = (paper = FIRST) => ({ kind: 'newspaper' as const, input: { paper }, dedupeKey: key(KEY, paper) })
 const mark = (i: FeedItem) => crypto.createHash('sha1').update(i.id).digest('base64url').slice(0, 14)
 
@@ -131,12 +189,13 @@ export function paperView(store: Store, sync: SyncEngine, paper = FIRST): PaperV
   const st = state(store, paper)
   const meta = sync.noteMeta()
   const latest = st.papers.filter((p) => meta.get(p.noteId) && !meta.get(p.noteId)!.trashedAt).sort((a, b) => b.at - a.at)[0] ?? null
-  return { id: paper, papers: paperList(store), ...settings(store, paper), errors: st.errors, latest }
+  return { id: paper, papers: paperList(store), ...settings(store, paper), pages: savedPages(store), pagesTo: pagesTo(store), errors: st.errors, latest }
 }
 
 /** Change the settings (not the feeds). */
-export function savePaper(store: Store, b: Partial<Record<keyof PaperSettings, unknown>>, paper = FIRST) {
+export function savePaper(store: Store, b: Partial<Record<keyof PaperSettings | 'pagesTo', unknown>>, paper = FIRST) {
   const cur = settings(store, paper)
+  if (typeof b.pagesTo === 'string' && ids(store).includes(b.pagesTo)) store.setSetting(PAGES_TO, b.pagesTo)
   const yes = (v: unknown, was: boolean) => (typeof v === 'boolean' ? v : was)
   const within = (v: unknown, from: number, to: number, was: number) => (Number.isInteger(v) && (v as number) >= from && (v as number) <= to ? (v as number) : was)
   const name = typeof b.name === 'string' ? b.name.replace(/[\s[\]|#/\\]+/g, ' ').trim().slice(0, 60) : ''
@@ -218,7 +277,7 @@ export function lastPaperTime(s: Pick<PaperSettings, 'hour' | 'days'>, now: numb
 export function startPaperSchedule(store: Store, jobs: Jobs): () => void {
   const checkPaper = (paper: string) => {
     const s = settings(store, paper)
-    if (!s.enabled || !s.feeds.length) return
+    if (!s.enabled || !hasSources(store, paper)) return
     const due = lastPaperTime(s, Date.now())
     // (the server was off for a while: this morning's still comes, yesterday's doesn't)
     if (!due || (state(store, paper).lastRun ?? 0) >= due || Date.now() - due > DAY / 2) return
@@ -286,16 +345,43 @@ export interface PaperResult {
   text: string
 }
 
+/** Where an article comes from: a feed, or (without one) the pages you saved. */
+interface Source {
+  feed?: PaperFeed
+  /** whether this address may be on your own network */
+  local: (url: string) => boolean
+  lang: string
+}
+interface Story {
+  f: Source
+  item: FeedItem
+  made: PaperArticle | null
+  wanted: { src: string; name: string }[]
+}
+
+/** An article as the paper has it, with its first lines for the front page. */
+function printed(item: FeedItem, xhtml: string): PaperArticle {
+  const lead = plain(xhtml.replace(/<(figcaption|pre|h\d)>.*?<\/\1>/gs, ' ').replace(/<\/?(p|li|td|tr|blockquote|br)\b[^>]*>/g, ' '))
+  return {
+    title: item.title,
+    by: [item.author, item.at && new Date(item.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · '),
+    url: item.url,
+    lead: lead.length > 220 ? `${lead.slice(0, 219).replace(/\s+\S*$/, '')}…` : lead,
+    xhtml,
+  }
+}
+
 /** Make a paper of what's new, as a note. */
 export async function makePaper(store: Store, sync: SyncEngine, now = new Date(), paper = FIRST): Promise<PaperResult> {
   const s = settings(store, paper)
-  if (!s.feeds.length) throw new Error('Your newspaper has no feeds yet: add some in Settings › Sharing & backups › Newspaper.')
+  const saved = pagesFor(store, paper)
+  if (!s.feeds.length && !saved.length) throw new Error('Your newspaper has no feeds or saved pages yet: add some in Settings › Sharing & backups › Newspaper.')
   await paperFolder(store, sync)
   const seen = state(store, paper).seen
 
   // 1. what's new in each feed
   const errors: Record<string, string> = {}
-  const fresh: { feed: PaperFeed; local: (url: string) => boolean; lang: string; items: FeedItem[]; marks: string[] }[] = []
+  const fresh: (Source & { feed: PaperFeed; items: FeedItem[]; marks: string[] })[] = []
   let read = 0
   await each(s.feeds, 4, async (feed, i) => {
     try {
@@ -316,48 +402,65 @@ export async function makePaper(store: Store, sync: SyncEngine, now = new Date()
     reportProgress(`Reading feed ${++read} of ${s.feeds.length}…`)
   })
 
-  // 2. the articles, and their pictures. (The same story in two feeds is in the paper once.)
+  // 2. the pages you saved, then the articles, and their pictures. (The same story twice is in the paper once.)
   const told = new Set<string>()
-  const todo = fresh.filter(Boolean).flatMap((f) =>
+  let names = 0
+  /** which pictures of an article to get: noted in `wanted`, under the names they'll have */
+  const pick = (wanted: Story['wanted']) => {
+    const mine = new Set<string>()
+    return (src: string) => {
+      if (!s.pictures) return null
+      const key = samePicture(src)
+      // (the same one twice in an article: once)
+      if (mine.has(key) || mine.size >= MAX_PER_ARTICLE) return null
+      const name = `picture-${++names}`
+      mine.add(key)
+      wanted.push({ src, name })
+      return name
+    }
+  }
+  const pageErrors = new Map<string, string>()
+  const readPages: Story[] = []
+  let opened = 0
+  await each(saved, 4, async (p, i) => {
+    try {
+      const wanted: Story['wanted'] = []
+      const r = await readPage(p.url, pick(wanted))
+      const item: FeedItem = { id: p.id, title: (r.xhtml && r.title) || p.title, url: p.url, author: '', at: null, html: '' }
+      const by = new URL(r.url).host.replace(/^www\./, '')
+      const made = { ...printed(item, r.xhtml || '<p>There was nothing to read on this page. It may need you to sign in, or be a file or a video.</p>'), by }
+      readPages[i] = { f: { lang: r.lang, local: () => false }, item, made, wanted }
+      // (hardly anything on it, like a sign-in page: a feed may have the whole story)
+      if (r.length >= 200) told.add(p.url).add(r.url)
+    } catch (e) {
+      pageErrors.set(p.id, (e as Error).message)
+    }
+    reportProgress(`Getting saved page ${++opened} of ${saved.length}…`)
+  })
+  const pages = readPages.filter(Boolean)
+  const stories: Story[] = fresh.filter(Boolean).flatMap((f) =>
     f.items
       .filter((i) => !i.url || (!told.has(i.url) && told.add(i.url)))
-      .map((item) => ({ f, item, made: null as PaperArticle | null, wanted: [] as { src: string; name: string }[] })),
+      .map((item) => ({ f, item, made: null, wanted: [] })),
   )
-  let names = 0
   let done = 0
-  await each(todo, 4, async (t) => {
-    const mine = new Map<string, string>()
-    const a = await article(t.item, {
-      feedUrl: t.f.feed.url,
-      whole: t.f.feed.whole,
-      local: t.f.local,
-      picture: (src) => {
-        if (!s.pictures) return null
-        const key = samePicture(src)
-        // (the same one twice in an article: once)
-        if (mine.has(key) || mine.size >= MAX_PER_ARTICLE) return null
-        const name = `picture-${++names}`
-        mine.set(key, name)
-        t.wanted.push({ src, name })
-        return name
-      },
-    })
-    const lead = plain(a.xhtml.replace(/<(figcaption|pre|h\d)>.*?<\/\1>/gs, ' ').replace(/<\/?(p|li|td|tr|blockquote|br)\b[^>]*>/g, ' '))
-    t.made = {
-      title: t.item.title,
-      by: [t.item.author, t.item.at && new Date(t.item.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · '),
-      url: t.item.url,
-      lead: lead.length > 220 ? `${lead.slice(0, 219).replace(/\s+\S*$/, '')}…` : lead,
-      xhtml: a.xhtml,
-    }
-    reportProgress(`Getting article ${++done} of ${todo.length}…`)
+  await each(stories, 4, async (t) => {
+    const { url: feedUrl, whole } = t.f.feed!
+    const a = await article(t.item, { feedUrl, whole, local: t.f.local, picture: pick(t.wanted) })
+    t.made = printed(t.item, a.xhtml)
+    reportProgress(`Getting article ${++done} of ${stories.length}…`)
   })
+  const todo = [...pages, ...stories]
+  const failed = Object.keys(errors).length
+  const unread = `${failed ? ` ${failed} feed${failed === 1 ? '' : 's'} couldn’t be read.` : ''}${pageErrors.size ? ` ${pageErrors.size} saved page${pageErrors.size === 1 ? '' : 's'} couldn’t be read, and will be tried again next time.` : ''}`
   if (!todo.length) {
     keepState(store, fresh, errors, paper)
-    const failed = Object.keys(errors).length
+    keepPages(store, new Set(), pageErrors)
     // ("can't reach": the job tries again by itself, UNREACHABLE in jobs.ts – the network may be down for a moment)
-    if (failed === s.feeds.length) throw new Error(`None of your feeds could be read: your server can't reach them. ${Object.values(errors)[0]}`)
-    return { noteId: null, articles: 0, text: `Nothing new since the last newspaper.${failed ? ` ${failed} feed${failed === 1 ? '' : 's'} couldn’t be read.` : ''}` }
+    if (failed && failed === s.feeds.length) throw new Error(`None of your feeds could be read: your server can't reach them. ${Object.values(errors)[0]}`)
+    // (only saved pages, and not one answered: the same. A page that's gone did answer.)
+    if (!s.feeds.length && pageErrors.size && [...pageErrors.values()].every((e) => !/^\d{3} |^too |own network/.test(e))) throw new Error(`None of your saved pages could be read: your server can't reach them. ${[...pageErrors.values()][0]}`)
+    return { noteId: null, articles: 0, text: `Nothing new since the last newspaper.${unread}` }
   }
 
   const pictures: PaperPicture[] = []
@@ -382,10 +485,12 @@ export async function makePaper(store: Store, sync: SyncEngine, now = new Date()
 
   // 3. the paper, as a book note
   const name = `${s.name} · ${dayOf(now)}`
-  const sections = fresh.filter(Boolean).flatMap((f) => {
-    const articles = todo.filter((t) => t.f === f && t.made).map((t) => ({ ...t.made!, xhtml: placed(t.made!.xhtml) }))
+  const inPaper = (all: Story[]) => all.filter((t) => t.made).map((t) => ({ ...t.made!, xhtml: placed(t.made!.xhtml) }))
+  const fromFeeds = fresh.filter(Boolean).flatMap((f) => {
+    const articles = inPaper(stories.filter((t) => t.f === f))
     return articles.length ? [{ title: f.feed.title + ' · ' + f.feed.kind, articles }] : []
   })
+  const sections = [...(pages.length ? [{ title: 'Saved by you', articles: inPaper(pages) }] : []), ...fromFeeds]
   const data = paperEpub({
     id: `urn:uuid:${crypto.randomUUID()}`,
     name: s.name,
@@ -394,7 +499,7 @@ export async function makePaper(store: Store, sync: SyncEngine, now = new Date()
     language: mostCommon(todo.map((t) => t.f.lang).filter(Boolean)) ?? 'en',
     todos: s.todos ? todosFor(store, sync, now) : [],
     sections,
-    missing: s.feeds.filter((f) => errors[f.id]).map((f) => `${f.title} couldn’t be read this time.`),
+    missing: [...s.feeds.filter((f) => errors[f.id]), ...saved.filter((p) => pageErrors.has(p.id))].map((f) => `${f.title} couldn’t be read this time.`),
     pictures,
     at: now,
   })
@@ -404,9 +509,13 @@ export async function makePaper(store: Store, sync: SyncEngine, now = new Date()
   if (!ids(store).includes(paper)) throw new FeedError('This newspaper has been removed.')
   const noteId = await keepPaper(store, sync, { data, title: name, folderId, at: now.getTime() }, paper)
   keepState(store, fresh, errors, paper)
+  keepPages(store, new Set(pages.map((t) => t.item.id)), pageErrors)
   await clearOld(store, sync, s.keep, now.getTime(), paper).catch((e) => log.warn(`old newspapers not cleared: ${(e as Error).message}`))
-  const failed = Object.keys(errors).length
-  return { noteId, articles: todo.length, text: `${todo.length} article${todo.length === 1 ? '' : 's'} from ${sections.length} feed${sections.length === 1 ? '' : 's'}.${failed ? ` ${failed} feed${failed === 1 ? '' : 's'} couldn’t be read.` : ''}` }
+  const what = [
+    pages.length && `${pages.length} page${pages.length === 1 ? '' : 's'} you saved`,
+    stories.length && `${stories.length} article${stories.length === 1 ? '' : 's'} from ${fromFeeds.length} feed${fromFeeds.length === 1 ? '' : 's'}`,
+  ]
+  return { noteId, articles: todo.length, text: `${what.filter(Boolean).join(' and ')}.${unread}` }
 }
 
 /** Remember what was in it, for the feeds that are still there. */

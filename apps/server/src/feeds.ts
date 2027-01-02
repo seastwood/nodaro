@@ -1,5 +1,5 @@
 import { DOMParser, parseHTML } from 'linkedom'
-import { ICON, bestSrc, decodeHtml, fetchWithLimit, findMain, removeNoise } from './webImport'
+import { ICON, bestSrc, decodeHtml, fetchWithLimit, findMain, removeNoise, titleOf } from './webImport'
 import { isPrivateHost } from './netGuard'
 
 /**
@@ -397,4 +397,19 @@ export async function article(item: FeedItem, opts: { feedUrl: string; whole: bo
     }
   }
   return toXhtml(own, base, item.title, opts.picture)
+}
+
+/**
+ * A web page you saved, to read: its article, and what the page calls it. Never from your own network, as another site
+ * may have chosen the link. Throws when it can't be fetched; `length` is 0 when there's nothing to read on it.
+ */
+export async function readPage(url: string, picture: (src: string) => string | null): Promise<Article & { title: string; lang: string; url: string }> {
+  const got = await fetchWithLimit(url, 'text/html,application/xhtml+xml,*/*;q=0.5', MAX_PAGE, 20_000)
+  if (!/html|^$/.test(got.type)) return { title: '', lang: '', url: got.url, xhtml: '', length: 0 }
+  const doc = asDocument(decodeHtml(got.data, `charset=${got.charset}`))
+  const main = findMain(doc)
+  const at = new URL(got.url)
+  const title = plain(escape(titleOf(doc, main, at))).slice(0, 300)
+  removeNoise(main)
+  return { ...toXhtml(main, got.url, title, picture, true), title: title === at.hostname + at.pathname ? '' : title, lang: language(doc.documentElement?.getAttribute('lang') ?? ''), url: got.url }
 }

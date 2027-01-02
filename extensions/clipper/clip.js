@@ -5,6 +5,7 @@
  * apps/server/src/webImport.ts): the page's HTML as the browser has it comes
  * along as the job's file, so a page behind a sign-in comes across as you
  * see it, and a selection comes across as just that part.
+ * "Add to my newspaper" sends only the address, for the next paper.
  */
 /* global chrome, browser */
 var ext = typeof browser !== 'undefined' ? browser : chrome
@@ -186,6 +187,13 @@ var Nodaro = (function () {
     return job
   }
 
+  /** Keep a page's address for the next newspaper (the server fetches the page then). Returns what to say. */
+  async function toNewspaper(url, title) {
+    if (!/^https?:/i.test(url || '')) throw new Error('Only web pages (http:// or https://) can be saved.')
+    const paper = await call('POST', '/api/newspaper/pages', { url, title: title || '' })
+    return 'It’ll be in the next “' + paper.name + '”.' + (paper.enabled ? '' : ' Make one in Nodaro: Settings › Sharing & backups › Newspaper.')
+  }
+
   /** wait for the job to finish (the server answers at least every 25 s) */
   async function finished(jobId, tries) {
     for (let i = 0; i < (tries || 6); i++) {
@@ -200,7 +208,7 @@ var Nodaro = (function () {
     return server + '/#note=' + noteId
   }
 
-  return { settings, save, fromConfig, parseSetupLink, cleanServer, call, folders, inTab, clip, finished, noteUrl }
+  return { settings, save, fromConfig, parseSetupLink, cleanServer, call, folders, inTab, clip, toNewspaper, finished, noteUrl }
 })()
 
 if (typeof self !== 'undefined') self.Nodaro = Nodaro
