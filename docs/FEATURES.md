@@ -356,6 +356,10 @@ It's built for one person's daily notes, and anyone can run it.
   with a password never. *Import* shows who made a package and what's in it first, then makes a new folder
   of it. A package can't change what you have, and nothing in its folder is
   context or a skill for your AI (move a note out of it for that).
+- **Lessons and games in a note.** Type `/lesson` (or the toolbar's *˅ › Lesson or game*): a periodic table game, a brain
+  to explore, or a web page of your own, as one `.html` file with everything in it. It starts when you tap it,
+  in the note or full screen, works offline, and comes along in a package. It runs closed off: it can't see your
+  notes or your sign-in, or load anything from the internet. What you did in it isn't kept once it's stopped.
 - **Hand a note to an AI.** *⋯ › Copy as Markdown* puts the whole note on the clipboard, with the
   text read from its handwriting, pictures and recordings written in, ready to paste into Claude or
   any chat. *⋯ › Export Markdown* brings the pictures, drawings and files along: on iPhone and iPad

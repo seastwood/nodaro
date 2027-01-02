@@ -25,6 +25,16 @@ const made = (note: PackNote, files = new Map<string, string>()) => {
 const stroke = { id: 's1', tool: 'pen', color: '#112233', size: 4, pts: [1, 2, 0.5, 3, 4, 0.5], tilt: [60, 70], shade: 0.6 } as never
 
 describe('packages', () => {
+  it('carries a lesson that plays in the note, and only a real yes', () => {
+    const p = pack(docOf(el('file', { attachmentId: 'page1', name: 'Game.html', mime: 'text/html', size: 9, play: true })))
+    const r = made(taken(p), new Map([['page1', 'newpage']]))
+    const file = getContent(r.doc).get(0) as Y.XmlElement
+    expect([file.getAttribute('attachmentId'), file.getAttribute('play')]).toEqual(['newpage', true])
+    const odd = JSON.parse(JSON.stringify(p))
+    odd.content[0].a.play = 'javascript:1'
+    expect((getContent(made(taken(odd)).doc).get(0) as Y.XmlElement).getAttribute('play')).toBeUndefined()
+  })
+
   it('carries a note over: text, marks, tables, cards, quizzes, ink, models and files', () => {
     const words = new Y.XmlText()
     words.insert(0, 'bold', { bold: {} })

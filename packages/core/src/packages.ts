@@ -211,7 +211,7 @@ const BLOCKS: Record<string, Record<string, Check>> = {
   drawing: { drawingId: id },
   image: { attachmentId: id, alt: text(2000), width: (v) => num(1, 10_000)(v) ?? like(/^\d{1,5}(\.\d+)?(px|%)?$/)(v), drawingId: id },
   audio: { attachmentId: id, name, startedAt: num(0, 1e14), endedAt: num(0, 1e14) },
-  file: { attachmentId: id, name, mime: like(/^[\w.+-]+\/[\w.+-]+$/), size: num(0, 1e13), original: yes },
+  file: { attachmentId: id, name, mime: like(/^[\w.+-]+\/[\w.+-]+$/), size: num(0, 1e13), original: yes, play: yes },
   // (as it is now: not its older versions, nor what was asked of the AI)
   model3d: { modelId: id, title: name, script: text(200_000), glb: id, png: id },
   picture: { pictureId: id, asked: text(4000), shape: like(/^[a-z]{1,20}$/) },

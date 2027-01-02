@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore the brain</title>
+<!-- One file with all it needs: it plays closed off, with no internet (lib/lesson.ts) -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; font: 15px/1.45 system-ui, sans-serif; background: #f7f4ef; color: #23201c; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  nav button { font: inherit; padding: 8px 14px; min-height: 40px; border: 1px solid #b9b0a3; border-radius: 9px; background: #fff; color: inherit; cursor: pointer; }
+  nav button[aria-pressed=true] { background: #23201c; color: #fff; }
+  main { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 10px; }
+  svg { flex: 2 1 300px; min-width: 0; max-width: 620px; max-height: 76vh; }
+  .about { flex: 1 1 220px; min-height: 96px; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  p { margin: 0 0 8px; }
+  .part { stroke: #5d4a42; stroke-width: 2.5; stroke-linejoin: round; cursor: pointer; outline: none; }
+  .part:hover { filter: brightness(1.07); }
+  .part.on, .part:focus-visible { stroke: #111; stroke-width: 5; }
+  .part.wrong { opacity: .35; }
+  .fold { fill: none; stroke: #5d4a42; stroke-width: 2; stroke-linecap: round; opacity: .32; pointer-events: none; }
+  .back { fill: #ead8cf; stroke: #5d4a42; stroke-width: 2.5; }
+  text { font: 15px system-ui, sans-serif; fill: #5b544b; }
+</style>
+</head>
+<body>
+<nav aria-label="What to show">
+  <button data-view="out">Outside</button>
+  <button data-view="in">Inside</button>
+  <button id="quiz" aria-pressed="false">Test yourself</button>
+</nav>
+<main>
+  <svg id="svg" viewBox="0 0 600 460" role="group" aria-label="A brain, seen from the side"></svg>
+  <div class="about" id="about" role="status"></div>
+</main>
+<script>
+const CORTEX = 'M62 262 C38 218 48 150 96 108 C140 66 208 42 282 42 C366 40 446 66 496 118 C542 164 560 226 540 276 C528 304 500 314 470 310 C420 312 392 330 340 342 C276 358 196 362 158 334 C138 320 140 300 128 290 C102 292 76 284 62 262 Z'
+const PARTS = {
+  out: [
+    ['Brainstem', '#d8b36a', 'M318 330 C330 352 336 380 332 440 L376 440 C380 396 386 366 396 332 Z', 'Joins the brain to the spinal cord. It keeps you breathing and your heart beating, even asleep.'],
+    ['Cerebellum', '#c99bd6', 'M384 326 C410 304 480 298 522 306 C540 330 522 376 480 392 C436 406 394 388 384 360 Z', 'The “little brain”. It keeps your balance and makes movements smooth and well timed.'],
+    ['Frontal lobe', '#8fc1e8', 'M62 262 C38 218 48 150 96 108 C140 66 208 42 282 42 C292 88 272 130 262 170 C256 196 250 212 240 226 C196 228 160 250 128 290 C102 292 76 284 62 262 Z', 'Plans, decides and controls what you do. The strip at its back edge moves your muscles.'],
+    ['Parietal lobe', '#f2cf7e', 'M282 42 C356 40 420 58 466 92 C456 130 446 160 440 196 C380 190 300 204 240 226 C250 212 256 196 262 170 C272 130 292 88 282 42 Z', 'Feels touch, warmth and pain, and keeps track of where your body is in space.'],
+    ['Occipital lobe', '#f0a08c', 'M466 92 C522 130 562 212 540 276 C528 304 500 314 466 310 C452 276 440 238 440 196 C446 160 456 130 466 92 Z', 'Sees: it makes a picture of what comes in from your eyes.'],
+    ['Temporal lobe', '#9bd0a4', 'M128 290 C160 250 196 228 240 226 C300 204 380 190 440 196 C440 238 452 276 466 310 C420 312 392 330 340 342 C276 358 196 362 158 334 C138 320 140 300 128 290 Z', 'Hears, understands words, and helps you recognise faces and remember.'],
+  ],
+  in: [
+    ['Brainstem', '#d8b36a', 'M300 268 C322 262 344 266 356 280 C352 310 366 340 360 372 C358 400 356 420 356 440 L314 440 C316 410 312 384 300 360 C288 336 288 300 300 268 Z', 'Joins the brain to the spinal cord. It keeps you breathing and your heart beating, even asleep.'],
+    ['Cerebellum', '#c99bd6', 'M378 322 C410 292 484 296 520 314 C536 340 514 380 474 392 C432 402 388 384 372 356 Z', 'The “little brain”. It keeps your balance and makes movements smooth and well timed.'],
+    ['Corpus callosum', '#fff3df', 'M170 226 C160 170 222 132 300 132 C374 132 428 164 428 208 C428 226 404 226 398 210 C386 178 350 164 300 164 C244 164 202 186 204 222 C204 240 176 244 170 226 Z', 'A thick bundle of nerve fibres that lets the left and right halves talk to each other.'],
+    ['Thalamus', '#8fc1e8', 'M268 214 C280 190 340 186 364 208 C374 228 346 246 312 246 C282 246 262 234 268 214 Z', 'A relay station: almost all you see, hear and feel passes through here first.'],
+    ['Hypothalamus', '#f0a08c', 'M234 234 C246 222 262 230 268 240 C282 250 290 254 286 268 C276 282 250 280 240 266 C232 256 228 244 234 234 Z', 'Small, but it runs hunger, thirst, sleep, body heat and many hormones.'],
+    ['Amygdala', '#e58bab', 'M206 288 C214 272 242 276 246 292 C248 308 222 316 210 306 C204 302 202 296 206 288 Z', 'Notices danger, and gives feelings like fear their strength.'],
+    ['Hippocampus', '#9bd0a4', 'M252 300 C272 284 296 300 322 300 C350 300 376 284 388 262 C396 250 410 258 406 272 C394 304 358 324 318 324 C286 326 250 322 252 300 Z', 'Turns what happens to you into memories that last, and helps you find your way.'],
+  ],
+}
+const FOLDS = {
+  out: ['M104 142 C140 150 150 120 180 112', 'M84 196 C120 184 150 206 190 184', 'M100 244 C132 222 168 220 196 204', 'M190 78 C206 104 232 96 240 128', 'M310 74 C318 110 300 138 302 172', 'M360 74 C372 104 350 128 362 168', 'M412 86 C410 116 400 136 408 168', 'M480 150 C504 168 496 200 522 220', 'M464 214 C486 226 488 256 514 270', 'M180 288 C240 262 320 250 420 238', 'M190 322 C250 306 330 300 428 278', 'M400 340 C440 326 480 324 522 330', 'M394 362 C436 350 476 350 508 356'],
+  in: ['M100 150 C130 160 150 130 180 120', 'M84 210 C110 196 126 216 148 206', 'M220 78 C230 96 260 92 270 112', 'M340 74 C340 96 370 98 376 118', 'M440 110 C436 136 462 146 462 176', 'M470 220 C494 224 500 252 522 262', 'M396 340 C436 326 480 326 518 334', 'M390 360 C436 350 474 352 506 358'],
+}
+const $ = (id) => document.getElementById(id)
+const NS = 'http://www.w3.org/2000/svg'
+let view = 'out', left = null, asked = null, right = 0, total = 0, missed = false, busy = false
+const tell = (title, text) => { $('about').innerHTML = `<h1>${title}</h1><p>${text}</p>` }
+const shape = (d, cls) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', cls); return p }
+
+function draw() {
+  const svg = $('svg')
+  svg.replaceChildren()
+  if (view === 'in') svg.append(shape(CORTEX, 'back'))
+  PARTS[view].forEach((part, i) => {
+    const p = shape(part[2], 'part')
+    p.style.fill = part[1]
+    p.setAttribute('tabindex', '0')
+    p.setAttribute('role', 'button')
+    // (in the test its name would be the answer)
+    p.setAttribute('aria-label', left ? `Part ${i + 1}` : part[0])
+    p.onclick = () => tapped(part, p)
+    p.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapped(part, p) } }
+    svg.append(p)
+  })
+  FOLDS[view].forEach((d) => svg.append(shape(d, 'fold')))
+  for (const [x, words] of [[20, 'Front'], [548, 'Back']]) {
+    const t = document.createElementNS(NS, 'text')
+    t.setAttribute('x', x); t.setAttribute('y', 24); t.textContent = words
+    svg.append(t)
+  }
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === view))
+  $('quiz').setAttribute('aria-pressed', Boolean(left))
+}
+function look(v) {
+  view = v
+  left = asked = null
+  draw()
+  tell(v === 'out' ? 'The outside' : 'The inside', v === 'out' ? 'The brain from its left side. Tap a part to see what it does.' : 'The brain cut through the middle, with the parts hidden deep in it. Tap one.')
+}
+function next(before = '') {
+  busy = false
+  asked = left.pop()
+  document.querySelectorAll('.part').forEach((p) => p.classList.remove('on', 'wrong'))
+  if (!asked) {
+    left = null
+    draw()
+    return tell(`${right} of ${total} right the first time`, `${before} Tap Test yourself to go again, or look at the ${view === 'out' ? 'inside' : 'outside'}.`)
+  }
+  missed = false
+  tell(`Tap the ${asked[0].toLowerCase()}`, `${total - left.length} of ${total}`)
+}
+function tapped(part, p) {
+  if (!left) {
+    document.querySelectorAll('.part').forEach((x) => x.classList.toggle('on', x === p))
+    return tell(part[0], part[3])
+  }
+  if (busy) return
+  if (part !== asked) {
+    missed = true
+    p.classList.add('wrong')
+    return tell(`Tap the ${asked[0].toLowerCase()}`, `That was the ${part[0].toLowerCase()}. Try another.`)
+  }
+  if (!missed) right++
+  busy = true
+  p.classList.add('on')
+  tell(`Yes, the ${part[0].toLowerCase()}`, part[3])
+  const now = left
+  setTimeout(() => left === now && busy && next(), 2200)
+}
+document.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => look(b.dataset.view)))
+$('quiz').onclick = () => {
+  left = [...PARTS[view]].sort(() => Math.random() - 0.5)
+  total = left.length
+  right = 0
+  draw()
+  next()
+}
+look('out')
+</script>
+</body>
+</html>

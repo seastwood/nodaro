@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Periodic table game</title>
+<!-- One file with all it needs: it plays closed off, with no internet (lib/lesson.ts) -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; font: 15px/1.4 system-ui, sans-serif; background: #10151f; color: #eef2f8; }
+  nav, .info { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  nav button { font: inherit; padding: 8px 14px; min-height: 40px; border: 1px solid #4a5870; border-radius: 9px; background: #1c2535; color: inherit; cursor: pointer; }
+  nav button[aria-pressed=true] { background: #eef2f8; color: #10151f; }
+  .info { min-height: 66px; margin: 10px 0; padding: 8px 12px; border-radius: 10px; background: #1c2535; }
+  .info b { font-size: 19px; }
+  .info .score { margin-left: auto; white-space: nowrap; }
+  .scroll { overflow-x: auto; padding: 3px; }
+  .table { display: grid; grid-template-columns: repeat(18, minmax(31px, 1fr)); gap: 3px; min-width: 610px; }
+  .table button { min-width: 0; overflow: hidden; aspect-ratio: 1 / 1.05; padding: 2px; border: 2px solid transparent; border-radius: 5px; background: var(--c); color: #0b0f16; font: inherit; line-height: 1.1; cursor: pointer; }
+  .table button small { display: block; font-size: 10px; }
+  .table button b { font-size: 15px; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+  .table .picked, .table .right { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
+  .table .wrong { opacity: .3; }
+  .key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 13px; }
+  .key i { display: inline-block; width: 12px; height: 12px; margin-right: 5px; border-radius: 3px; background: var(--c); vertical-align: -1px; }
+</style>
+</head>
+<body>
+<nav aria-label="Ways to play">
+  <button data-mode="look">Look around</button>
+  <button data-mode="name">Find by name</button>
+  <button data-mode="symbol">Find by number</button>
+</nav>
+<div class="info"><span id="say" role="status"></span><span class="score" id="score"></span></div>
+<div class="scroll"><div class="table" id="table"></div></div>
+<div class="key" id="key"></div>
+<script>
+const KINDS = {
+  a: ['Alkali metal', '#ff9d8a', 'Soft, and reacts strongly with water.'],
+  e: ['Alkaline earth metal', '#ffc978', 'A light metal that reacts easily.'],
+  t: ['Transition metal', '#f3e07c', 'One of the metals in the middle of the table. Most are hard and conduct electricity well.'],
+  p: ['Other metal', '#a9dd9b', 'A softer metal that melts more easily than most.'],
+  m: ['Metalloid', '#7fd8c4', 'Partly like a metal, partly not.'],
+  n: ['Nonmetal', '#8fcbff', 'Not a metal: it conducts poorly.'],
+  h: ['Halogen', '#b5b8ff', 'Reacts easily, and makes salts with metals.'],
+  g: ['Noble gas', '#dcaaf5', 'A gas that hardly reacts with anything.'],
+  l: ['Lanthanide', '#f7b3d2', 'A rare earth metal.'],
+  c: ['Actinide', '#d9b99b', 'A radioactive heavy metal.'],
+  u: ['Not well known', '#c3cad6', 'Made in a laboratory, a few atoms at a time.'],
+}
+const E = `H Hydrogen n|He Helium g|Li Lithium a|Be Beryllium e|B Boron m|C Carbon n|N Nitrogen n|O Oxygen n|F Fluorine h|Ne Neon g|Na Sodium a|Mg Magnesium e|Al Aluminium p|Si Silicon m|P Phosphorus n|S Sulfur n|Cl Chlorine h|Ar Argon g|K Potassium a|Ca Calcium e|Sc Scandium t|Ti Titanium t|V Vanadium t|Cr Chromium t|Mn Manganese t|Fe Iron t|Co Cobalt t|Ni Nickel t|Cu Copper t|Zn Zinc t|Ga Gallium p|Ge Germanium m|As Arsenic m|Se Selenium n|Br Bromine h|Kr Krypton g|Rb Rubidium a|Sr Strontium e|Y Yttrium t|Zr Zirconium t|Nb Niobium t|Mo Molybdenum t|Tc Technetium t|Ru Ruthenium t|Rh Rhodium t|Pd Palladium t|Ag Silver t|Cd Cadmium t|In Indium p|Sn Tin p|Sb Antimony m|Te Tellurium m|I Iodine h|Xe Xenon g|Cs Caesium a|Ba Barium e|La Lanthanum l|Ce Cerium l|Pr Praseodymium l|Nd Neodymium l|Pm Promethium l|Sm Samarium l|Eu Europium l|Gd Gadolinium l|Tb Terbium l|Dy Dysprosium l|Ho Holmium l|Er Erbium l|Tm Thulium l|Yb Ytterbium l|Lu Lutetium l|Hf Hafnium t|Ta Tantalum t|W Tungsten t|Re Rhenium t|Os Osmium t|Ir Iridium t|Pt Platinum t|Au Gold t|Hg Mercury t|Tl Thallium p|Pb Lead p|Bi Bismuth p|Po Polonium p|At Astatine h|Rn Radon g|Fr Francium a|Ra Radium e|Ac Actinium c|Th Thorium c|Pa Protactinium c|U Uranium c|Np Neptunium c|Pu Plutonium c|Am Americium c|Cm Curium c|Bk Berkelium c|Cf Californium c|Es Einsteinium c|Fm Fermium c|Md Mendelevium c|No Nobelium c|Lr Lawrencium c|Rf Rutherfordium t|Db Dubnium t|Sg Seaborgium t|Bh Bohrium t|Hs Hassium t|Mt Meitnerium u|Ds Darmstadtium u|Rg Roentgenium u|Cn Copernicium u|Nh Nihonium u|Fl Flerovium u|Mc Moscovium u|Lv Livermorium u|Ts Tennessine u|Og Oganesson u`
+  .split('|').map((s, i) => { const [symbol, name, kind] = s.split(' '); return { n: i + 1, symbol, name, kind } })
+/** where it stands: [column, row] */
+function place(n) {
+  if (n === 1) return [1, 1]
+  if (n === 2) return [18, 1]
+  if (n <= 10) return [n <= 4 ? n - 2 : n + 8, 2]
+  if (n <= 18) return [n <= 12 ? n - 10 : n, 3]
+  if (n <= 36) return [n - 18, 4]
+  if (n <= 54) return [n - 36, 5]
+  if (n >= 57 && n <= 71) return [n - 54, 9]
+  if (n >= 89 && n <= 103) return [n - 86, 10]
+  if (n <= 86) return [n <= 56 ? n - 54 : n - 68, 6]
+  return [n <= 88 ? n - 86 : n - 100, 7]
+}
+const ROUNDS = 10
+const $ = (id) => document.getElementById(id)
+const cells = E.map((e) => {
+  const b = document.createElement('button')
+  const [col, row] = place(e.n)
+  b.style.cssText = `grid-column:${col};grid-row:${row};--c:${KINDS[e.kind][1]}`
+  b.onclick = () => tapped(e, b)
+  return b
+})
+// in the order of their numbers, for the keyboard
+$('table').append(...cells)
+$('key').innerHTML = Object.values(KINDS).map(([name, c]) => `<span><i style="--c:${c}"></i>${name}</span>`).join('')
+
+let mode = 'look', asked = null, left = [], right = 0, round = 0, missed = false, started = 0, busy = false
+function draw() {
+  // names would give the answer away
+  cells.forEach((b, i) => {
+    const e = E[i]
+    const hide = mode === 'symbol'
+    b.innerHTML = hide ? `<small>&nbsp;</small><b>${e.symbol}</b>` : `<small>${e.n}</small><b>${e.symbol}</b>`
+    b.setAttribute('aria-label', mode === 'look' ? `${e.name}, ${e.symbol}, number ${e.n}` : e.symbol)
+    b.className = ''
+  })
+  document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode))
+}
+function begin(m) {
+  mode = m
+  busy = false
+  draw()
+  $('score').textContent = ''
+  if (m === 'look') return void ($('say').textContent = 'Tap an element to see what it is.')
+  // the ones people meet first
+  left = E.filter((e) => e.n <= 56 || (e.n >= 72 && e.n <= 92 && e.kind !== 'c') || e.n === 92).sort(() => Math.random() - 0.5).slice(0, ROUNDS)
+  right = round = 0
+  started = Date.now()
+  next()
+}
+function next() {
+  busy = false
+  cells.forEach((b) => (b.className = ''))
+  asked = left[round]
+  if (!asked) {
+    const s = Math.round((Date.now() - started) / 1000)
+    $('say').innerHTML = `<b>${right} of ${ROUNDS} right the first time</b><br>in ${s} seconds. Choose a game above to play again.`
+    $('score').textContent = ''
+    return
+  }
+  round++
+  missed = false
+  $('say').innerHTML = mode === 'name' ? `Find <b>${asked.name}</b>` : `Find element number <b>${asked.n}</b>`
+  score()
+}
+const score = () => ($('score').textContent = `${round} of ${ROUNDS} · ${right} right`)
+function tapped(e, b) {
+  if (mode === 'look') {
+    cells.forEach((x) => x.classList.toggle('picked', x === b))
+    const [kind, , about] = KINDS[e.kind]
+    $('say').innerHTML = `<b>${e.name}</b> (${e.symbol}), number ${e.n}<br>${kind}. ${about}`
+    return
+  }
+  if (!asked || busy) return
+  if (e === asked) {
+    if (!missed) right++
+    score()
+    busy = true
+    b.className = 'right'
+    $('say').innerHTML = `Yes: <b>${e.name}</b> is ${e.symbol}, number ${e.n}.`
+    const now = asked
+    setTimeout(() => asked === now && busy && next(), 1100)
+  } else {
+    missed = true
+    b.className = 'wrong'
+    $('say').innerHTML = `That’s ${e.name}, number ${e.n}. Look for ${mode === 'name' ? `<b>${asked.name}</b>` : `number <b>${asked.n}</b>`}.`
+  }
+}
+document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => begin(b.dataset.mode)))
+begin('look')
+</script>
+</body>
+</html>

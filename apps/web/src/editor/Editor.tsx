@@ -65,6 +65,7 @@ import { Hashtags } from './hashtags'
 import { TitleEmoji } from './titleEmoji'
 import { Boxes, setBox } from './boxes'
 import { addSlideLayout, addSpeakerNotes, endSlide } from './slides'
+import { insertLesson } from './insertLesson'
 import { FieldsPlace } from './fieldsPlace'
 import { useFields } from '../lib/fields'
 import { CodeBlocks, insertDrawn } from './codeBlocks'
@@ -614,6 +615,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       ...(encrypted ? [] : [{ id: 'make-picture', feature: 'pictures' as const, label: 'Make a picture with AI', section: S, keywords: 'image generate draw illustration gemini nano banana openai', run: () => insertPicture(editor) }]),
       { id: 'flashcards', feature: 'flashcards' as const, label: 'Add flash cards', section: S, keywords: 'deck study quiz anki quizlet learn memorize revise', run: () => insertFlashcards(editor) },
       { id: 'quiz', feature: 'flashcards' as const, label: 'Add a quiz', section: S, keywords: 'test exam questions multiple choice graded study learn teacher', run: () => insertQuiz(editor) },
+      { id: 'lesson', label: 'Add lesson or game', section: S, keywords: 'interactive html web page play periodic table brain learn', run: () => insertLesson(editor) },
       { id: 'cards-from-text', feature: 'flashcards' as const, label: 'Make flash cards or a quiz from the selected text', section: S, keywords: 'deck study anki cloze learn ai highlight selection', run: () => (editor.state.selection.empty ? showToast('Select some text in the note first') : cardsFromSelection(editor, noteId)) },
       { id: 'save-word', feature: 'flashcards' as const, label: 'Save word', section: S, keywords: 'vocabulary vocab dictionary meaning definition remember learn', run: () => saveWordHere(editor, noteId, doc) },
       { id: 'tracker', feature: 'trackers' as const, label: 'Add tracker', section: S, keywords: 'track log workout gym sets reps weight exercise habit sleep reading progress graph chart stats', run: () => insertTracker(editor) },

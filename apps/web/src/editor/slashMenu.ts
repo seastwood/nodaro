@@ -11,7 +11,7 @@ import { noteContent } from '../lib/printNote'
 import { showToast } from '../lib/toast'
 import { pastePiece } from './blockClipboard'
 
-const insertions = new Set(['drawing', 'canvas', 'sprite', 'scan', 'table', 'formula', 'diagram', 'model3d', 'make-picture', 'flashcards', 'quiz', 'tracker', 'link'])
+const insertions = new Set(['drawing', 'canvas', 'sprite', 'scan', 'table', 'formula', 'diagram', 'model3d', 'make-picture', 'flashcards', 'quiz', 'lesson', 'tracker', 'link'])
 
 export function slashMenu(editor: Editor, commands: Command[], target: string, doc: Y.Doc) {
   const dom = editor.view.dom

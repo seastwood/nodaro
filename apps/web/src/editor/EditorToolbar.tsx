@@ -20,7 +20,8 @@ import { Popover } from '../components/Popover'
 import { MenuGroup } from '../components/MenuGroup'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { BetweenHorizontalEnd, BetweenHorizontalStart, TableOfContents, ChartGantt, ArrowDownToLine, ArrowUpToLine, ChefHat, Eraser, Scale, ShoppingCart, BookOpen, Bold, Camera, ChevronDown, Copy, RefreshCw, ChevronLeft, IndentDecrease, IndentIncrease, List, ListOrdered, Users, Italic, ListChecks, Loader2, MoreHorizontal, PanelLeft, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Redo2, ScanText, Sparkles, MessageCircleQuestion, Strikethrough, Trash2, Type, Underline, Highlighter, Palette, Undo2, ImagePlus, Download, ClipboardCopy, Bot, Cpu, Search, LayoutTemplate, ListTodo, WandSparkles, ScrollText, Link2, History, Printer, Table2, Globe, ScanLine, Lock, LockOpen, CircleCheck, RotateCcw, Tag, Box, Brush, Archive, ArrowDownWideNarrow, Layers, TrendingUp, SquareKanban, WholeWord, Workflow, Presentation } from 'lucide-react'
-import { BookA, MessageSquareWarning, Sigma } from 'lucide-react'
+import { BookA, Gamepad2, MessageSquareWarning, Sigma } from 'lucide-react'
+import { insertLesson } from './insertLesson'
 import { saveWordHere } from './saveWord'
 import { setNoteReadOnly, type ReadOnlyState } from '../lib/readOnly'
 import { countingOf, getNotes, readNote, updateNote } from '@nodaro/core'
@@ -439,6 +440,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
               ...(picturesOn ? [{ label: 'Make picture', icon: Brush, run: () => insertPicture(editor) }] : []),
               ...(flashcardsOn && note ? [{ label: 'Save word', icon: BookA, run: () => saveWordHere(editor, noteId, note.doc) }] : []),
               ...(flashcardsOn ? [{ label: 'Flash cards', icon: Layers, run: () => cardsFromSelection(editor, noteId) }, { label: 'Quiz', icon: ListTodo, run: () => insertQuiz(editor) }] : []),
+              { label: 'Lesson or game', icon: Gamepad2, run: () => insertLesson(editor) },
               ...(trackersOn ? [{ label: 'Tracker', icon: TrendingUp, run: () => insertTracker(editor) }] : []),
             ].map((b: { label: string; icon: typeof Box; on?: boolean; disabled?: boolean; run: () => void }) => (
               <button

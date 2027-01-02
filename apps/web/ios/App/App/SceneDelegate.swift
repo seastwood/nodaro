@@ -45,6 +45,20 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
+/// Passes on messages to native code from the app's own page, and drops those from frames in it.
+final class MainFrameOnly: NSObject, WKScriptMessageHandler {
+    private weak var target: (NSObject & WKScriptMessageHandler)?
+
+    init(_ target: NSObject & WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame else { return }
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
 /// Hosts the Nodaro web app and forwards Apple Pencil side-button gestures to it.
 ///
 /// Web pages can't see Apple Pencil double-tap (2nd gen / USB-C) or squeeze
@@ -67,8 +81,20 @@ class NodaroBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     private var scribbleBlockers: [UIScribbleInteraction] = []
     private var offsetObservation: NSKeyValueObservation?
 
+    /// WebKit gives every frame the way to native code, also a closed-off one with a stranger's page in it (a lesson in
+    /// a note, a previewed project), and Capacitor doesn't ask which frame is calling. Here only the app's own page is heard.
+    /// The web app plays lessons only once it's told so (`nodaroFramesShut`, lib/lesson.ts).
+    private func keepFramesOut() {
+        guard let handler = (bridge as? CapacitorBridge)?.webViewDelegationHandler else { return }
+        let controller = handler.contentController
+        controller.removeScriptMessageHandler(forName: "bridge")
+        controller.add(MainFrameOnly(handler), name: "bridge")
+        controller.addUserScript(WKUserScript(source: "window.nodaroFramesShut = true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        keepFramesOut()
         // On-device handwriting/text recognition for the web app (see TextRecognitionPlugin below).
         bridge?.registerPluginInstance(TextRecognitionPlugin())
         // On-device speech recognition for recordings and audio files (see SpeechRecognitionPlugin below).

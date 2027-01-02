@@ -41,6 +41,7 @@
     "e2e:code-blocks": "node scripts/e2e-code-blocks.mjs",
     "e2e:boxes": "node scripts/e2e-boxes.mjs",
     "e2e:packages": "node scripts/e2e-packages.mjs",
+    "e2e:lessons": "node scripts/e2e-lessons.mjs",
     "e2e:original-file": "node scripts/e2e-original-file.mjs",
     "e2e:present": "node scripts/e2e-present.mjs",
     "e2e:study": "node scripts/e2e-study.mjs",

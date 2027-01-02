@@ -6,6 +6,7 @@ import type { SyncEngine } from './sync'
 import { Ai, isAiImage } from './ai'
 import { log } from './log'
 import { isOfficeFile, officeText } from './office'
+import { pageText } from './pageText'
 
 const TEXT_MIMES = /^(text\/|application\/(json|xml|x-markdown))/
 
@@ -28,7 +29,8 @@ export async function processAttachment(config: Config, store: Store, ai: Ai, sy
   const data = fs.readFileSync(store.blobPath(att.id))
   let text: string
   try {
-    if (TEXT_MIMES.test(att.mime)) text = data.toString('utf8').slice(0, 200_000)
+    if (/^text\/html\b/i.test(att.mime)) text = pageText(data).slice(0, 200_000)
+    else if (TEXT_MIMES.test(att.mime)) text = data.toString('utf8').slice(0, 200_000)
     else if (isOfficeFile(att.mime, att.name)) text = officeText(data, att.name)
     else if (isAiImage(att.mime)) text = await ai.imageText(data, att.mime)
     else if (att.mime === 'application/pdf') text = await ai.pdfText(data)

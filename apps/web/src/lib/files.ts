@@ -46,6 +46,7 @@ export function fileKind(name: string, mime: string): string {
   if (mime.startsWith('image/')) return 'Picture'
   if (mime.startsWith('audio/')) return 'Audio'
   if (mime.startsWith('video/')) return 'Video'
+  if (mime === 'text/html' || /^x?html?$/.test(ext)) return 'Web page'
   if (mime.startsWith('text/') || /txt|md|json|xml|log/.test(ext)) return 'Text'
   return ext ? ext.toUpperCase() : 'File'
 }

@@ -1,8 +1,8 @@
 // Any other file in a note (PDF, documents…): open, share, copy (see nodes.tsx).
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
-import { useContext, useEffect, useState } from 'react'
-import { BookOpen, Eye, FileText, Layers, Quote, Share } from 'lucide-react'
+import { Suspense, lazy, useContext, useEffect, useState } from 'react'
+import { BookOpen, Eye, FileText, Layers, Play, Quote, Share } from 'lucide-react'
 import { getNotes, readNote } from '@nodaro/core'
 import * as Y from 'yjs'
 import { isMarkdownFile, noteFromMarkdown } from '../lib/markdownNotes'
@@ -19,6 +19,8 @@ import { viewKind } from '../lib/fileViewer'
 import { fileKind, formatSize, isVideoFile, native, openFile, shareFile } from '../lib/files'
 import { BlockCopyButtons, useAttachmentUrl, useAttachmentText, tap } from './nodeCommon'
 import { VideoPlayer } from './VideoPlayer'
+
+const LessonBox = lazy(() => import('./LessonBox'))
 
 // --- Generic file (PDF, documents, …) -----------------------------------------
 
@@ -66,7 +68,7 @@ function useBookCard(noteId: string | undefined, id: string, name: string, on: b
   return { card, at }
 }
 
-function FileView({ node, editor, getPos }: ReactNodeViewProps) {
+function FileView({ node, editor, getPos, updateAttributes }: ReactNodeViewProps) {
   const ctx = useContext(NoteContext)
   const { url, missing } = useAttachmentUrl(node.attrs.attachmentId)
   const text = useAttachmentText(node.attrs.attachmentId)
@@ -81,6 +83,8 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
   }
   const isBook = isBookFile(name, mime)
   const isVideo = isVideoFile(name, mime)
+  const isPage = viewKind(name, mime) === 'page'
+  const plays = isPage && node.attrs.play === true
   const open = (here: boolean) => run(() => openFile(node.attrs.attachmentId, name, mime, { noteId: ctx?.noteId, cardsIn: cardsOn && ctx && editor.isEditable ? ctx.noteId : undefined, here }))
   // (once the file is here: useAttachmentUrl keeps it on this device)
   const { card, at } = useBookCard(ctx?.noteId, node.attrs.attachmentId, name, isBook && Boolean(url))
@@ -89,6 +93,11 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
     <NodeViewWrapper className="file-block" data-drag-handle="">
       {url && isVideo && (
         <VideoPlayer url={url} name={name} fallback={<div className="file-meta">This browser can’t play this video. Open or save it to watch it.</div>} />
+      )}
+      {plays && (
+        <Suspense fallback={null}>
+          <LessonBox attachmentId={node.attrs.attachmentId} name={name} />
+        </Suspense>
       )}
       <div className={`file-card${isBook ? ' book' : ''}${node.attrs.original ? ' original' : ''}`}>
         {card?.cover ? (
@@ -132,6 +141,11 @@ function FileView({ node, editor, getPos }: ReactNodeViewProps) {
               <FileText size={16} /> Open as note
             </button>
           )}
+          {isPage && editor.isEditable && (
+            <button {...tap(() => updateAttributes({ play: !plays }))} title={plays ? 'Show only the file' : 'Play this page in the note, closed off from everything else'}>
+              <Play size={16} /> {plays ? 'Show as file' : 'Play here'}
+            </button>
+          )}
           {!isBook && (
             <button {...tap(open(false))} title="Open">
               <Eye size={16} /> Open
@@ -172,7 +186,7 @@ export const FileNode = Node.create({
   atom: true,
   draggable: true,
   addAttributes() {
-    return { attachmentId: { default: null }, name: { default: '' }, mime: { default: '' }, size: { default: 0 }, original: { default: false } }
+    return { attachmentId: { default: null }, name: { default: '' }, mime: { default: '' }, size: { default: 0 }, original: { default: false }, play: { default: false } }
   },
   parseHTML() {
     return [{ tag: 'div[data-file-id]', getAttrs: (el) => ({ attachmentId: (el as HTMLElement).dataset.fileId }) }]

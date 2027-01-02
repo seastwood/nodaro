@@ -9,7 +9,7 @@ document can always be merged, the result is the same on every device, and no ed
 | --- | --- |
 | `workspace` | `folders` and `notes` maps: one nested `Y.Map` per folder or note (name, parent, order, sort mode, pinned, trashed…) and a `settings` map |
 | `workspace` › `reading` | where you are in each note's books, one entry per note and device (sealed for a note in an encrypted folder; `lib/readingPlaces.ts`); not in the note, so turning a page isn't an edit |
-| `note:<id>` | `content`: the rich text (a ProseMirror tree in a `Y.XmlFragment`) · `ink:<drawingId>`: one top-level `Y.Array` of strokes per drawing · `ink:<drawingId>/<layer>/<frame>`: the strokes of a canvas's other layers and frames · `drawings`: per-drawing height · `canvas`: each canvas's background, layers, animation frames and pixel grid (packages/core/src/canvas.ts, pixels.ts) · `transcripts`: recognised handwriting and text extracted from attachments |
+| `note:<id>` | `content`: the rich text (a ProseMirror tree in a `Y.XmlFragment`) · `ink:<drawingId>`: one top-level `Y.Array` of strokes per drawing · `ink:<drawingId>/<layer>/<frame>`: the strokes of a canvas's other layers and frames · `drawings`: per-drawing height · `canvas`: each canvas's background, layers, animation frames and pixel grid (packages/core/src/canvas.ts, pixels.ts) · `transcripts`: recognised handwriting and text extracted from attachments · `fields`: its values for its folder's fields · `cards`: what FSRS remembers of each flash card, a copy of what's in the deck's own cards, as apps from before it drop it from there (packages/core/src/fsrs.ts, decks.ts) |
 
 Design decisions that make concurrent offline editing safe:
 
@@ -123,6 +123,27 @@ anything new that is shared must start from that copy.
 `Present.tsx` tells the speaker's window what's on (`PresentState`) and takes `PresentCommand`s from it (`lib/speaker.ts`), plain data
 both ways. The window is a React portal into an empty pop-up with the app's styles copied in. A browser leaves full screen when one
 opens, which mustn't end the presentation.
+
+## Lessons and games
+
+A file block with an HTML file and the attribute `play` (`editor/LessonBox.tsx`; an app that doesn't know it shows the file, and
+*Play here* sets it again). `lib/lesson.ts` shuts the page in two sandboxed frames, scripts only, **never `allow-same-origin`**: the
+outer one is ours, with a policy that names no address and that the lesson's frame inside takes over; being around it, it also stops the
+lesson going to a website. The page is handed over as text (`srcdoc`), so it needs no server, works offline and in encrypted folders.
+No policy stops WebRTC yet: it's taken out of the page, which a determined page can get round, to send what was done in the lesson and
+nothing else. In the iOS app WebKit hands every frame the way to native code and Capacitor doesn't ask who calls: `keepFramesOut`
+(`SceneDelegate.swift`) lets only the app's own page through, and lessons don't start in an app without it. Where the app's own address forbids scripts in a page (the demo website's policy), a lesson says it can't run.
+`e2e:lessons` tries the ways out, in Chromium and, with `WEBKIT_PATH`, Safari's engine. The ready-made ones are in `src/lessons/`.
+
+## Fields of a folder's notes
+
+A folder's `fields` (in the workspace) say which ones its notes have, and its subfolders' (`core/noteFields.ts`, `fieldsFor`).
+A note's values are in its own document, in the map `fields` by field id, so they're sealed, backed up, copied and versioned
+with it; an older app leaves a map it doesn't know alone. The note list has a copy (`NoteData.fields`, or in `sealedMeta`),
+written by `sync.ts` like the title, so the table opens no notes to show them. A choice is kept as its words, so renaming one
+rewrites the notes that have it. Kinds, checking, sorting, filtering and front matter are in `core/fields.ts`
+(`@nodaro/core/fields`, not in the app's start); the same kinds are meant for the file library's details (project, street,
+year). In a note they're drawn under the title by a decoration (`editor/fieldsPlace.ts`).
 
 ## Books
 
