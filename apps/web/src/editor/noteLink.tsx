@@ -1,7 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, FileText, ListChecks, Plus, SquareCheck } from 'lucide-react'
 import * as Y from 'yjs'
 import { createNote, getContent, noteDocName, type NoteData } from '@nodaro/core'
@@ -42,7 +42,9 @@ function isResultSource({ editor, getPos }: Pick<ReactNodeViewProps, 'editor' | 
   return /^Written by .+ for\s*$/.test($pos.parent.textBetween(0, $pos.parentOffset, '', '\ufffc'))
 }
 
-function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
+const LinkPreview = lazy(() => import('./LinkPreview'))
+
+function NoteLinkView({ updateAttributes, node, extension, editor, getPos }: ReactNodeViewProps) {
   const id = node.attrs.noteId as string
   const note = useNoteDetails(id, 'openNotes')
   // in a locked folder: not listed, but still there (opening it asks for the password)
@@ -66,32 +68,92 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
   // the keyboard) and the click never come – then the link took two taps
   const start = useRef<{ x: number; y: number } | null>(null)
   const openedAt = useRef(0)
+  // With no book, place can identify an included section. Keep only the
+  // occurrence number alongside find, never the rendered content.
+  const eligible = !item && !passage && !gone && !!note
+  const occurrence = /^include:(\d+)$/.exec(node.attrs.place || '')
+  const included = eligible && !!occurrence
+  const [preview, setPreview] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const held = useRef(false)
+  const cancel = () => clearTimeout(timer.current)
+  useEffect(() => cancel, [id])
+  const close = () => {
+    cancel()
+    setPreview(false)
+  }
+  const leave = () => {
+    cancel()
+    timer.current = setTimeout(close, 300)
+  }
+  const wait = (touch: boolean) => {
+    cancel()
+    if (eligible)
+      timer.current = setTimeout(
+        () => {
+          held.current = touch
+          setPreview(true)
+        },
+        touch ? 500 : 350
+      )
+  }
   const open = () => {
+    close()
     if (gone || Date.now() - openedAt.current < 700) return
     openedAt.current = Date.now()
-    ;(extension.options as NoteLinkOptions).onOpen(id, (node.attrs.find as string) || undefined, item, !item && !passage && isResultSource({ editor, getPos }), passage)
+    ;(extension.options as NoteLinkOptions).onOpen(
+      id,
+      (node.attrs.find as string) || undefined,
+      item,
+      !item && !passage && isResultSource({ editor, getPos }),
+      passage
+    )
   }
   return (
     <NodeViewWrapper as="span" className={`note-link${item ? ' item-link' : ''}${now?.done ? ' done' : ''}${gone ? ' gone' : ''}`} contentEditable={false}>
       <button
         ref={button}
         type="button"
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse') wait(false)
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') leave()
+        }}
+        onContextMenu={(e) => {
+          if (eligible && start.current) e.preventDefault()
+        }}
+        onPointerMove={(e) => {
+          const s = start.current
+          if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) >= 10) {
+            cancel()
+            start.current = null
+          }
+        }}
         onPointerDown={(e) => {
+          held.current = false
+          if (e.pointerType !== 'mouse') wait(true)
           start.current = { x: e.clientX, y: e.clientY }
           // a finger: don't let the note take the tap (focus, keyboard)
           if (e.pointerType !== 'mouse') e.preventDefault()
         }}
         onPointerUp={(e) => {
+          cancel()
           const s0 = start.current
           start.current = null
           if (e.pointerType === 'mouse' || !s0 || Math.hypot(e.clientX - s0.x, e.clientY - s0.y) >= 10) return
           // the end of this touch would still put the cursor in the note, and open the keyboard. (Listened
           // for on the button itself: it may be off the page by then, the other note open in its place)
           if (e.pointerType === 'touch') e.currentTarget.addEventListener('touchend', (t) => t.cancelable && t.preventDefault(), { once: true })
-          open()
+          if (!held.current) open()
         }}
-        onPointerCancel={() => (start.current = null)}
+        onPointerCancel={() => {
+          cancel()
+          start.current = null
+        }}
+        onKeyDown={() => { held.current = false }}
         onClick={(e) => {
+          if (held.current) { held.current = false; return }
           // ⌘ / Ctrl-click: in a new tab; shift-click: side by side (lib/noteTabs)
           if (!gone && !item && !passage && (e.metaKey || e.ctrlKey)) return openInNewTab(id)
           if (!gone && !item && !passage && e.shiftKey && canOpenBeside()) return openBeside(id)
@@ -102,11 +164,61 @@ function NoteLinkView({ node, extension, editor, getPos }: ReactNodeViewProps) {
           e.preventDefault()
           openInNewTab(id)
         }}
-        title={gone ? 'This note was deleted' : item ? (now?.done ? 'Done – go to this to-do, wherever it is now' : 'Go to this to-do, wherever it is now') : page ? `Open the file at page ${page}` : passage ? 'Open the book at this passage' : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`}
+        title={
+          eligible
+            ? undefined
+            : gone
+            ? 'This note was deleted'
+            : item
+            ? now?.done
+              ? 'Done – go to this to-do, wherever it is now'
+              : 'Go to this to-do, wherever it is now'
+            : page
+            ? `Open the file at page ${page}`
+            : passage
+            ? 'Open the book at this passage'
+            : `Open “${title}” (⌘-click: new tab${canOpenBeside() ? ', shift-click: side by side' : ''})`
+        }
       >
-        {item ? now?.done ? <SquareCheck size={13} aria-label="Done" /> : <ListChecks size={13} /> : page ? <FileText size={13} /> : passage ? <BookOpen size={13} /> : <NoteIcon note={note} size={13} />}
+        {item ? (
+          now?.done ? (
+            <SquareCheck size={13} aria-label="Done" />
+          ) : (
+            <ListChecks size={13} />
+          )
+        ) : page ? (
+          <FileText size={13} />
+        ) : passage ? (
+          <BookOpen size={13} />
+        ) : (
+          <NoteIcon note={note} size={13} />
+        )}
         {label}
       </button>
+      {eligible && (preview || included) && (
+        <Suspense fallback={null}>
+          <LinkPreview
+            key={id}
+            id={id}
+            anchor={button}
+            find={node.attrs.find || ''}
+            occurrence={Number(occurrence?.[1] ?? 0)}
+            included={included}
+            preview={preview}
+            close={close}
+            leave={leave}
+            stay={cancel}
+            change={
+              editor.isEditable
+                ? (include, find, index) => {
+                    close()
+                    updateAttributes({ place: include ? `include:${index}` : '', find })
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
     </NodeViewWrapper>
   )
 }

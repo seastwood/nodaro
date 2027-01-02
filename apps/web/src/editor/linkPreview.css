@@ -1,0 +1,59 @@
+.note-peek {
+  position: fixed;
+  z-index: 100;
+  width: min(320px, 100vw - 16px);
+  max-height: min(260px, 90dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: 12px;
+  font-size: 14px;
+}
+.note-peek strong,
+.note-peek small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note-peek small {
+  color: var(--muted);
+}
+.note-peek p {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 8px 0;
+}
+.note-peek select {
+  display: block;
+  max-width: 100%;
+}
+.note-peek button {
+  padding: 8px;
+  color: var(--accent-text);
+}
+.included-note {
+  display: block;
+  min-height: 2em;
+  margin: 0.5em 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--accent);
+  overflow: auto;
+  font-size: 1rem;
+  font-weight: normal;
+  line-height: 1.5;
+}
+.included-note img {
+  max-width: 100%;
+}
+@media print {
+  .included-note,
+  .note-peek {
+    display: none;
+  }
+}

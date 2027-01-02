@@ -82,7 +82,7 @@ async function picture(id: string, media: Media): Promise<{ url: string; aspect:
   return { url, aspect: w ? h / w : 1, size: media === 'screen' && w && h ? ` width="${w}" height="${h}"` : '' }
 }
 
-async function render(nodes: JSONContent[] | undefined, doc: Y.Doc, media: Media = 'paper'): Promise<string> {
+export async function render(nodes: JSONContent[] | undefined, doc: Y.Doc, media: Media = 'paper'): Promise<string> {
   let out = ''
   for (const n of nodes ?? []) out += await node(n, doc, media)
   return out
