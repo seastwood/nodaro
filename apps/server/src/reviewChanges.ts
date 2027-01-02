@@ -3,7 +3,7 @@ import { FOLLOW_UP_PREFIX, MESSAGE_PREFIX, REPLY_AT, findAiTasks, noteDocName, p
 import type { AgentKeys } from './agentKeys'
 import { PUSH_ENV, REST_SUBJECT, REVIEW_ASK, pushProblem, writeCommit } from './autoCommit'
 import { addNeedsYou, changeTask, notContext } from './aiTaskWrite'
-import { allCommitsOf, type TaskCommit } from './aiQueue'
+import { allCommitsOf, type QueueItem, type TaskCommit } from './aiQueue'
 import { currentRef } from './itemLinks'
 import { viewFor } from './mcp'
 import { ProjectError, webOf, type Project, type Projects } from './projects'
@@ -121,6 +121,10 @@ function readLog(out: string, mark: string): { list: { hash: string; message: st
   return { list, rest: out.slice(0, m.index) + out.slice(m.index + m[0].length) }
 }
 
+// Resolve a rebase or change of author using the task trailer and the complete commit message.
+const followRewrite = (c: TaskCommit) =>
+  `if ! git merge-base --is-ancestor "$h" ${sh(`refs/heads/${c.branch}`)} 2>/dev/null && ! git merge-base --is-ancestor "$h" ${sh(`refs/remotes/origin/${c.branch}`)} 2>/dev/null; then m=$(git show -s --format=%B "$h"); k=$(printf '%s\\n' "$m" | grep '^Nodaro-Todo: ' | tail -n 1); if [ -n "$k" ]; then for b in ${sh(`refs/heads/${c.branch}`)} ${sh(`refs/remotes/origin/${c.branch}`)}; do for x in $(git log -n 50 -F --grep="$k" --format=%H "$b" -- 2>/dev/null); do [ "$(git show -s --format=%B "$x")" = "$m" ] && h=$x && break 2; done; done; fi; fi`
+
 function lookScript(dir: string, c: TaskCommit): string {
   return [
     `cd ${sh(dir)} 2>/dev/null || exit 3`,
@@ -128,7 +132,7 @@ function lookScript(dir: string, c: TaskCommit): string {
     // rewritten since (amended, put on top of newer commits, signed again): the newest with the same message on its branch
     c.pushed || c.pr
       ? ''
-      : `if ! git merge-base --is-ancestor "$h" ${sh(`refs/heads/${c.branch}`)} 2>/dev/null && ! git merge-base --is-ancestor "$h" ${sh(`refs/remotes/origin/${c.branch}`)} 2>/dev/null; then m=$(git show -s --format=%B "$h"); k=$(printf '%s\\n' "$m" | grep '^Nodaro-Todo: ' | tail -n 1); if [ -n "$k" ]; then for b in ${sh(`refs/heads/${c.branch}`)} ${sh(`refs/remotes/origin/${c.branch}`)}; do for x in $(git log -n 50 -F --grep="$k" --format=%H "$b" -- 2>/dev/null); do [ "$(git show -s --format=%B "$x")" = "$m" ] && h=$x && break 2; done; done; fi; fi`,
+      : followRewrite(c),
     `printf '@@hash %s\\n' "$h"`,
     `printf '@@origin %s\\n' "$(git remote get-url origin 2>/dev/null)"`,
     `git merge-base --is-ancestor "$h" ${sh(`refs/remotes/origin/${c.branch}`)} 2>/dev/null && echo '@@pushed'`,
@@ -240,6 +244,69 @@ export class ReviewChanges {
       .list()
       .filter((p) => p.id === ran || sees(p))
       .sort((a, b) => Number(b.id === ran) - Number(a.id === ran))
+  }
+
+  private nextCheck = 0
+  /** The queue polls frequently. Check remote-tracking refs in batches, without fetching or reading diffs. */
+  async refreshPushes(items: Pick<QueueItem, 'noteId' | 'aiId' | 'commits'>[]): Promise<void> {
+    if (Date.now() < this.nextCheck) return
+    this.nextCheck = Infinity
+    try {
+      const groups = new Map<string, { project: Project; dir: string; checks: { ref: string; c: TaskCommit }[] }>()
+      for (const { noteId, aiId, commits } of items) {
+        const ref = noteId + ':' + aiId
+        for (const c of commits) {
+          if (c.pushed || c.pr || c.branch.length > 255 || c.branch.includes('\0')) continue
+          const places = this.projectsFor(ref, noteId)
+          const ran = this.ctx.ranIn(ref)
+          // Without a run or a commit URL we can't distinguish two forks.
+          if (!ran && !c.url && places.length > 1) continue
+          for (const project of places) {
+            if (ran && project.id !== ran) continue
+            const dir = c.repo ? project.repos?.find((r) => r.name === c.repo)?.dir : project.dir
+            if (!dir) continue
+            const key = JSON.stringify([project.id, dir])
+            const group = groups.get(key) ?? { project, dir, checks: [] as { ref: string; c: TaskCommit }[] }
+            group.checks.push({ ref, c })
+            groups.set(key, group)
+          }
+        }
+      }
+      for (const { project, dir, checks } of groups.values()) {
+        for (let start = 0; start < checks.length; start += 40) {
+          const batch = checks.slice(start, start + 40)
+          const lines = batch.map(({ c }, i) => {
+            const remote = sh('refs/remotes/origin/' + c.branch)
+            return [
+              `if git check-ref-format ${remote} && git show-ref --verify --quiet ${remote} && h=$(git rev-parse -q --verify ${sh(c.hash + '^{commit}')}); then`,
+              followRewrite(c),
+              `git merge-base --is-ancestor "$h" ${remote} && echo @@sent${i} "$h"`,
+              'fi',
+            ].join('\n')
+          })
+          let out: string
+          try {
+            const script = [`cd ${sh(dir)} || exit 1`, 'git remote get-url origin || exit 1', ...lines, 'true'].join('\n')
+            out = (await this.ctx.projects.sshOf(project).exec(script, { timeoutMs: 15_000 })).stdout
+          } catch {
+            break // Offline or removed computer. Other projects may still be reachable.
+          }
+          const web = webOf(out.split(/\r?\n/)[0])
+          for (const match of out.matchAll(/^@@sent(\d+) ([0-9a-f]{40,64})$/gm)) {
+            const check = batch[Number(match[1])]
+            if (!check) continue
+            const { ref, c } = check
+            if (c.url && (!web || !c.url.startsWith(web + '/commit/'))) continue
+            const hash = match[2]
+            const url = web ? web + '/commit/' + hash : null
+            await this.relink(ref, c.hash, { hash, branch: c.branch, url, pushed: true, pr: null }, c)
+            await this.settle(ref)
+          }
+        }
+      }
+    } finally {
+      this.nextCheck = Date.now() + 30_000
+    }
   }
 
   /** One commit, read in one folder (null: it isn't there). */
@@ -428,14 +495,15 @@ export class ReviewChanges {
   }
 
   /** The commit `old` in the to-do's ✅ lines, written again as it is now. */
-  private async relink(ref: string, old: string, c: Parameters<typeof writeCommit>[2]): Promise<void> {
+  private async relink(ref: string, old: string, c: Parameters<typeof writeCommit>[2], pending?: TaskCommit): Promise<void> {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     await changeTask(this.ctx as never, noteId, aiId, (t) => {
       for (const line of t.el.toArray()) {
         if (!(line instanceof Y.XmlElement) || line.nodeName !== 'paragraph' || !plainOf(line).trim().startsWith('✅')) continue
         for (const text of line.toArray()) {
           if (!(text instanceof Y.XmlText)) continue
-          const m = [...plainOf(text).matchAll(/ · committed ([0-9a-f]{7,40})((?: in [^·]+?)?) (?:pushed to|on) \S+(?: \(pull request\))?(?: \(not pushed\))?/g)].find((x) => same(old, x[1]))
+          const m = [...plainOf(text).matchAll(/ · committed ([0-9a-f]{7,40})((?: in [^·]+?)?) (?:pushed to|on) \S+(?: \(pull request\))?(?: \(not pushed\))?/g)].find((x) =>
+            same(old, x[1]) && (!pending || (x[1] === pending.hash && x[2] === (pending.repo ? ' in ' + pending.repo : '') && x[0].endsWith(' on ' + pending.branch + ' (not pushed)'))))
           if (!m) continue
           text.delete(m.index, m[0].length)
           // (the repository's name stays as the line has it)
@@ -452,8 +520,13 @@ export class ReviewChanges {
     await changeTask(this.ctx as never, noteId, aiId, (t) => {
       const all = allCommitsOf(t.el)
       const old = replaced(all)
-      if (!t.needs?.includes(REVIEW_ASK) || all.some((c, i) => !c.pushed && !c.pr && !old.has(i))) return
-      const needs = t.needs.split(' · ').filter((x) => !x.startsWith(REVIEW_ASK)).join(' · ')
+      if (!t.needs) return
+      const waiting = all.some((c, i) => !c.pushed && !c.pr && !old.has(i))
+      const needs = t.needs.split(' · ').filter((x) => {
+        if (x.startsWith(REVIEW_ASK)) return waiting
+        return !all.some((c) => c.pushed && x.startsWith(`Its commit ${c.hash.slice(0, 7)}${c.repo ? ' in ' + c.repo : ''} isn’t pushed`))
+      }).join(' · ')
+      if (needs === t.needs) return
       setAiAttrs(t.el, needs ? { needs } : { needs: null, later: null, laterWhy: null })
     }).catch(() => {})
   }

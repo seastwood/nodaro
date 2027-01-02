@@ -283,7 +283,10 @@ export function refreshAiQueue(): Promise<void> {
   aiQueueStore.set({ loading: true })
   inflight = (async () => {
     try {
-      const r = await fetch(apiUrl(`/api/ai-queue?unlocked=${encodeURIComponent(key)}`), { headers: authHeaders() })
+      const token = await import('./workspaceApi').then((w) => w.unlockState.get().token).catch(() => null)
+      const r = await fetch(apiUrl(`/api/ai-queue?unlocked=${encodeURIComponent(key)}`), {
+        headers: { ...authHeaders(), ...(token ? { 'X-Terminal-Unlock': token } : {}) },
+      })
       if (!r.ok) throw new Error(r.status === 404 ? 'your server is older than this app – update it' : `the server said ${r.status}`)
       aiQueueStore.set({ q: (await r.json()) as Queue, key, error: null })
     } catch (e) {

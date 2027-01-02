@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as Y from 'yjs'
-import { extractNote, followUpOf, findAiTasks, getContent, messagesOf, noteDocName, plainOf } from '@nodaro/core'
+import { extractNote, followUpOf, findAiTasks, getContent, messagesOf, noteDocName, plainOf, setAiAttrs } from '@nodaro/core'
 import { afterAll, describe, expect, it } from 'vitest'
 import { AutoCommit, REVIEW_ASK } from '../src/autoCommit'
 import { allCommitsOf } from '../src/aiQueue'
@@ -160,6 +160,43 @@ describe('reviewing what an AI to-do changed', () => {
     expect(await review.comment('note01:task01', [], 'One more')).toEqual({ sent: 'message' })
     expect(messagesOf(task('task01').el)).toEqual(['One more'])
     await expect(review.comment('note01:task01', [], ' ')).rejects.toThrow(/Write a comment/)
+  })
+
+  it('refreshes earlier commits after a manual push without opening review, leaving newer work alone', async () => {
+    const { dir, review, task, run } = setup('queue')
+    await run('task01', 'a.txt', 'one')
+    git(dir, 'push', '-q')
+    await run('task02', 'a.txt', 'two')
+    await review.refreshPushes(['task01', 'task02'].map((aiId) => ({ noteId: 'note01', aiId, commits: allCommitsOf(task(aiId).el) })))
+    expect(allCommitsOf(task('task01').el)).toMatchObject([{ pushed: true }])
+    expect(task('task01').needs).toBeNull()
+    expect(allCommitsOf(task('task02').el)).toMatchObject([{ pushed: false }])
+    expect(task('task02').needs).toBeTruthy()
+  })
+
+  it('clears only the matching failed push reminder', async () => {
+    const { dir, review, task, run } = setup('reminder')
+    const c = await run('task01', 'a.txt', 'one')
+    setAiAttrs(task('task01').el, { needs: `Its commit ${c.hash.slice(0, 7)} isn’t pushed (rejected): push it from Workspace › Git, or run git push in the project. · Try the app` })
+    git(dir, 'push', '-q')
+    await review.refreshPushes([{ noteId: 'note01', aiId: 'task01', commits: allCommitsOf(task('task01').el) }])
+    expect(task('task01').needs).toBe('Try the app')
+  })
+
+  it('follows a rewritten commit and ignores a matching hash on a different origin', async () => {
+    const { dir, review, task, run } = setup('rewriteQueue')
+    await run('task01', 'a.txt', 'one')
+    git(dir, 'commit', '-q', '--amend', '--no-edit', '--date=2020-01-01T00:00:00')
+    const hash = git(dir, 'rev-parse', 'HEAD')
+    await run('task02', 'a.txt', 'two')
+    git(dir, 'push', '-q')
+    const other = allCommitsOf(task('task02').el)[0]
+    await review.refreshPushes([
+      { noteId: 'note01', aiId: 'task01', commits: allCommitsOf(task('task01').el) },
+      { noteId: 'note01', aiId: 'task02', commits: [{ ...other, url: 'https://example.com/fork/commit/' + other.hash }] },
+    ])
+    expect(allCommitsOf(task('task01').el)).toMatchObject([{ hash: hash.slice(0, 7), pushed: true }])
+    expect(allCommitsOf(task('task02').el)).toMatchObject([{ pushed: false }])
   })
 
   it('pushed or rewritten outside the window: the to-do follows by itself', async () => {

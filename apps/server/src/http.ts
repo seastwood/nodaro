@@ -48,7 +48,7 @@ import { Koreader, KoreaderError } from './koreader'
 import { DEMO_REFUSED, RateLimit, clientIp, demoAllows } from './demo'
 import { BUILD, UpdateCheck } from './updates'
 import { AutoUpdater, type UpdateMode } from './autoUpdate'
-import { Terminal, TerminalError } from './terminal'
+import { isSecure, Terminal, TerminalError } from './terminal'
 import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
 import { RUN_TAB, Runs } from './runs'
@@ -2601,6 +2601,10 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       return Boolean(n && open(noteId) && (yourAi || !views.length || views.some((v) => v.canRead(n))))
     }
     const items = aiQueue(sync, allowed, { visible: unlockedFilter(sync, scopeFromQuery(url.searchParams).unlocked), reach })
+    const token = String(_req.headers['x-terminal-unlock'] ?? '')
+    if (token && isSecure(_req) && terminal.stillUnlocked(token, callers.get(_req))) {
+      void review.refreshPushes(items).catch(() => {})
+    }
     // (a model its automation doesn't have, or no longer: it runs on Auto)
     const offered = new Map<string, ReturnType<Automations['modelsForNote']>>()
     for (const i of items) {
