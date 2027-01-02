@@ -45,7 +45,9 @@ user="$(systemctl show -p User --value "$svc")"
 mkdir -p "$data/updates"
 chown "${user:-root}" "$data/updates"
 chmod 755 "$data/updates"
-grep -qxF '/.previous-build' "$dir/.git/info/exclude" 2>/dev/null || echo '/.previous-build' >> "$dir/.git/info/exclude"
+for f in /.previous-build /.next-build /.old-build; do
+  grep -qxF "$f" "$dir/.git/info/exclude" 2>/dev/null || echo "$f" >> "$dir/.git/info/exclude"
+done
 
 cat > "$units/$name.service" <<EOF
 [Unit]

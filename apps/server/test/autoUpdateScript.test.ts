@@ -41,11 +41,12 @@ function sandbox() {
   const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
   stub('id', '[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"')
   stub('sleep', 'exit 0')
+  stub('sync', 'exit 0')
   stub('chown', 'exit 0')
   stub('journalctl', 'exit 0')
-  stub('systemctl', `case "$1" in cat) [ "$2" = nodaro ];; show) [ "$2" = "-p" ] && [ "$3" = Environment ] && echo "NODARO_DATA_DIR=${data}" || echo "";; restart) echo restart >> "${root}/restarts";; esac`)
-  stub('npm', `if [ "$1" = run ]; then mkdir -p apps/server/dist && cat app.txt > apps/server/dist/built; grep -q FAILBUILD app.txt && exit 1; exit 0; fi; mkdir -p node_modules; exit 0`)
-  stub('curl', `grep -q BROKEN "${code}/apps/server/dist/built" 2>/dev/null && exit 7; exit 0`)
+  stub('systemctl', `case "$1" in cat) [ "$2" = nodaro ];; show) [ "$2" = "-p" ] && [ "$3" = Environment ] && echo "NODARO_DATA_DIR=${data}" || echo "";; is-active) cat "${root}/state" 2>/dev/null || echo active;; restart) echo restart >> "${root}/restarts";; esac`)
+  stub('npm', `if [ "$1" = run ]; then [ -f "${root}/cut" ] && grep -q v2 app.txt && kill -9 0; mkdir -p apps/server/dist && cat app.txt > apps/server/dist/built; grep -q FAILBUILD app.txt && exit 1; exit 0; fi; mkdir -p node_modules; exit 0`)
+  stub('curl', `grep -q BROKEN "${code}/apps/server/dist/built" 2>/dev/null && exit 7; [ -f "${code}/node_modules/missing" ] && exit 7; exit 0`)
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` }
   const push = (text: string) => {
     git(seed, 'pull', '-q', '--ff-only')
@@ -54,13 +55,14 @@ function sandbox() {
     git(seed, 'push', '-q', 'origin', 'main')
     return git(seed, 'rev-parse', 'HEAD')
   }
-  const run = (...args: string[]) => spawnSync('bash', [path.join(code, 'scripts/auto-update.sh'), ...args], { cwd: root, env, encoding: 'utf8' })
+  const run = (...args: string[]) => spawnSync('bash', [path.join(code, 'scripts/auto-update.sh'), ...args], { cwd: root, env, encoding: 'utf8', ...({ detached: true } as object) })
   const upd = path.join(data, 'updates')
   const read = (f: string) => JSON.parse(fs.readFileSync(path.join(upd, f), 'utf8'))
   const built = () => fs.readFileSync(path.join(code, 'apps/server/dist/built'), 'utf8').trim()
   // the running build: v1
   execFileSync('npm', ['run', 'build'], { cwd: code, env })
-  return { code, upd, push, run, read, built, head: () => git(code, 'rev-parse', 'HEAD'), request: (v: unknown) => (fs.mkdirSync(upd, { recursive: true }), fs.writeFileSync(path.join(upd, 'request.json'), JSON.stringify(v))) }
+  const file = (name: string, text = '') => (fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }), fs.writeFileSync(path.join(root, name), text))
+  return { root, file, code, upd, push, run, read, built, head: () => git(code, 'rev-parse', 'HEAD'), request: (v: unknown) => (fs.mkdirSync(upd, { recursive: true }), fs.writeFileSync(path.join(upd, 'request.json'), JSON.stringify(v))) }
 }
 
 describe('scripts/auto-update.sh', () => {
@@ -147,5 +149,54 @@ describe('scripts/auto-update.sh', () => {
     expect(s.run().status).toBe(0)
     expect(fs.existsSync(path.join(s.upd, 'request.json'))).toBe(false)
     expect(fs.existsSync(path.join(s.upd, 'result.json'))).toBe(false)
+  })
+
+  it('changes nothing when it’s cut off while building', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    s.request({ action: 'install', sha: s.push('v2\n') })
+    s.file('cut')
+    expect(s.run().signal).toBe('SIGKILL')
+    expect(s.head()).toBe(v1)
+    expect(s.built()).toBe('v1')
+    expect(s.run().status).toBe(0)
+    expect(s.read('result.json')).toMatchObject({ state: 'rolled-back' })
+    expect(s.read('result.json').message).toContain('Nothing was changed')
+    expect(fs.existsSync(path.join(s.code, '.next-build'))).toBe(false)
+  })
+
+  it('puts the build before back when it was cut off while switching', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    const v2 = s.push('v2\n')
+    s.request({ action: 'install', sha: v2 })
+    expect(s.run().status).toBe(0)
+    // as a power cut would leave it: still marked, and half of what's installed gone
+    s.file('code/.git/nodaro-pending', `${v1}\n${v2}\n`)
+    s.file('code/node_modules/missing')
+    fs.rmSync(path.join(s.code, 'apps/server/dist'), { recursive: true })
+    const r = s.run()
+    expect(r.status, r.stdout + r.stderr).toBe(0)
+    expect(s.head()).toBe(v1)
+    expect(s.built()).toBe('v1')
+    expect(s.read('result.json')).toMatchObject({ state: 'rolled-back', to: v2 })
+    expect(fs.existsSync(path.join(s.code, '.git/nodaro-pending'))).toBe(false)
+  })
+
+  it('repairs a server that keeps failing to start, but leaves a stopped one alone', () => {
+    const s = sandbox()
+    const v1 = s.head()
+    s.request({ action: 'install', sha: s.push('v2\n') })
+    expect(s.run().status).toBe(0)
+    s.file('code/node_modules/missing')
+    s.file('state', 'inactive')
+    s.run()
+    expect(s.built()).toBe('v2')
+    s.file('state', 'activating')
+    const r = s.run()
+    expect(r.status, r.stdout + r.stderr).toBe(0)
+    expect(s.head()).toBe(v1)
+    expect(s.built()).toBe('v1')
+    expect(fs.existsSync(path.join(s.code, 'node_modules/missing'))).toBe(false)
   })
 })

@@ -12,3 +12,8 @@ coverage/
 test-results/
 __pycache__/
 *.pyc
+
+# the server updater's working folders (scripts/auto-update.sh)
+/.previous-build
+/.next-build
+/.old-build

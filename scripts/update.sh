@@ -23,6 +23,16 @@ main() {
     echo "$dir isn't a git checkout. With Docker, update with: docker compose pull && docker compose up -d --build" >&2
     exit 1
   fi
+  # with a service, the updater does the work: it builds apart, and undoes what's cut off
+  local svc=""
+  if [ "$(id -u)" -eq 0 ] && command -v systemctl >/dev/null; then
+    if systemctl cat nodaro >/dev/null 2>&1; then svc=nodaro
+    elif systemctl cat reconnotes >/dev/null 2>&1; then svc=reconnotes
+    fi
+  fi
+  # an update that was cut off looks like local changes: put it right first
+  if [ -n "$svc" ]; then bash scripts/auto-update.sh --recover; fi
+
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "There are local changes to the code in $dir:" >&2
     git status --short --untracked-files=no >&2
@@ -36,58 +46,28 @@ main() {
   git fetch --prune origin
   if [ "$branch" != "main" ]; then
     echo "This server was on '$branch': moving it to 'main', where all the work now goes."
-    git checkout -B main origin/main
-  else
-    git merge --ff-only origin/main
+    git checkout -B main "$before"
   fi
-  after="$(git rev-parse HEAD)"
+  after="$(git rev-parse origin/main)"
+  git merge-base --is-ancestor "$before" "$after" || { echo "This code has commits that aren't on GitHub's main: nothing was changed." >&2; exit 1; }
   # what's built may be older than the code (a `git pull` by hand): then build anyway
-  local built stale=""
+  local built
   built="$(sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p' apps/server/dist/build.json 2>/dev/null || true)"
-  if [ "$built" != "$after" ] && [ "$before" = "$after" ]; then
-    echo "The code is current but the server was built from ${built:-an older version}: building it."
-    stale=1
-    [ -n "$built" ] && before="$built"
-  fi
 
-  if [ "$before" = "$after" ] && [ -z "$stale" ] && [ "${1:-}" != "--rebuild" ]; then
+  if [ "$before" = "$after" ] && [ "$built" = "$after" ] && [ "${1:-}" != "--rebuild" ]; then
     say "Already up to date: $(git log -1 --format='%h %s (%cd)' --date=short)"
     echo "(Run with --rebuild to build and restart anyway.)"
-  else
-    if [ "$before" != "$after" ] && git cat-file -e "$before^{commit}" 2>/dev/null; then
-      say "What's new:"
-      git log --oneline --no-decorate --max-count=30 "$before..$after"
+  elif [ -n "$svc" ]; then
+    say "Installing and building…"
+    if [ "$before" = "$after" ]; then bash scripts/auto-update.sh --rebuild
+    else bash scripts/auto-update.sh --install "$after"
     fi
+  else
+    git merge --ff-only "$after"
     say "Installing and building…"
     npm ci --no-audit --no-fund
     npm run build
-
-    # a server installed before the rename runs as the "reconnotes" service, with /etc/reconnotes.env
-    local svc="" envfile=/etc/nodaro.env
-    if command -v systemctl >/dev/null; then
-      if systemctl cat nodaro >/dev/null 2>&1; then svc=nodaro
-      elif systemctl cat reconnotes >/dev/null 2>&1; then svc=reconnotes; envfile=/etc/reconnotes.env
-      fi
-    fi
-    if [ -n "$svc" ]; then
-      say "Restarting…"
-      systemctl restart "$svc"
-      port="$(sed -n 's/^\(NODARO\|RECON\)_PORT=//p' "$envfile" 2>/dev/null | tail -1)"
-      port="${port:-8787}"
-      for i in $(seq 1 30); do
-        if curl -fsS "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then break; fi
-        sleep 1
-      done
-      if curl -fsS "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
-        echo "Running again on port $port."
-      else
-        echo "It didn't answer on port $port after 30 seconds. Its log:" >&2
-        journalctl -u "$svc" -n 30 --no-pager >&2 || true
-        exit 1
-      fi
-    else
-      say "Built. Restart the server yourself – there's no 'nodaro' systemd service here."
-    fi
+    say "Built. Restart the server yourself – there's no 'nodaro' systemd service here."
   fi
 
   # the short commands for next time: this update, and the server's own (terminal-setup, https-setup, backup…)
