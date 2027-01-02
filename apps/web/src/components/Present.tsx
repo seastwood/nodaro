@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, Eraser, Maximize, MonitorOff, MousePointer2, NotebookText, PenLine, X } from 'lucide-react'
+import { isSyncConfigured } from '../lib/settings'
+import { useRemote } from '../lib/phoneRemote'
+import { Smartphone, ChevronLeft, ChevronRight, Eraser, Maximize, MonitorOff, MousePointer2, NotebookText, PenLine, X } from 'lucide-react'
 import { announce } from '../lib/announce'
 import { registerPad, type PadAction } from '../lib/controller'
 import { useFolderAccess } from '../lib/folderLock'
@@ -186,10 +188,16 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
     else if (c.do === 'wipe') setInk((all) => ({ ...all, [here]: [] }))
     else closePresent()
   }
+  const lines = ink[here] ?? []
+  const slide = slides?.[at] ?? null
+  const state: PresentState = { name, at, count, slide, next: slides?.[at + 1] ?? null, screen, tool, dark, dot, ink: lines, started: started.current, full }
+  const remote = useRemote(of.kind + ':' + of.id, state, slides, send)
+  const [menu, setMenu] = useState(false)
   const undoInk = () => send({ do: 'wipe' })
   const choose = (t: Tool) => send({ do: 'tool', tool: tool === t ? null : t })
   /** what a key does; false: nothing here */
   const key = (e: KeyboardEvent): boolean => {
+    if (remote.view && e.key !== 'Escape') return false
     if (e.ctrlKey || e.metaKey || e.altKey) return false
     // (the key may be from the speaker's window)
     const onButton = Boolean((e.target as Element | null)?.closest?.('.present button, .speaker button'))
@@ -254,7 +262,8 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
 
   const where = (e: React.PointerEvent): Point => {
     const r = root.current!.getBoundingClientRect()
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
+    const clamp = (n: number) => Math.max(0, Math.min(1, n))
+    return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) }
   }
   const down = useRef<{ x: number; y: number; scrolled: number; drawing: boolean } | null>(null)
   /** the press began on the slide: the click a browser sends after a touch may land on a button that just came back */
@@ -291,9 +300,11 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
   }
 
   if (gone) return null
-  const lines = ink[here] ?? []
-  const slide = slides?.[at] ?? null
-  const state: PresentState = { name, at, count, slide, next: slides?.[at + 1] ?? null, screen, tool, dark, dot, ink: lines, started: started.current, full }
+  if (remote.view) return (
+    <div className="present" ref={root} role="dialog" aria-modal="true" aria-label="Phone remote">
+      <SpeakerView state={remote.view} send={remote.post} leave={closePresent} />
+    </div>
+  )
   return (
     <div
       ref={root}
@@ -325,6 +336,16 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
         </div>
       )}
       {dark && <div className="present-dark" role="img" aria-label="The screen is dark" />}
+      {(menu || remote.status) && (
+        <div className="remote-menu" onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
+          <div role="status">{remote.status || 'Phone remote'}</div>
+          {remote.role ? <button onClick={remote.disconnect}>Disconnect</button> : <>
+            <button onClick={() => { setMenu(false); remote.setRole('host') }}>Allow phone</button>
+            <button onClick={() => { setMenu(false); remote.setRole('phone') }}>Join</button>
+            <button onClick={() => { setMenu(false); remote.disconnect() }}>Cancel</button>
+          </>}
+        </div>
+      )}
       <div className="present-bar" role="toolbar" aria-label="Presenting" onFocus={wake} onPointerDownCapture={() => (wake(), (offBar.current = false))}>
         <button className="icon" {...tap(() => go(at - 1))} disabled={at === 0} aria-label="Previous slide" title="Previous (←)">
           <ChevronLeft size={22} />
@@ -349,6 +370,11 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
         <button className={`icon${dark ? ' on' : ''}`} {...tap(() => setDark(!dark))} aria-pressed={dark} aria-label="Dark screen" title="Dark screen (B)">
           <MonitorOff size={19} />
         </button>
+        {isSyncConfigured() && (
+          <button className={`icon${remote.role ? ' on' : ''}`} {...tap(() => setMenu(!menu))} aria-label="Phone remote" title="Phone remote">
+            <Smartphone size={19} />
+          </button>
+        )}
         {canOpenSpeakerWindow() && (
           <button className={`icon${speaker ? ' on' : ''}`} {...tap(openSpeaker)} aria-label="Speaker notes" title="Your notes, the next slide and the time, in a window of their own (S)">
             <NotebookText size={19} />

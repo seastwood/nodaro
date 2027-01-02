@@ -7,7 +7,7 @@ import { PresentSlide } from './PresentSlide'
 const TEXT = 'nodaro.speakerText'
 
 /** What only the one presenting sees: their notes, this slide and the next, and the time. */
-export function SpeakerView({ state, send }: { state: PresentState; send: (c: PresentCommand) => void }) {
+export function SpeakerView({ state, send, leave }: { leave?: () => void; state: PresentState; send: (c: PresentCommand) => void }) {
   const { at, count, slide, next, tool, dark } = state
   const root = useRef<HTMLDivElement>(null)
   const notes = useRef<HTMLDivElement>(null)
@@ -30,7 +30,7 @@ export function SpeakerView({ state, send }: { state: PresentState; send: (c: Pr
     <div
       ref={root}
       tabIndex={-1}
-      className="speaker"
+      className={leave ? 'speaker phone-speaker' : 'speaker'}
       // (a press here isn't one on the slides, which this is inside of as far as React knows)
       onPointerDown={(e) => e.stopPropagation()}
       onPointerMove={(e) => e.stopPropagation()}
@@ -44,10 +44,11 @@ export function SpeakerView({ state, send }: { state: PresentState; send: (c: Pr
     >
       <div className="speaker-top">
         <Clock started={state.started} />
-        <span>
+        <span aria-live="polite">
           Slide {count ? at + 1 : 0} of {count}
         </span>
-        {!state.full && <p className="hint">Only you should see this window. Move the one with the slides to the other screen, click it and press F to fill that screen.</p>}
+        {leave && <button onClick={leave}>Leave</button>}
+        {!leave && !state.full && <p className="hint">Only you should see this window. Move the one with the slides to the other screen, click it and press F to fill that screen.</p>}
       </div>
       <div className="speaker-slides">
         <h2>On the screen</h2>
@@ -56,6 +57,7 @@ export function SpeakerView({ state, send }: { state: PresentState; send: (c: Pr
             className={`speaker-screen${dark ? ' dark' : ''}`}
             style={{ aspectRatio: `${state.screen.w} / ${state.screen.h}`, cursor: tool ? 'crosshair' : 'pointer' }}
             onPointerDown={(e) => {
+              if (tool === 'dot') send({ do: 'dot', at: where(e) })
               if (e.button || tool !== 'pen') return
               drawing.current = true
               e.currentTarget.setPointerCapture(e.pointerId)
@@ -94,6 +96,7 @@ export function SpeakerView({ state, send }: { state: PresentState; send: (c: Pr
           <button className={dark ? 'on' : ''} onClick={() => send({ do: 'dark', on: !dark })} aria-pressed={dark} aria-label="Dark screen" title="Dark screen (B)">
             <MonitorOff size={18} />
           </button>
+          {leave && <Tilt send={send} tool={tool} />}
           <button onClick={() => send({ do: 'stop' })} title="Stop (Esc)">
             <X size={18} /> Stop
           </button>
@@ -167,4 +170,59 @@ function Clock({ started }: { started: number }) {
       <span>{new Date(now).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
     </>
   )
+}
+
+function Tilt({ send, tool }: { send: (c: PresentCommand) => void; tool: PresentState['tool'] }) {
+  const [enabled, enable] = useState(false)
+  const [hint, setHint] = useState('')
+  const origin = useRef<Point | null>(null)
+  useEffect(() => {
+    if (tool !== 'dot') enable(false)
+  }, [tool])
+  const stop = () => {
+    enable(false)
+    send({ do: 'dot', at: null })
+  }
+  const start = async () => {
+    try {
+      if (!window.isSecureContext || !window.DeviceOrientationEvent) throw new Error()
+      const sensor = DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }
+      if (sensor.requestPermission && await sensor.requestPermission() !== 'granted') throw new Error()
+      origin.current = null
+      setHint('')
+      send({ do: 'tool', tool: 'dot' })
+      enable(true)
+    } catch {
+      setHint('Tilt needs HTTPS and motion access. Drag on the slide with Pointer instead.')
+    }
+  }
+  useEffect(() => {
+    if (!enabled || tool !== 'dot') return
+    let last = 0
+    const timer = setTimeout(() => {
+      enable(false)
+      setHint('No motion detected. Drag on the slide instead.')
+    }, 3000)
+    const move = ({ beta, gamma }: DeviceOrientationEvent) => {
+      if (beta == null || gamma == null || Date.now() - last < 32) return
+      clearTimeout(timer)
+      last = Date.now()
+      origin.current ??= { x: gamma, y: beta }
+      const angle = (window.screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180
+      const x = gamma - origin.current.x
+      const y = beta - origin.current.y
+      const scale = (v: number) => Math.max(0, Math.min(1, 0.5 + v / 50))
+      send({ do: 'dot', at: { x: scale(x * Math.cos(angle) + y * Math.sin(angle)), y: scale(y * Math.cos(angle) - x * Math.sin(angle)) } })
+    }
+    window.addEventListener('deviceorientation', move)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('deviceorientation', move)
+    }
+  }, [enabled, tool, send])
+  return <>
+    <button aria-pressed={enabled} onClick={() => enabled ? stop() : void start()}>Tilt</button>
+    {enabled && <button onClick={() => { origin.current = null; send({ do: 'tool', tool: 'dot' }) }}>Re-centre</button>}
+    {hint && <span role="status">{hint}</span>}
+  </>
 }

@@ -8,6 +8,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { presentationRelay } from './presentationRelay'
 import { WebSocketServer } from 'ws'
 import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf, chapterDeckTitle, chapterQuizTitle, noteQuizzes, type QuizQuestion } from '@nodaro/core'
 import type { Config } from './config'
@@ -3304,6 +3305,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const secure = tls ? https.createServer({ cert: tls.cert, key: tls.key }, handle) : null
 
   // --- WebSocket sync -------------------------------------------------------
+  const relay = presentationRelay((token) => Boolean(devices.check(token)))
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 })
   const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     // the public demo has no sync and no terminal: visitors' notes stay in their browser
@@ -3312,6 +3314,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     // the terminal: its ticket (from POST /api/terminal/open) is its key
     if (url.pathname === '/terminal') return terminal.upgrade(req, socket, head, url)
     if (url.pathname !== '/sync') return socket.destroy()
+    if (url.searchParams.has('present')) return relay.handleUpgrade(req, socket, head, (ws) => relay.emit('connection', ws))
     wss.handleUpgrade(req, socket, head, (ws) => {
       const headers = new Headers()
       for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v)
@@ -3327,6 +3330,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   /** Drop every connection so shutdown is immediate; devices reconnect later. */
   const closeSockets = () => {
+    for (const ws of relay.clients) ws.terminate()
+    relay.close()
     for (const ws of wss.clients) ws.terminate()
     wss.close()
     terminal.close()

@@ -189,6 +189,10 @@ It's built for one person's daily notes, and anyone can run it.
   slide and the next, and the time; move the slides to the other screen and press *F*. Text is sized to fit. In the *⋯* menu of a folder read in order, it presents all its
   notes, one after the other: a lecture in parts. Go on with the arrows, space, a clicker, a tap or swipe, or a game controller. There's a red dot to point
   with (*L*, or the controller's right stick), a pen to draw on the slide (*D*; it isn't kept), and a dark screen (*B*). *Esc* stops.
+- **Phone remote.** Present the same synced note or folder on both devices. In *Phone remote*, choose *Allow phone* on
+  the screen, then *Join* on your signed-in phone. Use Next and Back, draw on the preview, or choose *Tilt* and allow
+  motion access over HTTPS. Hold the phone comfortably and tap *Re-centre*. You can also drag the pointer on the preview.
+  *Leave* disconnects the phone. *Stop* ends the talk.
 - **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left
   stick moves a ring from button to button (up and down stay in the column you're in), A presses, B goes back, the right stick scrolls, the
   shoulder buttons go to the next page, note or tab, and the triggers zoom. Flash cards and books can
