@@ -39,7 +39,9 @@ function sandbox() {
   git(seed, 'push', '-q', 'origin', 'main')
   git(root, 'clone', '-q', origin, code)
   const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
-  stub('id', '[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"')
+  stub('id', '[ "$1" = -u ] && echo 0 && exit; [ "$*" = "-g nodaro" ] && echo 999 && exit; /usr/bin/id "$@"')
+  // dropping to the server's user: noted, and refused if the test says so
+  stub('setpriv', `echo "$1 $2 $3" >> "${root}/setpriv"; [ -f "${root}/no-setpriv" ] && exit 1; while [ "$1" != -- ]; do shift; done; shift; exec "$@"`)
   stub('sleep', 'exit 0')
   stub('sync', 'exit 0')
   stub('chown', 'exit 0')
@@ -47,7 +49,7 @@ function sandbox() {
   stub('journalctl', 'echo "Cannot find module boom"')
   // plenty of room, unless the test says otherwise (in MB)
   stub('df', `echo Filesystem; echo "disk 0 0 $(( $(cat "${root}/free" 2>/dev/null || echo 9000) * 1024 )) 0% /"`)
-  stub('systemctl', `case "$1" in cat) [ "$2" = nodaro ];; show) [ "$2" = "-p" ] && [ "$3" = Environment ] && echo "NODARO_DATA_DIR=${data}" || echo 4242;; is-active) cat "${root}/state" 2>/dev/null || echo active;; restart) echo restart >> "${root}/restarts";; esac`)
+  stub('systemctl', `case "$1" in cat) [ "$2" = nodaro ];; show) [ "$3" = User ] && echo nodaro && exit; [ "$2" = "-p" ] && [ "$3" = Environment ] && echo "NODARO_DATA_DIR=${data}" || echo 4242;; is-active) cat "${root}/state" 2>/dev/null || echo active;; restart) echo restart >> "${root}/restarts";; esac`)
   stub('npm', `if [ "$1" = run ]; then [ -f "${root}/cut" ] && grep -q v2 app.txt && kill -9 0; mkdir -p apps/server/dist && cat app.txt > apps/server/dist/built; grep -q FAILBUILD app.txt && exit 1; exit 0; fi; mkdir -p node_modules; exit 0`)
   stub('curl', `[ -f "${root}/hang" ] && ! [ -f "${root}/restarts" ] && exit 28; grep -q BROKEN "${code}/apps/server/dist/built" 2>/dev/null && exit 7; [ -f "${code}/node_modules/missing" ] && exit 7; exit 0`)
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` }
@@ -79,6 +81,41 @@ describe('scripts/auto-update.sh', () => {
     expect(s.run().status).toBe(0)
     expect(s.read('agent.json')).toMatchObject({ version: 1, previous: '', commit: s.head() })
     expect(fs.existsSync(path.join(s.upd, 'result.json'))).toBe(false)
+  })
+
+  it('reads and writes the server’s folder only as the server’s user', () => {
+    const s = sandbox()
+    const v2 = s.push('v2\n')
+    s.request({ action: 'install', sha: v2 })
+    expect(s.run().status).toBe(0)
+    expect(fs.readFileSync(path.join(s.root, 'setpriv'), 'utf8')).toContain('--reuid=nodaro --regid=999 --init-groups')
+
+    // with no way to become that user, root does nothing there itself
+    fs.rmSync(s.upd, { recursive: true })
+    s.request({ action: 'rollback' })
+    s.file('no-setpriv')
+    s.run()
+    expect(fs.readdirSync(s.upd)).toEqual(['request.json'])
+    expect(s.built()).toBe('v2')
+    // nor does saying what it does depend on last.log
+    const r = s.run('--rollback')
+    expect(r.status, r.stdout + r.stderr).toBe(0)
+    expect(r.stdout).toContain('Back on')
+    expect(fs.readdirSync(s.upd)).toEqual(['request.json'])
+  })
+
+  it('doesn’t write through links put where its files go', () => {
+    const s = sandbox()
+    const other = path.join(s.root, 'other')
+    fs.writeFileSync(other, 'untouched\n', { mode: 0o600 })
+    s.request({ action: 'install', sha: s.push('v2\n') })
+    const names = ['.agent.json.tmp', 'agent.json', '.result.json.tmp', 'result.json', 'last.log']
+    names.forEach((n) => fs.symlinkSync(other, path.join(s.upd, n)))
+    expect(s.run().status).toBe(0)
+    expect(fs.readFileSync(other, 'utf8')).toBe('untouched\n')
+    expect(fs.statSync(other).mode & 0o777).toBe(0o600)
+    for (const n of ['agent.json', 'result.json', 'last.log']) expect(fs.lstatSync(path.join(s.upd, n)).isFile()).toBe(true)
+    expect(s.read('result.json')).toMatchObject({ state: 'done' })
   })
 
   it('waits to restart while the server says a run is saving its work, and not for an old file', () => {

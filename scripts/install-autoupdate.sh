@@ -42,9 +42,14 @@ data="$(systemctl show -p Environment --value "$svc" | tr ' ' '\n' | sed -n 's/^
 [ -z "$data" ] && data="$(sed -n 's/^\(NODARO\|RECON\)_DATA_DIR=//p' "$envfile" 2>/dev/null | tail -1)"
 data="${data:-/var/lib/$svc}"
 user="$(systemctl show -p User --value "$svc")"
-mkdir -p "$data/updates"
-chown "${user:-root}" "$data/updates"
-chmod 755 "$data/updates"
+# the server's user owns the data folder: made as that user, so a link there can't point root elsewhere
+as_server=()
+case "${user:-root}" in
+  root | 0) ;;
+  *) as_server=(setsid -w setpriv --reuid="$user" --regid="$(id -g "$user")" --init-groups --) ;;
+esac
+"${as_server[@]}" mkdir -p "$data/updates"
+"${as_server[@]}" chmod 755 "$data/updates"
 for f in /.previous-build /.next-build /.old-build; do
   grep -qxF "$f" "$dir/.git/info/exclude" 2>/dev/null || echo "$f" >> "$dir/.git/info/exclude"
 done

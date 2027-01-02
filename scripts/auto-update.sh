@@ -29,6 +29,10 @@
 # and going back to the build before needs no room. What it did, and the
 # server's log when it had to repair it, is kept in <code>/.git/nodaro-history.log.
 #
+# <data>/updates belongs to the server's user, who could put a link there (or in
+# its place) to any file. So the files in it are only read, written and changed as
+# that user (as_server), never as root, which only looks whether one is there.
+#
 # By hand: sudo nodaro-autoupdate --rollback   (or --status, --recover, --rebuild)
 #
 # The whole script is read before it runs, so pulling a new copy of it is safe.
@@ -65,9 +69,17 @@ main() {
   # our own notes, where the server's user can't write
   local pending="$dir/.git/nodaro-pending" building="$dir/.git/nodaro-building" repaired="$dir/.git/nodaro-repaired"
   local answered="$dir/.git/nodaro-answered"
-  mkdir -p "$up"
-  chown "$user" "$up" 2>/dev/null || true
-  chmod 755 "$up"
+  # run something with no more rights than the server has: a link it planted then gets it nothing.
+  # In a session of its own, so it can't type into root's terminal; and with a time limit, so that
+  # the server's user can't hold this up (a pipe where a file goes, a stopped process).
+  as_server() {
+    case "$user" in
+      root | 0) "$@" ;;
+      *) timeout -s KILL 20 setsid -w setpriv --reuid="$user" --regid="$(id -g "$user")" --init-groups -- "$@" ;;
+    esac
+  }
+  as_server mkdir -p "$up"
+  as_server chmod 755 "$up"
   # one at a time: the timer, the app's request and a person at the keyboard
   exec 9>"$dir/.git/nodaro-update.lock"
   if ! flock -n 9; then
@@ -79,14 +91,16 @@ main() {
   now() { date +%s; }
   # a JSON string (the messages here are ours, but commit subjects may hold quotes)
   js() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\000-\037')"; }
-  put() { # put <file> <json>: written whole, readable by the server
-    printf '%s\n' "$2" > "$up/.$1.tmp" && chmod 644 "$up/.$1.tmp" && mv -f "$up/.$1.tmp" "$up/$1"
+  publish() { # publish <file>: what comes in, written whole, readable by the server
+    as_server sh -c 'umask 022; rm -f "$1" && cat > "$1" && mv -fT "$1" "$2"' sh "$up/.$1.tmp" "$up/$1"
   }
+  put() { printf '%s\n' "$2" | publish "$1"; } # put <file> <json>
   # what happened, kept across runs (last.log only has the latest)
   remember() { printf '%s %s\n' "$(date -Is)" "$1" >> "$history" 2>/dev/null; share; return 0; }
   # read by the server (Settings › Updates), not by everyone: it quotes the server's log
   share() { chgrp "$user" "$history" 2>/dev/null; chmod 640 "$history" 2>/dev/null; }
-  keeplog() { tee "$up/last.log" | tee -a "$history"; }
+  # the history gets it as it comes; last.log at the end, so nothing of the server's user is in the way
+  keeplog() { tee "$dir/.git/nodaro-last.log" | tee -a "$history"; publish last.log < "$dir/.git/nodaro-last.log"; }
   trim() {
     local size
     size="$(stat -c %s "$history" 2>/dev/null || echo 0)"
@@ -340,7 +354,7 @@ main() {
   local action="" sha=""
   case "${1:-}" in
     --rollback) action=rollback ;;
-    --status) cat "$up/result.json" 2>/dev/null || echo "No update has run yet."; return 0 ;;
+    --status) as_server head -c 4096 "$up/result.json" 2>/dev/null || echo "No update has run yet."; return 0 ;;
     --recover)
       recover
       local recovered=$?
@@ -370,16 +384,20 @@ main() {
   if [ -z "${1:-}" ]; then
     [ -f "$up/request.json" ] || return 0
     # only these two fields are read, and checked, from the server's file
-    action="$(sed -n 's/.*"action" *: *"\(install\|rollback\)".*/\1/p' "$up/request.json" | head -1)"
-    sha="$(sed -n 's/.*"sha" *: *"\([0-9a-f]\{7,40\}\)".*/\1/p' "$up/request.json" | head -1)"
-    rm -f "$up/request.json"
+    local request
+    request="$(as_server head -c 4096 "$up/request.json")"
+    action="$(printf '%s\n' "$request" | sed -n 's/.*"action" *: *"\(install\|rollback\)".*/\1/p' | head -1)"
+    sha="$(printf '%s\n' "$request" | sed -n 's/.*"sha" *: *"\([0-9a-f]\{7,40\}\)".*/\1/p' | head -1)"
+    as_server rm -f "$up/request.json"
   fi
   # not one the server writes: nothing to do
   [ -n "$action" ] || return 0
 
   # all output from here on is kept for Settings
   exec > >(keeplog) 2>&1
-  chmod 644 "$up/last.log" 2>/dev/null || true
+  # (waited for at the end: systemd would kill it before last.log is written)
+  logger_pid=$!
+  trap 'exec >/dev/null 2>&1; wait "$logger_pid"' EXIT
   prev="$(git rev-parse HEAD)"
   echo "$(date -Is) $action ${sha:-} (running ${prev:0:7})"
 
