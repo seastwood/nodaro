@@ -611,3 +611,24 @@
   text-decoration: line-through;
 }
 
+/* Typing in a long note on a phone or tablet: WebKit went through the whole note's layout again at every
+   letter, and the keyboard lagged. While you're typing in the note (or in a to-do's box for AI), the to-dos
+   off the screen are left out. Only then: each one's size is remembered from when it was drawn (`auto`), so nothing moves, and
+   reading, scrolling and links to a place work as they did. Checklists only: a plain list's items would
+   change height (their paragraphs' margins would stop reaching past them). */
+@media (pointer: coarse) {
+  .note-content > ul[data-type='taskList'] > li {
+    contain-intrinsic-size: auto 120px;
+  }
+  .note-content:focus-within > ul[data-type='taskList'] > li {
+    content-visibility: auto;
+  }
+  /* (that also cuts at the to-do's edge: a selected picture's handle and outline, and a video's, stay inside) */
+  .note-content > ul[data-type='taskList'] > li .image-resize {
+    right: 0;
+    bottom: 0;
+  }
+  .note-content > ul[data-type='taskList'] > li :is(.image-block:is(.selected, .marking-up) img, .video-block.selected .video-frame) {
+    outline-offset: -3px;
+  }
+}

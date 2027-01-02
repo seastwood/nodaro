@@ -17,6 +17,7 @@
     "check": "node scripts/check.mjs",
     "e2e": "node scripts/e2e-smoke.mjs",
     "e2e:note-drag": "node scripts/e2e-note-drag.mjs",
+    "e2e:typing": "node scripts/e2e-typing.mjs",
     "e2e:features": "node scripts/e2e-features.mjs",
     "e2e:books": "node scripts/e2e-books.mjs",
     "e2e:book-pages": "node scripts/e2e-book-pages.mjs",
