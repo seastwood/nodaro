@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Copy, KeyRound, Link2, Loader2, Share, Users, X } from 'lucide-react'
-import { addPerson, copyText, lastOpened, poolPeople, refreshShares, setPoolItem, setShareAddress, useShares, type ShareItem, type SharePerson } from '../lib/shares'
+import { makePackageOf } from '../lib/packageAsk'
+import { addPerson, hasPerson, shareLabel, copyText, lastOpened, poolPeople, refreshShares, setPoolItem, setShareAddress, useShares, type ShareItem, type SharePerson } from '../lib/shares'
 
 /**
  * Share a folder or a note with people: tick the pools it goes in (each person has one of their own,
@@ -43,6 +44,7 @@ export function ShareWithDialog({ item, name, onClose }: { item: ShareItem; name
   const isIn = (poolId: string) => pools.find((p) => p.id === poolId)?.items.some((i) => i.kind === item.kind && i.id === item.id) ?? false
   // who sees it now: everyone in a pool it's in
   const seeing = people.filter((p) => p.pools.some(isIn))
+  const exists = hasPerson(who, people)
   const make = () =>
     run(async () => {
       const p = await addPerson(who.trim(), passcode || null, { item })
@@ -68,6 +70,15 @@ export function ShareWithDialog({ item, name, onClose }: { item: ShareItem; name
           through it{port ? ` (it’s served on its own port, ${port})` : ''}.{item.kind === 'folder' ? ' Folders with a password are left out.' : ''}
         </p>
 
+        {item.kind === 'folder' && (
+          <div>
+            <button type="button" disabled={busy} onClick={() => { onClose(); makePackageOf(item.id) }}>Make an editable copy</button>
+            <p className="hint">For a workout plan, send them a package to open in Nodaro. Leave “Include my progress” off so their trackers start empty. Changes stay separate.</p>
+          </div>
+        )}
+        {seeing.some((p) => shareLabel(p, people) !== p.name) && (
+          <p className="hint">Each numbered link gives separate access. In Settings › Sharing &amp; backups, rename links or stop any you no longer use.</p>
+        )}
         {!loaded && <Loader2 size={18} className="spin" />}
         {pools.length > 0 && (
           <>
@@ -78,7 +89,7 @@ export function ShareWithDialog({ item, name, onClose }: { item: ShareItem; name
                   <label>
                     <input type="checkbox" checked={isIn(p.id)} disabled={busy} onChange={(e) => void run(() => setPoolItem(p.id, item, e.target.checked))} />
                     <span>
-                      <strong>{p.name}</strong>
+                      <strong>{shareLabel(p, pools)}</strong>
                       <span className="share-seen">{poolPeople(p, people) ? `seen by ${poolPeople(p, people)}` : 'nobody sees it yet'}</span>
                     </span>
                   </label>
@@ -95,7 +106,7 @@ export function ShareWithDialog({ item, name, onClose }: { item: ShareItem; name
               {seeing.map((p) => (
                 <li key={p.id}>
                   <div className="share-link-head">
-                    <strong>{p.name}</strong>
+                    <strong>{shareLabel(p, people)}</strong>
                     {p.hasPasscode && (
                       <span className="share-tag" title="Asks for a passcode (once on each device)">
                         <KeyRound size={12} /> passcode
@@ -104,11 +115,11 @@ export function ShareWithDialog({ item, name, onClose }: { item: ShareItem; name
                     <span className="share-seen">{lastOpened(p.lastSeenAt)}</span>
                   </div>
                   <div className="row">
-                    <button onClick={() => void copy(p)}>
+                    <button aria-label={`Copy link for ${shareLabel(p, people)}`} onClick={() => void copy(p)}>
                       {copied === p.id ? <Check size={15} /> : <Copy size={15} />} {copied === p.id ? 'Copied' : 'Copy their link'}
                     </button>
                     {'share' in navigator && (
-                      <button onClick={() => void navigator.share({ url: p.url, title: `Shared with ${p.name}` }).catch(() => undefined)}>
+                      <button aria-label={`Send link for ${shareLabel(p, people)}`} onClick={() => void navigator.share({ url: p.url, title: `Shared with ${p.name}` }).catch(() => undefined)}>
                         <Share size={15} /> Send…
                       </button>
                     )}
@@ -123,7 +134,7 @@ export function ShareWithDialog({ item, name, onClose }: { item: ShareItem; name
           className="share-new"
           onSubmit={(e) => {
             e.preventDefault()
-            void make()
+            if (loaded && !busy && !exists) void make()
           }}
         >
           <h3>Share with someone new</h3>
@@ -131,11 +142,12 @@ export function ShareWithDialog({ item, name, onClose }: { item: ShareItem; name
             Who it’s for
             <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="e.g. Sydney" autoCapitalize="words" required maxLength={80} />
           </label>
+          <p role="status" className="hint">{exists && 'That name already has a link. Tick their pool above, or use a different name for someone else.'}</p>
           <label>
             Passcode <span className="hint-inline">(optional – asked once on each of their devices)</span>
             <input value={passcode} onChange={(e) => setPasscode(e.target.value)} type="text" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="None" />
           </label>
-          <button type="submit" className="primary" disabled={busy || !who.trim()}>
+          <button type="submit" className="primary" disabled={!loaded || busy || exists || !who.trim()}>
             {busy ? <Loader2 size={15} className="spin" /> : <Link2 size={15} />} Make their link
           </button>
           <p className="hint">They get a pool of their own with this in it. Add more to it any time, or add other people to it, in Settings › Sharing & backups.</p>

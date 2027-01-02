@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, ExternalLink, FileText, Folder, KeyRound, Loader2, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react'
 import {
   addPerson,
+  hasPerson,
+  shareLabel,
   addPool,
   copyText,
   deletePool,
@@ -37,6 +39,7 @@ export function SharingSection() {
   const [busy, setBusy] = useState(false)
   const [newName, setNewName] = useState('')
   const [newPass, setNewPass] = useState('')
+  const exists = hasPerson(newName, people)
   useEffect(() => void refreshShares(), [])
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -74,7 +77,7 @@ export function SharingSection() {
         {people.map((p) => (
           <li key={p.id}>
             <div className="share-link-head">
-              <strong>{p.name}</strong>
+              <strong>{shareLabel(p, people)}</strong>
               {p.hasPasscode && (
                 <span className="share-tag" title="Asks for a passcode (once on each device)">
                   <KeyRound size={11} /> passcode
@@ -87,7 +90,7 @@ export function SharingSection() {
               {pools.map((pool) => (
                 <label key={pool.id} className={`share-chip${p.pools.includes(pool.id) ? ' on' : ''}`}>
                   <input type="checkbox" checked={p.pools.includes(pool.id)} disabled={busy} onChange={(e) => void togglePool(p, pool.id, e.target.checked)} />
-                  {pool.name}
+                  {shareLabel(pool, pools)}
                 </label>
               ))}
             </div>
@@ -109,7 +112,7 @@ export function SharingSection() {
               >
                 <Pencil size={15} /> Rename
               </button>
-              <button className="danger-text" disabled={busy} onClick={() => confirm(`Stop ${p.name}’s link? It stops working at once. Their pools stay, with anyone else in them.`) && void run(() => stopPerson(p.id))}>
+              <button className="danger-text" disabled={busy} onClick={() => confirm(`Stop ${shareLabel(p, people)}’s link? It stops working at once. Their pools stay, with anyone else in them.`) && void run(() => stopPerson(p.id))}>
                 Stop link
               </button>
             </div>
@@ -120,6 +123,7 @@ export function SharingSection() {
         className="share-new inline"
         onSubmit={(e) => {
           e.preventDefault()
+          if (!loaded || busy || exists) return
           void run(async () => {
             const p = await addPerson(newName.trim(), newPass || null)
             setNewName('')
@@ -130,24 +134,25 @@ export function SharingSection() {
       >
         <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Someone new, e.g. Mom" autoCapitalize="words" maxLength={80} aria-label="Name" />
         <input value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Passcode (optional)" autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Passcode" />
-        <button type="submit" disabled={busy || !newName.trim()}>
+        <button type="submit" disabled={!loaded || busy || exists || !newName.trim()}>
           <UserPlus size={15} /> Add
         </button>
       </form>
 
+      <p role="status" className="hint">{exists && 'That name already has a link. Use a different name for someone else.'}</p>
       <h3>Pools</h3>
       {loaded && !pools.length && <p className="hint">No pools yet: sharing a folder with someone makes them one.</p>}
       <ul className="share-pools">
         {pools.map((pool) => (
           <li key={pool.id}>
             <div className="share-link-head">
-              <strong>{pool.name}</strong>
+              <strong>{shareLabel(pool, pools)}</strong>
               <span className="share-seen">{poolPeople(pool, people) ? `seen by ${poolPeople(pool, people)}` : 'nobody sees it'}</span>
               <span className="spacer" />
               <button
                 className="icon"
                 title="Rename"
-                aria-label={`Rename ${pool.name}`}
+                aria-label={`Rename ${shareLabel(pool, pools)}`}
                 onClick={() => {
                   const n = prompt('Name of the pool:', pool.name)
                   if (n?.trim()) void run(() => renamePool(pool.id, n.trim()))
@@ -158,8 +163,8 @@ export function SharingSection() {
               <button
                 className="icon"
                 title="Delete the pool"
-                aria-label={`Delete ${pool.name}`}
-                onClick={() => confirm(`Delete “${pool.name}”? What’s in it is no longer shared through it. The people and their links stay.`) && void run(() => deletePool(pool.id))}
+                aria-label={`Delete ${shareLabel(pool, pools)}`}
+                onClick={() => confirm(`Delete “${shareLabel(pool, pools)}”? What’s in it is no longer shared through it. The people and their links stay.`) && void run(() => deletePool(pool.id))}
               >
                 <Trash2 size={15} />
               </button>

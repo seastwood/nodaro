@@ -110,10 +110,22 @@ export async function stopShare(id: string): Promise<void> {
   take(await api<Payload>('DELETE', `/api/shares/${id}`))
 }
 
+const nameKey = (name: string) => name.trim().normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')
+export const hasPerson = (name: string, people: SharePerson[]) => people.some((p) => nameKey(p.name) === nameKey(name))
+
+/** Keep independent links visible, even when two people or pools were given the same name. */
+export function shareLabel(entry: SharePerson | SharePool, entries: (SharePerson | SharePool)[]) {
+  const matches = entries.filter((p) => nameKey(p.name) === nameKey(entry.name))
+  if (matches.length < 2) return entry.name
+  matches.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  return entry.name + ('hasPasscode' in entry ? ' · link ' : ' · pool ') + (matches.findIndex((p) => p.id === entry.id) + 1)
+}
+
 /** "Sydney, Mom" – who sees a pool. */
 export const poolPeople = (pool: SharePool, people: SharePerson[]) =>
   pool.members
-    .map((m) => people.find((p) => p.id === m)?.name)
+    .map((m) => people.find((p) => p.id === m))
+    .map((p) => p && shareLabel(p, people))
     .filter(Boolean)
     .join(', ')
 
