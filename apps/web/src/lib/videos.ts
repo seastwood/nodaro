@@ -41,6 +41,8 @@ export interface Scene {
   more?: number
   pictures: number
   left: number
+  /** the length its text speaks of, when that isn't the one set */
+  said?: number
   job: JobState | null
 }
 export interface Scenes {
@@ -52,6 +54,8 @@ export interface Scenes {
 
 export const videosApi = {
   scenes: (folderId: string) => api<Scenes>('GET', `/api/videos/${folderId}`),
+  /** what making a scene would send (nothing is sent by asking) */
+  prompt: (noteId: string) => api<{ prompt: string; pictures: number }>('GET', `/api/videos/prompt/${noteId}`),
   /** `usd`: the price shown; the server refuses if it's more by now */
   make: (noteId: string, o: { seconds: number; shape: VideoShape; size: VideoSize; usd: number }) => api<{ jobId: string }>('POST', '/api/videos/make', { noteId, ...o }),
   scene: (noteId: string, patch: { seconds?: number; skip?: boolean; choose?: string }) => api('POST', '/api/videos/scene', { noteId, ...patch }),

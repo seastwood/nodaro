@@ -911,6 +911,15 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
     fs.createReadStream(file).pipe(res)
   })
+  // (what making a scene would send: nothing is sent, or paid for)
+  route('GET', '/api/videos/prompt/([a-z0-9]{8,64})', (_req, res, [noteId]) => {
+    if (!sync.noteMeta().has(noteId)) throw new HttpError(404, 'No such note.')
+    try {
+      json(res, 200, videos.prompt(noteId))
+    } catch (e) {
+      orSceneError(e)
+    }
+  })
   route('POST', '/api/videos/make', async (req, res) => {
     const b = await readJson<{ noteId?: string; seconds?: number; shape?: string; size?: string; usd?: number }>(req)
     const noteId = sceneNote(b.noteId)

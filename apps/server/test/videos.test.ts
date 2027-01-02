@@ -165,6 +165,25 @@ describe('making a scene', () => {
     await until(() => app.store.notesReferencing(now.versions[1].file).includes(id))
   })
 
+  it('shows what would be sent without sending it, leaves AI’s signature out, and notices another length', async () => {
+    const anna = await note('Bo', other, para('*Written by Claude Opus – Film*'))
+    const id = await note('Bo waves', folder, para('Two shots, 8 seconds in all, about 3 seconds each.', anna, 'Bo'))
+    await type(id, '*Written by Claude Opus – Film*')
+    const shown = await api('GET', `/api/videos/prompt/${id}`)
+    expect(shown.status).toBe(200)
+    expect(shown.body.prompt).toContain('8 seconds in all')
+    expect(shown.body.prompt).toContain('10 seconds long')
+    expect(shown.body.prompt).not.toContain('Written by')
+    expect(shown.body.pictures).toBe(0)
+    expect(asked).toEqual([])
+    expect(await scene(id)).toMatchObject({ seconds: 10, said: 8 })
+    await api('POST', '/api/videos/scene', { noteId: id, seconds: 8 })
+    expect((await scene(id)).said).toBeUndefined()
+    const shots = await note('Bo sits', folder, para('First about 5 seconds, then 2.5 seconds.'))
+    expect((await scene(shots)).said).toBeUndefined()
+    expect((await api('GET', '/api/videos/prompt/nosuchnote000000')).status).toBe(404)
+  })
+
   it('works without the background when the model can’t, and fetches a clip that’s only an address', async () => {
     const id = await note('A quiet harbour', folder)
     answer = (method, p, body) => {

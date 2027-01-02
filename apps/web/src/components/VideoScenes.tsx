@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Clapperboard, Download, Film, Loader2, Lock, Pencil, X } from 'lucide-react'
 import { SCENE_SECONDS, getNotes, noteReadOnly, readNote, folderRules, videoOf, type NoteData, type VideoShape, type VideoSize } from '@nodaro/core'
+import { copyText } from '../editor/nodeCommon'
 import { VideoPlayer } from '../editor/VideoPlayer'
 import { attachmentUrl } from '../lib/attachments'
 import { saveBlob } from '../lib/files'
@@ -269,6 +270,20 @@ function SceneRow(p: {
   const chosen = s.versions.find((v) => v.id === s.chosen)
   const url = useClip(chosen?.file ?? null)
   const making = working(s.job)
+  // what making it would send, read when asked for
+  const [showSent, setShowSent] = useState(false)
+  const [sent, setSent] = useState<{ prompt: string; pictures: number } | { error: string } | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!showSent) return
+    let off = false
+    setCopied(false)
+    videosApi.prompt(s.noteId).then(
+      (d) => !off && setSent(d),
+      (e: Error) => !off && setSent({ error: e.message }),
+    )
+    return () => void (off = true)
+  }, [showSent, s, note.updatedAt])
   const titleOf = (id: string, was: string) => {
     const m = getNotes(workspaceDoc).get(id)
     return (m && readNote(m).title) || was
@@ -298,6 +313,11 @@ function SceneRow(p: {
         </p>
       )}
       {!s.skip && s.problem && <p className="vs-hint">{s.problem}</p>}
+      {!s.skip && s.said && (
+        <p className="vs-hint">
+          The note says {s.said} seconds, but this scene is set to {s.seconds}.
+        </p>
+      )}
       {!s.skip && s.job?.status === 'failed' && <p className="vs-error">It wasn’t made: {s.job.error}</p>}
       <div className="vs-actions">
         {making ? (
@@ -334,8 +354,30 @@ function SceneRow(p: {
             {s.skip ? 'Not a scene. Put it in the video' : 'Leave it out'}
           </button>
         )}
+        {!s.skip && !s.problem && (
+          <button className="link" aria-expanded={showSent} onClick={() => setShowSent(!showSent)}>
+            What’s sent
+          </button>
+        )}
         {p.readOnly && <span className="vs-hint">This note is read only.</span>}
       </div>
+      {showSent && !s.skip && !s.problem && (
+        <div className="vs-sent">
+          {!sent && <p className="vs-hint">Loading…</p>}
+          {sent && 'error' in sent && <p className="vs-error">{sent.error}</p>}
+          {sent && 'prompt' in sent && (
+            <>
+              <pre tabIndex={0} aria-label={`What’s sent for “${title}”`}>{sent.prompt}</pre>
+              {sent.pictures > 0 && (
+                <p className="vs-hint">
+                  {sent.pictures === 1 ? 'One picture goes' : `${sent.pictures} pictures go`} with it. To use these words elsewhere, add the pictures there too.
+                </p>
+              )}
+              <button onClick={() => void copyText(sent.prompt).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy prompt'}</button>
+            </>
+          )}
+        </div>
+      )}
     </li>
   )
 }

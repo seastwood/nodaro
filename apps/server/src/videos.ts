@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as Y from 'yjs'
 import {
+  SCENE_SECONDS,
   WORKSPACE_DOC,
   addVersion,
   canvasPrint,
@@ -113,6 +114,8 @@ export interface SceneView {
   /** pictures that go along, and ones that don't (too many, or not in a format that can be used) */
   pictures: number
   left: number
+  /** the length its text speaks of, when that isn't the length set for it */
+  said?: number
   /** the job making it now, or the last one that failed */
   job: { id: string; status: Job['status']; progress: string | null; error: string | null } | null
 }
@@ -240,6 +243,14 @@ export class Videos {
     const all = [scene, ...linked].flatMap((from) => from.pictures.map((p) => ({ from, p })))
     const good = all.filter((x) => this.usable(x.p))
     return { sent: good.slice(0, MAX_VIDEO_PICTURES), left: all.length - Math.min(good.length, MAX_VIDEO_PICTURES) }
+  }
+
+  /** What making a scene would send, to read first or to use somewhere else. Nothing is sent. */
+  prompt(noteId: string): { prompt: string; pictures: number } {
+    const { doc, scene, linked } = this.gather(noteId)
+    const picked = this.pick(scene, linked).sent
+    if (!scene.text && !picked.length) throw new SceneError('Write what happens in this scene first.')
+    return { prompt: promptFor(scene, linked, picked.map((x) => x.from), readScene(doc).seconds), pictures: picked.length }
   }
 
   // --- making one ---------------------------------------------------------------
@@ -425,6 +436,8 @@ export class Videos {
       const { sent, left } = this.pick(scene, linked)
       const chosen = out.versions.find((v) => v.id === out.chosen)
       Object.assign(out, { uses: linked.map((l) => ({ id: l.id, title: l.title })), more, pictures: sent.length, left, changed: Boolean(chosen && chosen.print !== print) })
+      const said = saidSeconds(scene.text)
+      if (said && said !== out.seconds) out.said = said
       if (!scene.text && !sent.length) out.problem = 'Write what happens in this scene first.'
     } catch (e) {
       if (!(e instanceof SceneError)) throw e
@@ -590,15 +603,24 @@ const wait = (ms: number, signal: AbortSignal) =>
 
 const short = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s)
 
+/** The line AI signs its writing with says nothing about the scene. */
+const unsigned = (text: string) => text.replace(/^\*Written by [^*\n]{1,80}\*$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+
+/** The longest "… seconds" a scene's text speaks of (its shots are shorter than the whole; "about …" is one of those), if a scene can be that long. */
+function saidSeconds(text: string): number | null {
+  const most = Math.max(0, ...[...text.matchAll(/(?<![\d.,]|about )\b(\d{1,3})[ -]seconds?\b/gi)].map((m) => Number(m[1])))
+  return most >= SCENE_SECONDS.min && most <= SCENE_SECONDS.max ? most : null
+}
+
 /** What Google is asked for. `from`: whose picture each one is, in the order they're sent. */
 export function promptFor(scene: Pick<Source, 'text' | 'title'>, linked: Pick<Source, 'text' | 'title'>[], from: Pick<Source, 'title'>[], seconds: number): string {
   const parts = [
     `Make one scene of a longer video, ${seconds} seconds long: only what's described under THE SCENE. Show no captions, titles or other writing unless the scene asks for them.`,
-    `THE SCENE\n${short(scene.text || 'Bring the picture to life.', MAX_SCENE_TEXT)}`,
+    `THE SCENE\n${short(unsigned(scene.text) || 'Bring the picture to life.', MAX_SCENE_TEXT)}`,
   ]
   if (linked.length)
     parts.push(
-      `WHO AND WHAT IS IN IT\nThese describe characters, places and things the scene names. They look the same in every scene, so keep to these descriptions and their pictures.\n\n${linked.map((l) => short(l.text || l.title, MAX_LINKED_TEXT)).join('\n\n---\n\n')}`,
+      `WHO AND WHAT IS IN IT\nThese describe characters, places and things the scene names. They look the same in every scene, so keep to these descriptions and their pictures.\n\n${linked.map((l) => short(unsigned(l.text) || l.title, MAX_LINKED_TEXT)).join('\n\n---\n\n')}`,
     )
   if (from.length) parts.push(`THE PICTURES\n${from.map((f, i) => `Picture ${i + 1}: ${f === scene ? 'for the scene itself' : `what “${f.title}” looks like`}`).join('\n')}`)
   return parts.join('\n\n')

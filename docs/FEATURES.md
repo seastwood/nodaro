@@ -405,7 +405,8 @@ It's built for one person's daily notes, and anyone can run it.
 - **Videos from notes.** *Make a video* in the *⋯* menu of a folder read in order: each note is a scene, made by Google
   Gemini from its text, its pictures and the notes it links to (a character, a place), with the price on the button. Make or redo one
   scene at a time, go back to any version, see which scenes changed since they were made, and join them into one video for
-  free. See [`docs/setup/Videos from notes.md`](setup/Videos%20from%20notes.md).
+  free. *What’s sent* under a scene shows the words before anything is paid for, with *Copy prompt* to use them elsewhere
+  (AI's “Written by” lines are left out), and a scene whose text speaks of another length than it's set to says so. See [`docs/setup/Videos from notes.md`](setup/Videos%20from%20notes.md).
 - **A key per device.** *Settings › Devices*: give each device its own key and switch a lost one
   off on its own. Setup links connect a new device in one tap.
 - **Fold a section.** The small arrow beside a heading hides everything under it, up to the next heading of the same size;
