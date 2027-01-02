@@ -104,6 +104,8 @@ export function cardsFromSelection(editor: Editor, noteId: string) {
   makeCards({ noteId, text, src: { noteId, find }, title: (editor.state.doc.firstChild?.textContent.trim() || 'Flash cards').slice(0, 80) })
 }
 
+type UpdateCards = (update: (cards: Flashcard[]) => Flashcard[]) => void
+
 type Panel = 'study' | 'cards' | 'import' | 'ai' | null
 
 function DeckOrQuiz(props: ReactNodeViewProps) {
@@ -121,6 +123,25 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
     updateAttributes({ cards: writeCards(next) })
     if (ctx) keepMemory(ctx.doc)
   }
+  const currentDeck = () => {
+    const pos = getPos()
+    const live = typeof pos === 'number' ? editor.state.doc.nodeAt(pos) : null
+    return editor.isEditable && live?.type === node.type && live.attrs.deckId === a.deckId && live.attrs.quiz === null ? live : null
+  }
+  const currentCards = (live = currentDeck()) => {
+    // Older decks can have rows without stored IDs. Keep their rendered IDs until the next save.
+    if (!live || live.attrs.cards === a.cards) return cards
+    const saved = readCards(live.attrs.cards)
+    return ctx ? withMemory(ctx.doc, saved) : saved
+  }
+  const updateCards: UpdateCards = (update) => {
+    const live = currentDeck()
+    if (live) save(update(currentCards(live)))
+  }
+  const setTitle = (title: string) => {
+    const live = currentDeck()
+    if (live && !live.attrs.title && title) updateAttributes({ title })
+  }
   const due = cards.filter((c) => isDue(c)).length
   const known = cards.filter((c) => (c.box ?? 0) >= 3).length
   // a new, empty deck opens ready to fill
@@ -128,13 +149,16 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p))
   /** More cards, ones the deck has already left out (`sameFront`: AI-made, the same question at all). */
   const add = (more: Flashcard[], sameFront = false) => {
-    const r = mergeCards(cards, more, { sameFront })
+    const live = currentDeck()
+    if (!live) return 0
+    const r = mergeCards(currentCards(live), more, { sameFront })
     if (r.added) save(r.cards)
     return r.added
   }
 
   /** a quiz of these cards, under the deck; an empty deck becomes one itself */
   const quiz = () => {
+    const cards = currentCards()
     if (!cards.length) return updateAttributes({ quiz: '[]' })
     const questions = quizFromCards(cards)
     const pos = getPos()
@@ -146,7 +170,15 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
 
   return (
     <NodeViewWrapper ref={wrapRef} className="fc-block" data-drag-handle="">
-      <div className="fc-deck" data-deck={a.deckId}>
+      <div className="fc-deck" data-deck={a.deckId} onPointerUpCapture={(e) => {
+        if (e.pointerType === 'mouse' || !(e.target instanceof Element)) return
+        const button = e.target.closest('button:not(:disabled)')
+        const field = document.activeElement
+        if (!button || !(field instanceof HTMLTextAreaElement) || !e.currentTarget.contains(field) || !field.closest('.fc-row')) return
+        const rect = button.getBoundingClientRect()
+        // Touch buttons act before the browser changes focus. Save before the action reads the deck.
+        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) field.blur()
+      }}>
         <div className="fc-head">
           <Layers size={16} />
           <input className="fc-title" value={a.title} onChange={(e) => updateAttributes({ title: e.target.value })} placeholder="Flash cards" aria-label="Deck name" readOnly={!editable} />
@@ -187,9 +219,9 @@ function FlashcardsView({ node, updateAttributes, editor, getPos }: ReactNodeVie
           )}
         </div>
         {panel === 'study' && <Study cards={cards} save={editable ? save : null} done={() => setPanel(null)} go={(src) => openCardSource(src, ctx?.noteId)} />}
-        {panel === 'cards' && <CardList cards={cards} save={save} editable={editable} title={a.title} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} />}
-        {panel === 'import' && editable && <Import add={add} setTitle={(t) => !a.title && t && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
-        {panel === 'ai' && editable && <MakeWithAi what="cards" add={(made) => add(readCards(made), true)} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={(t) => !a.title && updateAttributes({ title: t })} done={() => setPanel('cards')} />}
+        {panel === 'cards' && <CardList cards={cards} currentCards={currentCards} updateCards={updateCards} editable={editable} title={a.title} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} />}
+        {panel === 'import' && editable && <Import add={add} setTitle={setTitle} done={() => setPanel('cards')} />}
+        {panel === 'ai' && editable && <MakeWithAi what="cards" add={(made) => add(readCards(made), true)} deck={ctx?.noteId && a.deckId ? { noteId: ctx.noteId, deckId: a.deckId } : null} avoid={cards.map((c) => c.front)} title={a.title} setTitle={setTitle} done={() => setPanel('cards')} />}
       </div>
     </NodeViewWrapper>
   )
@@ -234,12 +266,18 @@ function SidePics({ ids, editable, side, n, set }: { ids: string[]; editable: bo
 }
 
 /** One card to change: written here, saved when you leave the box (not on every key). */
-function CardRow({ card, n, editable, change, remove, picked }: { card: Flashcard; n: number; editable: boolean; change: (c: Flashcard) => void; remove: () => void; picked: { on: boolean; set: (on: boolean) => void } | null }) {
+function CardRow({ card, n, editable, change, remove, picked }: { card: Flashcard; n: number; editable: boolean; change: (update: (c: Flashcard) => Flashcard) => void; remove: () => void; picked: { on: boolean; set: (on: boolean) => void } | null }) {
   const [front, setFront] = useState(card.front)
   const [back, setBack] = useState(card.back)
   useEffect(() => setFront(card.front), [card.front])
   useEffect(() => setBack(card.back), [card.back])
-  const commit = () => (front !== card.front || back !== card.back) && change({ ...card, front: front.trim(), back: back.trim() })
+  const edits = {
+    ...(front !== card.front ? { front: front.trim() } : {}),
+    ...(back !== card.back ? { back: back.trim() } : {}),
+  }
+  const commit = () => {
+    if (front !== card.front || back !== card.back) change((current) => ({ ...current, ...edits }))
+  }
   return (
     <li className={`fc-row${picked ? ' selecting' : ''}${picked?.on ? ' picked' : ''}`}>
       {picked ? (
@@ -251,11 +289,11 @@ function CardRow({ card, n, editable, change, remove, picked }: { card: Flashcar
       )}
       <div className="fc-sidebox">
         <textarea rows={1} value={front} placeholder="Front" aria-label={`Card ${n} front`} readOnly={!editable} onChange={(e) => setFront(e.target.value)} onBlur={commit} />
-        <SidePics ids={card.frontImgs ?? []} editable={editable && !picked} side="front" n={n} set={(ids) => change(withPics({ ...card, front: front.trim(), back: back.trim() }, 'frontImgs', ids))} />
+        <SidePics ids={card.frontImgs ?? []} editable={editable && !picked} side="front" n={n} set={(ids) => change((current) => withPics({ ...current, ...edits }, 'frontImgs', ids))} />
       </div>
       <div className="fc-sidebox">
         <textarea rows={1} value={back} placeholder="Back" aria-label={`Card ${n} back`} readOnly={!editable} onChange={(e) => setBack(e.target.value)} onBlur={commit} />
-        <SidePics ids={card.backImgs ?? []} editable={editable && !picked} side="back" n={n} set={(ids) => change(withPics({ ...card, front: front.trim(), back: back.trim() }, 'backImgs', ids))} />
+        <SidePics ids={card.backImgs ?? []} editable={editable && !picked} side="back" n={n} set={(ids) => change((current) => withPics({ ...current, ...edits }, 'backImgs', ids))} />
       </div>
       {editable && !picked && (
         <button className="fc-icon" aria-label={`Delete card ${n}`} title="Delete card" {...tap(remove)}>
@@ -292,7 +330,7 @@ interface DeckInfo {
   count: number
 }
 
-function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; save: (c: Flashcard[]) => void; editable: boolean; title: string; deck: { noteId: string; deckId: string } | null }) {
+function CardList({ cards, currentCards, updateCards, editable, title, deck }: { cards: Flashcard[]; currentCards: () => Flashcard[]; updateCards: UpdateCards; editable: boolean; title: string; deck: { noteId: string; deckId: string } | null }) {
   const [front, setFront] = useState('')
   const [back, setBack] = useState('')
   const [find, setFind] = useState('')
@@ -304,7 +342,7 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
   const frontRef = useRef<HTMLTextAreaElement>(null)
   const addOne = () => {
     if (!front.trim() && !back.trim()) return
-    save([...cards, { id: newId(), front: front.trim(), back: back.trim() }])
+    updateCards((current) => [...current, { id: newId(), front: front.trim(), back: back.trim() }])
     setFront('')
     setBack('')
     frontRef.current?.focus()
@@ -322,7 +360,7 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
 
   const removePicked = () => {
     if (!sel || !picked.length || !window.confirm(`Delete ${picked.length} card${picked.length === 1 ? '' : 's'}?`)) return
-    save(cards.filter((c) => !sel.has(c.id)))
+    updateCards((current) => current.filter((c) => !sel.has(c.id)))
     setSel(null)
   }
   const openMove = async () => {
@@ -340,11 +378,13 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
     if (!sel) return
     try {
       // the decks to move to are in readable notes: pictures encrypted here go along as readable copies
-      const moving = await Promise.all(cardsLeaving(picked, null).map(readablePics))
+      const selected = currentCards().filter((c) => sel.has(c.id))
+      if (!selected.length) return
+      const moving = await Promise.all(cardsLeaving(selected, null).map(readablePics))
       // into the other deck first (on the server: it may be in a note that isn't open); out of this one once that worked
       const r = await api<{ added: number; skipped: number }>('POST', '/api/flashcards/add', { deck: { noteId: d.noteId, deckId: d.deckId }, cards: moving })
       const ids = new Set(moving.map((c) => c.id))
-      save(cards.filter((c) => !ids.has(c.id)))
+      updateCards((current) => current.filter((c) => !ids.has(c.id)))
       setSel(null)
       setDecks(null)
       setMsg(`Moved ${moving.length} to “${d.title || 'Flash cards'}” in ${d.noteTitle}${r.skipped ? ` (${r.skipped} it already had)` : ''}.`)
@@ -407,8 +447,8 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
               card={c}
               n={cards.indexOf(c) + 1}
               editable={editable}
-              change={(nc) => save(cards.map((x) => (x.id === c.id ? nc : x)))}
-              remove={() => save(cards.filter((x) => x.id !== c.id))}
+              change={(update) => updateCards((current) => current.map((x) => (x.id === c.id ? update(x) : x)))}
+              remove={() => updateCards((current) => current.filter((x) => x.id !== c.id))}
               picked={sel ? { on: sel.has(c.id), set: (on) => setSel((s) => { const n = new Set(s); if (on) n.add(c.id); else n.delete(c.id); return n }) } : null}
             />
           ))}
@@ -447,11 +487,11 @@ function CardList({ cards, save, editable, title, deck }: { cards: Flashcard[]; 
               <CheckSquare size={14} /> Select
             </button>
           )}
-          <button title="A tab-separated file: Anki and Quizlet import it" {...tap(() => void saveBlob(new Blob([cardsToTsv(cards)], { type: 'text/plain' }), `${(title || 'flash cards').replace(/[^\w -]+/g, '').trim() || 'flash cards'}.txt`))}>
+          <button title="A tab-separated file: Anki and Quizlet import it" {...tap(() => void saveBlob(new Blob([cardsToTsv(currentCards())], { type: 'text/plain' }), `${(title || 'flash cards').replace(/[^\w -]+/g, '').trim() || 'flash cards'}.txt`))}>
             <Download size={14} /> Export
           </button>
           {editable && progress && (
-            <button title="Every card new again" {...tap(() => window.confirm('Forget how well you know these cards and start them all again?') && save(resetCards(cards)))}>
+            <button title="Every card new again" {...tap(() => window.confirm('Forget how well you know these cards and start them all again?') && updateCards(resetCards))}>
               <RotateCcw size={14} /> Start over
             </button>
           )}

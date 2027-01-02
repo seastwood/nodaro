@@ -211,8 +211,55 @@ try {
   await until(() => p.evaluate(() => { const c = document.querySelector('foliate-view')?.renderer.getContents()[0]; return Boolean(c?.overlayer?.element.querySelector('[stroke]')) }), 'at its place, outlined')
   await shot('8-book-place')
 
-  // --- a phone
-  const phone = await open({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+  // --- editing a deck on a phone
+  const mobile = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+  {
+    const phone = await open(mobile)
+    await phone.locator('text=All Notes').first().click()
+    await phone.locator('.note-row', { hasText: 'Tides' }).first().tap()
+    const deck = phone.locator('.fc-deck')
+    const deckButton = (name) => deck.getByRole('button', { name, exact: true })
+    const firstFront = deck.getByLabel('Card 1 front', { exact: true })
+    await deckButton('Cards').tap()
+    await firstFront.fill('Why does the water rise?')
+    await deckButton('Study').tap()
+    await deckButton('Stop').tap()
+    await deckButton('Cards').tap()
+    check(await firstFront.inputValue() === 'Why does the water rise?', 'a tap out of the card list saves the edited text')
+
+    // Hold an older-server reply (where the app adds the cards) until two local changes are made.
+    let finishJob
+    const delayed = new Promise((resolve) => { finishJob = resolve })
+    await phone.route('**/api/ai/flashcards', (route) => route.fulfill({ json: { jobId: 'delayed-cards' } }))
+    await phone.route('**/api/jobs/delayed-cards/wait', async (route) => {
+      await delayed
+      await route.fulfill({ json: { job: { status: 'done', result: { cards: [{ front: 'What pulls the water?', back: 'The moon' }] } } } })
+    })
+    await deck.getByLabel('Deck name').fill('')
+    await deckButton('Make with AI').tap()
+    await deck.getByRole('radio', { name: 'Topic' }).tap()
+    await deck.getByLabel('Topic', { exact: true }).fill('How tides work')
+    const waiting = phone.waitForRequest('**/api/jobs/delayed-cards/wait')
+    await deckButton('Make cards').tap()
+    await waiting
+    await deck.getByLabel('Deck name').fill('Tides on the coast')
+    await deckButton('Cards').tap()
+    await deck.getByLabel('New card front').fill('A card added while waiting')
+    await firstFront.fill('An edit made while waiting')
+    await deckButton('Add card').tap()
+    await deckButton('Cards').tap()
+    await deckButton('Cards').tap()
+    check(await firstFront.inputValue() === 'An edit made while waiting', 'the first tap on Add card also saves the focused edit')
+    finishJob()
+    await until(async () => (await deck.getByLabel('Card 6 front', { exact: true }).inputValue()) === 'What pulls the water?', 'the delayed AI reply adds a card to the current deck')
+    check(await firstFront.inputValue() === 'An edit made while waiting' &&
+      await deck.getByLabel('Card 5 front', { exact: true }).inputValue() === 'A card added while waiting', 'AI cards keep edits and additions made while waiting')
+    check(await deck.getByLabel('Deck name').inputValue() === 'Tides on the coast', 'AI cards keep the name set while waiting')
+    await phone.context().close()
+  }
+
+  // --- making cards from a book on a phone
+  const phone = await open(mobile)
   await phone.locator('text=All Notes').first().click()
   await phone.getByText('The Quiet Harbour', { exact: true }).first().click()
   await phone.locator('.file-actions button', { hasText: /Continue reading|Read/ }).first().click({ timeout: 8000 })
