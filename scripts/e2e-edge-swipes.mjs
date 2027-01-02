@@ -220,6 +220,72 @@ try {
     await goes('list', 'the app put away during the swipe: back on the list')
     await until(() => page.evaluate(() => !document.querySelector('.app > .panel-editor')), 'with nothing left half-way')
     await touch('touchEnd')
+
+    // Ask your notes, half pulled in or half put away when its swipe is cut short
+    const noChat = async (what) => {
+      await until(() => page.evaluate(() => !document.querySelector('.ask-chat')), what)
+      await goes(ids[0], 'and the note is all there is')
+    }
+    /** `far` px of the chat coming in over a note (`out`: being put away again) */
+    const pullChat = async ({ out = false, far = 120 } = {}) => {
+      await page.evaluate(() => localStorage.setItem('nodaro.lastPlace', JSON.stringify({ v: 'chat' })))
+      await start([ids[0]], ids[0])
+      if (out) {
+        await swipe('right')
+        await goes('chat', 'the chat, before a swipe that’s cut short')
+      }
+      const [from, sign] = out ? [200, 1] : [W - 6, -1]
+      await touch('touchStart', from, 420)
+      for (let i = 1; i <= 6; i++) await touch('touchMove', from + (sign * far * i) / 6, 420)
+      // (held a moment: not a flick)
+      await page.waitForTimeout(300)
+      await touch('touchMove', from + sign * (far - 1), 420)
+      await until(async () => (await page.locator('.ask-chat').count()) === 1 && (await at()) !== 'chat', 'the chat is half-way')
+      return from + sign * (far - 1)
+    }
+    const secondFinger = async (x) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: 420, id: 0 }, { x: 250, y: 700, id: 1 }] })
+      await touch('touchEnd')
+    }
+    // iOS keeps the rest of the touch: the page only hears that it's put away
+    const hidden = () =>
+      page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+        delete document.visibilityState
+      })
+    const pagehide = () => page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+
+    await secondFinger(await pullChat())
+    await noChat('a second finger while the chat comes in: it goes back')
+    await pullChat({ far: 260 })
+    await touch('touchCancel')
+    await noChat('the touch taken away, far in: it goes back too')
+    await pullChat()
+    await pagehide()
+    await noChat('the app put away: it goes back')
+    await touch('touchEnd')
+    await pullChat()
+    await hidden()
+    await noChat('another app in front: it goes back')
+    await touch('touchEnd')
+    await swipe('right')
+    await goes('chat', 'and the next swipe opens it')
+
+    await secondFinger(await pullChat({ out: true }))
+    await goes('chat', 'a second finger while the chat is put away: it comes back')
+    await pullChat({ out: true, far: 260 })
+    await touch('touchCancel')
+    await goes('chat', 'the touch taken away: it comes back')
+    await pullChat({ out: true })
+    await pagehide()
+    await goes('chat', 'the app put away: it comes back')
+    await touch('touchEnd')
+    await pullChat({ out: true })
+    // (what's under the finger redrawn: the page never hears that it let go)
+    await page.evaluate(() => document.elementFromPoint(319, 420).remove())
+    await touch('touchEnd')
+    await goes('chat', 'the touched part gone: it comes back')
   }
 
   if (!PART || PART === 'order') {
