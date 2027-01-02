@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3'
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -8,6 +9,7 @@ import { ready } from './e2e-server.mjs'
 
 /**
  * A skill an AI suggests, in a real browser: read, added and declined under its to-do, and in Settings, also on a phone.
+ * And what it suggests to always remember in a project, which goes in the project's memory note.
  *
  *   npm run build && npm run e2e:skill-ideas [-- screenshot-dir]
  */
@@ -105,6 +107,27 @@ try {
   await p.screenshot({ path: path.join(SHOTS, 'settings.png') })
   await p.getByRole('button', { name: 'Add Paint a fence' }).click()
   await until(async () => (await api('GET', '/api/skills')).skills.length === 2 && (await p.getByLabel('Skills AI suggests').count()) === 0, 'added from Settings')
+
+  // a project (as if made in the app), its memory note, and a to-do that suggests what to always remember
+  const made = await api('POST', '/api/agent-keys', { name: 'Claude – Shop', all: true, tasks: true, write: true })
+  const memory = /id: ([a-z0-9]+)/.exec(await tool('create_note', { title: 'Shop – memory', markdown: 'What AI learned.\n\n- 2026-12-10, an entry' }))[1]
+  const db = new Database(path.join(DATA, fs.readdirSync(DATA).find((f) => /\.(db|sqlite)$/.test(f))))
+  db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('projects', JSON.stringify([{ id: 'e2eproject01', name: 'Shop', dir: '/srv/shop', folderId: null, memoryNoteId: memory, keyId: made.key.id, createdAt: 1 }]))
+  db.close()
+  key = made.token
+  await tool('create_task', { text: 'Count the stock', note: noteId })
+  const ref = new RegExp(`${noteId}:[a-z0-9]+`).exec(await tool('list_tasks', {}))[0]
+  await tool('claim_task', { task: ref })
+  await tool('suggest_memory', { text: '- Never sell the last one', why: 'A first one', task: ref })
+  await tool('complete_task', { task: ref, summary: 'Counted.' })
+  await p.goto(`${URL}/#note=${noteId}`)
+  await p.reload()
+  await box('Count the stock').getByRole('button', { name: 'Read it' }).click()
+  await until(async () => ((await box('Count the stock').innerText()) ?? '').includes('The diary stays as it is'), 'what to always remember can be read first')
+  await box('Count the stock').scrollIntoViewIfNeeded()
+  await p.screenshot({ path: path.join(SHOTS, 'memory.png') })
+  await box('Count the stock').getByRole('button', { name: 'Add', exact: true }).click()
+  await until(async () => /Always true\s+- Never sell the last one\s+## Diary\s+- 2026-12-10, an entry/.test(await tool('read_note', { note: memory })), 'one tap puts it above the diary in the memory note')
   if (errors.length) throw new Error(errors.join('\n'))
 } catch (e) {
   failed = e

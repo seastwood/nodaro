@@ -1,8 +1,8 @@
-import { REPLACES, decideIdea, ideaText, readIdea } from '../lib/skillIdeas'
+import { decideIdea, ideaText, readIdea, replacesWords } from '../lib/skillIdeas'
 import { onTap } from './noteButton'
 
 /** Under a 🧩 line: read the skill an AI suggests, and add it or not. The server then changes the line, and this goes. */
-export function skillIdeaBox(id: string): HTMLElement {
+export function skillIdeaBox(id: string, decided?: () => void): HTMLElement {
   const box = document.createElement('div')
   box.className = 'ai-skill-idea'
   box.contentEditable = 'false'
@@ -37,6 +37,7 @@ export function skillIdeaBox(id: string): HTMLElement {
     row.remove()
     text.remove()
     said.textContent = add ? 'Added.' : 'Not added.'
+    decided?.()
   }
   const read = button('Read it', async () => {
     if (!text.childElementCount) {
@@ -48,7 +49,7 @@ export function skillIdeaBox(id: string): HTMLElement {
       text.append(pre)
       if (idea.replaces) {
         const p = document.createElement('p')
-        p.textContent = REPLACES
+        p.textContent = replacesWords(idea)
         text.append(p)
       }
     }

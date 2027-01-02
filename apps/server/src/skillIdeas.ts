@@ -21,6 +21,8 @@ export interface SkillIdea {
   id: string
   at: number
   by: string
+  /** not a skill: what “Always true” should say in the project's memory note, `replaces` (projectMemory.ts) */
+  memory?: true
   name: string
   when: string
   steps: string
@@ -90,6 +92,7 @@ export function ideaLine(idea: SkillIdea, titleOf: (id: string) => string | null
   const title = idea.replaces ? (titleOf(idea.replaces.id)?.replace(/[[\]\n|#]/g, ' ').replace(/\s+/g, ' ').trim() ?? null) : null
   // (plain words: what an AI wrote can't add a link or a tag here)
   const plain = (s: string) => s.replace(/([\\`*_[\]<>])/g, '\\$1').replace(/#/g, '#\u2060')
+  if (idea.memory) return { words: `${SKILL_IDEA_MARK} Suggests what AI should always know in this project, for ${title ? `[[${title}]]` : 'its memory note'}${idea.why ? `: ${plain(idea.why)}` : ''}`, title }
   return title
     ? { words: `${SKILL_IDEA_MARK} Suggests a better version of your skill [[${title}]]${idea.why ? `: ${plain(idea.why)}` : ''}`, title }
     : { words: `${SKILL_IDEA_MARK} Suggests a skill: “${plain(idea.name)}”. ${plain(idea.when)}`, title: null }

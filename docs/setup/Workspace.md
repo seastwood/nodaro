@@ -48,7 +48,7 @@ Choose **New project…** at the top. Then give it:
 
 Making the project also:
 
-- adds a note called **"<project> – memory"**. Claude adds what it learned and decided to it, and reads it at the start of every session.
+- adds a note called **"<project> – memory"**. Claude gets what's under **Always true** (rules, traps, where things are; at most 4,000 characters) at the start of every session. What was done and decided goes in the diary below it, which Claude looks things up in. A memory note without that heading works too: Claude then gets its newest entries. Once the diary is long, Claude suggests a first text for *Always true*, and a tidy-up now and then, under the to-do it's working on and in the project's *Notes*. You read it, then *Add* or *No thanks*. **Tidy up memory** in *Notes* asks for one at any time.
 - gives Claude a key of its own. The key sees only this project's notes folder, and Claude can work on that folder's to-dos and write notes in it. You can find it in Settings › AI apps as "Claude – <project>". The key is saved in `~/.config/nodaro` on the server, never in the repository.
 - adds Nodaro to Claude Code's tools, for this folder only.
 - adds a start-up hook to `.claude/settings.local.json`, which git is told to ignore. It hands Claude its context as each session starts: your #ai-context notes, the project's memory, its Ready for AI to-dos and notes edited in the last day.

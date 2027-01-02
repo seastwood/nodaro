@@ -3,7 +3,7 @@ import { Archive, Check, Loader2, Plus, Search } from 'lucide-react'
 import { api } from '../lib/api'
 import { navigateToNote } from '../lib/jobs'
 import { archiveNotes } from '../lib/noteActions'
-import { REPLACES, decideIdea, ideaText, type SkillIdea } from '../lib/skillIdeas'
+import { decideIdea, ideaText, replacesWords, type SkillIdea } from '../lib/skillIdeas'
 
 interface Mine {
   skills: { id: string; title: string; summary: string; used?: { times: number; last: number; by: string } | null; madeBy?: string | null; /** not used for a long time */ unused?: boolean }[]
@@ -127,13 +127,13 @@ export function SkillsSection({ onLeave }: { onLeave: () => void }) {
                 <details>
                   <summary>
                     <b>{i.name}</b>
-                    <small>{i.replaces ? `A better version of your skill${i.why ? `: ${i.why}` : ''}` : i.when}</small>
+                    <small>{i.memory ? `What AI should always know in this project${i.why ? `: ${i.why}` : ''}` : i.replaces ? `A better version of your skill${i.why ? `: ${i.why}` : ''}` : i.when}</small>
                   </summary>
                   <div className="skills-open">
                     <pre tabIndex={0} aria-label={`What ${i.name} says`}>
                       {ideaText(i)}
                     </pre>
-                    {i.replaces && <p className="hint">{REPLACES}</p>}
+                    {i.replaces && <p className="hint">{replacesWords(i)}</p>}
                   </div>
                 </details>
                 <div className="row skills-decide">

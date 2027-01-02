@@ -45,7 +45,6 @@ import { StackColumn } from './components/StackColumn'
 import { ColumnDrag } from './components/ColumnDrag'
 import { useWsLayout, wsLayout, wasWorkspaceShown, rememberWorkspaceShown, setWsLayout, moveWorkspace, PLACE_TEXT, SIDE_TEXT, type WsPlace, type WsSide } from './lib/workspaceLayout'
 import { DEFAULT_LAYOUT, columnLayout, columnOf, hasStacks, isStacked, moveColumns, stackPanel, useColumnLayout, type PanelId } from './lib/columns'
-import { CommandPalette } from './components/CommandPalette'
 import { shouldShowTour } from './lib/tourSeen'
 import { noteOpened } from './lib/recentNotes'
 import { addTab, besideTab, closeTab, nextTab, noteShown as tabShows, pruneTabs, setSide, setSplit, setTabOpener, tabs as tabsStore, useSplit, useTabs, type SplitPlace } from './lib/noteTabs'
@@ -91,7 +90,7 @@ import { ringIn, setPadApp, startController, toList } from './lib/controller'
 import { noteBesideInList } from './lib/stepNote'
 import { stepTextSize } from './lib/textSize'
 import { startMeeting } from './lib/meeting'
-import { loadLater } from './lib/later'
+import { later, loadLater } from './lib/later'
 
 // opened now and then: loaded the first time they are (a smaller app to start)
 /**
@@ -124,6 +123,7 @@ function useEditorModule(wanted: boolean): EditorModule | null {
   }, [mod, wanted])
   return mod
 }
+const CommandPalette = later(() => import('./components/CommandPalette').then((m) => m.CommandPalette))
 const SettingsDialog = lazy(() => import('./components/SettingsDialog').then((m) => ({ default: m.SettingsDialog })))
 const Workspace = lazy(() => import('./components/workspace/Workspace').then((m) => ({ default: m.Workspace })))
 const TerminalView = lazy(() => import('./components/TerminalView').then((m) => ({ default: m.TerminalView })))

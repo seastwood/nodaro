@@ -104,7 +104,7 @@ export function readSkillFile(raw: string): { name: string; description: string;
 }
 
 /** Change Markdown, but not what's in its code blocks and `code`. */
-function outsideCode(md: string, change: (s: string) => string): string {
+export function outsideCode(md: string, change: (s: string) => string): string {
   const code = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?[^`\n]\2(?!`)/gm
   let out = ''
   let last = 0
@@ -284,7 +284,7 @@ const writerOf = (name: string, text: string, links: Partial<Parameters<typeof m
 }
 
 /** Tried on its own first: however it's written, a skill may not add to-dos, or tell AI more than a skill does. */
-function onlySteps(write: (doc: Y.Doc) => void): boolean {
+export function onlySteps(write: (doc: Y.Doc) => void): boolean {
   const trial = new Y.Doc()
   write(trial)
   const ok = !extractTasks(trial).length && !extractNote(trial).tags.some((t) => /^ai-(?:context|skill)$/i.test(t))
@@ -301,6 +301,30 @@ async function newSkill(sync: SyncEngine, title: string, write: (doc: Y.Doc) => 
 }
 
 // ---- skills an AI writes itself (mcp.ts save_skill) ---------------------------------------------------------
+
+export type LinkFinders = Partial<Parameters<typeof markdownToNodes>[1]>
+
+/** An AI's text with nothing in it that you wouldn't see, and no to-dos. */
+export const cleanText = (s: string) => outsideCode(s.replace(INVISIBLE, ''), (t) => t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[[ xX]\][ \t]+/gm, '$1'))
+
+/** Finds links as the AI app sees them, and keeps in `to` where they go (for a suggestion). */
+export const notingLinks = (links: LinkFinders | undefined, to: IdeaLinks): LinkFinders => ({
+  noteFor: (t) => {
+    const id = links?.noteFor?.(t) ?? null
+    if (id) to.notes[t] = id
+    return id
+  },
+  itemFor: (n, i) => {
+    const item = links?.itemFor?.(n, i) ?? null
+    if (item) to.items[`${n}:${i}`] = { noteId: item.noteId, title: item.title, text: item.text }
+    return item
+  },
+})
+/** …and back: only those links. */
+export const linksFrom = (idea: SkillIdea): LinkFinders => ({
+  noteFor: (t) => (Object.hasOwn(idea.links.notes, t) ? idea.links.notes[t] : null),
+  itemFor: (n, i) => (Object.hasOwn(idea.links.items, `${n}:${i}`) ? idea.links.items[`${n}:${i}`] : null),
+})
 
 const MAX_STEPS = 12_000
 const MAX_WHEN = 300
@@ -366,8 +390,7 @@ export async function saveSkill(
     links?: Parameters<typeof writerOf>[2]
   },
 ): Promise<{ id: string; title: string; replaced: boolean; /** not saved: `id` is the suggestion's */ suggested?: boolean }> {
-  // nothing in it that you wouldn't see
-  const clean = (s: string) => outsideCode(s.replace(INVISIBLE, ''), (t) => t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[[ xX]\][ \t]+/gm, '$1'))
+  const clean = cleanText
   const line = (s: string) => clean(s).replace(/\s+/g, ' ').trim()
   const name = line(a.name).slice(0, 80).trim()
   const when = line(a.when)
@@ -377,18 +400,7 @@ export async function saveSkill(
   if (steps.length > MAX_STEPS) throw new SkillError(`Keep the steps under ${MAX_STEPS} characters: only what the next one needs.`)
   // where its links go, kept for a suggestion: as this app sees them, and nothing more
   const to: IdeaLinks = { notes: {}, items: {} }
-  const write = writerOf(name, `${when}\n\n${steps}\n\n*Written by ${a.by}*`, {
-    noteFor: (t) => {
-      const id = a.links?.noteFor?.(t) ?? null
-      if (id) to.notes[t] = id
-      return id
-    },
-    itemFor: (n, i) => {
-      const item = a.links?.itemFor?.(n, i) ?? null
-      if (item) to.items[`${n}:${i}`] = { noteId: item.noteId, title: item.title, text: item.text }
-      return item
-    },
-  })
+  const write = writerOf(name, `${when}\n\n${steps}\n\n*Written by ${a.by}*`, notingLinks(a.links, to))
   if (!onlySteps(write)) throw new SkillError('A skill can’t hold to-dos or the tags #ai-context and #ai-skill. Leave them out.')
   const ws = ctx.sync.getDoc(WORKSPACE_DOC)
   const old = a.have.find((s) => sameName(s.note.title, name))?.note
@@ -446,10 +458,7 @@ async function replaceSkill(ctx: Pick<SkillCtx, 'store' | 'sync'>, old: NoteData
 /** You tapped Add: what was suggested becomes a skill, or the new text of the one it's for. */
 export async function acceptIdea(ctx: SkillCtx, idea: SkillIdea, have: Skill[]): Promise<{ id: string; title: string }> {
   const body = `${idea.when}\n\n${idea.steps}\n\n*Written by ${idea.by}*`
-  const links: Parameters<typeof writerOf>[2] = {
-    noteFor: (t) => (Object.hasOwn(idea.links.notes, t) ? idea.links.notes[t] : null),
-    itemFor: (n, i) => (Object.hasOwn(idea.links.items, `${n}:${i}`) ? idea.links.items[`${n}:${i}`] : null),
-  }
+  const links = linksFrom(idea)
   const ws = ctx.sync.getDoc(WORKSPACE_DOC)
   if (!idea.replaces) {
     const home = skillsFolderIn(ws, idea.folder)

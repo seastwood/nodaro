@@ -433,6 +433,12 @@
 .ws-quick button {
   justify-content: flex-start;
 }
+.ws-memory-idea {
+  padding: 0 8px 10px;
+}
+.ws-memory-idea p {
+  margin: 0;
+}
 .ws-new-note {
   display: flex;
   gap: 6px;

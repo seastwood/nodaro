@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
-import { Bot, Brain, FileText, ListTodo, Plus, Sparkles } from 'lucide-react'
+import { Bot, Brain, BrushCleaning, FileText, ListTodo, Plus, Sparkles } from 'lucide-react'
 import { extractTags, updateNote, type FolderData } from '@nodaro/core'
 import { useWorkspace, workspaceDoc } from '../../lib/workspace'
 import { fillNewNote, placeFor } from '../../lib/newItem'
 import { showToast } from '../../lib/toast'
+import { skillIdeaBox } from '../../editor/aiSkillIdea'
+import { api } from '../../lib/api'
+import type { SkillIdea } from '../../lib/skillIdeas'
 import { NoteIcon } from '../NoteIcon'
 import { aiName, type Project } from '../../lib/workspaceApi'
 
@@ -41,6 +44,45 @@ function inFolder(folders: FolderData[], root: string | null): Set<string | null
     for (const f of folders) if (f.parentId && out.has(f.parentId) && !out.has(f.id) && !f.trashedAt) (out.add(f.id), (grew = true))
   }
   return out
+}
+
+/** What an AI suggests for “Always true” in the memory note: read it, and add it or not. */
+function MemoryIdea({ noteId }: { noteId: string }) {
+  const at = useRef<HTMLDivElement>(null)
+  const [idea, setIdea] = useState<SkillIdea | null>(null)
+  const [done, setDone] = useState(false)
+  const doneRef = useRef(false)
+  useEffect(() => {
+    let gone = false
+    const look = () =>
+      void api<{ ideas?: SkillIdea[] }>('GET', '/api/skills').then(
+        (r) => {
+          const found = r.ideas?.find((i) => i.memory && i.replaces?.id === noteId)
+          if (gone) return
+          // (decided elsewhere: it goes; decided here: what became of it stays)
+          if (!found) return setIdea((i) => (doneRef.current ? i : null))
+          doneRef.current = false
+          setDone(false)
+          setIdea((i) => (i?.id === found.id ? i : found))
+        },
+        () => {},
+      )
+    look()
+    // (an AI in a terminal beside this may be about to suggest one)
+    const timer = setInterval(() => document.visibilityState === 'visible' && look(), 20_000)
+    return () => ((gone = true), clearInterval(timer))
+  }, [noteId])
+  const id = idea?.id
+  useEffect(() => {
+    if (id) at.current?.replaceChildren(skillIdeaBox(id, () => ((doneRef.current = true), setDone(true))))
+  }, [id])
+  if (!idea) return null
+  return (
+    <div className="ws-memory-idea">
+      {!done && <p>AI suggests what it should always know in this project{idea.why ? `: ${idea.why}` : '.'}</p>}
+      <div ref={at} />
+    </div>
+  )
 }
 
 export function NotesPanel({ project, onOpenNote, onSendToAi }: { project: Project; onOpenNote: (id: string) => void; onSendToAi: (text: string) => void }) {
@@ -90,7 +132,19 @@ export function NotesPanel({ project, onOpenNote, onSendToAi }: { project: Proje
           <button onClick={() => onSendToAi(`Add what we learned and decided in this session to the project's memory note${memory ? ` (id: ${memory.id})` : ''} with append_to_note.\r`)}>
             <Brain size={14} /> Save to memory
           </button>
+          {memory && (
+            <button
+              onClick={() =>
+                onSendToAi(
+                  `Tidy up the project's memory note (id: ${memory.id}): read it with read_note (images: false; when it says there's more, go on with from), then suggest with suggest_memory what should be under “Always true”: the rules, traps and places any work here needs. Change nothing in the note yourself.\r`,
+                )
+              }
+            >
+              <BrushCleaning size={14} /> Tidy up memory
+            </button>
+          )}
         </div>
+        {memory && <MemoryIdea key={memory.id} noteId={memory.id} />}
         <ul className="ws-tree">
           {memory && row(memory, <Brain size={14} />)}
           {context.map((n) => row(n, <Sparkles size={14} />))}

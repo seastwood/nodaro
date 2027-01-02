@@ -12,6 +12,7 @@ import { contextFor, contextMarkdown, type ContextNote } from './mcpContext'
 import { viewFor } from './mcp'
 import { likeliest, skillsFor, skillsIndex } from './mcpSkills'
 import { SkillLog } from './skillLog'
+import { ALWAYS, ALWAYS_RULE, DIARY, alwaysSection, alwaysText, dueWords, memoryDue } from './projectMemory'
 import { codexTabScript } from './codingAgents'
 import { CODEX_HOME_ENV, OTHER_MACHINE, sh, type UserSsh } from './userSsh'
 import { identityOf } from './githubLogin'
@@ -509,7 +510,7 @@ export class Projects {
     const title = `${name} – memory`
     let id = ''
     await this.ctx.sync.change(WORKSPACE_DOC, (ws) => void (id = createNote(ws, { title, folderId })))
-    const md = `# ${title}\n\nWhat AI learned and decided while working on ${name}, newest last: what was done, why, and what to watch out for. AI adds to it at the end of a piece of work and reads it at the start of each session. Edit it as you like.\n`
+    const md = `# ${title}\n\nWhat AI learned and decided while working on ${name}, newest last. What’s under “${ALWAYS}” (rules, traps, where things are) is given to AI in every session; the diary is for looking things up. Edit it as you like.\n\n## ${ALWAYS}\n\n## ${DIARY}\n`
     await this.ctx.sync.change(noteDocName(id), (doc) => getContent(doc).insert(0, markdownToNodes(md, { attach: () => null, noteFor: () => null })))
     await refreshMeta(this.ctx, id, true)
     return id
@@ -967,18 +968,21 @@ export class Projects {
       )
     const top = parts.length
     const memory = p.memoryNoteId ? v.meta.get(p.memoryNoteId) : undefined
-    // what the rest leaves room for: the context notes, and the newest of the memory (its own part, never one of them)
+    // what the rest leaves room for: the context notes, and the memory: its “Always true”, or else its newest entries (its own part, never one of them)
     let memorySize = 0
     const addNotes = (room: number) => {
       const readable = memory && v.canRead(memory) ? memory : null
       const doc = readable ? this.ctx.sync.getDoc(noteDocName(readable.id)) : null
       const md = doc ? noteToMarkdown(doc).trim() : ''
+      const always = doc ? alwaysText(doc) : null
+      // (only a session with one to-do is asked: in a terminal there's a button for it)
+      const due = assigned && readable && doc && key.write ? memoryDue(this.ctx.store, this.ctx.sync, readable.id, md.length, always) : null
       const section = (text: string) =>
-        `## The project's memory (note “${clip(readable!.title, 80)}”, id ${readable!.id})\n\n${text}\n\nWhen you finish a piece of work, or learn something worth keeping about this project, add a short dated entry to this note with append_to_note: what was done, decisions and why, and what to watch out for. Keep it brief; don't repeat what's there.`
+        `## The project's memory (note “${clip(readable!.title, 80)}”, id ${readable!.id})\n\n${text}\n\nWhen you finish a piece of work, or learn something worth keeping about this project, add a short dated entry to this note with append_to_note: what was done, decisions and why, and what to watch out for. Keep it brief; don't repeat what's there.${always === null ? '' : ALWAYS_RULE}${due ? `\n\n${dueWords(due, readable!.id)}` : ''}`
       const words = readable ? section('').length + 4 : 0
-      const own = fitContext(contextFor(this.ctx.sync, v, p.folderId, memory?.id), room - words - Math.min(md.length, MEMORY_LEAST))
+      const own = fitContext(contextFor(this.ctx.sync, v, p.folderId, memory?.id), room - words - (always ? alwaysSection(always, readable!.id, MEMORY_CHARS).length : Math.min(md.length, MEMORY_LEAST)))
       const left = room - words - (own ? own.length + 2 : 0)
-      const entry = readable ? section(recentMemory(md, Math.min(MEMORY_CHARS, Math.max(500, left)))) : ''
+      const entry = readable ? section(always ? alwaysSection(always, readable.id, left) : recentMemory(md, Math.min(MEMORY_CHARS, Math.max(500, left)))) : ''
       memorySize = entry.length
       return [...(own ? [own] : []), ...(entry ? [entry] : [])]
     }
