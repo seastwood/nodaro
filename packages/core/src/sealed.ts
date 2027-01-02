@@ -1,3 +1,4 @@
+import type { FieldValues } from './noteFields'
 import { readCards, writeCards } from './flashcards'
 import { readQuestions, writeQuestions } from './quiz'
 import * as Y from 'yjs'
@@ -86,6 +87,8 @@ export interface OpenMeta {
   book?: boolean
   /** the books in it (left out when there are none) */
   books?: ShelfBook[]
+  /** its values for its folder's fields (left out when there are none) */
+  fields?: FieldValues
   /** a note made from a file: that file (left out when it isn't one) */
   file?: FileDetails
 }

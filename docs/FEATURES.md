@@ -81,6 +81,15 @@ It's built for one person's daily notes, and anyone can run it.
   diagram* are in the commands (⌘K) and under the small arrow in the toolbar. Tap the picture to see and change its text, and
   again to hide it; text that can't be drawn stays visible, with what's wrong. AI can write them too. Works
   offline, and is also drawn in prints, PDFs, EPUBs, slides and shared links. (Code on shared pages has no colours.)
+- **Fields, and a folder as a table.** For a list of plants, gear, clients or drawings: *Fields…* in a folder's (or
+  binder's) *⋯* menu says what its notes have besides their text: text, a number (with a unit, like $ or kg), a date, a
+  choice, yes or no, stars, or a link to a note. Every note in it and its subfolders then shows them under its title.
+  *Table…* shows the notes in rows: tap a value to change it, a column's name to sort by it (again to turn it around), and
+  the filter button to show only some; add notes at the bottom. How it's sorted and filtered stays on each device. Search
+  finds notes by what's filled in, AI apps and Ask read it, and Markdown files have it at the top (front matter, as
+  Obsidian reads it). In an encrypted folder what's filled in is encrypted with the note; the names of the fields and
+  choices aren't. Removing a field hides it: *Bring back* has what was filled in. Shared links, prints and PDFs don't show
+  fields. A folder without fields looks as it always did.
 - **To-dos and checklists.** A *to-do list* (square boxes; type `[ ] ` to start one) holds tasks –
   they show in *Tasks*, *Due* and reminders. A *checklist* (round checks) is a list you tick
   through – shopping, packing, a recipe's ingredients – and never counts as tasks; *Uncheck all*
@@ -141,7 +150,10 @@ It's built for one person's daily notes, and anyone can run it.
 - **Flash cards.** A deck sits in a note: write cards, import them (Anki, Quizlet, CSV) or have your AI make them, and study
   the ones that are due. *Flash cards* in the side panel, once you have a deck, shows how many are due and studies them from
   **every note in one go**; *Study flash cards* in a folder's *⋯* menu does it for that folder. Each answer is saved in the card's own
-  deck. Cards to repeat come first, then at most 20 new ones a day (counted on each device), with a button for more. It works
+  deck. Cards to repeat come first, then at most 20 new ones a day (counted on each device), with a button for more. **When a card
+  comes back** is worked out for each card from how you answered it (FSRS, the method Anki offers): days at first, later months or
+  years. *Settings › General › Flash cards* sets how many to still remember by then, 90 out of 100 unless you change it. Cards you
+  studied before go on from where they were, and an Anki package brings its timing along. It works
   offline and without AI. **Cards from what you're reading:** select text in a note and press *Flash cards* (in the toolbar, or
   *More formatting* on a phone), choose *Cards* for selected words in a book, or *Flash cards* on a file whose text has been read, like
   a PDF, and select the part. Write the card, hide words in the text, or have your AI make some from just that text. While you

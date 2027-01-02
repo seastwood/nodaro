@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import type { ShelfBook } from './bookNote'
+import type { FieldDef, FieldValues } from './noteFields'
 import type { FolderVideo } from './scene'
 import type { FolderSeal, SealedMeta } from './sealed'
 import type { FolderBook, WordCounting } from './writing'
@@ -84,6 +85,8 @@ export interface FolderData {
   fromPackage: boolean
   /** run as a project: it (with its subfolders and notes) has a board, with its own columns – see board.ts */
   project: FolderProject | null
+  /** what its notes (and its subfolders') have besides their text: a status, a price… – see noteFields.ts */
+  fields: FieldDef[]
 }
 
 /** `off`: not a project any more; its columns are kept for when it's one again. */
@@ -146,6 +149,8 @@ export interface NoteData {
   book: boolean
   /** the books in the note, with what's known of them (kept in step with it) – see bookNote.ts */
   books: ShelfBook[]
+  /** its values for its folder's fields (kept in step with the note, like title) – see noteFields.ts */
+  fields: FieldValues
   /** the server keeps its AI to-dos sorted (server/sortTodos.ts) */
   aiSort: boolean
 }
@@ -192,6 +197,7 @@ export function readFolder(m: FolderMap): FolderData {
     book: (m.get('book') as FolderBook | null | undefined) ?? null,
     fromPackage: Boolean(m.get('fromPackage')),
     project: (m.get('project') as FolderProject | null | undefined) ?? null,
+    fields: (m.get('fields') as FieldDef[] | null | undefined) ?? [],
   }
 }
 
@@ -222,6 +228,7 @@ export function readNote(m: NoteMetaMap): NoteData {
     words: (m.get('words') as WordCounting | null | undefined) ?? null,
     book: Boolean(m.get('book')),
     books: (m.get('books') as ShelfBook[] | null | undefined) ?? [],
+    fields: (m.get('fields') as FieldValues | null | undefined) ?? {},
     aiSort: Boolean(m.get('aiSort')),
   }
 }

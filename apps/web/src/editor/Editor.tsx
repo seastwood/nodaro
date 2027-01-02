@@ -3,6 +3,7 @@ import { useWorkspace, workspaceDoc } from '../lib/workspace'
 import { colorValue, shownEnds } from '../lib/folderLook'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
+import { createPortal } from 'react-dom'
 import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
 import { KindedTaskList as TaskList } from './checklistKind'
@@ -63,6 +64,8 @@ import { jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump
 import { Hashtags } from './hashtags'
 import { TitleEmoji } from './titleEmoji'
 import { Boxes, setBox } from './boxes'
+import { FieldsPlace } from './fieldsPlace'
+import { useFields } from '../lib/fields'
 import { CodeBlocks, insertDrawn } from './codeBlocks'
 import { CodeCopy } from './codeCopy'
 import { MeetingSetup } from './MeetingSetup'
@@ -102,6 +105,7 @@ import { useRootClass } from '../lib/rootClass'
 import { pageOf, viewKind } from '../lib/fileViewer'
 
 // (its own boundary below: the editor itself must never wait for it, see loadEditor in App.tsx)
+const NoteFields = lazy(() => import('../components/NoteFields'))
 const BookReader = lazy(() => import('../reader/BookReader').then((m) => ({ default: m.BookReader })))
 
 const NoteContents = later(() => import('./NoteContents').then((m) => m.NoteContents))
@@ -177,6 +181,14 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
   const readOnlyRef = useRef(readOnly)
   readOnlyRef.current = readOnly
 
+  // its folder's fields, under its title
+  const hasFields = useFields(folderId).length > 0
+  const [fieldsPlace] = useState(() => {
+    const el = document.createElement('div')
+    el.contentEditable = 'false'
+    return el
+  })
+
   const editor = useEditor(
     {
       extensions: [
@@ -194,6 +206,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
         CodeCopy,
         CodeBlocks,
         Boxes,
+        FieldsPlace.configure({ place: fieldsPlace }),
         ListenButtons,
         TaskList,
         AiTaskItem.configure({ nested: true }),
@@ -718,7 +731,7 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
     // Only start a drawing when the Pencil touches text – never when it taps a
     // control, a picture or an existing drawing.
     if (
-      target.closest('.drawing-block, .image-block, .audio-block, .file-block, button, a, input, select, textarea, label') ||
+      target.closest('.note-fields, .drawing-block, .image-block, .audio-block, .file-block, button, a, input, select, textarea, label') ||
       settings.get().pencilInText !== 'draw'
     )
       return
@@ -794,6 +807,13 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
             {/* The blank space below the text is part of the editable area (padding),
                 so writing there with Scribble or tapping there behaves like the text. */}
             <EditorContent editor={editor} className={isEmpty ? 'is-empty' : ''} />
+            {hasFields &&
+              createPortal(
+                <Suspense fallback={null}>
+                  <NoteFields doc={doc} noteId={noteId} folderId={folderId} readOnly={readOnly} onOpenNote={onFollowLink} />
+                </Suspense>,
+                fieldsPlace,
+              )}
             <div className="note-footer">
               <OrderNav noteId={noteId} folderId={folderId} onOpen={secondary ? onFollowLink : onOpenNote} />
               <LinkedFrom noteId={noteId} onOpen={onFollowLink} />

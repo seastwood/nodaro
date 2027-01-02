@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { addQuestions, appendDeck, getContent, isQuizBlock, noteDocName, readCards, saveMarks, writeCards, mergeCards, type Flashcard, type Mark, type QuizQuestion } from '@nodaro/core'
+import { addQuestions, appendDeck, getContent, isQuizBlock, keepMemory, noteDocName, readCards, saveMarks, writeCards, mergeCards, type Flashcard, type Mark, type QuizQuestion } from '@nodaro/core'
 import type { SyncEngine } from './sync'
 
 /**
@@ -73,7 +73,10 @@ export async function addToDeck(
     const el = findDeck(getContent(d), deck.deckId)
     if (!el) return
     const r = mergeCards(readCards(el.getAttribute('cards') as unknown), more, opts)
-    if (r.added) el.setAttribute('cards', writeCards(r.cards))
+    if (r.added) {
+      el.setAttribute('cards', writeCards(r.cards))
+      keepMemory(d)
+    }
     if (opts.title && !String(el.getAttribute('title') ?? '').trim()) el.setAttribute('title', opts.title.slice(0, 80))
     out = { added: r.added, skipped: r.skipped }
   })

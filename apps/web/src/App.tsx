@@ -35,7 +35,6 @@ import { refsStore } from './lib/refs'
 import { useFolderAccess } from './lib/folderLock'
 import { startShareInbox } from './lib/shareInbox'
 import { Toaster } from './components/Toaster'
-import { UpdateBanner } from './components/UpdateBanner'
 import { DemoBanner } from './components/DemoBanner'
 import { checkDemo } from './lib/demo'
 import { HideKeyboardButton } from './components/HideKeyboardButton'
@@ -67,6 +66,7 @@ import { packageAsk } from './lib/packageAsk'
 import { reviewing } from './lib/review'
 import { filming, openVideo } from './lib/videos'
 import { countSettings } from './lib/wordCount'
+import { fieldsUi, openTable } from './lib/fields'
 import { booksPage, closeBooks, showBooks } from './lib/booksPage'
 import { closeMarks, marksPage, showMarks } from './lib/marksPage'
 import { checkLibrary, closeLibrary, libraryPage, showLibrary, useHasLibrary } from './lib/libraryPage'
@@ -141,6 +141,9 @@ const MarksPage = lazy(() => import('./components/MarksPage').then((m) => ({ def
 const StudyAll = lazy(() => import('./components/StudyAll').then((m) => ({ default: m.StudyAll })))
 const ImageViewer = lazy(() => import('./components/ImageViewer').then((m) => ({ default: m.ImageViewer })))
 const FileViewer = lazy(() => import('./components/FileViewer').then((m) => ({ default: m.FileViewer })))
+const UpdateBanner = lazy(() => import('./components/UpdateBanner').then((m) => ({ default: m.UpdateBanner })))
+const FieldsTable = lazy(() => import('./components/FieldsTable').then((m) => ({ default: m.FieldsTable })))
+const FieldsEditor = lazy(() => import('./components/FieldsEditor').then((m) => ({ default: m.FieldsEditor })))
 const ProjectView = lazy(() => import('./components/ProjectView').then((m) => ({ default: m.ProjectView })))
 const WebImportDialog = lazy(() => import('./components/WebImportDialog').then((m) => ({ default: m.WebImportDialog })))
 const JobsPanel = lazy(() => import('./components/JobsPanel').then((m) => ({ default: m.JobsPanel })))
@@ -690,6 +693,7 @@ export function App() {
   const readingOf = useStore(reading, (s) => s)
   const presented = useStore(presenting, (s) => s.of)
   const filmOf = useStore(filming, (s) => s.folderId)
+  const fieldsOpen = useStore(fieldsUi, (s) => s)
   const counting = useStore(countSettings, (s) => s.of)
   const packaging = useStore(packageAsk, (s) => s.ask)
   const reviewed = useStore(reviewing, (s) => s.ref)
@@ -1097,6 +1101,7 @@ export function App() {
       ...projects.map((f) => ({ id: `board-${f.id}`, label: `Board: ${f.name}`, section: G, keywords: 'kanban project management cards columns doing waiting plan', run: () => openBoard({ folderId: f.id }) })),
       ...projects.map((f) => ({ id: `flow-${f.id}`, label: `Flow: ${f.name}`, section: G, keywords: 'nodes graph dependencies waiting blocked links after project management plan', run: () => openBoard({ folderId: f.id }, 'flow') })),
       ...projects.filter((f) => hasTimeline(ws.folders, f.id)).map((f) => ({ id: `timeline-${f.id}`, label: `Timeline: ${f.name}`, section: G, keywords: 'gantt project management schedule dates plan start due after', run: () => openBoard({ folderId: f.id }, 'timeline') })),
+      ...ws.activeFolders.filter((f) => !f.trashedAt && f.fields.some((d) => !d.off) && !access.lockedFolder(f.id)).map((f) => ({ id: `table-${f.id}`, label: `Table: ${f.name}`, section: G, keywords: 'fields columns database sort filter spreadsheet', run: () => openTable(f.id) })),
       // (folders whose notes are read in order)
       ...inOrder.map((f) => ({ id: `read-${f.id}`, label: `Read as one page: ${f.name}`, section: G, keywords: 'in order book chapters song script export', run: () => openReading(f.id) })),
       ...inOrder.filter((f) => videoOf(f)).map((f) => ({ id: `video-${f.id}`, feature: 'video' as const, label: `Scenes and video: ${f.name}`, section: G, keywords: 'film movie clip make generate scene join', run: () => openVideo(f.id) })),
@@ -1465,6 +1470,8 @@ export function App() {
         {settingsOpen && <SettingsDialog tab={settingsOpen === true ? undefined : settingsOpen} section={settingsAt} onClose={() => setSettingsOpen(false)} />}
         {readingOf.folderId && <ReadThrough key={readingOf.folderId} folderId={readingOf.folderId} at={readingOf.at} onOpenNote={openNote} />}
         {boardOf && synced && <ProjectView target={boardOf} onOpenNote={openNote} />}
+        {fieldsOpen.table && <FieldsTable key={fieldsOpen.table} folderId={fieldsOpen.table} onOpenNote={openNote} />}
+        {fieldsOpen.edit && <FieldsEditor key={fieldsOpen.edit} folderId={fieldsOpen.edit} />}
         {/* (after the pages it can be opened over: it lies on top, and its note over them) */}
         {study.open && <StudyAll key={`${study.folderId ?? ''}${study.words}`} folderId={study.folderId} words={study.words} onOpenNote={(id, find) => (closeReading(), closeBoard(), openNote(id, find))} />}
         {presented && <Present key={presented.id} onOpenNote={(id) => (closeReading(), openNote(id))} />}
@@ -1499,7 +1506,9 @@ export function App() {
       )}
       <ColumnDrag enabled={!narrow} />
       <Toaster />
-      <UpdateBanner />
+      <Suspense fallback={null}>
+        <UpdateBanner />
+      </Suspense>
       <DemoBanner onTour={() => setTourOpen(true)} />
       <HideKeyboardButton />
       <RecordingPill shownNoteId={editorVisible && !noteLockedBy ? nav.noteId : null} onOpen={(id) => openFromReminder.current(id)} />

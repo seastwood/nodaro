@@ -1,0 +1,305 @@
+/* a note's fields, under its title (components/NoteFields.tsx) */
+.note-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 2px 20px;
+  margin: 8px 0 16px;
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.note-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+}
+.note-field-name {
+  flex: 0 0 88px;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-field > :last-child:not(.field-check) {
+  flex: 1;
+  min-width: 0;
+}
+.note-fields-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  grid-column: -2 / -1;
+}
+.note-fields-tools button,
+.field-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+}
+.field-typed,
+.note-field select,
+.fields-table td select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.note-field :is(.field-typed, select) {
+  border-color: var(--line);
+}
+.field-typed.bad {
+  border-color: var(--danger);
+}
+.field-text {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.field-check {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.field-stars {
+  display: inline-flex;
+}
+.field-stars button {
+  display: inline-flex;
+  padding: 6px 3px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.field-stars svg {
+  color: var(--muted);
+}
+.field-stars svg.on {
+  color: var(--accent);
+  fill: currentColor;
+}
+.field-link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.field-link-to {
+  min-width: 0;
+  padding: 5px 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--accent-text, var(--accent));
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field-notes {
+  display: flex;
+  flex-direction: column;
+  width: min(280px, 80vw);
+}
+.field-notes input {
+  margin: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.field-notes .hint {
+  margin: 4px 10px 8px;
+}
+
+/* the table (components/FieldsTable.tsx), in the board's window */
+.ft-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--space-4);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+.fields-table table {
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+.fields-table :is(th, td) {
+  min-width: 120px;
+  max-width: 320px;
+  height: 40px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  font-weight: 400;
+  text-align: left;
+}
+.fields-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.fields-table thead th {
+  background: var(--panel);
+}
+/* the titles stay in sight as the rest scrolls sideways */
+.fields-table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 240px;
+  min-width: min(200px, 40vw);
+  max-width: min(320px, 46vw);
+  border-right: 1px solid var(--line);
+}
+.fields-table :is(thead, tbody) th button,
+.ft-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.fields-table thead button {
+  font-weight: 600;
+}
+.fields-table tbody th button {
+  font-weight: 500;
+}
+.fields-table td > span {
+  display: flex;
+  align-items: center;
+}
+.fields-table :is(.ft-check, .ft-link, .ft-rating) > span {
+  padding-left: 8px;
+}
+.fields-table td :is(.field-typed, select) {
+  border-color: var(--accent);
+}
+.ft-filters :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.ft-range {
+  display: flex;
+  gap: 4px;
+  min-width: 130px;
+}
+.ft-empty {
+  margin: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+.ft-more {
+  margin: 12px;
+}
+.ft-add {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 12px var(--space-4) calc(12px + env(safe-area-inset-bottom));
+}
+.ft-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+}
+
+/* which fields a folder's notes have (components/FieldsEditor.tsx) */
+.fe-field {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.fe-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fe-row input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.fe-row select {
+  flex: 0 1 130px;
+  min-width: 0;
+}
+.fields-editor :is(input, select) {
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.fe-unit {
+  width: 100%;
+  max-width: 280px;
+  margin: 6px 0 0 16px;
+}
+.fe-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0 16px;
+}
+.fe-choices > span {
+  display: inline-flex;
+  align-items: center;
+}
+.fe-choices input {
+  width: 130px;
+}
+.fe-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}

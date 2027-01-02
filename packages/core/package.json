@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./packages": "./src/packages.ts",
     "./words": "./src/words.ts",
+    "./fields": "./src/fields.ts",
     "./draw": "./src/draw.ts"
   },
   "scripts": {

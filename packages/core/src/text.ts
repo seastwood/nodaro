@@ -1,3 +1,4 @@
+import { noteFields } from './noteFields'
 import * as Y from 'yjs'
 import { getContent, getTranscripts } from './schema'
 import { readCards, cardImages } from './flashcards'
@@ -242,7 +243,10 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
     .map((l) => l.replace(/^\[[ x]\] /, ''))
     .join(' ')
     .slice(0, 200)
-  const text = nonEmpty.join('\n')
+  // the values of its folder's fields: found by them, but never its title or first words
+  const values = Object.values(noteFields(doc))
+  for (const v of values) if (typeof v === 'object') links.add(v.note)
+  const text = [...nonEmpty, ...values.map((v) => (typeof v === 'object' ? v.title : typeof v === 'boolean' ? '' : String(v))).filter(Boolean)].join('\n')
   // pasted colours are left out: they're a web page's, not a choice
   const [only, ...others] = titleColors ?? []
   const titleColor = only && !others.length && /^var\(--tc-[a-z]+\)$/.test(only) ? only : null

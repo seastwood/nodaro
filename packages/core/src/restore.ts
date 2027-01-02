@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { CANVAS_FIELD } from './canvas'
 import { BOOKS_FIELD } from './bookNote'
+import { FIELDS_FIELD } from './noteFields'
 import { SCENE_FIELD } from './scene'
 import { keepMemory } from './decks'
 import { BOOK_INK, CARDS_FIELD, CONTENT_FIELD, DRAWINGS_FIELD, TRANSCRIPTS_FIELD } from './schema'
@@ -33,7 +34,9 @@ export function restoreNoteContent(target: Y.Doc, source: Y.Doc) {
       if (src.length) dst.insert(0, src.toArray())
     }
 
-    for (const field of [DRAWINGS_FIELD, CANVAS_FIELD, TRANSCRIPTS_FIELD, CARDS_FIELD]) {
+    for (const field of [DRAWINGS_FIELD, CANVAS_FIELD, TRANSCRIPTS_FIELD, CARDS_FIELD, FIELDS_FIELD]) {
+      // (a version from before it had any: what's filled in now stays)
+      if (field === FIELDS_FIELD && !source.share.has(field)) continue
       if ((field === CANVAS_FIELD || field === CARDS_FIELD) && !source.share.has(field) && !target.share.has(field)) continue
       const src = source.getMap(field)
       const dst = target.getMap(field)

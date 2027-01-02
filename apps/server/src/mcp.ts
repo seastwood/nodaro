@@ -68,6 +68,7 @@ import { SkillLog } from './skillLog'
 import { TaskGraph, byPriority, forgetNote, type GraphItem } from './taskGraph'
 import { itemName, taskBrief, taskWords } from './taskBrief'
 import type { YourAi } from './yourAi'
+import { fieldReader } from './noteFields'
 import { log } from './log'
 
 /**
@@ -1398,7 +1399,7 @@ async function callHomeAi(ctx: Ctx, yourAi: YourAi, v: View, key: AgentKeyRow, n
         const n = findNote(v, args.note)
         const doc = ctx.sync.getDoc(noteDocName(n.id))
         if (!doc) throw new ToolError('That note couldn’t be opened.')
-        text = `# ${n.title || 'Untitled'}\n\n${noteToMarkdown(doc, { attachmentText: true, trackerLines: trackerLinesFor(ctx.sync.getDoc(WORKSPACE_DOC)) })}${text ? `\n\n${text}` : ''}`
+        text = `# ${n.title || 'Untitled'}\n\n${fieldReader(ctx.sync).above(n.id)}${noteToMarkdown(doc, { attachmentText: true, trackerLines: trackerLinesFor(ctx.sync.getDoc(WORKSPACE_DOC)) })}${text ? `\n\n${text}` : ''}`
       }
       return reply(await yourAi.forApp({ tool: 'work', keyId: key.id, keyName: key.name, instructions, text }, `${key.name}: ${instructions}`, HOME_AI_WAIT_MS))
     }
@@ -1800,7 +1801,9 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
       const limit = num(args.limit, 50, 200) || 50
       const page = notes.slice(offset, offset + limit)
       if (!page.length) return [{ type: 'text', text: notes.length ? 'No more notes.' : 'No notes here.' }]
-      const lines = page.map((n) => `- ${numbers.has(n.id) ? `${numbers.get(n.id)}. ` : ''}${n.title || 'Untitled'} (id: ${n.id}) – ${folderOf(v, n)}, edited ${day(n.updatedAt)}${n.pinned ? ', pinned' : ''}${n.tags.length ? ` #${n.tags.join(' #')}` : ''}`)
+      const fields = fieldReader(ctx.sync)
+      const values = (id: string) => fields.lines(id).map((l) => ` · ${l}`).join('').slice(0, 500)
+      const lines = page.map((n) => `- ${numbers.has(n.id) ? `${numbers.get(n.id)}. ` : ''}${n.title || 'Untitled'} (id: ${n.id}) – ${folderOf(v, n)}, edited ${day(n.updatedAt)}${n.pinned ? ', pinned' : ''}${n.tags.length ? ` #${n.tags.join(' #')}` : ''}${values(n.id)}`)
       const more = notes.length > offset + page.length ? `\n\n${notes.length - offset - page.length} more: use offset ${offset + page.length}.` : ''
       return [{ type: 'text', text: (numbers.size ? 'Read in order, as one piece:\n' : '') + lines.join('\n') + more }]
     }
@@ -1862,6 +1865,7 @@ async function callTool(ctx: Ctx, key: AgentKeyRow, name: string, args: Json): P
       const head = [
         `# ${n.title || 'Untitled'}`,
         `id: ${n.id} · folder: ${folderOf(v, n)} · created ${day(n.createdAt)} · edited ${day(n.updatedAt)}${n.tags.length ? ` · tags: #${n.tags.join(' #')}` : ''}`,
+        ...fieldReader(ctx.sync).lines(n.id),
         images.length ? `Its pictures and drawings follow as images, in order: #image-1 is the first.${skipped ? ` (${skipped} more not included.)` : ''}` : '',
         videos,
       ]

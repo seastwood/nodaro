@@ -55,6 +55,7 @@
     "e2e:order": "node scripts/e2e-read-order.mjs",
     "e2e:writing": "node scripts/e2e-writing.mjs",
     "e2e:video": "node scripts/e2e-video.mjs",
+    "e2e:fields": "node scripts/e2e-fields.mjs",
     "e2e:timeline": "node scripts/e2e-timeline.mjs",
     "e2e:flow": "node scripts/e2e-flow.mjs",
     "e2e:preview": "node scripts/e2e-preview.mjs",

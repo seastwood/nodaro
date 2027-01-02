@@ -1,3 +1,5 @@
+import { readFieldDefs } from './fields'
+import { FIELDS_FIELD, type FieldDef, type FieldValues } from './noteFields'
 import * as Y from 'yjs'
 import { BOOKS_FIELD } from './bookNote'
 import { CANVAS_FIELD } from './canvas'
@@ -48,6 +50,7 @@ export interface PackFolder {
   words?: { goal?: number }
   book?: { title?: string; author?: string }
   video?: FolderVideo
+  fields?: FieldDef[]
 }
 export interface PackNoteInfo {
   id: string
@@ -103,6 +106,8 @@ export interface PackNote {
   highlights?: Record<string, unknown>
   /** in a folder made into a video: how long the next version is, and whether it's left out (not the versions made so far) */
   scene?: Record<string, unknown>
+  /** its values for its folder's fields (noteFields.ts) */
+  fields?: FieldValues
 }
 
 export const MAX_PACK_NOTES = 5000
@@ -410,6 +415,15 @@ export function cleanNote(raw: unknown, r: Rules): PackNote {
         put('books', k, { key: b.key, title: line(b.title, 300), author: line(b.author, 300), genres: list, series: line(b.series, 300), seriesNo: num(0, 1e5)(b.seriesNo) ?? null, cover: id(b.cover) ?? null, rating: num(0, 5)(b.rating) ?? null, added: null })
     } else if (r.progress && /^((stars|done|rtl|check):[\w-]{1,100}|later:[\w-]{1,100}:\d{1,5})$/.test(k) && (typeof v === 'boolean' || typeof v === 'number')) put('books', k, v)
   }
+  for (const [k, v] of entries(o.fields).slice(0, 200)) {
+    if (!/^[\w-]{1,64}$/.test(k) || k === '__proto__') continue
+    if (isObj(v)) {
+      // a link to a note that isn't in the package is left out
+      const to = isId(v.note) ? r.note(v.note) : null
+      if (to) put('fields', k, { note: to, title: line(v.title, 200) })
+    } else if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) put('fields', k, v)
+    else if (typeof v === 'string') put('fields', k, v.slice(0, 2000))
+  }
   const scene = pick(obj(o.scene), { seconds: whole(SCENE_SECONDS.min, SCENE_SECONDS.max), skip: yes })
   if (Object.keys(scene).length) out.scene = scene
   if (r.progress)
@@ -434,7 +448,7 @@ export function packNote(doc: Y.Doc, opts: { progress: boolean; notes: ReadonlyS
   const ink: Record<string, unknown> = {}
   for (const k of [...doc.share.keys()]) if (k.startsWith('ink:')) ink[k.slice(4)] = doc.getArray(k).toArray()
   return cleanNote(
-    { content: read(doc.getXmlFragment(CONTENT_FIELD)), ink, drawings: map(DRAWINGS_FIELD), canvas: map(CANVAS_FIELD), transcripts: map(TRANSCRIPTS_FIELD), books: map(BOOKS_FIELD), bookmarks: map('bookmarks'), highlights: map('highlights'), scene: map(SCENE_FIELD) },
+    { content: read(doc.getXmlFragment(CONTENT_FIELD)), ink, drawings: map(DRAWINGS_FIELD), canvas: map(CANVAS_FIELD), transcripts: map(TRANSCRIPTS_FIELD), books: map(BOOKS_FIELD), bookmarks: map('bookmarks'), highlights: map('highlights'), scene: map(SCENE_FIELD), fields: map(FIELDS_FIELD) },
     { progress: opts.progress, note: (n) => (opts.notes.has(n) ? n : null), tracker: (n) => (opts.trackers.has(n) ? n : null), fresh: false },
   )
 }
@@ -482,7 +496,7 @@ function toDoc(note: PackNote): Y.Doc {
   doc.transact(() => {
     doc.getXmlFragment(CONTENT_FIELD).insert(0, note.content.map(build))
     for (const [k, v] of Object.entries(note.ink ?? {})) doc.getArray(`ink:${k}`).insert(0, v)
-    const maps = { [DRAWINGS_FIELD]: note.drawings, [CANVAS_FIELD]: note.canvas, [TRANSCRIPTS_FIELD]: note.transcripts, [BOOKS_FIELD]: note.books, bookmarks: note.bookmarks, highlights: note.highlights, [SCENE_FIELD]: note.scene }
+    const maps = { [DRAWINGS_FIELD]: note.drawings, [CANVAS_FIELD]: note.canvas, [TRANSCRIPTS_FIELD]: note.transcripts, [BOOKS_FIELD]: note.books, bookmarks: note.bookmarks, highlights: note.highlights, [SCENE_FIELD]: note.scene, [FIELDS_FIELD]: note.fields }
     for (const [field, values] of Object.entries(maps)) for (const [k, v] of Object.entries(values ?? {})) doc.getMap(field).set(k, v)
     keepMemory(doc)
   })
@@ -550,6 +564,7 @@ export function readManifest(json: string): PackManifest {
     known.set(f.id, depth)
     const book = isObj(f.book) ? { title: line(f.book.title, 300), author: line(f.book.author, 300) } : null
     const words = goal(f.words)
+    const fields = readFieldDefs(f.fields).filter((d) => !d.off)
     folders.push({
       id: f.id,
       parent,
@@ -559,6 +574,7 @@ export function readManifest(json: string): PackManifest {
       ...(words ? { words } : {}),
       ...(isObj(f.video) ? { video: pick(f.video, { shape: (v) => VIDEO_SHAPES.find((x) => x === v), size: (v) => VIDEO_SIZES.find((x) => x === v) }) as FolderVideo } : {}),
       ...(book && (book.title || book.author) ? { book } : {}),
+      ...(fields.length ? { fields } : {}),
     })
   }
   if (!folders.length) throw new BadPackage('That package is empty.')

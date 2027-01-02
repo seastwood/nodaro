@@ -7,6 +7,7 @@ import {
   createFolder,
   createTracker,
   effectiveFolderId,
+  fieldsFor,
   folderRules,
   getTrackers,
   listFolders,
@@ -105,6 +106,7 @@ export function packageContents(folderId: string): { folders: PackFolder[]; note
         ...(f.readOnly ? { readOnly: true } : {}),
         ...(words ? { words: words.goal ? { goal: words.goal } : {} } : {}),
         ...(videoOf(f) ? { video: videoOf(f)! } : {}),
+        ...(f.fields.some((d) => !d.off) || (!parent && fieldsFor(all, f.id).length) ? { fields: parent ? f.fields.filter((d) => !d.off) : fieldsFor(all, f.id) } : {}),
         ...(f.book?.title || f.book?.author ? { book: { title: f.book.title, author: f.book.author } } : {}),
       })
       // as they're shown: in a folder read in order, as dragged, whatever is pinned
@@ -306,6 +308,7 @@ export async function importPackage(pack: ReadPackage, into: string | null): Pro
         ...(f.words ? { words: f.words } : {}),
         ...(f.video ? { video: f.video } : {}),
         ...(f.book ? { book: f.book } : {}),
+        ...(f.fields ? { fields: f.fields } : {}),
       })
     }
     for (const t of manifest.trackers) {

@@ -1,10 +1,12 @@
 import * as Y from 'yjs'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getContent, getStrokes, noteDocName, noteToMarkdown, isCanvas, getGrid } from '@nodaro/core'
+import { fieldsFor, getContent, getStrokes, noteFields, noteDocName, noteToMarkdown, isCanvas, getGrid } from '@nodaro/core'
+import { frontMatter } from '@nodaro/core/fields'
 import { attachmentBlob } from './attachments'
 import { inkSvg } from './printNote'
 import { saveBlob } from './files'
 import { sync } from './sync'
+import { getWorkspace, noteDetails } from './workspace'
 
 /**
  * A whole note, to hand to an AI (or any Markdown app)
@@ -82,7 +84,7 @@ export async function drawingPng(doc: Y.Doc, drawingId: string): Promise<Blob | 
 }
 
 /** The note as Markdown, with its pictures, drawings and files. */
-export async function noteBundle(noteId: string, title: string, opts: { files?: boolean; prefix?: string } = {}): Promise<NoteBundle> {
+export async function noteBundle(noteId: string, title: string, opts: { files?: boolean; prefix?: string; /** with its fields at the top */ fields?: boolean } = {}): Promise<NoteBundle> {
   const prefix = opts.prefix ?? ''
   const withFiles = opts.files ?? true
   const { handle, close } = sync.open(noteDocName(noteId))
@@ -131,7 +133,8 @@ export async function noteBundle(noteId: string, title: string, opts: { files?: 
       }
     }
     const link = (name: string) => `<${name}>`
-    const md = noteToMarkdown(doc, {
+    const top = opts.fields ? frontMatter(fieldsFor(getWorkspace().folders, noteDetails(noteId)?.folderId), noteFields(doc)) : ''
+    const md = top + noteToMarkdown(doc, {
       attachmentText: true,
       attachmentUrl: (id) => (names.has(id) ? link(names.get(id)!) : `rn-att:${id}`),
       drawingPlaceholder: (id) => (names.has(id) ? `![Drawing](${link(names.get(id)!)})` : ''),
@@ -222,7 +225,7 @@ const toBase64 = (b: Blob) =>
  * when there's nothing else. Resolves to what was exported.
  */
 export async function exportNoteMarkdown(noteId: string, title: string): Promise<NoteBundle & { as: 'md' | 'share' | 'zip' }> {
-  return exportBundle(await noteBundle(noteId, title))
+  return exportBundle(await noteBundle(noteId, title, { fields: true }))
 }
 
 /** Hand over a bundle that's ready (see exportNoteMarkdown). */

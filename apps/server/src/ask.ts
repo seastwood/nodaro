@@ -10,6 +10,7 @@ import { documentOf } from './references'
 import { overviewOf } from './overview'
 import { asksAboutTracked, noteTrackerLines, trackerSources } from './trackers'
 import { reportPartial, reportProgress } from './jobs'
+import { fieldReader } from './noteFields'
 import { RULE_ID, definesRule, outline, claimMatch, findForClaim, findIn, keyLines, findTextOf, ruleIds, scoreSections, splitSections, type Section } from './sections'
 
 /**
@@ -274,13 +275,14 @@ export async function askNotes(
   }
   const extraContext = context
   const trackerLines = noteTrackerLines(sync)
+  const fields = fieldReader(sync)
   if (range) {
     // notes about a time are read whole (as much as fits): what happened then
     for (const id of ids) {
       const doc = sync.getDoc(noteDocName(id))
       if (!doc) continue
       // every date explained ("5/4/26 [Mon 4 May 2026, 156 days ago]"): small models can't count days
-      const md = annotateDates(excerpt(noteToMarkdown(doc, { attachmentText: true, trackerLines }), words, PER_NOTE), now, tz)
+      const md = annotateDates(excerpt(fields.above(id) + noteToMarkdown(doc, { attachmentText: true, trackerLines }), words, PER_NOTE), now, tz)
       if (!md.trim()) continue
       if (context.length + md.length > TOTAL) break
       add(id, md)
@@ -294,7 +296,7 @@ export async function askNotes(
       const doc = sync.getDoc(noteDocName(id))
       if (!doc) continue
       // an attached PDF (a manual) whole: it's read by sections, and R402 is far past the start
-      const md = annotateDates(noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000, trackerLines }), now, tz)
+      const md = annotateDates(fields.above(id) + noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000, trackerLines }), now, tz)
       if (!md.trim()) continue
       if (md.length <= SMALL_NOTE) all.push({ noteId: id, path: [], text: md.trim(), index: 0 })
       else all.push(...splitSections(id, meta.get(id)!.title, md))
@@ -1002,9 +1004,10 @@ export function noteContext(store: Store, sync: SyncEngine, noteId: string, ques
   const ok = (id: string) => Boolean(meta.get(id)) && !meta.get(id)!.trashedAt && canRead(id)
   if (!ok(noteId)) return ''
   const trackerLines = noteTrackerLines(sync)
+  const fields = fieldReader(sync)
   const textOf = (id: string) => {
     const doc = sync.getDoc(noteDocName(id))
-    return doc ? noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000, trackerLines }) : ''
+    return doc ? fields.above(id) + noteToMarkdown(doc, { attachmentText: true, attachmentTextLimit: 2_000_000, trackerLines }) : ''
   }
   const asked = [question, ...history.map((h) => h.question)].join(' ')
   const words = asked

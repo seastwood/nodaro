@@ -33,6 +33,7 @@ import {
   unsealNote,
   updateNote,
   type FileDetails,
+  noteFields,
   type OpenMeta,
 } from '@nodaro/core'
 import { Store, safeLocalGet, safeLocalSet } from './store'
@@ -115,6 +116,12 @@ const booksOf = (doc: Y.Doc) => {
   return books.length ? { books } : {}
 }
 
+/** Its values for its folder's fields, when it has any. */
+const fieldsOf = (doc: Y.Doc) => {
+  const fields = noteFields(doc)
+  return Object.keys(fields).length ? { fields } : {}
+}
+
 /** What's sealed of a note in the note list (the same order every time: compared as text). */
 const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDetails | null): OpenMeta => ({
   title: ex.title,
@@ -124,13 +131,14 @@ const detailsOf = (doc: Y.Doc, ex: ReturnType<typeof extractNote>, file: FileDet
   due: extractDue(doc) as unknown[],
   ...(isBookNote(doc) ? { book: true } : {}),
   ...booksOf(doc),
+  ...fieldsOf(doc),
   ...(file ? { file: { name: file.name, mime: file.mime, size: file.size } } : {}),
 })
 
 /** Does the note list still have something readable about a note (from before its folder was encrypted)? */
 const listedReadable = (m: Y.Map<unknown>) => {
   const n = readNote(m)
-  return Boolean((n.title && n.title !== ENCRYPTED_TITLE) || n.snippet || n.tags?.length || n.links?.length || n.due?.length || n.file || n.book || n.books?.length)
+  return Boolean((n.title && n.title !== ENCRYPTED_TITLE) || n.snippet || n.tags?.length || n.links?.length || n.due?.length || n.file || n.book || n.books?.length || Object.keys(n.fields).length)
 }
 
 /** how long this device's copy of a note may take to be read before the server's is asked for instead */
@@ -586,6 +594,8 @@ export class SyncManager {
         if (Boolean(meta.get('book')) !== book) patch.book = book
         const books = listBooks(h.doc)
         if (JSON.stringify(meta.get('books') ?? []) !== JSON.stringify(books)) patch.books = books
+        const fields = noteFields(h.doc)
+        if (JSON.stringify(meta.get('fields') ?? {}) !== JSON.stringify(fields)) patch.fields = fields
         if (touched) patch.updatedAt = Date.now()
         if (meta.get('sealedMeta')) {
           patch.sealedMeta = null
@@ -649,12 +659,13 @@ export class SyncManager {
     if (h.converted) return
     // searchable on this device while it's unlocked – never written to its storage
     void saveNoteText(noteId, ex.title, ex.text, { memoryOnly: true, items: itemIds(h.doc), cards: cardTimes(h.doc), words: noteWords(h.doc), marks: countMarks(h.doc) })
-    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file') && !m.get('book') && !m.get('books')) return
+    if (same && !touched && readNote(m).title === ENCRYPTED_TITLE && !m.get('file') && !m.get('book') && !m.get('books') && !m.get('fields')) return
     const patch: Record<string, unknown> = { title: ENCRYPTED_TITLE, snippet: '', tags: [], links: [], due: [] }
     if (m.get('titleColor')) patch.titleColor = null
     if (m.get('file')) patch.file = null
     if (m.get('book')) patch.book = false
     if (m.get('books')) patch.books = null
+    if (m.get('fields')) patch.fields = null
     if (!same) patch.sealedMeta = await sealMeta(key, folder, noteId, details)
     if (touched) patch.updatedAt = Date.now()
     if (h.converted) return
@@ -706,7 +717,7 @@ export class SyncManager {
     // (this device's copy not read: it's written once it is, see y-indexeddb)
     if (h.diskRead) await storeState(h.idb, true).catch(() => undefined)
     const ex = extractNote(h.stored)
-    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, book: isBookNote(h.stored), books: listBooks(h.stored), sealedMeta: null })
+    updateNote(this.workspace.doc, noteId, { title: ex.title, snippet: ex.snippet, tags: ex.tags, links: ex.links, due: extractDue(h.stored), file, book: isBookNote(h.stored), books: listBooks(h.stored), fields: noteFields(h.stored), sealedMeta: null })
     void saveNoteText(noteId, ex.title, ex.text, { items: itemIds(h.stored), cards: cardTimes(h.stored), words: noteWords(h.stored), marks: countMarks(h.stored) })
   }
 

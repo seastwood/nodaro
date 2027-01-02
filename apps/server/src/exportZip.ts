@@ -8,8 +8,11 @@ import {
   listNotes,
   noteDocName,
   noteToMarkdown,
+  fieldsFor,
+  noteFields,
   type TreeNode,
 } from '@nodaro/core'
+import { frontMatter } from '@nodaro/core/fields'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { drawingPng } from './ai'
@@ -39,7 +42,8 @@ export function exportZip(store: Store, sync: SyncEngine): { zip: Buffer; notes:
       walk(n.children, p)
     }
   }
-  walk(buildTree(listFolders(ws).filter((f) => !f.trashedAt)), ROOT)
+  const folders = listFolders(ws)
+  walk(buildTree(folders.filter((f) => !f.trashedAt)), ROOT)
 
   const added = new Set<string>()
   const addFile = (name: string, data: () => Buffer | null) => {
@@ -62,7 +66,7 @@ export function exportZip(store: Store, sync: SyncEngine): { zip: Buffer; notes:
     for (let i = 2; used.has(file.toLowerCase()); i++) file = `${dir}/${title} (${i}).md`
     used.add(file.toLowerCase())
 
-    const md = noteToMarkdown(doc, {
+    const md = frontMatter(fieldsFor(folders, note.folderId), noteFields(doc)) + noteToMarkdown(doc, {
       attachmentUrl: (id) => {
         const att = store.getAttachment(id)
         const name = `_files/${id.slice(0, 8)}-${safeName(att?.name || id)}${att?.name || !att ? '' : extFor(att.mime)}`

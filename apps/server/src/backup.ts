@@ -8,8 +8,11 @@ import {
   listNotes,
   noteDocName,
   noteToMarkdown,
+  fieldsFor,
+  noteFields,
   type TreeNode,
 } from '@nodaro/core'
+import { frontMatter } from '@nodaro/core/fields'
 import type { Config } from './config'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
@@ -125,7 +128,7 @@ function exportMarkdown(sync: SyncEngine, outDir: string, blobsDir: string): num
     let file = path.join(dir, title + '.md')
     for (let i = 2; used.has(file); i++) file = path.join(dir, `${title} (${i}).md`)
     used.add(file)
-    const md = noteToMarkdown(doc, {
+    const md = frontMatter(fieldsFor(folders, note.folderId), noteFields(doc)) + noteToMarkdown(doc, {
       attachmentUrl: (id) => path.relative(dir, path.join(blobsDir, id.slice(-2), id)).split(path.sep).join('/'),
     })
     fs.writeFileSync(file, md)

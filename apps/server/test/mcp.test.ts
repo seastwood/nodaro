@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote, setOrdered, setAiAttrs } from '@nodaro/core'
+import { setNoteField } from '@nodaro/core/fields'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { AgentKeys } from '../src/agentKeys'
@@ -174,6 +175,12 @@ describe('MCP for AI apps', () => {
     expect(md).toContain('![Login screen](#image-1)')
     expect(r.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png' })
     expect(Buffer.from(r.content[1].data!, 'base64').subarray(1, 4).toString()).toBe('PNG')
+    // its values for its folder's fields
+    const status = { id: 'fieldstatus', name: 'Status', kind: 'choice' as const, choices: ['Open'] }
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, F.work, { fields: [status] }))
+    await app.sync.change(noteDocName('notemcpbugs00001'), (doc) => setNoteField(doc, status, 'Open'))
+    expect(text(await tool(workKey, 'read_note', { note: 'notemcpbugs00001', images: false }))).toContain('\nStatus: Open\n')
+    expect(text(await tool(workKey, 'list_notes', { folder: 'website' }))).toContain(' · Status: Open')
     const noImages = await tool(workKey, 'read_note', { note: 'notemcpbugs00001', images: false })
     expect(noImages.content).toHaveLength(1)
   })

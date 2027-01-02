@@ -100,6 +100,7 @@ import { ownView } from './taskBrief'
 import { SkillError, addSkill, foundSkill, lookForSkills } from './skillImport'
 import { addFeed, addOpml, changeFeed, createPaper, removePaper, paperJob, paperView, removeFeed, savePaper } from './newspaper'
 import { notePieces, whereMatched } from './notePieces'
+import { fieldReader } from './noteFields'
 import type { Samples } from './bench'
 
 export const VERSION = '0.1.0'
@@ -3171,7 +3172,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     const doc = sync.getDoc(noteDocName(id))
     if (!doc) throw new HttpError(404, 'note not found')
     res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' })
-    res.end(noteToMarkdown(doc, { attachmentUrl: (a) => `/api/attachments/${a}` }))
+    res.end(fieldReader(sync).frontMatter(id) + noteToMarkdown(doc, { attachmentUrl: (a) => `/api/attachments/${a}` }))
   })
 
   const isAuthorized = (req: http.IncomingMessage, url: URL) => {
