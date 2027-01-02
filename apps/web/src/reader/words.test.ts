@@ -102,10 +102,11 @@ describe('reading aloud', () => {
   let voices: SpeechSynthesisVoice[] = []
   const shown: (string | null)[] = []
   const states: AloudState[] = []
+  const speech: boolean[] = []
   const problems: string[] = []
   const line = (text: string): Sentence => ({ text, range: document.createRange(), lang: 'en', rest: () => null })
   const make = (chapters: Sentence[][], local = false) =>
-    new ReadAloud({ next: async () => chapters.shift() ?? null, show: (s) => shown.push(s?.text ?? null), onState: (s) => states.push(s), onProblem: (w) => problems.push(w), local: () => local })
+    new ReadAloud({ onSpeech: (s) => speech.push(s), next: async () => chapters.shift() ?? null, show: (s) => shown.push(s?.text ?? null), onState: (s) => states.push(s), onProblem: (w) => problems.push(w), local: () => local })
   const end = async () => {
     said.at(-1)!.onend?.()
     await Promise.resolve()
@@ -114,7 +115,7 @@ describe('reading aloud', () => {
   beforeEach(() => {
     localStorage.clear()
     said = []
-    shown.length = states.length = problems.length = 0
+    speech.length = shown.length = states.length = problems.length = 0
     voices = [voice('Online', 'en-US', false), voice('Here', 'en-GB', true)]
     vi.stubGlobal('speechSynthesis', { getVoices: () => voices, speak: (u: U) => said.push(u), cancel: vi.fn(), speaking: false, pending: false })
     vi.stubGlobal('SpeechSynthesisUtterance', class { rate = 1; constructor(public text: string) {} })
@@ -192,6 +193,7 @@ describe('reading aloud', () => {
     // one that did begin is left alone, however long it takes
     r.play([line('Two')], 0)
     said.at(-1)!.onstart?.()
+    expect(speech.at(-1)).toBe(true)
     vi.advanceTimersByTime(60000)
     expect(said).toHaveLength(3)
     expect(r.state).toBe('playing')
@@ -285,6 +287,7 @@ describe('reading aloud', () => {
     vi.advanceTimersByTime(5000)
     expect(said.map((u) => u.text)).not.toContain('Secret')
     expect(problems[0]).toMatch(/encrypted/)
+    expect(speech).not.toContain(true)
     vi.useRealTimers()
   })
 })

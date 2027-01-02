@@ -140,7 +140,7 @@ describe('where you are', () => {
     const map = readingMap(ws)
     map.clear()
     const fractions = async () => (await readPlaces('note12345', key)).map((p) => p.fraction)
-    await savePlace('note12345', key, { cfi: 'epubcfi(/6/2)', fraction: 0.3 })
+    await savePlace('note12345', key, { cfi: 'epubcfi(/6/2)', fraction: 0.3, statsFile: 'plain-file' })
     const newKey = async () => (await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt'])) as CryptoKey
     // the note is encrypted: its place goes with it, at once
     place.mode = { kind: 'sealed', folder: 'f1', unlocked: true }
@@ -149,12 +149,13 @@ describe('where you are', () => {
     expect(JSON.stringify([...map.entries()].map(([k, v]) => [k, Object.keys(v)]))).not.toContain(key)
     expect([...map.values()].every((v) => 'k' in v && v.k === 'f1' && !('places' in v))).toBe(true)
     expect(await fractions()).toEqual([0.3])
-    await savePlace('note12345', key, { cfi: 'epubcfi(/6/4)', fraction: 0.4 })
+    await savePlace('note12345', key, { cfi: 'epubcfi(/6/4)', fraction: 0.4, statsFile: 'sealed-file' })
     await savePlace('note12345', 'another-book', { cfi: 'epubcfi(/6/4)', fraction: 0.9 })
     // moved to another encrypted folder, then out: every book's place comes along
     await convertPlaces(ws, 'note12345', 'f2')
     place.keys = { f2: place.keys.f2 }
     expect(await fractions()).toEqual([0.4])
+    expect((await readPlaces('note12345', key))[0].statsFiles).toEqual(['plain-file', 'sealed-file'])
     await convertPlaces(ws, 'note12345', null)
     place.keys = {}
     expect(await fractions()).toEqual([0.4])

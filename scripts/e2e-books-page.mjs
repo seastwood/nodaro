@@ -156,7 +156,7 @@ try {
   await p.waitForSelector('.book-bottom', { state: 'attached', timeout: 15000 })
   await p.waitForTimeout(900)
   await p.keyboard.press('ArrowRight')
-  await p.waitForTimeout(500)
+  await p.waitForTimeout(5700)
   await p.keyboard.press('ArrowRight')
   await p.waitForTimeout(3200)
   await p.evaluate(() => document.querySelector('[aria-label="Back to the note"]').click())
@@ -165,6 +165,14 @@ try {
   check((await titles())[0] === 'The Quiet Harbour', 'the book read last is first', await titles())
   check(/The Quiet Harbour/.test(await p.locator('.shelf-now').innerText()), 'and is at the top to go on in')
   await shot('5-reading')
+  await p.click('.books-page [aria-label="Reading statistics"]')
+  await p.click('.stats-days button:enabled')
+  check(/The Quiet Harbour/.test(await p.innerText('.reading-stats')) && /About .* left/.test(await p.innerText('.reading-stats')), 'a timed page gives a daily total and a pace estimate')
+  await p.keyboard.press('Escape')
+  await book('The Quiet Harbour').locator('[aria-label^="More for"]').click()
+  await p.click('.menu >> text=Reading statistics')
+  check(/The Quiet Harbour/.test(await p.innerText('.reading-stats')), 'reading time opens from the book menu')
+  await p.click('[aria-label="Close statistics"]')
 
   // finished, stars
   await book('A Garden on Mars').locator('[aria-label^="More for"]').click()

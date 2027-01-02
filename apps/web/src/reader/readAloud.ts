@@ -118,6 +118,7 @@ export interface AloudPage {
   next: () => Promise<Sentence[] | null>
   /** show what's being said (null: nothing any more) */
   show: (s: Sentence | null) => void
+  onSpeech?: (playing: boolean) => void
   onState: (s: AloudState) => void
   onProblem: (why: string) => void
   /** only voices that work on this device */
@@ -232,6 +233,7 @@ export class ReadAloud {
   }
   /** Stop what's being said. True: there was something. (Safari can drop what's said after a cancel, also a needless one.) */
   private hush(): boolean {
+    if (this.saying) this.page.onSpeech?.(false)
     const busy = Boolean(this.saying) || (!silent && (synth().speaking || synth().pending))
     this.turn++
     for (const t of this.timers) clearTimeout(t)
@@ -279,16 +281,22 @@ export class ReadAloud {
     u.lang = voice?.lang || s.lang
     u.rate = ReadAloud.rate()
     let started = false
-    u.onstart = () => (started = heard = true)
+    u.onstart = () => {
+      if (turn !== this.turn) return
+      started = heard = true
+      this.page.onSpeech?.(true)
+    }
     u.onend = () => {
       if (turn !== this.turn) return
       heard = true
+      this.page.onSpeech?.(false)
       this.saying = null
       this.at++
       this.say()
     }
     u.onerror = (e) => {
       if (turn !== this.turn) return
+      this.page.onSpeech?.(false)
       this.saying = null
       if (e.error === 'not-allowed') {
         this.pause()

@@ -17,6 +17,8 @@ export interface ReadingPlace {
   at: number
   /** "iPad" */
   on: string
+  /** Random file ids used for statistics, including before a folder changed protection. */
+  statsFiles?: string[]
 }
 /** book (lib/books.ts bookKey) → place */
 type Places = Record<string, ReadingPlace>
@@ -26,7 +28,7 @@ export const readingMap = (ws: Y.Doc) => ws.getMap<Entry>('reading')
 const context = (noteId: string) => `nodaro-reading:${noteId}`
 
 const DEVICE = 'nodaro.readerDevice'
-function deviceId(): string {
+export function deviceId(): string {
   let id = safeLocalGet<string>(DEVICE, '')
   if (!id) safeLocalSet(DEVICE, (id = newId()))
   return id
@@ -73,10 +75,13 @@ export async function placesIn(ws: Y.Doc, noteId: string, book: string): Promise
 }
 
 /** Keep this device's place in a book, sealed when the note is in an encrypted `folder`. */
-export async function keepPlace(ws: Y.Doc, noteId: string, folder: string | null, book: string, p: { cfi: string; fraction: number }, at = Date.now()) {
+export async function keepPlace(ws: Y.Doc, noteId: string, folder: string | null, book: string, p: { cfi: string; fraction: number; statsFile?: string }, at = Date.now()) {
   const name = `${noteId}:${deviceId()}`
   const place: ReadingPlace = { cfi: p.cfi, fraction: p.fraction, at, on: deviceLabel() }
   const had = await openEntry(noteId, readingMap(ws).get(name))
+  const files = new Set(had?.[book]?.statsFiles)
+  if (p.statsFile) files.add(p.statsFile)
+  if (files.size) place.statsFiles = [...files]
   const e = await makeEntry(noteId, { ...had, [book]: place }, folder)
   if (e) readingMap(ws).set(name, e)
 }
@@ -102,7 +107,10 @@ export async function latestPlaces(ws: Y.Doc): Promise<Map<string, ReadingPlace>
     for (const [book, p] of Object.entries((await openEntry(noteId, e)) ?? {})) {
       if (typeof p?.at !== 'number' || typeof p.fraction !== 'number') continue
       const k = placeKey(noteId, book)
-      if (p.at > (out.get(k)?.at ?? 0)) out.set(k, p)
+      const last = out.get(k)
+      const latest = last && last.at >= p.at ? last : p
+      const files = new Set([...(last?.statsFiles ?? []), ...(p.statsFiles ?? [])])
+      out.set(k, files.size ? { ...latest, statsFiles: [...files] } : latest)
     }
   }
   return out

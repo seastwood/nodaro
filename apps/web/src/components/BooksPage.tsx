@@ -1,5 +1,6 @@
+import { ReadingStats } from './ReadingStats'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowDownUp, ArrowUp, BookCheck, BookOpen, Check, ChevronDown, FileText, FileUp, LibraryBig, Library, Loader2, MoreHorizontal, Newspaper, Plus, Search, Star, Trash2, X } from 'lucide-react'
+import { CalendarDays, ArrowDown, ArrowDownUp, ArrowUp, BookCheck, BookOpen, Check, ChevronDown, FileText, FileUp, LibraryBig, Library, Loader2, MoreHorizontal, Newspaper, Plus, Search, Star, Trash2, X } from 'lucide-react'
 import { effectiveFolderId, folderPaths } from '@nodaro/core'
 import { attachmentUrl } from '../lib/attachments'
 import { besides, changeBook, readOldBooks } from '../lib/bookDetails'
@@ -111,7 +112,7 @@ function Progress({ book }: { book: Shelved }) {
 type Change = { rating?: number; finished?: boolean }
 
 /** A book on the shelf: its cover goes to the note it's in. */
-function Book({ book: b, where, onOpen, onRead, onChange, onRemove }: { book: ShelfEntry; where: (folderId: string | null) => string; onOpen: (b: Shelved) => void; onRead: (b: Shelved) => void; onChange: (b: ShelfEntry, c: Change) => void; onRemove: (b: ShelfEntry, copy: Shelved) => Promise<void> }) {
+function Book({ book: b, where, onOpen, onStats, onRead, onChange, onRemove }: { book: ShelfEntry; where: (folderId: string | null) => string; onOpen: (b: Shelved) => void; onStats: () => void; onRead: (b: Shelved) => void; onChange: (b: ShelfEntry, c: Change) => void; onRemove: (b: ShelfEntry, copy: Shelved) => Promise<void> }) {
   const [menu, setMenu] = useState(false)
   const more = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setMenu(false), [])
@@ -148,6 +149,7 @@ function Book({ book: b, where, onOpen, onRead, onChange, onRemove }: { book: Sh
       </div>
       {menu && (
         <Popover anchorRef={more} align="right" onClose={close} className="shelf-menu">
+          <button onClick={pick(onStats)}><CalendarDays size={14} /> Reading statistics</button>
           <button onClick={pick(() => onRead(b))}>
             <BookOpen size={14} /> {readVerb(b)}
           </button>
@@ -209,6 +211,7 @@ function Book({ book: b, where, onOpen, onRead, onChange, onRemove }: { book: Sh
  */
 export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (id: string) => void; onImport: (tab: 'files' | 'calibre', folderId: string | null) => void; onSettings: (section: string) => void }) {
   const ws = useWorkspace()
+  const [stats, setStats] = useState<string | null>(null)
   const view = useStore(shelfView, (s) => s)
   const calibre = useStore(calibreOn, (s) => s.on)
   const server = isSyncConfigured()
@@ -399,6 +402,7 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
 
   return (
     <div className="read-through books-page" role="dialog" aria-modal="true" aria-label="Books">
+      {stats !== null && <ReadingStats places={places} books={stats ? all.filter(b => b.copies.some(c => c.id === stats)) : all} close={() => setStats(null)} />}
       <header className="board-head">
         <LibraryBig size={20} aria-hidden />
         <h2>
@@ -409,6 +413,7 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
             <Loader2 size={13} className="spin" /> {left} to look at
           </span>
         )}
+        <button className="icon" aria-label="Reading statistics" title="Reading statistics" onClick={() => setStats('')}><CalendarDays size={18} /></button>
         {all.length > 1 && (
           <button ref={sortBtn} className="shelf-tool" onClick={() => setMenu(menu === 'sort' ? null : 'sort')} aria-haspopup="menu" aria-expanded={menu === 'sort'} aria-label={`Sort by: ${SORT_NAMES[view.sort]}`} title="Sort by">
             <ArrowDownUp size={16} /> <span>{SORT_NAMES[view.sort]}</span>
@@ -519,7 +524,7 @@ export function BooksPage({ onOpenNote, onImport, onSettings }: { onOpenNote: (i
               )}
               <ul className="shelf-grid">
                 {g.books.map((b) => (
-                  <Book key={b.id} book={b} where={where} onOpen={open} onRead={read} onChange={onChange} onRemove={onRemove} />
+                  <Book key={b.id} book={b} where={where} onOpen={open} onStats={() => setStats(b.id)} onRead={read} onChange={onChange} onRemove={onRemove} />
                 ))}
               </ul>
             </section>

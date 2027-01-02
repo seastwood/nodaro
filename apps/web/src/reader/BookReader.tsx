@@ -1,3 +1,5 @@
+import { PageClock, recordTime } from '../lib/readingStats'
+import { deviceId } from '../lib/readingPlaces'
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, BookA, Bookmark as BookmarkIcon, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Layers, List, ListChecks, Loader2, MessageCircleQuestion, Minus, Pause, PanelLeft, PanelLeftOpen, PenLine, Play, Plus, Quote as QuoteIcon, Search, SkipBack, SkipForward, Sparkles, Square, StickyNote, TextSelect, Trash2, Undo2, Volume2, X } from 'lucide-react'
 import type * as Y from 'yjs'
@@ -684,6 +686,11 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     let stopPlaces = () => {}
     let timer: ReturnType<typeof setTimeout> | null = null
     let key = ''
+    const device = deviceId()
+    const clock = new PageClock((start, end, aloud, distance) => {
+      if (key) recordTime(workspaceDoc, noteId, attachmentId, device, start, end, aloud, distance)
+    })
+    pageClock.current = clock
     let waiting: { cfi: string; fraction: number; at: number } | null = null
     /** as far as this device knows: a place kept elsewhere later than this is news */
     let knownAt = 0
@@ -696,10 +703,13 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     const save = () => {
       if (timer) clearTimeout(timer)
       timer = null
-      if (waiting) void savePlace(noteId, key, waiting, waiting.at)
+      if (waiting) void savePlace(noteId, key, { ...waiting, statsFile: attachmentId }, waiting.at)
       waiting = null
     }
-    const onHide = () => document.visibilityState === 'hidden' && save()
+    const onHide = () => {
+      clock.reset()
+      if (document.hidden) save()
+    }
     setStatus('loading')
     setGot(null)
     setPicked(null)
@@ -821,6 +831,9 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
         const { reason } = (e as CustomEvent<{ reason?: string }>).detail
         // (turned by hand meanwhile: that is)
         if (reason === 'page' || reason === 'snap') following = false
+        const turn = reason === 'page' || reason === 'snap'
+        clock.move(at.fraction, started && turn && !document.hidden && !following && !followed.current && !jumped.current)
+        if (view?.isFixedLayout) jumped.current = false
         // (on the way to the next file an empty page shows, whose chapter isn't known)
         if (view && !view.isFixedLayout && reason !== 'anchor' && reason !== 'selection' && !at.range?.collapsed) {
           const [loc, r] = [at.location, view.renderer]
@@ -914,6 +927,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       live = false
       settled()
       save()
+      clock.speech(false)
+      pageClock.current = null
       stopPlaces()
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', save)
@@ -1194,6 +1209,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   }, [wanted, key, status])
 
   // --- reading aloud (readAloud.ts) ------------------------------------------------------
+  const pageClock = useRef<PageClock | null>(null)
   const [aloud, setAloud] = useState<AloudState>('off')
   /** the page is being turned to what's read, not by hand */
   const followed = useRef(false)
@@ -1253,7 +1269,9 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       new ReadAloud({
         next: () => aloudPage.current.nextToSay(),
         show: (s) => aloudPage.current.showSaid(s),
+        onSpeech: playing => pageClock.current?.speech(playing),
         onState: (s) => {
+          pageClock.current?.reset()
           setAloud(s)
           if (s !== 'off') return
           // it has read on: a way back to the page it began on

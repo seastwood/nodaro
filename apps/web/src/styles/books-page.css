@@ -447,3 +447,32 @@
     padding: 4px 7px 0;
   }
 }
+
+.reading-stats {
+  overflow-wrap: anywhere;
+}
+.stats-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.stats-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  margin-top: 10px;
+}
+.stats-days button {
+  padding: 0;
+  min-height: 36px;
+}
+.stats-days button:enabled {
+  font-weight: bold;
+  text-decoration: underline;
+  background: var(--hover);
+}
+.stats-days button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
