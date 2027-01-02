@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote, setOrdered, setAiAttrs } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, plainOf, removeItems, updateFolder, updateNote, setOrdered, setAiAttrs } from '@nodaro/core'
 import { setNoteField } from '@nodaro/core/fields'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
@@ -777,9 +777,43 @@ describe('skills', () => {
     expect(mine.auto).toBe(true)
     expect(mine.skills.find((s: { title: string }) => s.title === 'Tell the testers')).toMatchObject({ madeBy: 'Writer', used: null })
     expect(mine.skills.find((s: { title: string }) => s.title === 'Release the app').used.times).toBeGreaterThan(0)
-    // turned off: the tool is gone
+    // turned off: only suggested, under the to-do and in Settings, until the user adds it
     expect((await api('PUT', '/api/skills/auto', { on: false })).body).toEqual({ auto: false })
-    expect((await rpc(key, 'tools/call', { name: 'save_skill', arguments: {} })).body.error).toBeTruthy()
+    const note2 = 'notemcpskillidea'
+    const list2 = new Y.XmlElement('taskList')
+    const item2 = new Y.XmlElement('taskItem')
+    item2.setAttribute('aiId', 'skillidea01')
+    item2.setAttribute('aiStatus', 'ready')
+    item2.insert(0, [para('Ship again')])
+    list2.insert(0, [item2])
+    await addNote(note2, F.site, 'Ideas', [list2])
+    const ref2 = `${note2}:skillidea01`
+    expect(text(await tool(key, 'claim_task', { task: ref2 }))).toContain('suggest it as a skill')
+    const idea = await tool(key, 'save_skill', { name: 'Ship *twice*', when: 'Use when shipping again.', steps: '1. Ship\n2. Ship', task: ref2 })
+    expect(text(idea)).toContain('isn’t in use yet')
+    // a better version of the one the user wrote
+    const better = await tool(key, 'save_skill', { name: 'release the app', when: 'Use when releasing.', steps: '1. Test first', why: 'Tests first, see #ai-context', task: ref2 })
+    expect(text(better)).toContain('your version of the skill “Release the app”')
+    expect(text(await tool(key, 'use_skill'))).not.toContain('twice')
+    await tool(key, 'complete_task', { task: ref2, summary: 'Shipped.' })
+    const lines = () => findAiTasks(app.sync.getDoc(noteDocName(note2))!)[0].el.toArray().slice(1) as Y.XmlElement[]
+    const ideas = (await api('GET', '/api/skills')).body.ideas as { id: string; name: string; replaces: { id: string } | null }[]
+    expect(ideas.map((i) => i.name)).toEqual(['Ship *twice*', 'Release the app'])
+    expect(lines().map((l) => l.getAttribute('skillIdea') ?? null)).toEqual([null, ideas[0].id, ideas[1].id])
+    expect(plainOf(lines()[1])).toBe('🧩 Suggests a skill: “Ship *twice*”. Use when shipping again.')
+    expect(plainOf(lines()[2])).toBe('🧩 Suggests a better version of your skill [[Release the app]]: Tests first, see #\u2060ai-context')
+    expect(app.sync.noteMeta().get(note2)!.tags).toEqual([])
+    expect((await api('GET', `/api/skills/ideas/${ideas[0].id}`)).body.steps).toContain('2. Ship')
+    // two taps at once: added once
+    const taps = await Promise.all([1, 2].map(() => api('POST', `/api/skills/ideas/${ideas[0].id}`, { add: true })))
+    expect(taps.map((r) => r.status).sort()).toEqual([200, 404])
+    expect(text(await tool(key, 'use_skill')).match(/twice/g)).toHaveLength(1)
+    expect((await api('POST', `/api/skills/ideas/${ideas[1].id}`, { add: false })).status).toBe(200)
+    expect(text(await tool(key, 'use_skill', { skill: 'release the app' }))).not.toContain('Test first')
+    expect(lines().every((l) => !l.getAttribute('skillIdea'))).toBe(true)
+    expect(plainOf(lines()[1])).toMatch(/ · added as \[\[Ship \*twice\*\]\]$/)
+    expect(plainOf(lines()[2])).toMatch(/ · not added$/)
+    expect((await api('GET', '/api/skills')).body.ideas).toEqual([])
     await api('PUT', '/api/skills/auto', { on: true })
   })
 })

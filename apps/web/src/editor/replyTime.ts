@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { REPLY_AT, getNotes } from '@nodaro/core'
+import { REPLY_AT, SKILL_IDEA, getNotes } from '@nodaro/core'
 import { workspaceDoc } from '../lib/workspace'
 
 /**
@@ -73,7 +73,7 @@ export const ReplyTime = Extension.create<{ noteId: string | null }>({
   name: 'replyTime',
   addOptions: () => ({ noteId: null }),
   addGlobalAttributes() {
-    return [{ types: ['paragraph'], attributes: { [REPLY_AT]: { default: null, rendered: false, keepOnSplit: false } } }]
+    return [{ types: ['paragraph'], attributes: { [REPLY_AT]: { default: null, rendered: false, keepOnSplit: false }, [SKILL_IDEA]: { default: null, rendered: false, keepOnSplit: false } } }]
   },
   addProseMirrorPlugins() {
     const key = new PluginKey<DecorationSet>('resultWhen')

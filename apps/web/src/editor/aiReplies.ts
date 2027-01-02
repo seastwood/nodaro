@@ -2,19 +2,20 @@
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import { FINISHED_FOLDER, PUT_AWAY_MARK } from '@nodaro/core'
+import { FINISHED_FOLDER, PUT_AWAY_MARK, SKILL_IDEA } from '@nodaro/core'
 import { keyboardPlaced } from '../lib/keyboardGlide'
 import { inlineEdit } from './inlineEdit'
 import { namesCommit } from '../lib/review'
 import { isSyncConfigured } from '../lib/settings'
 import { onTap } from './noteButton'
+import { skillIdeaBox } from './aiSkillIdea'
 import { fullWhen, noteMadeAt, replyAt, whenLabel } from './replyTime'
 
 /**
  * The lines under an AI's to-do (its ✅ result, ❓ question, 🚫 reason, your 💬 answers) can run long: each shows two
  * lines, and opens in full when you tap it or put the cursor in it (a read-only note: a tap opens and closes it).
  */
-const REPLY = /^(✅|❓|💬|🚫|↩|❔|💡|👉)/
+const REPLY = /^(✅|❓|💬|🚫|↩|❔|💡|👉|🧩)/
 /** A chat thread: yours (💬 answers and messages, ❔ questions) on the right, the AI's (✅ ❓ 🚫 💡) on the left; ↩ is context. */
 const MINE = /^(💬|❔)/
 export const side = (t: string) => (MINE.test(t) ? 'mine' : t.startsWith('↩') ? 'context' : 'theirs')
@@ -131,7 +132,9 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
       const to = from + child.nodeSize
       const inside = sel.from < to && sel.to > from
       const needs = NEEDS.test(text)
-      const open = needs || i === asks || inside || opened.has(`${aiId}:${i}`)
+      // a skill it suggests: read it, and add it or not
+      const idea = isSyncConfigured() && typeof child.attrs[SKILL_IDEA] === 'string' ? (child.attrs[SKILL_IDEA] as string) : null
+      const open = needs || Boolean(idea) || i === asks || inside || opened.has(`${aiId}:${i}`)
       decos.push(Decoration.node(from, to, { class: `ai-reply ${side(text)}${needs ? ' needs' : ''}${needs && (!node.attrs.aiNeeds || node.attrs.aiLater) ? ' handled' : ''}${open ? ' open' : ''}`, 'data-ai-reply': `${aiId}:${i}` }))
       decos.push(...addressLinks(child, from + 1))
       const at = times.get(i)
@@ -150,6 +153,7 @@ export function replies(doc: PMNode, sel: { from: number; to: number }, opened: 
         said = `${whose} ${time}`
       } else said = ''
       if (i === lastCommit) decos.push(Decoration.widget(to, () => reviewButton(aiId), { side: -2, ignoreSelection: true, stopEvent: () => true, key: `ai-review:${aiId}` }))
+      if (idea) decos.push(Decoration.widget(to, () => skillIdeaBox(idea), { side: -2, ignoreSelection: true, stopEvent: () => true, key: `ai-skill-idea:${idea}` }))
       // still over to you, on a finished to-do: answer right here, in the box at the bottom of this to-do
       if (i === lastNeeds && node.attrs.aiNeeds && node.attrs.aiStatus === 'done')
         decos.push(Decoration.widget(to - 1, replyButton, { side: 1, ignoreSelection: true, key: `ai-needs-reply:${aiId}` }))

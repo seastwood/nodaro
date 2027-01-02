@@ -34,6 +34,7 @@ import { learnVoice, recordingVoices, seenNames, setSeenNames } from './voices'
 import { groupOfAttachment } from './attachments'
 import { forgetOverview, needsOverview } from './overview'
 import { forgetBookTexts, pruneBookTexts } from './bookText'
+import { forgetIdeas } from './skillIdeas'
 
 const DOC_NAME = /^(workspace|note:[a-z0-9]{8,64})$/
 
@@ -193,6 +194,7 @@ export class SyncEngine {
       this.meaning?.removeNote(noteId)
       forgetOverview(this.store, noteId)
       forgetBookTexts(this.store, noteId)
+      forgetIdeas(this.store, noteId)
       if (answers) this.forgetAnswers([noteId])
       else if (!this.store.encryptedNotes.has(noteId)) this.store.encryptedNotes.set(noteId, Date.now())
       for (const fn of this.onSealed) fn(noteId)

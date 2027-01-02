@@ -411,7 +411,9 @@ It's built for one person's daily notes, and anyone can run it.
   skill, and add it. What's added is the text you read; its scripts and other files stay on GitHub, linked and never run. Your own AI
   on the server uses skills too: the one a to-do names, or the one it finds fitting. **By itself:** AI gets the likeliest skills with each
   to-do, and when it works out a way of doing something that will come up again, it saves the steps as a skill in the project's “Skills” folder
-  (a switch in the same place turns that off). It doesn't replace a skill you wrote or edited. **Which skill was used** is said under the
+  (a switch in the same place turns that off). **Suggestions:** it doesn't replace a skill you wrote or edited, but can suggest a better version of it,
+  and with the switch off it only suggests new ones too. A suggestion shows under the finished to-do and in Settings, to read, *Add* or say *No thanks*; no AI follows it before you add it.
+  Skills not used for two months are listed there, each with a button to archive it (never by itself). **Which skill was used** is said under the
   to-do and in its *Stats*, and the list in Settings shows how often each was used and which ones AI wrote.
 - **A workspace for your code, with Claude connected to your notes.** *Workspace* in the sidebar puts a
   project's files (browse, find, edit), terminal tabs that keep running (tmux), git's changes and

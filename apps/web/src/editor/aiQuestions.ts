@@ -20,7 +20,7 @@ export interface Question {
   lines: { from: number; to: number }[]
 }
 
-const MARK = /^(✅|❓|💬|🚫|↩|❔|💡|👉|🔧)/
+const MARK = /^(✅|❓|💬|🚫|↩|❔|💡|👉|🔧|🧩)/
 /** A line's words, its note links by their names (textContent leaves them out). */
 const wordsOf = (node: PMNode) =>
   node.textBetween(0, node.content.size, ' ', (leaf) => (leaf.type.name === 'noteLink' ? (leaf.attrs.label as string) || (leaf.attrs.title as string) || 'note' : leaf.type.name === 'hardBreak' ? ' ' : '')).trim()

@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { AI_ATTRS, ANSWER_MARK, NEEDS_YOU_MARK, REPLY_AT, WORKSPACE_DOC, needsYouIn, createFolder, createNote, dayLabel, extractNote, listFolders, listNotes, moveNote, updateFolder, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
+import { AI_ATTRS, ANSWER_MARK, NEEDS_YOU_MARK, REPLY_AT, SKILL_IDEA, WORKSPACE_DOC, needsYouIn, createFolder, createNote, dayLabel, extractNote, listFolders, listNotes, moveNote, updateFolder, findAiTasks, getContent, noteDocName, setAiAttrs, updateNote, type AiStatus, type AiTask, type NoteData } from '@nodaro/core'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import type { Notifier } from './notify'
@@ -8,6 +8,7 @@ import { clipText, inlineImageAttacher } from './inlineImages'
 import { snapshotNow } from './versions'
 import { forgetNote } from './taskGraph'
 import { log } from './log'
+import { ideaById, ideaLine } from './skillIdeas'
 import { SkillLog, skillWords } from './skillLog'
 
 /**
@@ -338,10 +339,14 @@ export async function writeOutcome(
     link = { id, title }
   }
   // which skills it followed or wrote (skillLog.ts): said under the to-do. A question isn't the end of it yet
-  const skills = o.status === 'question' ? null : skillWords(new SkillLog(ctx.store).take(aiId), (id) => {
+  const titleOf = (id: string) => {
     const n = ctx.sync.noteMeta().get(id)
     return n && !n.trashedAt ? n.title : null
-  })
+  }
+  const noted = o.status === 'question' ? null : new SkillLog(ctx.store).take(aiId)
+  const skills = noted && skillWords(noted, titleOf)
+  // …and the ones it suggests, each on a line with its buttons (not one you decided on meanwhile, in Settings)
+  const ideas = (noted?.ideas ?? []).flatMap((id) => ideaById(ctx.store, id) ?? [])
   const skillOr: MdCtx['noteFor'] = (t) => skills?.ids.get(t) ?? o.noteFor?.(t) ?? null
   let asked = false
   // only a finished to-do hands something over (a question already waits on the user)
@@ -365,6 +370,12 @@ export async function writeOutcome(
     t.el.push(stamped(resultBlocks(`${mark} *${o.by}:* ${notContext(linkQuoted(o.words, o.noteFor))}`, link, o.itemFor, skillOr, skills?.words), now))
     // its own line (and not only when the AI said it apart): what's over to you can't hide in a long summary
     if (needs) t.el.push(stamped(resultBlocks(`${NEEDS_YOU_MARK} ${notContext(linkQuoted(needs, o.noteFor))}`, undefined, o.itemFor, o.noteFor), now))
+    for (const idea of ideas) {
+      const { words, title } = ideaLine(idea, titleOf)
+      const line = stamped(resultBlocks(words, undefined, undefined, (x) => (x === title ? idea.replaces!.id : null)), now)
+      line[0]?.setAttribute(SKILL_IDEA, idea.id)
+      t.el.push(line)
+    }
   })
   await refreshMeta(ctx, note.id)
   ctx.notifier?.aiTask(

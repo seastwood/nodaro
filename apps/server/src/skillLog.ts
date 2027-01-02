@@ -28,7 +28,9 @@ interface Log {
   /** the skills an AI wrote, and the text as it left it (to see whether you changed it since) */
   made: Record<string, { at: number; by: string; hash: string }>
   /** unfinished to-dos, by aiId (a to-do can move to another note) */
-  tasks: Record<string, { at: number; used: string[]; wrote: string[] }>
+  tasks: Record<string, { at: number; used: string[]; wrote: string[]; ideas?: string[] }>
+  /** when counting began: before that, "not used" says nothing */
+  since?: number
 }
 
 const newest = <T>(all: Record<string, T>, at: (x: T) => number, max: number): Record<string, T> =>
@@ -39,7 +41,7 @@ const newest = <T>(all: Record<string, T>, at: (x: T) => number, max: number): R
   )
 
 /** (spaces don't count: the editor may set them differently from how it was written) */
-const hashOf = (text: string) => createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 24)
+export const hashOf = (text: string) => createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 24)
 
 export class SkillLog {
   constructor(private store: Store) {}
@@ -53,15 +55,17 @@ export class SkillLog {
     l.tasks = newest(Object.fromEntries(Object.entries(l.tasks).filter(([, t]) => t.at > from)), (t) => t.at, MAX_TASKS)
     l.uses = newest(l.uses, (u) => u.last, MAX_SKILLS)
     l.made = newest(l.made, (m) => m.at, MAX_SKILLS)
+    l.since ??= Date.now()
     this.store.setSetting(KEY, l)
   }
 
-  private onTask(l: Log, aiId: string | null, list: 'used' | 'wrote', skill: string): boolean {
+  private onTask(l: Log, aiId: string | null, list: 'used' | 'wrote' | 'ideas', skill: string): boolean {
     if (!aiId) return true
     const t = (l.tasks[aiId] ??= { at: 0, used: [], wrote: [] })
     t.at = Date.now()
-    if (t[list].includes(skill)) return false
-    t[list].push(skill)
+    const all = (t[list] ??= [])
+    if (all.includes(skill)) return false
+    all.push(skill)
     return true
   }
 
@@ -80,18 +84,37 @@ export class SkillLog {
     this.write(l)
   }
 
-  /** What was used and written for a to-do so far; forgotten with this, as it's finished (a follow-up starts afresh). */
-  take(aiId: string): { used: string[]; wrote: string[] } {
+  /** An AI suggested a skill (skillIdeas.ts) while it worked on this to-do: it's said there once that's finished. */
+  suggested(idea: string, aiId: string) {
+    const l = this.read()
+    this.onTask(l, aiId, 'ideas', idea)
+    this.write(l)
+  }
+
+  /** What was used, written and suggested for a to-do so far; forgotten with this, as it's finished (a follow-up starts afresh). */
+  take(aiId: string): { used: string[]; wrote: string[]; ideas: string[] } {
     const l = this.read()
     const t = l.tasks[aiId]
-    if (!t) return { used: [], wrote: [] }
+    if (!t) return { used: [], wrote: [], ideas: [] }
     delete l.tasks[aiId]
     this.write(l)
-    return { used: t.used, wrote: t.wrote }
+    return { used: t.used, wrote: t.wrote, ideas: t.ideas ?? [] }
   }
 
   uses(): Record<string, SkillUse> {
     return this.read().uses
+  }
+
+  /** Counting begins (as the server starts). */
+  begin() {
+    const l = this.read()
+    if (!l.since) this.write(l)
+  }
+
+  /** When it was last used, written or changed, as far as is known (never before counting began). */
+  lastNeeded(n: { id: string; createdAt: number; updatedAt: number }): number {
+    const l = this.read()
+    return Math.max(l.since ?? Date.now(), l.uses[n.id]?.last ?? 0, l.made[n.id]?.at ?? 0, n.createdAt || 0, n.updatedAt || 0)
   }
 
   /** Who wrote it, if an AI did. */
@@ -104,7 +127,7 @@ export class SkillLog {
     return this.read().made[skill]?.hash === hashOf(text)
   }
 
-  /** May AI save skills by itself (Settings › AI agents › Skills)? */
+  /** May AI save skills by itself (Settings › AI agents › Skills)? If not, it suggests them. */
   get auto(): boolean {
     return this.store.getSetting<boolean>(AUTO) !== false
   }

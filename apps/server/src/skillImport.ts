@@ -1,9 +1,10 @@
 import path from 'node:path'
 import * as Y from 'yjs'
-import { WORKSPACE_DOC, createFolder, createNote, encryptedFolderOf, extractNote, extractTasks, folderRules, getContent, listFolders, newId, noteDocName, noteToMarkdown, updateNote, type NoteData } from '@nodaro/core'
+import { WORKSPACE_DOC, createFolder, createNote, encryptedFolderOf, extractNote, extractTasks, folderRules, getContent, listFolders, newId, noteDocName, noteReadOnly, noteToMarkdown, updateNote, type NoteData } from '@nodaro/core'
 import { markdownToNodes } from './importNotes'
-import { isSkillsName, type Skill } from './mcpSkills'
-import type { SkillLog } from './skillLog'
+import { SKILL_TAG, isSkillsName, type Skill } from './mcpSkills'
+import { addIdea, settleLine, type IdeaLinks, type SkillIdea } from './skillIdeas'
+import { hashOf, type SkillLog } from './skillLog'
 import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { snapshotNow } from './versions'
@@ -326,14 +327,45 @@ function skillsFolderIn(ws: Y.Doc | null, parentId: string | null): string | nul
   return ok?.id ?? null
 }
 
+interface SkillCtx {
+  store: Store
+  sync: SyncEngine
+  log: SkillLog
+}
+const textOf = (sync: SyncEngine, id: string) => {
+  const doc = sync.getDoc(noteDocName(id))
+  return doc ? noteToMarkdown(doc) : ''
+}
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
 /**
- * An AI saves how it did a kind of work, for the next time. It becomes a note like any skill; one with the same name is
- * replaced only when it's in the same place, an AI wrote it and you haven't changed it since, and then its old text is in its version history.
+ * An AI keeps how it did a kind of work, for the next time. It becomes a note like any skill; one with the same name is
+ * replaced only when it's in the same place, an AI wrote it and you haven't changed it since, and then its old text is
+ * in its version history. Where it may not do that by itself (you switched that off, or the skill is yours), it's only
+ * a suggestion, which you add or not (skillIdeas.ts).
  */
 export async function saveSkill(
-  ctx: { store: Store; sync: SyncEngine; log: SkillLog },
-  a: { name: string; when: string; steps: string; by: string; aiId: string | null; /** where a new one goes */ folder: string | null; /** the skills it can see */ have: Skill[]; /** may it change this note? */ mayChange: (n: NoteData) => boolean; links?: Parameters<typeof writerOf>[2] },
-): Promise<{ id: string; title: string; replaced: boolean }> {
+  ctx: SkillCtx,
+  a: {
+    name: string
+    when: string
+    steps: string
+    /** what's better in this version, in a line (for a suggestion) */
+    why?: string
+    by: string
+    /** the to-do it learned this from */
+    aiId: string | null
+    /** …and the note that's in */
+    noteId?: string | null
+    /** where a new one goes */
+    folder: string | null
+    /** the skills it can see */
+    have: Skill[]
+    /** may it change this note by itself? */
+    mayChange: (n: NoteData) => boolean
+    links?: Parameters<typeof writerOf>[2]
+  },
+): Promise<{ id: string; title: string; replaced: boolean; /** not saved: `id` is the suggestion's */ suggested?: boolean }> {
   // nothing in it that you wouldn't see
   const clean = (s: string) => outsideCode(s.replace(INVISIBLE, ''), (t) => t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[[ xX]\][ \t]+/gm, '$1'))
   const line = (s: string) => clean(s).replace(/\s+/g, ' ').trim()
@@ -343,29 +375,100 @@ export async function saveSkill(
   if (!name || !when || !steps) throw new SkillError('Give the skill a name, when to use it, and its steps.')
   if (when.length > MAX_WHEN) throw new SkillError(`Say when to use it in one line of at most ${MAX_WHEN} characters.`)
   if (steps.length > MAX_STEPS) throw new SkillError(`Keep the steps under ${MAX_STEPS} characters: only what the next one needs.`)
-  const write = writerOf(name, `${when}\n\n${steps}\n\n*Written by ${a.by}*`, a.links)
+  // where its links go, kept for a suggestion: as this app sees them, and nothing more
+  const to: IdeaLinks = { notes: {}, items: {} }
+  const write = writerOf(name, `${when}\n\n${steps}\n\n*Written by ${a.by}*`, {
+    noteFor: (t) => {
+      const id = a.links?.noteFor?.(t) ?? null
+      if (id) to.notes[t] = id
+      return id
+    },
+    itemFor: (n, i) => {
+      const item = a.links?.itemFor?.(n, i) ?? null
+      if (item) to.items[`${n}:${i}`] = { noteId: item.noteId, title: item.title, text: item.text }
+      return item
+    },
+  })
   if (!onlySteps(write)) throw new SkillError('A skill can’t hold to-dos or the tags #ai-context and #ai-skill. Leave them out.')
-  const textOf = (id: string) => {
-    const doc = ctx.sync.getDoc(noteDocName(id))
-    return doc ? noteToMarkdown(doc) : ''
-  }
   const ws = ctx.sync.getDoc(WORKSPACE_DOC)
-  const home = skillsFolderIn(ws, a.folder)
-  const folders = ws ? listFolders(ws) : []
-  const old = a.have.find((s) => s.note.title.trim().toLowerCase() === name.toLowerCase())?.note
+  const old = a.have.find((s) => sameName(s.note.title, name))?.note
+  const suggest = async () => {
+    const made = addIdea(ctx.store, {
+      name: old?.title.trim() || name,
+      when,
+      steps,
+      why: line(a.why ?? '').slice(0, MAX_WHEN),
+      by: a.by,
+      folder: a.folder,
+      replaces: old ? { id: old.id, was: hashOf(textOf(ctx.sync, old.id)) } : null,
+      todo: a.aiId && a.noteId ? `${a.noteId}:${a.aiId}` : null,
+      links: to,
+    })
+    if (!made) throw new SkillError('The user has many suggested skills waiting already. Leave this one out.')
+    const { idea, instead } = made
+    if (a.aiId) ctx.log.suggested(idea.id, a.aiId)
+    if (instead) await settleLine(ctx.sync, instead, 'newer')
+    return { id: idea.id, title: idea.name, replaced: Boolean(old), suggested: true }
+  }
   let id: string
   if (old) {
-    // (another project's, or one for every project: not this one's to change)
-    const inside = (id: string | null | undefined, seen = new Set<string>()): boolean => Boolean(id && !seen.has(id) && (id === home || inside(folders.find((f) => f.id === id)?.parentId, seen.add(id))))
-    if (!home || !inside(old.folderId) || !a.mayChange(old)) throw new SkillError(`There is a skill “${old.title}” (id: ${old.id}) already, kept in another place than yours go. Use that one, or choose another name.`)
-    if (!ctx.log.untouched(old.id, textOf(old.id)))
-      throw new SkillError(`There is a skill “${old.title}” (id: ${old.id}) that isn’t yours to replace: the user wrote, added or changed it. Use it as it is, or tell the user what you’d change.`)
+    const folders = ws ? listFolders(ws) : []
+    if (noteReadOnly(old, folderRules(folders)).readOnly) throw new SkillError(`There is a skill “${old.title}” (id: ${old.id}) already, and it’s read only. Use that one, or choose another name.`)
+    // by itself only its own: not one that's yours now, another project's, or one for every project
+    const inside = (id: string | null | undefined, home: string, seen = new Set<string>()): boolean => Boolean(id && !seen.has(id) && (id === home || inside(folders.find((f) => f.id === id)?.parentId, home, seen.add(id))))
+    let home: string | null = null
+    try {
+      home = skillsFolderIn(ws, a.folder)
+    } catch {
+      /* not a place of its own */
+    }
+    if (!ctx.log.auto || !a.mayChange(old) || !home || !inside(old.folderId, home) || !ctx.log.untouched(old.id, textOf(ctx.sync, old.id))) return suggest()
     id = old.id
-    const before = ctx.sync.getDoc(noteDocName(id))
-    if (before) snapshotNow(ctx.store, noteDocName(id), before, `Before ${a.by} changed it`)
-    await ctx.sync.change(noteDocName(id), write)
-    await ctx.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, id, { title: name }))
-  } else id = await newSkill(ctx.sync, name, write, (w) => home ?? createFolder(w, { name: 'Skills', parentId: a.folder }))
-  ctx.log.wrote(id, a.by, textOf(id), a.aiId)
+    await replaceSkill(ctx, old, name, write, a.by)
+  } else {
+    // (said now, also when it's only suggested)
+    const home = skillsFolderIn(ws, a.folder)
+    if (!ctx.log.auto) return suggest()
+    id = await newSkill(ctx.sync, name, write, (w) => home ?? createFolder(w, { name: 'Skills', parentId: a.folder }))
+  }
+  ctx.log.wrote(id, a.by, textOf(ctx.sync, id), a.aiId)
   return { id, title: name, replaced: Boolean(old) }
+}
+
+/** A new text for a skill; the one it had is in its version history. */
+async function replaceSkill(ctx: Pick<SkillCtx, 'store' | 'sync'>, old: NoteData, title: string, write: (doc: Y.Doc) => void, by: string) {
+  const before = ctx.sync.getDoc(noteDocName(old.id))
+  if (before) snapshotNow(ctx.store, noteDocName(old.id), before, `Before ${by} changed it`)
+  await ctx.sync.change(noteDocName(old.id), write)
+  await ctx.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, old.id, { title }))
+}
+
+/** You tapped Add: what was suggested becomes a skill, or the new text of the one it's for. */
+export async function acceptIdea(ctx: SkillCtx, idea: SkillIdea, have: Skill[]): Promise<{ id: string; title: string }> {
+  const body = `${idea.when}\n\n${idea.steps}\n\n*Written by ${idea.by}*`
+  const links: Parameters<typeof writerOf>[2] = {
+    noteFor: (t) => (Object.hasOwn(idea.links.notes, t) ? idea.links.notes[t] : null),
+    itemFor: (n, i) => (Object.hasOwn(idea.links.items, `${n}:${i}`) ? idea.links.items[`${n}:${i}`] : null),
+  }
+  const ws = ctx.sync.getDoc(WORKSPACE_DOC)
+  if (!idea.replaces) {
+    const home = skillsFolderIn(ws, idea.folder)
+    // (another project may have one with this name)
+    if (have.some((s) => s.note.folderId === home && sameName(s.note.title, idea.name))) throw new SkillError(`You have a skill called “${idea.name}” there already. Rename or delete that note first.`)
+    const id = await newSkill(ctx.sync, idea.name, writerOf(idea.name, body, links), (w) => home ?? createFolder(w, { name: 'Skills', parentId: idea.folder }))
+    ctx.log.wrote(id, idea.by, textOf(ctx.sync, id), null)
+    return { id, title: idea.name }
+  }
+  const old = have.find((s) => s.note.id === idea.replaces!.id)?.note
+  if (!old) throw new SkillError('The skill this is for isn’t there any more.')
+  if (noteReadOnly(old, folderRules(ws ? listFolders(ws) : [])).readOnly) throw new SkillError(`“${old.title}” is read only.`)
+  const was = textOf(ctx.sync, old.id)
+  if (hashOf(was) !== idea.replaces.was) throw new SkillError('That skill was changed after this was suggested, so adding it would undo that.')
+  // one you wrote or changed stays yours: an AI still has to ask next time
+  const itsOwn = ctx.log.untouched(old.id, was)
+  // (a skill by its tag, outside a Skills folder, keeps the tag: else it would stop being one)
+  const text = old.tags.includes(SKILL_TAG) ? `${body}\n\n#${SKILL_TAG}` : body
+  await replaceSkill(ctx, old, old.title, writerOf(old.title, text, links), idea.by)
+  if (itsOwn) ctx.log.wrote(old.id, idea.by, textOf(ctx.sync, old.id), null)
+  return { id: old.id, title: old.title }
 }

@@ -67,7 +67,7 @@ export function lastPlace(editor: Editor): { kind: 'text' } | { kind: 'box' | 'i
 }
 
 /** the lines an AI (or you, to it) wrote under a to-do */
-const THREAD = /^(✅|❓|💬|🚫|↩|❔|💡|👉|🔧)/
+const THREAD = /^(✅|❓|💬|🚫|↩|❔|💡|👉|🔧|🧩)/
 
 /** Where a picture for the to-do at `at` goes: after its own text and pictures, before the replies and to-dos under it. */
 export function pictureSpot(state: EditorState, at: number): number | null {

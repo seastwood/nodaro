@@ -66,6 +66,30 @@ small.skills-used {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.skills h4 {
+  margin: 16px 0 0;
+}
+.skills-list summary {
+  padding: 10px 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.skills-list summary small {
+  display: block;
+  color: var(--muted);
+}
+.skills-decide {
+  padding-bottom: 12px;
+}
+.skills-list .skills-unused {
+  justify-content: space-between;
+  padding: 6px 0;
+}
+.skills-unused span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .dialog .skills .row button,
 .dialog .skills-open button {
   display: inline-flex;

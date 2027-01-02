@@ -95,6 +95,55 @@
   font-weight: 600;
   cursor: pointer;
 }
+/* under a 🧩 line: a skill an AI suggests, to read and add or not (aiSkillIdea.ts) */
+.ai-skill-idea {
+  margin: 6px 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ai-skill-idea-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-skill-idea button {
+  padding: 3px 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-skill-idea button.primary {
+  border-color: var(--accent);
+}
+.ai-skill-idea.busy button {
+  opacity: 0.5;
+}
+.ai-skill-idea p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.ai-skill-idea p:empty {
+  display: none;
+}
+.ai-skill-idea pre {
+  max-height: 50vh;
+  margin: 8px 0 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
 .ProseMirror[contenteditable='false'] .ai-needs-reply {
   display: none;
 }

@@ -121,7 +121,7 @@ const linesOf = (el: Y.XmlElement): string[] =>
   el.toArray().flatMap((c) => (c instanceof Y.XmlElement && !/^(task|bullet|ordered)List$/.test(c.nodeName) ? [plainOf(c).trim()] : []))
 
 /** the lines a to-do gets once an AI is involved: its replies, and your questions and messages to it */
-const THREAD = /^(✅|🚫|💡|❓|👉|❔|💬)/
+const THREAD = /^(✅|🚫|💡|❓|👉|❔|💬|🧩)/
 
 /** Your own lines of a to-do, one under the other: note links as their words, no due date (the card has it apart). */
 function labelOf(el: Y.XmlElement, withAi: boolean): string {

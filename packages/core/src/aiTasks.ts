@@ -66,6 +66,9 @@ export const AI_ATTRS = {
 
 /** On each line written under a to-do (a reply, your answer or message) and a result note's last line: when, in ms. Not shown as text. */
 export const REPLY_AT = 'replyAt'
+/** On a 🧩 line under a to-do: the id of the skill an AI suggested there, while you haven't said yes or no (server: skillIdeas.ts). */
+export const SKILL_IDEA = 'skillIdea'
+export const SKILL_IDEA_MARK = '🧩'
 
 /**
  * The right model for each to-do

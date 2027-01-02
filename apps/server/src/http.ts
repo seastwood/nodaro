@@ -101,7 +101,8 @@ import { FeedError } from './feeds'
 import { announced, likeliest, skillsFor } from './mcpSkills'
 import { SkillLog } from './skillLog'
 import { ownView } from './taskBrief'
-import { SkillError, addSkill, foundSkill, lookForSkills } from './skillImport'
+import { listIdeas, putBack, settleLine, takeIdea, type SkillIdea } from './skillIdeas'
+import { SkillError, acceptIdea, addSkill, foundSkill, lookForSkills } from './skillImport'
 import { addFeed, addOpml, changeFeed, createPaper, hasSources, removePage, removePaper, paperJob, paperView, removeFeed, savePage, savePaper } from './newspaper'
 import { notePieces, whereMatched } from './notePieces'
 import { fieldReader } from './noteFields'
@@ -2511,12 +2512,20 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
 
   // --- skills: the notes AI apps follow (mcpSkills.ts), and adding some from GitHub (skillImport.ts)
   const skillLog = new SkillLog(store)
+  skillLog.begin()
   const mySkills = () => skillsFor(sync, ownView(sync))
+  /** not needed for this long: Settings offers to archive it */
+  const SKILL_UNUSED_MS = 60 * 86_400_000
+  const ideaView = (i: SkillIdea) => {
+    const of = i.replaces ? sync.noteMeta().get(i.replaces.id) : null
+    return { id: i.id, name: i.name, when: i.when, steps: i.steps, why: i.why, by: i.by, at: i.at, replaces: i.replaces ? { id: i.replaces.id, title: of?.title || i.name } : null }
+  }
   route('GET', '/api/skills', (_req, res) => {
     const uses = skillLog.uses()
     const list = likeliest(mySkills(), [], uses)
     json(res, 200, {
-      skills: list.map((s) => ({ id: s.note.id, title: s.note.title, summary: s.summary, used: uses[s.note.id] ?? null, madeBy: skillLog.madeBy(s.note.id) })),
+      skills: list.map((s) => ({ id: s.note.id, title: s.note.title, summary: s.summary, used: uses[s.note.id] ?? null, madeBy: skillLog.madeBy(s.note.id), unused: Date.now() - skillLog.lastNeeded(s.note) > SKILL_UNUSED_MS })),
+      ideas: listIdeas(store, sync).map(ideaView),
       announced: announced(list),
       auto: skillLog.auto,
     })
@@ -2526,6 +2535,32 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (typeof b?.on !== 'boolean') throw new HttpError(400, 'On or off?')
     skillLog.auto = b.on
     json(res, 200, { auto: skillLog.auto })
+  })
+  // what an AI suggested (skillIdeas.ts): read it, then add it or not
+  const GONE = 'This suggestion isn’t there any more: it was decided, a newer one took its place, or its folder is locked.'
+  route('GET', '/api/skills/ideas/([a-z0-9]{6,64})', (_req, res, [id]) => {
+    const idea = listIdeas(store, sync).find((i) => i.id === id)
+    if (!idea) throw new HttpError(404, GONE)
+    json(res, 200, ideaView(idea))
+  })
+  route('POST', '/api/skills/ideas/([a-z0-9]{6,64})', async (req, res, [id]) => {
+    const b = await readJson<{ add?: unknown } | null>(req)
+    if (typeof b?.add !== 'boolean') throw new HttpError(400, 'Add it or not?')
+    // (taken first: a second tap can't add it twice)
+    const idea = listIdeas(store, sync).some((i) => i.id === id) ? takeIdea(store, id) : null
+    if (!idea) throw new HttpError(404, GONE)
+    let added: { id: string; title: string } | null = null
+    if (b.add) {
+      try {
+        added = await acceptIdea({ store, sync, log: skillLog }, idea, mySkills())
+      } catch (e) {
+        putBack(store, idea)
+        throw e
+      }
+      await refreshMeta({ sync }, added.id, true)
+    }
+    await settleLine(sync, idea, { added })
+    json(res, 200, { noteId: added?.id ?? null })
   })
   route('POST', '/api/skills/look', async (req, res) => {
     const b = await readJson<{ url?: unknown } | null>(req)

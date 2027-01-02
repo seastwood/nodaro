@@ -1,10 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Check, Loader2, Plus, Search } from 'lucide-react'
+import { Archive, Check, Loader2, Plus, Search } from 'lucide-react'
 import { api } from '../lib/api'
 import { navigateToNote } from '../lib/jobs'
+import { archiveNotes } from '../lib/noteActions'
+import { REPLACES, decideIdea, ideaText, type SkillIdea } from '../lib/skillIdeas'
 
 interface Mine {
-  skills: { id: string; title: string; summary: string; used?: { times: number; last: number; by: string } | null; madeBy?: string | null }[]
+  skills: { id: string; title: string; summary: string; used?: { times: number; last: number; by: string } | null; madeBy?: string | null; /** not used for a long time */ unused?: boolean }[]
+  /** suggested by AI, waiting for your yes or no */
+  ideas?: SkillIdea[]
   /** how many of them AI apps hear about as they connect */
   announced: number
   /** AI saves skills by itself (a server that's older than the app doesn't say) */
@@ -74,6 +78,16 @@ export function SkillsSection({ onLeave }: { onLeave: () => void }) {
       setOpen(null)
       setMine(await api<Mine>('GET', '/api/skills'))
     })
+  const decide = (id: string, yes: boolean) =>
+    void run(`idea:${id}`, async () => {
+      try {
+        await decideIdea(id, yes)
+      } finally {
+        // (also when it was decided on another device meanwhile)
+        setMine(await api<Mine>('GET', '/api/skills'))
+      }
+    })
+  const unused = mine.skills.filter((s) => s.unused)
   const have = new Set(mine.skills.map((s) => s.title.trim().toLowerCase()))
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = (found?.skills ?? []).filter((s) => words.every((w) => `${s.name} ${s.description}`.toLowerCase().includes(w)))
@@ -101,7 +115,38 @@ export function SkillsSection({ onLeave }: { onLeave: () => void }) {
             />{' '}
             Let AI save skills by itself
           </label>
-          <p className="hint">When AI works out a way of doing something that will come up again, it keeps the steps as a skill in that project’s “Skills” folder. It doesn’t replace a skill you wrote or edited.</p>
+          <p className="hint">When AI works out a way of doing something that will come up again, it keeps the steps as a skill in that project’s “Skills” folder. For a skill you wrote or edited, it only suggests a better version. With this off, it suggests new ones too: you add them or not, under the to-do or here.</p>
+        </>
+      )}
+      {!!mine.ideas?.length && (
+        <>
+          <h4>Suggested by AI</h4>
+          <ul className="skills-list" aria-label="Skills AI suggests">
+            {mine.ideas.map((i) => (
+              <li key={i.id}>
+                <details>
+                  <summary>
+                    <b>{i.name}</b>
+                    <small>{i.replaces ? `A better version of your skill${i.why ? `: ${i.why}` : ''}` : i.when}</small>
+                  </summary>
+                  <div className="skills-open">
+                    <pre tabIndex={0} aria-label={`What ${i.name} says`}>
+                      {ideaText(i)}
+                    </pre>
+                    {i.replaces && <p className="hint">{REPLACES}</p>}
+                  </div>
+                </details>
+                <div className="row skills-decide">
+                  <button type="button" className="primary" disabled={Boolean(busy)} aria-label={`Add ${i.name}`} onClick={() => decide(i.id, true)}>
+                    {busy === `idea:${i.id}` ? <Loader2 size={15} className="spin" /> : <Plus size={15} />} Add
+                  </button>
+                  <button type="button" disabled={Boolean(busy)} aria-label={`No thanks to ${i.name}`} onClick={() => decide(i.id, false)}>
+                    No thanks
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </>
       )}
       {mine.skills.length > 0 && (
@@ -123,6 +168,29 @@ export function SkillsSection({ onLeave }: { onLeave: () => void }) {
             </li>
           ))}
         </ul>
+      )}
+      {unused.length > 0 && (
+        <>
+          <h4>Not used for two months</h4>
+          <p className="hint">Fewer skills make it easier for AI to pick the right one. An archived skill is no longer used, and you can take it out of the archive again. Nothing is archived unless you tap it.</p>
+          <ul className="skills-list" aria-label="Skills not used for two months">
+            {unused.map((s) => (
+              <li key={s.id} className="row skills-unused">
+                <span>{s.title || 'Untitled'}</span>
+                <button
+                  type="button"
+                  aria-label={`Archive ${s.title || 'Untitled'}`}
+                  onClick={() => {
+                    archiveNotes([s.id])
+                    setMine((m) => m && { ...m, skills: m.skills.filter((x) => x.id !== s.id) })
+                  }}
+                >
+                  <Archive size={15} /> Archive
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {mine.announced < mine.skills.length && (
         <p className="hint">
