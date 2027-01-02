@@ -263,6 +263,8 @@ It's built for one person's daily notes, and anyone can run it.
   to-dos that end with a length (“30 min”, “1h 30m”) are added up, so you see how much a day already holds.
   Everything you set up about a project's automations is on a page of its own (*Workspace › Automations › Set up*): *Who does
   what*, *Automations*, *Usage limits* and *GitHub*. The side panel shows what's running and has *Run now* and *Watch*.
+  By themselves, a project's automations run one at a time (a timer that comes due waits for the run going, then goes
+  next), and an AI can't take over a to-do another run is on; *Run now* still starts one beside another.
   **Who does what** (on that page, with who takes your to-dos and the switch to the other AI at a limit): name a kind of job (3D models, game code, documents) and give it its own AI and
   model, and optionally another for when that one is at its limit. Choose the kind in a to-do's menu (*Kind of job…*); the automation
   that takes the to-dos still says when it runs and what it may do, and everything without a kind uses its own AI.

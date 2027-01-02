@@ -124,6 +124,8 @@ interface Ctx {
   jobs?: Jobs
   /** The automation behind a shared project key, when known. */
   agentName?: (keyId: string, ref: string | null) => string | null
+  /** the AI of another automation run that's for this to-do, which this one mustn't take over */
+  otherRun?: (keyId: string, ref: string) => string | null
   /** the to-do the automation run on this connection is for, when it's for one */
   runTask?: (keyId: string) => string | null
   /** the models a project's to-dos may name, when its automation runs on another provider (automations.ts modelsForKey); null: Claude's */
@@ -953,7 +955,8 @@ async function changeTaskRef<T>(ctx: Ctx, v: View, ref: unknown, fn: (t: AiTask,
 async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, args: Json): Promise<Content[] | null> {
   // marked as a run for it started (automations.ts hold), not claimed yet: as good as Ready to the agent it's for
   const held = (t: AiTask) => t.status === 'working' && t.note === STARTING_NOTE
-  const mine = (t: AiTask) => t.status === 'working' && t.key === key.id && !held(t)
+  // (the project's runs share its key: one that another run is on isn't this one's)
+  const mine = (t: AiTask, ref: string) => t.status === 'working' && t.key === key.id && !held(t) && !ctx.otherRun?.(key.id, ref)
   // meant for any AI app, or this one
   const free = (t: AiTask) => !t.for || t.for === key.id
   const now = Date.now()
@@ -976,7 +979,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           const ok =
             want === 'all' ||
             (want === 'open'
-              ? (ready && !blockers.length) || mine(t)
+              ? (ready && !blockers.length) || mine(t, `${n.id}:${t.id}`)
               : want === 'ready'
                 ? ready && !blockers.length
                 : want === 'blocked'
@@ -997,7 +1000,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
           blockers.length ? `waits for ${blockers.map((b) => itemName(v, b)).join('; ')}` : '',
           t.after.length && !blockers.length ? 'what it came after is done' : '',
         ].filter(Boolean)
-        return `- ${n.id}:${t.id} – ${t.checked ? '[x] ' : ''}${t.text || '(empty item)'}\n  in “${n.title || 'Untitled'}” (${folderOf(v, n)}) · ${mine(t) ? `you're working on it${t.note ? `: ${t.note}` : ''}` : held(t) && t.key === key.id ? 'ready' : taskState(t)}${extra.length ? ` · ${extra.join(' · ')}` : ''}`
+        return `- ${n.id}:${t.id} – ${t.checked ? '[x] ' : ''}${t.text || '(empty item)'}\n  in “${n.title || 'Untitled'}” (${folderOf(v, n)}) · ${mine(t, `${n.id}:${t.id}`) ? `you're working on it${t.note ? `: ${t.note}` : ''}` : held(t) && t.key === key.id ? 'ready' : taskState(t)}${extra.length ? ` · ${extra.join(' · ')}` : ''}`
       })
       const later = waiting ? `\n\n${waiting} more ${waiting === 1 ? 'is' : 'are'} ready but ${waiting === 1 ? 'waits' : 'wait'} for other to-dos first (status "blocked" shows them).` : ''
       if (!rows.length)
@@ -1011,7 +1014,9 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const graph = TaskGraph.build(ctx.sync)
       const r = await changeTask(ctx, note.id, aiId, (t) => {
         if (t.for && t.for !== key.id) throw new ToolError(t.for === YOUR_AI ? 'This task is for the user’s own AI on their server, not for AI apps.' : 'This task is for another AI app.')
-        if (mine(t)) {
+        const other = (t.status === 'working' || t.status === 'ready') && ctx.otherRun?.(key.id, ref)
+        if (other) throw new ToolError(`${other} is working on this task in another run. Leave it, and don’t redo its work.`)
+        if (mine(t, ref)) {
           setAiAttrs(t.el, { lease: now + LEASE_MS })
           return { again: takeNewMessages(t.el) }
         }
@@ -1055,8 +1060,8 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
     }
     case 'update_task': {
       const progress = String(args.progress ?? '').trim().slice(0, 200)
-      const text = await changeTaskRef(ctx, v, args.task, (t) => {
-        if (!mine(t)) throw new ToolError('You aren’t working on this task: claim it first.')
+      const text = await changeTaskRef(ctx, v, args.task, (t, _doc, n) => {
+        if (!mine(t, `${n.id}:${t.id}`)) throw new ToolError('You aren’t working on this task: claim it first.')
         setAiAttrs(t.el, { note: progress || null, lease: now + LEASE_MS })
         return `Noted; your claim holds for another 30 minutes.${newMessages(takeNewMessages(t.el))}`
       })
@@ -1073,7 +1078,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
       const status: AiStatus = name === 'complete_task' ? 'done' : name === 'drop_task' ? 'dropped' : 'question'
       const { note, aiId } = taskRef(ctx.sync, v, args.task)
       // the user wrote to it (the box under the to-do) since it last looked: it reads that before finishing
-      const unread = await changeTask(ctx, note.id, aiId, (t) => (mine(t) ? takeNewMessages(t.el) : []))
+      const unread = await changeTask(ctx, note.id, aiId, (t) => (mine(t, `${note.id}:${aiId}`) ? takeNewMessages(t.el) : []))
       if (unread.length)
         return [
           {
@@ -1094,7 +1099,7 @@ async function callTaskTool(ctx: Ctx, v: View, key: AgentKeyRow, name: string, a
         noteFor: titleFinder(v),
         // its own claim (or one that ran out, which nobody else took)
         guard: (t) => {
-          if (!mine(t) && !(t.status === 'working' && t.stale && t.key === key.id)) throw new ToolError('You aren’t working on this task: claim it first.')
+          if (!mine(t, `${note.id}:${aiId}`) && !(t.status === 'working' && t.stale && t.key === key.id && !ctx.otherRun?.(key.id, `${note.id}:${aiId}`))) throw new ToolError('You aren’t working on this task: claim it first.')
         },
       })
       if (status === 'done' && !asked) ctx.commitMessage?.(`${note.id}:${aiId}`, commitMsg)
@@ -1405,7 +1410,7 @@ async function callHomeAi(ctx: Ctx, yourAi: YourAi, v: View, key: AgentKeyRow, n
       const t = await changeTask(ctx, note.id, aiId, (t) => {
         // (marked as a run for it started, not claimed yet: still to be passed on)
         const held = t.status === 'working' && t.note === STARTING_NOTE && t.key === key.id
-        const mine = t.status === 'working' && t.key === key.id
+        const mine = t.status === 'working' && t.key === key.id && !ctx.otherRun?.(key.id, `${note.id}:${aiId}`)
         const open = (t.status === 'ready' || t.stale || held) && (!t.for || t.for === key.id || t.for === YOUR_AI)
         if (!(mine && !held) && !open) throw new ToolError(`This task is ${taskState(t)} – only a task that is Ready for AI, or yours, can be passed on.`)
         setAiAttrs(t.el, { for: YOUR_AI, status: 'ready', by: null, key: key.id, lease: null, at: Date.now(), note: `Passed on by ${key.name}` })

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WORKSPACE_DOC, createFolder, createNote, dayLabel, findAiTasks, getContent, itemsById, listFolders, moveNote, noteDocName, removeItems, updateFolder, updateNote, setOrdered, setAiAttrs } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
@@ -292,6 +292,24 @@ describe('tasks for AI', () => {
     expect(text(await tool(other, 'list_tasks'))).not.toContain('Fix the login button')
     await tool(worker, 'update_task', { task: 'notemcptasks0001:aitask0000001', progress: 'Found it: a missing handler' })
     expect(items().aitask0000001.aiNote).toBe('Found it: a missing handler')
+  })
+
+  it('one run of a project can’t take over the to-do another run is on, though they share its key', async () => {
+    const task = 'notemcptasks0001:aitask0000001'
+    // the second run's connection: the claim above is another run's
+    const spy = vi.spyOn(Automations.prototype, 'otherRunOn').mockImplementation((_key, ref) => (ref === task ? 'Opus – Site' : null))
+    try {
+      expect(text(await tool(worker, 'list_tasks'))).not.toContain('Fix the login button')
+      for (const [name, args] of [['claim_task', {}], ['update_task', { progress: 'x' }], ['complete_task', { summary: 'x' }]] as const) {
+        const r = await tool(worker, name, { task, ...args })
+        expect(r.isError).toBe(true)
+        expect(text(r)).toMatch(/working on this task|aren’t working on this task/)
+      }
+      expect(items().aitask0000001).toMatchObject({ aiStatus: 'working', aiBy: 'Claude Code', aiNote: 'Found it: a missing handler' })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(text(await tool(worker, 'list_tasks'))).toContain('Fix the login button')
   })
 
   it('counts each project’s to-dos waiting for AI and being worked on, for its badges', () => {

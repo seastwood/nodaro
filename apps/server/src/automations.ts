@@ -1478,10 +1478,20 @@ export class Automations {
       this.forgetNoCredits()
     }
     const all = this.list()
+    const usable = all.filter((a) => a.enabled && !this.agentGone(a))
     // a project's to-dos go to one automation: the first that can take them (see the top)
-    const handled = new Set<string>()
-    for (const a of all) {
-      if (!a.enabled || this.agentGone(a)) continue
+    const takers = new Map<string, string>()
+    for (const a of usable) if (a.onReady && !takers.has(a.projectId)) takers.set(a.projectId, a.id)
+    // one run at a time per project (they work in the same folder), so a due timer goes before the taker, or it would
+    // never start while to-dos are queued. Not twice running: the taker has run since, and of two the longest-waiting goes
+    const lastRuns = new Map(all.map((a) => [a.id, a.lastRun ?? 0]))
+    const due = (a: Automation) => Boolean(a.everyMinutes) && (!a.lastRun || now - a.lastRun >= a.everyMinutes! * 60_000)
+    const turn = (a: Automation) => {
+      const taker = takers.get(a.projectId)
+      const last = a.lastRun ?? 0
+      return taker !== a.id && due(a) && last <= (taker ? lastRuns.get(taker)! : Infinity) ? last : Number.MAX_SAFE_INTEGER
+    }
+    for (const a of [...usable].sort((x, y) => turn(x) - turn(y))) {
       // Each task may have a model with its own limit. Start now still overrides a hold.
       if (!again && a.engine === 'codex' && a.limitUntil !== null) this.recheckHeld(a, now)
       const unknownReset = !again && a.engine === 'codex' && a.switchAtLimit && this.full(a)
@@ -1492,8 +1502,7 @@ export class Automations {
       let why: string | null = null
       let fresh: (RunTask & QueuedTask)[] = []
       let plan: RunTask[] | null = null
-      if (a.onReady && !handled.has(a.projectId)) {
-        handled.add(a.projectId)
+      if (takers.get(a.projectId) === a.id) {
         try {
           const ready = this.readyItems(a.projectId)
           const seen = this.seen.get(a.projectId) ?? new Set<string>()
@@ -1501,8 +1510,8 @@ export class Automations {
           fresh = ready.filter((t) => !seen.has(t.ref) && (full === null || (t.at ?? 0) > full || this.kindOf(a.projectId, t)))
           // forget what's no longer ready, so marking it again starts a run again
           this.seen.set(a.projectId, new Set(ready.filter((t) => seen.has(t.ref)).map((t) => t.ref)))
-          // one of the project's to-do automations is at work: it may take these too, else they start a run once it ends
-          if (all.some((x) => x.projectId === a.projectId && x.onReady && x.running)) fresh = []
+          // one of the project's automations is at work: they start a run once it ends
+          if (all.some((x) => x.projectId === a.projectId && this.running.has(x.id))) fresh = []
           // low priority: only on spare limit (Start now starts them anyway)
           if (!again) {
             const may = this.startable(a, fresh, now)
@@ -1527,14 +1536,13 @@ export class Automations {
           continue
         }
       }
-      if (this.running.has(a.id)) continue
-      if (!why && !held && full === null && a.everyMinutes && (!a.lastRun || now - a.lastRun >= a.everyMinutes * 60_000) && !this.nothingToDo(a, now)) {
+      // also not beside another automation of its project: two AIs in one folder undo and commit each other's work
+      if (all.some((x) => x.projectId === a.projectId && this.running.has(x.id))) continue
+      if (!why && !held && full === null && due(a) && !this.nothingToDo(a, now)) {
         why = `every ${a.everyMinutes} minutes`
-        // the first one has a model of its own: this run is for that one
+        // named, so it shows as being worked on, is committed when done and nobody else is handed it
         const first = aboutTodos(a.prompt) ? this.unblocked(a, this.startable(a, this.readyItems(a.projectId), now), now)[0] : undefined
-        // (with kinds of job among them, it's named too: left to pick, it could take one that belongs to another AI)
-        const sorted = Boolean(first) && this.readyItems(a.projectId).some((t) => this.kindOf(a.projectId, t))
-        fresh = first && (sorted || this.modelFor(a, first) !== this.modelFor(a)) ? [first] : []
+        fresh = first ? [first] : []
       }
       // busy: it waits for a later look (its to-dos aren't marked seen, so they still start it)
       // (one waiting for its computer to answer takes no place)
@@ -1556,7 +1564,8 @@ export class Automations {
       }
       // one to-do per run: the others start a fresh run each once it ends (not marked seen, so they still start it)
       if (why && fresh.length) fresh = fresh.slice(0, 1)
-      if (why && fresh.length) this.seen.set(a.projectId, new Set([...(this.seen.get(a.projectId) ?? []), ...fresh.map((t) => t.ref)]))
+      // (a timer's own run leaves it to the to-do automation too, should it fail)
+      if (why && fresh.length && a.onReady) this.seen.set(a.projectId, new Set([...(this.seen.get(a.projectId) ?? []), ...fresh.map((t) => t.ref)]))
       if (why) {
         void this.run(a.id, why, fresh, { backup }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
         started.push(a.name)
@@ -2320,6 +2329,22 @@ export class Automations {
     return tasks.length === 1 ? tasks[0].ref : null
   }
 
+  /**
+   * The AI of another run going now that's for this to-do (null: none, or the connection isn't a run's). Two can name
+   * one only when you start a second by hand after the first one's claim ran out: the newer one has it.
+   */
+  otherRunOn(keyId: string, ref: string, automationId: string | null): string | null {
+    if (!automationId) return null
+    const own = this.running.get(automationId)
+    const since = own?.tasks?.some((t) => t.ref === ref) ? own.at : -Infinity
+    for (const [id, run] of this.running) {
+      if (id === automationId || run.at <= since || !run.tasks?.some((t) => t.ref === ref)) continue
+      const name = this.agentName(keyId, ref, id)
+      if (name) return name
+    }
+    return null
+  }
+
   /** The project key is shared with manual tabs. Only automation connections identify their run. */
   agentName(keyId: string, ref: string | null, automationId?: string | null): string | null {
     if (!automationId && !ref) return null
@@ -2377,9 +2402,11 @@ export class Automations {
     while (this.delicate.size && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
   }
 
-  /** Names of the switched-on automations that start on Ready for AI and are running right now. */
+  /** Names of the runs going now that a Ready for AI to-do waits for: any in a project with an automation that takes them. */
   busyOnReady(): string[] {
-    return this.list().filter((a) => a.enabled && a.onReady && a.running).map((a) => a.name)
+    const list = this.list()
+    const takes = new Set(list.filter((a) => a.enabled && a.onReady).map((a) => a.projectId))
+    return list.filter((a) => a.running && takes.has(a.projectId)).map((a) => a.name)
   }
 
   /**
@@ -2407,8 +2434,8 @@ export class Automations {
       } catch {
         tasks = []
       }
-      // one to-do per run: when it starts on Ready for AI, the next run takes the next one
-      if (a.onReady) tasks = tasks.slice(0, 1)
+      // one to-do per run, named: the next run takes the next one
+      tasks = tasks.slice(0, 1)
     }
     // said here: the run itself starts in the background
     const kind = this.kindOf(a.projectId, tasks[0])

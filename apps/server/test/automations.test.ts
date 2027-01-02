@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
 
 function spawnAsync(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string }> {
@@ -573,6 +573,73 @@ describe('automations', () => {
     expect(a.list().map((x) => [x.name, x.todosGoTo])).toEqual([['Qwen', null], ['Claude', 'Qwen']])
     setReady(['n1:t4'])
     expect(await a.tick()).toEqual(['Qwen'])
+  })
+
+  it('runs one at a time per project: a due timer waits, then takes its turn with a to-do of its own', async () => {
+    let finish = () => {}
+    const { a, setReady } = make([], [], new Promise<void>((r) => (finish = r)))
+    const claude = a.create({ projectId: 'p1', onReady: true, name: 'Claude' })
+    const hourly = a.create({ projectId: 'p1', onReady: false, everyMinutes: 60, name: 'Hourly' })
+    const now = Date.now()
+    // both could start: the timer is due, so it goes first and the other waits
+    setReady(['n1:t1', 'n1:t2'])
+    expect(await a.tick(now)).toEqual(['Hourly'])
+    expect(a.runningNow()).toMatchObject([{ id: hourly.id }])
+    // nor by asking for it
+    expect(await a.tick(now, true)).toEqual([])
+    finish()
+    await settle()
+    expect(a.runs()[0].tasks).toMatchObject([{ ref: 'n1:t1' }])
+    setReady(['n1:t2'])
+    expect(await a.tick(now + 60_000)).toEqual(['Claude'])
+    // the timer comes due while that one is at work
+    expect(await a.tick(now + 2 * 3600_000)).toEqual([])
+    expect(a.runningNow()).toMatchObject([{ id: claude.id }])
+    await settle()
+  })
+
+  it('a timer whose runs outlast it takes turns with the to-dos, and two timers take turns', async () => {
+    const { a, setReady } = make()
+    a.create({ projectId: 'p1', onReady: true, name: 'Claude' })
+    a.create({ projectId: 'p1', onReady: false, everyMinutes: 5, name: 'A' })
+    a.create({ projectId: 'p1', onReady: false, everyMinutes: 5, name: 'B' })
+    let now = Date.now()
+    const started: string[] = []
+    for (let i = 0; i < 6; i++) {
+      setReady([`n1:t${i}`])
+      // (each run takes longer than the timers' five minutes)
+      now += 10 * 60_000
+      vi.setSystemTime(now)
+      started.push(...(await a.tick(now)))
+      await settle()
+    }
+    vi.useRealTimers()
+    expect(started).toEqual(['A', 'B', 'Claude', 'A', 'B', 'Claude'])
+  })
+
+  it('names the AI of another run that’s on a to-do', async () => {
+    let finish = () => {}
+    const { a, setReady } = make([], [], new Promise<void>((r) => (finish = r)))
+    const ctx = (a as unknown as { ctx: { projects: { get: unknown } } }).ctx
+    ctx.projects.get = () => ({ id: 'p1', name: 'Site', dir: '/x', keyId: 'k1' })
+    const made = a.create({ projectId: 'p1', onReady: true, model: 'opus' })
+    setReady(['n1:t1'])
+    await a.tick()
+    expect(a.otherRunOn('k1', 'n1:t1', 'another')).toMatch(/Opus.* – Site/)
+    // its own run, a terminal tab, another to-do, another project
+    expect(a.otherRunOn('k1', 'n1:t1', made.id)).toBeNull()
+    expect(a.otherRunOn('k1', 'n1:t1', null)).toBeNull()
+    expect(a.otherRunOn('k1', 'n1:t2', 'another')).toBeNull()
+    expect(a.otherRunOn('k2', 'n1:t1', 'another')).toBeNull()
+    // a second run started by hand once the first one's claim ran out names it too: the newer one has it
+    const later = a.create({ projectId: 'p1', onReady: false, everyMinutes: 60 })
+    await new Promise((r) => setTimeout(r, 5))
+    a.runByHand(later.id)
+    expect(a.otherRunOn('k1', 'n1:t1', made.id)).not.toBeNull()
+    expect(a.otherRunOn('k1', 'n1:t1', later.id)).toBeNull()
+    expect(a.busyOnReady()).toHaveLength(2)
+    finish()
+    await settle()
   })
 
   it('runs on a timer, and not at all when switched off', async () => {
