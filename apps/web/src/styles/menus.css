@@ -80,6 +80,10 @@
 .menu button:hover {
   background: var(--hover);
 }
+/* (a long line beside it doesn’t squash the icon) */
+.menu button > svg {
+  flex-shrink: 0;
+}
 .menu button > span {
   min-width: 0;
 }

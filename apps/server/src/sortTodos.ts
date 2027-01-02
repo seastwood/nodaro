@@ -100,6 +100,8 @@ export class TodoSorter {
   private timers = new Map<string, NodeJS.Timeout>()
   /** the notes kept sorted, as last seen (null: not looked yet) */
   private on: Set<string> | null = null
+  /** when the next claim in a note runs out: that to-do is ready again, without a change to the note */
+  private claims = new Map<string, NodeJS.Timeout>()
   /** just switched on: their version history gets the note as it was */
   private fresh = new Set<string>()
   /** the other notes a sorted one's to-dos wait for */
@@ -120,8 +122,8 @@ export class TodoSorter {
     const before = this.on
     const ws = this.sync.getDoc(WORKSPACE_DOC)
     const rules = folderRules(ws ? listFolders(ws) : [])
-    // (nothing changes in the archive: one taken out of it is sorted then)
-    this.on = new Set([...this.sync.noteMeta().values()].filter((n) => n.aiSort && !n.trashedAt && !noteArchived(n, rules)).map((n) => n.id))
+    // (nothing changes in the archive or a read-only note: one taken out of it, or unlocked, is sorted then)
+    this.on = new Set([...this.sync.noteMeta().values()].filter((n) => n.aiSort && !n.trashedAt && !noteArchived(n, rules) && !noteReadOnly(n, rules).readOnly).map((n) => n.id))
     for (const id of this.on)
       if (!before?.has(id)) {
         if (before) this.fresh.add(id)
@@ -133,6 +135,8 @@ export class TodoSorter {
   private forget(id: string) {
     clearTimeout(this.timers.get(id))
     this.timers.delete(id)
+    clearTimeout(this.claims.get(id))
+    this.claims.delete(id)
     this.fresh.delete(id)
     this.waitsFor.delete(id)
   }
@@ -153,6 +157,20 @@ export class TodoSorter {
     }, ms)
     t.unref?.()
     this.timers.set(noteId, t)
+  }
+
+  /** Look again when the first claim in the note runs out. */
+  private whenClaimEnds(noteId: string, tasks: AiTask[]) {
+    clearTimeout(this.claims.get(noteId))
+    this.claims.delete(noteId)
+    const ends = tasks.flatMap((t) => (t.status === 'working' && !t.stale && t.lease ? [t.lease] : []))
+    if (!ends.length) return
+    const t = setTimeout(() => {
+      this.claims.delete(noteId)
+      this.soon(noteId, 0)
+    }, Math.min(Math.max(0, Math.min(...ends) - Date.now()) + 50, 2 ** 31 - 1))
+    t.unref?.()
+    this.claims.set(noteId, t)
   }
 
   /** The to-dos someone is in right now, on any device. */
@@ -182,7 +200,9 @@ export class TodoSorter {
     if (left > 0) return this.soon(noteId, left), 0
     const graph = TaskGraph.build(this.sync)
     const opts = { blocked: (id: string) => graph.blocked(`${noteId}:${id}`), held: this.held(name) }
-    this.waitsFor.set(noteId, new Set(findAiTasks(doc).flatMap((t) => graph.comesAfter(`${noteId}:${t.id}`).map((b) => b.noteId)).filter((id) => id !== noteId)))
+    const tasks = findAiTasks(doc)
+    this.whenClaimEnds(noteId, tasks)
+    this.waitsFor.set(noteId, new Set(tasks.flatMap((t) => graph.comesAfter(`${noteId}:${t.id}`).map((b) => b.noteId)).filter((id) => id !== noteId)))
     // (looked at first: a change, even an empty one, saves the note, which would bring it back here)
     const plan = sortAiTodos(doc, { ...opts, dry: true })
     if (plan.waiting) this.soon(noteId, HELD)
@@ -203,7 +223,8 @@ export class TodoSorter {
 
   stop() {
     this.stopped = true
-    for (const t of this.timers.values()) clearTimeout(t)
+    for (const t of [...this.timers.values(), ...this.claims.values()]) clearTimeout(t)
     this.timers.clear()
+    this.claims.clear()
   }
 }

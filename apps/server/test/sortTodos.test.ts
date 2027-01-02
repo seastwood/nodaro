@@ -145,6 +145,22 @@ describe('keeping notes sorted', () => {
     expect(lines(doc(id))).toEqual(['ready1', 'asks01'])
   })
 
+  it('sorts a read-only note once it’s unlocked', async () => {
+    const id = 'sortnote00000006'
+    await make(id, () => [ai('ready1', 'ready'), ai('asks01', 'question')], { aiSort: true, readOnly: true })
+    await new Promise((r) => setTimeout(r, 120))
+    expect(lines(doc(id))).toEqual(['ready1', 'asks01'])
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateNote(ws, id, { readOnly: null }))
+    await until(() => lines(doc(id))[0] === 'asks01')
+  })
+
+  it('sorts again when a claim runs out', async () => {
+    const id = 'sortnote00000007'
+    await make(id, () => [ai('urgent', 'ready', { aiPri: 'high', aiAt: 2 }), ai('claimed', 'working', { aiAt: 1, aiLease: Date.now() + 1000 })], { aiSort: true })
+    await until(() => lines(doc(id))[0] === 'claimed')
+    await until(() => lines(doc(id))[0] === 'urgent')
+  })
+
   it('leaves an archived note alone until it’s taken out', async () => {
     const id = 'sortnote00000005'
     await make(id, () => [ai('ready1', 'ready'), ai('asks01', 'question')], { aiSort: true, archivedAt: Date.now() })

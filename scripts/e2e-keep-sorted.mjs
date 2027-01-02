@@ -92,6 +92,7 @@ try {
   const row = p.locator('.menu button', { hasText: 'Keep AI to-dos sorted' })
   check((await row.getAttribute('aria-checked')) === 'false', 'off by default')
   await row.scrollIntoViewIfNeeded()
+  check((await row.locator('svg').boundingBox()).width >= 15, 'its icon is shown whole beside the long text')
   await shot(p, 'menu')
   await row.click()
   const sorted = ['Asks', 'Ready one', 'My own', 'Ready two', 'Finished']
