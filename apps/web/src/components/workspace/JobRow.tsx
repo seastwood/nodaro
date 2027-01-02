@@ -102,6 +102,8 @@ export function JobMenu({
   onMove,
   onTop,
   onPriority,
+  through,
+  onThrough,
 }: {
   first: boolean
   last: boolean
@@ -113,6 +115,9 @@ export function JobMenu({
   onMove: (by: -1 | 1) => void
   onTop: () => void
   onPriority: (p: 'force' | 'high' | 'low' | null) => void
+  /** while everything is paused: whether this one runs all the same (undefined: nothing is paused) */
+  through?: boolean
+  onThrough?: (on: boolean) => void
 }) {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -124,6 +129,14 @@ export function JobMenu({
       </button>
       {open && (
         <Popover anchorRef={btn} align="right" className={menuClass} onClose={() => setOpen(false)}>
+          {through !== undefined && (
+            <>
+              <button role="menuitem" onClick={() => (setOpen(false), onThrough?.(!through))}>
+                {through ? <Pause size={15} /> : <Play size={15} />} {through ? 'Hold it with the rest' : 'Run during the pause'}
+              </button>
+              <div className="menu-sep" />
+            </>
+          )}
           <div className="menu-label">Priority</div>
           {PRIORITIES.map((p) => (
             <button key={p.level} role="menuitemradio" aria-checked={levelOf(priority) === p.level} title={p.hint} onClick={() => levelOf(priority) !== p.level && onPriority(p.value)}>

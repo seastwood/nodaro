@@ -337,3 +337,25 @@ describe('AI apps and your AI (MCP)', () => {
     expect(items('noteyouraiwork01').yourai000010).toMatchObject({ aiBy: 'Your AI', aiFor: 'your-ai' })
   })
 })
+
+describe('pause all AI to-dos', () => {
+  const NOTE = 'noteyouraipause1'
+
+  it('leaves to-dos alone while paused, does the one let through, and the rest on resume', async () => {
+    expect((await api('POST', '/api/ai-queue/pause-all', { paused: true })).status).toBe(200)
+    const list = new Y.XmlElement('taskList')
+    list.insert(0, [
+      todo('Sort the shed', { aiId: 'pauseai00001', aiStatus: 'ready', aiFor: 'your-ai' }),
+      todo('Water the plants', { aiId: 'pauseai00002', aiStatus: 'ready', aiFor: 'your-ai' }),
+    ])
+    await addNote(NOTE, F.trip, 'Chores', [list])
+    app.sync.hocuspocus.flushPendingStores()
+    expect((await api('GET', '/api/ai-queue')).body.pausedAll).toMatchObject({ through: [] })
+    expect((await api('POST', '/api/ai-queue/through', { noteId: NOTE, aiId: 'pauseai00002', through: true })).status).toBe(200)
+    await until(() => items(NOTE).pauseai00002?.aiStatus === 'done')
+    expect(items(NOTE).pauseai00001.aiStatus).toBe('ready')
+    await api('POST', '/api/ai-queue/pause-all', { paused: false })
+    await until(() => items(NOTE).pauseai00001?.aiStatus === 'done')
+    expect((await api('GET', '/api/ai-queue')).body.pausedAll).toBeNull()
+  })
+})

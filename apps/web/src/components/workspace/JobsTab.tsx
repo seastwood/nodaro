@@ -9,7 +9,7 @@ import { HeldUp } from './HeldUp'
 import { SavedForLater } from './SavedForLater'
 import { SaveLaterDialog } from '../SaveLaterDialog'
 import { showActionToast, showToast } from '../../lib/toast'
-import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, upNextOf, useAiQueue, waitsOnYou, type QueueItem, type QueueRun, planAsks } from '../../lib/aiQueue'
+import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, upNextOf, pauseAll, PAUSED_ALL, useAiQueue, waitsOnYou, type QueueItem, type QueueRun, planAsks } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
 import { startNow } from '../../lib/aiStart'
 import { openItem } from '../../lib/itemJump'
@@ -106,6 +106,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
     void refreshAiQueue()
     setTimeout(() => void refreshAiQueue(), 4_000)
   }
+  const togglePause = (paused: boolean) => void pauseAll(paused).catch((e: Error) => showToast(`Couldn’t ${paused ? 'pause' : 'resume'}: ${e.message}`))
   const handled = async (t: QueueItem) => {
     dropFromQueue(t.noteId, t.aiId)
     await postQueue('handled', { noteId: t.noteId, aiId: t.aiId }).catch(() => {})
@@ -125,11 +126,16 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const limited = here.limitUntil && here.limitUntil > Date.now() ? here.limitUntil : null
   // low-priority ones wait for spare limit (the automation's “Low priority on spare limit”)
   const spare = here.spareWait
+  // "Pause all": only the to-dos let through start
+  const all = q.pausedAll ?? null
+  const through = view.upNext.filter((t) => all?.through.includes(t.aiId)).length
   // the first pause point (where runs stop)
   const held = view.upNext.findIndex((t) => t.pause)
   // its runs failed: nothing starts by itself any more
-  const stopped = !runNow && held !== 0 && view.upNext.length ? (here.stopped ?? null) : null
-  const status = runNow
+  const stopped = !all && !runNow && held !== 0 && view.upNext.length ? (here.stopped ?? null) : null
+  const status = all
+    ? `${runNow ? `Running: ${someNames(running.map((r) => r.name))}. ` : ''}${PAUSED_ALL}`
+    : runNow
     ? `Running: ${someNames(running.map((r) => r.name))}`
     : held === 0
       ? 'Paused: nothing starts until you continue'
@@ -152,15 +158,16 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
       )}
       <QueueBar
         className="ws-jobs-bar"
-        tone={runNow ? 'running' : stopped || held === 0 ? 'stopped' : 'off'}
+        tone={runNow ? 'running' : all || stopped || held === 0 ? 'stopped' : 'off'}
         status={status}
         statusTitle={runNow ? running.map((r) => r.name).join(', ') : undefined}
         start={{
           label: stopped ? 'Start again' : 'Start now',
           title: stopped ? 'Go on with these to-dos: nothing starts by itself until you do' : 'Start the automation that takes these now, instead of at its next look (once a minute)',
-          disabled: starting || !view.upNext.length || held === 0,
+          disabled: starting || (all ? !through : !view.upNext.length || held === 0),
           onClick: () => void start(),
         }}
+        pause={q.pausedAll === undefined ? undefined : { paused: Boolean(all), onToggle: () => togglePause(!all) }}
         saved={view.saved.length}
         onSaved={() => unfoldSaved('jobs')}
       />
@@ -265,7 +272,7 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
         {!queued ? (
           <p className="ws-jobs-empty">Nothing queued. Mark a to-do in this project’s notes Ready for AI and it shows up here.</p>
         ) : (
-          <UpNext upNext={view.upNext} waiting={view.waiting} onOpen={open} where={where} menuClass="ws-pop" />
+          <UpNext upNext={view.upNext} waiting={view.waiting} onOpen={open} where={where} menuClass="ws-pop" pausedAll={all} />
         )}
       </section>
 

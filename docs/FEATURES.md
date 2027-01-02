@@ -400,6 +400,8 @@ It's built for one person's daily notes, and anyone can run it.
   does it in the background the same way. Connected apps can ask your AI about your notes and hand it routine
   work, so it costs them none of their tokens. See
   [`docs/setup/AI apps (MCP).md`](setup/AI%20apps%20(MCP).md).
+- **Pause all AI to-dos.** *Pause all* in *Tasks › AI* and *Jobs* stops every to-do handed to AI from starting, in every project, your own AI’s too; one that’s running
+  finishes. While paused, a to-do’s ⋯ › *Run during the pause* lets it go ahead (several can). *Resume all* goes on with the rest. An AI app you drive yourself can still take to-dos.
 - **Skills.** A skill is a note that tells AI how to do one kind of work: its title is the name, its first line says
   when to use it, the rest are the steps. Put it in a folder called “Skills” (at the top level, for every AI app; in a project's folder, for that
   project), or tag it `#ai-skill` in its first line or on a line of its own. AI sees only names and first lines until the work calls for one.

@@ -4,7 +4,7 @@ import { openItem } from '../lib/itemJump'
 import { findTextFor } from '../lib/findText'
 import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
-import { dropFromQueue, haltedQueues, heldUp, planAsks, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
+import { pauseAll, PAUSED_ALL, dropFromQueue, haltedQueues, heldUp, planAsks, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
 import { showActionToast } from '../lib/toast'
 import { CommitBadge } from './CommitBadge'
 import { PriorityMark } from './PriorityMark'
@@ -63,6 +63,11 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
     setTimeout(() => void load(), 4_000)
   }
 
+  const togglePause = async (paused: boolean) => {
+    setError(null)
+    await pauseAll(paused).catch((e: Error) => setError(`Couldn’t ${paused ? 'pause' : 'resume'}: ${e.message}`))
+  }
+
   // done what it needed: off the list at once, and the flag goes from the to-do (on the server, so no editor is needed)
   const handled = async (t: QueueItem) => {
     dropFromQueue(t.noteId, t.aiId)
@@ -117,6 +122,9 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
   if (!q) return null
   const queued = q.items.filter((t) => t.state === 'queued' && !t.yourAi).length
   const { onReady, running } = q.automations
+  const all = q.pausedAll ?? null
+  // "Pause all": only the to-dos let through start
+  const startable = all ? q.items.filter((t) => t.state === 'queued' && !t.yourAi && all.through.includes(t.aiId)).length : queued
   const notHanded = q.notHanded ?? []
   const open = (t: QueueItem) => void openItem(t.noteId, t.aiId, { open: onOpen })
   const where = (t: { noteId: string; title: string; folder: string[] }) => <span className={`wjob-where${t.noteId === activeNoteId ? ' current' : ''}`}>{[t.title || 'Untitled', t.folder.join(' › ')].filter(Boolean).join(' · ')}</span>
@@ -179,9 +187,11 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
       <li className="ai-queue-top">
         <QueueBar
           className="ai-queue-bar"
-          tone={running.length ? 'running' : onReady.length ? 'on' : 'off'}
+          tone={running.length ? 'running' : all ? 'stopped' : onReady.length ? 'on' : 'off'}
           status={
-            running.length
+            all
+              ? `${running.length ? `Running: ${someNames(running)}. ` : ''}${PAUSED_ALL}`
+              : running.length
               ? `Running: ${someNames(running)}`
               : onReady.length
                 ? onReady.length === 1
@@ -192,11 +202,12 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           statusTitle={running.length ? running.join(', ') : onReady.length ? `Looks for to-dos that are Ready for AI every minute: ${onReady.join(', ')}` : undefined}
           start={{
             label: 'Start now',
-            count: queued,
-            title: queued ? 'Start the automations waiting for these now, instead of at their next look' : 'Nothing queued',
-            disabled: starting || !queued,
+            count: startable,
+            title: startable ? 'Start the automations waiting for these now, instead of at their next look' : 'Nothing queued',
+            disabled: starting || !startable,
             onClick: () => void start(),
           }}
+          pause={q.pausedAll === undefined ? undefined : { paused: Boolean(all), onToggle: () => void togglePause(!all) }}
           saved={saved.length}
           onSaved={() => unfoldSaved('tasks')}
         />
@@ -239,7 +250,7 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
           <div className="due-group-label" title="In the order the next runs take them: priority first, then where you put them, then oldest first. Drag one by its number to move it.">
             Up next{queues.length > 1 ? ` in ${g.name ?? 'other notes'}` : ''} <span className="muted">· {g.upNext.length + g.waiting.length}</span>
           </div>
-          <UpNext upNext={g.upNext} waiting={g.waiting} onOpen={open} where={where} />
+          <UpNext upNext={g.upNext} waiting={g.waiting} onOpen={open} where={where} pausedAll={all} />
         </li>
       ))}
       {saved.length > 0 && (

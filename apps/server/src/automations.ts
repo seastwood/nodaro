@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { heldByPauseAll, pauseAllOf, setLetThrough, setPauseAll } from './aiPauseAll'
 import path from 'node:path'
 import { blockedUntil, limitLine, limitsFrom, needsCredits, spareLimit, waitText, windowFromLine, type ClaudeLimits } from './claudeLimits'
 import { currentRef } from './itemLinks'
@@ -22,6 +23,7 @@ import { CLAUDE, CODEX, CODEX_MODELS, codexOfSize, codexCommand, codexLimit, cod
 import { changeTask, writeOutcome } from './aiTaskWrite'
 import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, tryAfterCommit, type AutoCommit, type SavedSnapshot, type Snapshot, type Waiting } from './autoCommit'
 import { asChoice, cleanKinds } from './jobKinds'
+import { dueNow, readSchedule, type Schedule } from './schedule'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
 
 /**
@@ -33,7 +35,8 @@ import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, pla
  *  - when a to-do in the project's notes is marked Ready for AI (the server
  *    looks every minute, which costs nothing: Claude runs only when there's
  *    something new), and/or
- *  - every so many minutes.
+ *  - every so many minutes, and/or
+ *  - at a set time on the days you choose (schedule.ts).
  * A to-do starts one automation, not all of them: the first switched-on one of
  * its project that starts on Ready for AI (they're kept in order; "Take the
  * to-dos" puts one first). The others stand in while it's off or its AI agent
@@ -235,6 +238,10 @@ export interface Automation {
   onReady: boolean
   /** and/or every so many minutes (null: not on a timer) */
   everyMinutes: number | null
+  /** and/or on these days at this time (none: not at a set time) */
+  schedule?: Schedule | null
+  /** when it last ran by the clock, or its set time was changed or switched on: set times up to here are done */
+  timed?: number
   permission: Permission
   /** 'claude' (Anthropic), 'codex' (ChatGPT), or the id of one of your own AI agents (Ollama, OpenRouter, LM Studio…) that Claude Code runs on */
   engine: string
@@ -410,6 +417,10 @@ interface PendingRun {
   plan?: PlanRecord
   /** it's for a to-do with a kind of job, on that kind's AI; backup: another may take over at a limit */
   kind?: { backup: boolean }
+  /** started by the clock: what Automation.timed was before, put back when a limit cuts it off */
+  timed?: number
+  /** only a try (TRY_NOTE) */
+  trial?: boolean
   /** null: none could be taken (its project's commits are off, or git couldn't be read) */
   before: SavedSnapshot | null
   /** the same for the project's other repositories, by their id (none: it had none, or a run from before they existed) */
@@ -490,6 +501,10 @@ function upgradePrompt(prompt: string): string {
 const OLD_DEFAULT_PROMPTS = [
   'Work on the to-dos marked Ready for AI in this project’s Nodaro notes: list_tasks, then for each one claim_task, do it, and complete_task (or ask_user if it needs my decision). If nothing is ready, stop.',
 ]
+
+/** Said to a run you only try, before switching its automation on. */
+export const TRY_NOTE =
+  '\n\nThis is only a try, before I switch this on: change nothing. Don’t claim, finish, file or edit any to-do, don’t make or change notes or files, and run nothing. Read what you need, then answer with what you would do, step by step, and what I would get (the note or message you would write, say). Keep it short.'
 
 /** Said to the second try of a to-do that a smaller model didn't finish. */
 export const RETRY_NOTE =
@@ -1038,13 +1053,15 @@ export class Automations {
     return tasks?.map((task) => ({ ...task, ...this.taskState(task.ref) }))
   }
 
-  private clean(o: Partial<Automation>, base?: Automation): Omit<Automation, 'id' | 'createdAt' | 'lastRun'> {
+  private clean(o: Partial<Automation>, base?: Automation): Omit<Automation, 'id' | 'createdAt' | 'lastRun' | 'timed'> {
     const projectId = String(o.projectId ?? base?.projectId ?? '')
     this.ctx.projects.get(projectId)
     const every = o.everyMinutes === undefined ? (base?.everyMinutes ?? null) : o.everyMinutes
     const everyMinutes = every === null || every === 0 ? null : Math.max(MIN_EVERY, Math.round(Number(every)) || MIN_EVERY)
     const onReady = o.onReady ?? base?.onReady ?? true
-    if (!onReady && !everyMinutes) throw new AutomationError(400, 'Say when it runs: when a to-do is marked Ready for AI, every so many minutes, or both.')
+    const schedule = o.schedule === undefined ? (base?.schedule ?? null) : o.schedule && readSchedule(o.schedule)
+    if (o.schedule && !schedule) throw new AutomationError(400, 'Choose at least one day, and a time.')
+    if (!onReady && !everyMinutes && !schedule) throw new AutomationError(400, 'Say when it runs: when a to-do is marked Ready for AI, every so many minutes, or at a set time.')
     const permission = (['notes', 'edit', 'all'] as const).includes(o.permission as Permission) ? (o.permission as Permission) : (base?.permission ?? 'edit')
     const prompt = String(o.prompt ?? base?.prompt ?? DEFAULT_PROMPT).trim().slice(0, 4000)
     if (!prompt) throw new AutomationError(400, 'Give it something to do.')
@@ -1088,11 +1105,11 @@ export class Automations {
     const skipModels = AI_MODELS.filter((m) => Array.isArray(skip) && skip.includes(m))
     if (skipModels.length === AI_MODELS.length) throw new AutomationError(400, 'Leave at least one model for Claude to choose from.')
     const switchAtLimit = (engine === 'claude' || engine === 'codex') && (o.switchAtLimit ?? base?.switchAtLimit) === true
-    return { projectId, switchAtLimit, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, permission, engine, models, engineModel, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, skipModels, codexModel, codexEffort, runBudget, enabled: o.enabled ?? base?.enabled ?? true }
+    return { projectId, switchAtLimit, name: String(o.name ?? base?.name ?? '').trim().slice(0, 80) || 'Work on Ready for AI to-dos', prompt, onReady, everyMinutes, schedule, permission, engine, models, engineModel, pull: pull === true, model, effort, fallback, review, lowOnSpare, planFirst, autoModel, skipModels, codexModel, codexEffort, runBudget, enabled: o.enabled ?? base?.enabled ?? true }
   }
 
   create(o: Partial<Automation>): Automation {
-    const a: Automation = { id: crypto.randomBytes(8).toString('hex'), createdAt: Date.now(), lastRun: null, ...this.clean(o) }
+    const a: Automation = { id: crypto.randomBytes(8).toString('hex'), createdAt: Date.now(), timed: Date.now(), lastRun: null, ...this.clean(o) }
     this.save([...this.list(), a])
     // what's ready now is what it's for: picked up at the next look
     return a
@@ -1102,6 +1119,8 @@ export class Automations {
     const base = this.get(id)
     const { first, ...rest } = o
     const next = { ...base, ...this.clean(rest, base) }
+    // switched on, or moved: not at once for a time that's already past
+    if (next.enabled && (!base.enabled || JSON.stringify(next.schedule) !== JSON.stringify(base.schedule ?? null))) next.timed = Date.now()
     // (another AI has a limit, or credit, of its own)
     if (next.engine !== base.engine) this.setFull(id, null)
     const others = this.list().filter((a) => a.id !== id)
@@ -1488,6 +1507,58 @@ export class Automations {
     }
   }
 
+  private noneReady(projectId: string): boolean {
+    try {
+      return this.readyItems(projectId).length === 0
+    } catch {
+      // couldn't be read: not known
+      return false
+    }
+  }
+
+  /** Pause all AI to-dos, or resume them (aiPauseAll.ts). */
+  pauseAll(on: boolean): void {
+    const pause = pauseAllOf(this.ctx.store)
+    if (!on && pause) {
+      // what a run that failed during the pause held back goes on with the rest (one stopped before it stays stopped)
+      for (const [projectId, was] of this.trouble) {
+        if (was.at < pause.since) continue
+        for (const ref of was.held) this.seen.get(projectId)?.delete(ref)
+        this.trouble.delete(projectId)
+      }
+      this.remember()
+    }
+    setPauseAll(this.ctx.store, on)
+    this.ctx.onChange?.()
+  }
+
+  /**
+   * Let one to-do start although all are paused (or take that back). Refused when no automation would take it: it
+   * would just sit there.
+   */
+  letThrough(noteId: string, aiId: string, on: boolean): void {
+    if (on) {
+      const ref = `${noteId}:${aiId}`
+      const takes = this.list().filter((a) => a.enabled && a.onReady && !this.agentGone(a))
+      const project = takes.map((a) => a.projectId).find((id) => {
+        try {
+          return this.queued(id).some((t) => t.ref === ref)
+        } catch {
+          return false
+        }
+      })
+      if (!project) throw new AutomationError(409, 'No automation takes this to-do, so it wouldn’t start. Switch one on in the Workspace, under Auto.')
+      // asked for now: also one a run was already started for
+      this.seen.get(project)?.delete(ref)
+      // (the others a failed run held back stay noted, so they can still be started again)
+      const was = this.trouble.get(project)
+      if (was) this.trouble.set(project, { ...was, failed: 0, held: was.held.filter((x) => x !== ref) })
+      this.remember()
+    }
+    setLetThrough(this.ctx.store, aiId, on)
+    this.ctx.onChange?.()
+  }
+
   /**
    * Every minute (or now, when asked from a to-do's menu): start what's due. Returns the names of the automations started.
    * again: you asked for it (Start now): to-dos still Ready for AI start a run even if one was started for them already
@@ -1504,6 +1575,8 @@ export class Automations {
       this.trouble.clear()
       this.forgetNoCredits()
     }
+    const pause = pauseAllOf(this.ctx.store)
+    const letThrough = (ref: string) => Boolean(pause?.through.includes(ref.split(':')[1]))
     const all = this.list()
     const usable = all.filter((a) => a.enabled && !this.agentGone(a))
     // a project's to-dos go to one automation: the first that can take them (see the top)
@@ -1512,7 +1585,9 @@ export class Automations {
     // one run at a time per project (they work in the same folder), so a due timer goes before the taker, or it would
     // never start while to-dos are queued. Not twice running: the taker has run since, and of two the longest-waiting goes
     const lastRuns = new Map(all.map((a) => [a.id, a.lastRun ?? 0]))
-    const due = (a: Automation) => Boolean(a.everyMinutes) && (!a.lastRun || now - a.lastRun >= a.everyMinutes! * 60_000)
+    /** the set time it still has to run for */
+    const slot = (a: Automation) => (a.schedule ? dueNow(a.schedule, a.timed ?? a.createdAt, now) : null)
+    const due = (a: Automation) => slot(a) !== null || (Boolean(a.everyMinutes) && (!a.lastRun || now - a.lastRun >= a.everyMinutes! * 60_000))
     const turn = (a: Automation) => {
       const taker = takers.get(a.projectId)
       const last = a.lastRun ?? 0
@@ -1531,7 +1606,8 @@ export class Automations {
       let plan: RunTask[] | null = null
       if (takers.get(a.projectId) === a.id) {
         try {
-          const ready = this.readyItems(a.projectId)
+          // all paused: only those let through, also past a pause point (they were picked one by one)
+          const ready = pause ? this.queued(a.projectId) : this.readyItems(a.projectId)
           const seen = this.seen.get(a.projectId) ?? new Set<string>()
           // (one with a kind of job has an AI of its own: route says if that one has room)
           fresh = ready.filter((t) => !seen.has(t.ref) && (full === null || (t.at ?? 0) > full || this.kindOf(a.projectId, t)))
@@ -1539,21 +1615,25 @@ export class Automations {
           this.seen.set(a.projectId, new Set(ready.filter((t) => seen.has(t.ref)).map((t) => t.ref)))
           // one of the project's automations is at work: they start a run once it ends
           if (all.some((x) => x.projectId === a.projectId && this.running.has(x.id))) fresh = []
-          // low priority: only on spare limit (Start now starts them anyway)
-          if (!again) {
+          if (pause) fresh = fresh.filter((t) => letThrough(t.ref))
+          // low priority: only on spare limit (Start now starts them anyway, as does letting one through a pause)
+          if (!again && !pause) {
             const may = this.startable(a, fresh, now)
             if (fresh.some((t) => !may.includes(t) && this.spare(a, now, this.modelFor(a, t))?.state === 'look')) this.lookForSpare(a.projectId, now)
             fresh = may
           }
           // plan first: the new ones wait a few minutes for more, then are planned together before the first of them starts
           // (they aren't marked seen, so they start after). Those a plan covers already go on meanwhile
-          const step = a.planFirst && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
+          const step = a.planFirst && !pause && aboutTodos(a.prompt) ? planStep(fresh, this.plans(a.id), again ? null : now) : null
           if (step?.wait.length) fresh = fresh.filter((t) => !step.wait.includes(t))
           // the planning session runs on the automation's own model: held back, what it would plan waits too
           if (held && step?.plan.length) fresh = fresh.filter((t) => !step.plan.includes(t) || this.kindOf(a.projectId, t))
           if (!again) fresh = this.unblocked(a, fresh, now)
+          // work of its own at a set time goes before the to-dos it takes, or a long queue would outlast that day
+          const ownTime = !held && full === null && !aboutTodos(a.prompt) && slot(a) !== null
+          if (ownTime) fresh = []
           if (fresh.length) why = `${fresh.length} to-do${fresh.length > 1 ? 's' : ''} marked Ready for AI`
-          if (step?.plan.length && !held) {
+          if (step?.plan.length && !held && !ownTime) {
             plan = step.plan
             why = `planning ${plan.length} to-dos before starting them`
           }
@@ -1565,8 +1645,18 @@ export class Automations {
       }
       // also not beside another automation of its project: two AIs in one folder undo and commit each other's work
       if (all.some((x) => x.projectId === a.projectId && this.running.has(x.id))) continue
-      if (!why && !held && full === null && due(a) && !this.nothingToDo(a, now)) {
-        why = `every ${a.everyMinutes} minutes`
+      let timed = false
+      // (all paused: a set time about the to-dos waits, and isn't used up)
+      if (!why && !held && full === null && due(a) && !(pause && aboutTodos(a.prompt))) {
+        const at = slot(a)
+        if (this.nothingToDo(a, now)) {
+          // its time came with nothing Ready: that was it, or a to-do marked hours later would start it
+          // (one that only waits, for a limit to reset say, still starts later that day)
+          if (at !== null && this.noneReady(a.projectId)) this.save(this.list().map((x) => (x.id === a.id ? { ...x, timed: now } : x)))
+          continue
+        }
+        timed = true
+        why = at === null ? `every ${a.everyMinutes} minutes` : `set for ${a.schedule!.time}${now - at > 10 * 60_000 ? ', started late' : ''}`
         // named, so it shows as being worked on, is committed when done and nobody else is handed it
         const first = aboutTodos(a.prompt) ? this.unblocked(a, this.startable(a, this.readyItems(a.projectId), now), now)[0] : undefined
         fresh = first ? [first] : []
@@ -1594,7 +1684,7 @@ export class Automations {
       // (a timer's own run leaves it to the to-do automation too, should it fail)
       if (why && fresh.length && a.onReady) this.seen.set(a.projectId, new Set([...(this.seen.get(a.projectId) ?? []), ...fresh.map((t) => t.ref)]))
       if (why) {
-        void this.run(a.id, why, fresh, { backup }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+        void this.run(a.id, why, fresh, { backup, timed }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
         started.push(a.name)
       }
     }
@@ -2439,8 +2529,9 @@ export class Automations {
   /**
    * "Run now" from the Workspace: says straight away why it can't start (instead of failing unseen), and an automation
    * for the to-dos is given the ones Ready for AI, so its run lists them and they don't start another run.
+   * trial ("Try it once"): it's told to change nothing and say what it would do, with only your notes in reach.
    */
-  runByHand(id: string): void {
+  runByHand(id: string, trial = false): void {
     const a = this.get(id)
     const look = this.rejoining.get(id)
     if (look) {
@@ -2452,7 +2543,7 @@ export class Automations {
     // (one refused just now stays noted: that run said the next one is on another model)
     this.forgetNoCredits(10 * 60_000)
     let tasks: RunTask[] = []
-    if (a.onReady || aboutTodos(a.prompt)) {
+    if (!trial && (a.onReady || aboutTodos(a.prompt))) {
       try {
         tasks = this.readyItems(a.projectId)
         // one run, one model: those up to the first that needs another
@@ -2476,7 +2567,7 @@ export class Automations {
       this.seen.set(a.projectId, seen)
       this.remember()
     }
-    void this.run(id, 'run by hand', tasks).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
+    void this.run(id, trial ? 'a try, to see what it would do' : 'run by hand', tasks, { trial }).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
   }
 
   /** Run it now (or because it's due). */
@@ -2557,14 +2648,18 @@ export class Automations {
     }
   }
 
-  async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean; plan?: RunTask[]; backup?: Automation } = {}): Promise<AutomationRun> {
+  async run(id: string, why = 'run by hand', tasks: RunTask[] = [], opts: { adoptOnly?: boolean; plan?: RunTask[]; backup?: Automation; /** started by the clock */ timed?: boolean; /** only says what it would do */ trial?: boolean } = {}): Promise<AutomationRun> {
     const saved = this.get(id)
     const kind = opts.plan ? null : this.kindOf(saved.projectId, tasks[0])
     const usual = this.choiceFor(saved, opts.plan ? undefined : tasks[0])
     // (a run picked up after a restart goes on as the AI it was started on)
     const picked = opts.adoptOnly ? this.pending(id) : null
     const adopted = picked?.engine && (picked.kind || picked.engine !== (saved.engine || 'claude')) ? asChoice(saved, { engine: picked.engine, model: picked.model ?? '' }, this.ctx.engines?.() ?? [], { kind: Boolean(picked.kind), switched: Boolean(picked.switchReason), backup: picked.kind ? picked.kind.backup : Boolean(saved.switchAtLimit) }) : null
-    const a = opts.backup ?? adopted ?? usual ?? saved
+    const chosenAi = opts.backup ?? adopted ?? usual ?? saved
+    const trial = opts.trial || Boolean(picked?.trial)
+    /** what its set times were done up to before this run (undefined: not started by the clock) */
+    const timedBefore = opts.timed ? (saved.timed ?? saved.createdAt) : picked?.timed
+    const a: Automation = trial ? { ...chosenAi, permission: 'notes', onReady: false, planFirst: false, pull: false } : chosenAi
     /** the usual AI is at its limit, and this one stands in */
     const standingIn = Boolean(opts.backup && (opts.backup.stand?.switched ?? true))
     /** what the to-do itself says (its model): not for a plan, nor on a stand-in */
@@ -2621,7 +2716,7 @@ export class Automations {
     if (!opts.adoptOnly) this.delicate.set(id, 'starting')
     if (!opts.adoptOnly) {
       this.ctx.onChange?.()
-      this.save(this.list().map((x) => (x.id === id ? { ...x, lastRun: run.at } : x)))
+      this.save(this.list().map((x) => (x.id === id ? { ...x, ...(opts.trial ? {} : { lastRun: run.at }), ...(opts.timed ? { timed: run.at } : {}) } : x)))
       log.info(`automation “${a.name}” (${p.name}): ${why}`)
     }
     /** nothing to pick up (adoptOnly): forgotten, as if never started */
@@ -2666,11 +2761,11 @@ export class Automations {
     // kept free from the start, so another run starting meanwhile doesn't count on the same money
     const money = chosen && api && !opts.adoptOnly ? this.budgetFor(a, chosen) : null
     if (money && money.budget >= MIN_BUDGET) budget = money.budget
-    const about = { ...(switched ? { switchReason: switched } : {}), ...(budget ? { budget } : {}), at: run.at, id: run.id, engine: on, ...(a.stand?.kind ? { kind: { backup: Boolean(a.switchAtLimit) } } : {}), tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) }
+    const about = { ...(trial ? { trial } : {}), ...(timedBefore !== undefined ? { timed: timedBefore } : {}), ...(switched ? { switchReason: switched } : {}), ...(budget ? { budget } : {}), at: run.at, id: run.id, engine: on, ...(a.stand?.kind ? { kind: { backup: Boolean(a.switchAtLimit) } } : {}), tasks: tasks.map((t) => ({ ref: t.ref, text: t.text })) }
     // kept before anything is waited for: closed during that, the next start knows its to-dos never got to start (pickUp)
     if (!opts.adoptOnly) this.setPending(id, { ...about, ...kept, before: null })
     // (before anything slow: git over SSH, a model loading)
-    if (!opts.adoptOnly && !opts.plan && aboutTodos(a.prompt)) await this.hold(p, run)
+    if (!opts.adoptOnly && !opts.plan && !opts.trial && aboutTodos(a.prompt)) await this.hold(p, run)
     if (commits && !opts.adoptOnly && tasks.length) [before, beforeRepos] = await Promise.all([this.ctx.commits!.snapshot(this.sshOf(p), p.dir), this.snapshotRepos(p)])
     // tried before: what the earlier tries left in the files is part of this to-do's work, so that's compared with before them
     const firstTry = tasks.length && !opts.adoptOnly ? this.retries.get(tasks[0].ref) : undefined
@@ -2751,11 +2846,11 @@ export class Automations {
         this.setPending(id, { ...this.pending(id)!, sent: true })
       } else if (chosen && !opts.adoptOnly) ({ engine, note: engineNote } = await (this.ctx.engineContext ?? withEngineContext)(chosen))
       let buf = ''
-      const say = opts.plan ? prompt : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + (run.tasks?.length && !(own || ollama) ? TOKENS_NOTE : '') + (commits && a.permission === 'all' && run.tasks?.length ? CHECKS_NOTE : '') + (commits && p.reviewFirst ? REVIEW_FIRST_NOTE : '') + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
+      const say = opts.plan ? prompt : opts.trial ? prompt + TRY_NOTE : prompt + (engine && !api ? localSteps(run.tasks ?? [], commits) : claudeStep(a.prompt, run.tasks ?? [], commits)) + (run.tasks?.length && !(own || ollama) ? TOKENS_NOTE : '') + (commits && a.permission === 'all' && run.tasks?.length ? CHECKS_NOTE : '') + (commits && p.reviewFirst ? REVIEW_FIRST_NOTE : '') + planNote + (firstTry ? RETRY_NOTE : carried ? CONTINUE_NOTE : '') + reviewNote
       const dirs = p.repos?.map((r) => r.dir)
       const notes: NotesConnection | null = codex ? this.ctx.projects.notesConnection(p) : null
       const ownWay = !codex && p.keyId ? this.ctx.projects.notesConnection?.(p) : undefined
-      const assigned = !opts.plan && a.prompt === DEFAULT_PROMPT && run.tasks?.length === 1
+      const assigned = !opts.plan && !opts.trial && a.prompt === DEFAULT_PROMPT && run.tasks?.length === 1
       if (!opts.adoptOnly) {
         run.activity = { [opts.plan ? 'Planning prompt' : 'Instructions']: say.length }
         // Estimate the startup context before the remote hook runs.
@@ -3017,6 +3112,8 @@ export class Automations {
       run.output += '\n\n⚠ No plan was written, so its empty note was removed and the to-dos start without one.'
     }
     this.setPending(id, null)
+    // cut off by the limit: its set time still counts, so it starts again once that resets (the same day)
+    if (limited && timedBefore !== undefined) this.save(this.list().map((x) => (x.id === id && x.timed === run.at ? { ...x, timed: timedBefore } : x)))
     if (signedOut) {
       run.output += `\n\n${agent.signInHelp(this.ctx.projects.machineName?.(p) ?? null)}`
       failure = failReason(run.output)
@@ -3089,7 +3186,7 @@ export class Automations {
           else if (was) this.trouble.set(a.projectId, { ...was, failed: 0, held: [] })
         }
         this.seen.set(a.projectId, seen)
-        more = ready.filter((t) => !seen.has(t.ref)).length
+        more = ready.filter((t) => !seen.has(t.ref) && !heldByPauseAll(this.ctx.store, t.ref.split(':')[1])).length
       } catch {
         // its project is gone
       }
@@ -3103,6 +3200,7 @@ export class Automations {
         // its project is gone
       }
     }
+    if (a.onReady && pauseAllOf(this.ctx.store)) run.output += '\n\n⏸ All AI to-dos are paused: nothing else starts, except those you let through, until you resume.'
     // planned: its to-dos start now, one session each (not at the next look)
     if ((planning && run.ok) || stronger || (moved && a.enabled && a.onReady)) setTimeout(() => void this.tick().catch((e) => log.warn(`automations: ${(e as Error).message}`)), 2_000).unref?.()
     const goesOn = a.enabled && a.onReady && Boolean(run.tasks?.length || planning)

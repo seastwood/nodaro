@@ -12,7 +12,8 @@ import { showToast } from '../../lib/toast'
  * A queue's to-dos in order, numbered, each with its priority's symbol: the Workspace's Jobs and Tasks › AI.
  * Drag one by its number (mouse or touch), use the arrow keys there, or its ⋯ menu, to move it; it takes on its new
  * neighbours' priority (and says so). ⋯ also sets its priority, and a pause point before it: runs stop there (one
- * going finishes) until you tap Continue. Those waiting for other to-dos come last, each saying
+ * going finishes) until you tap Continue. While everything is paused (Pause all),
+ * ⋯ lets one run all the same. Those waiting for other to-dos come last, each saying
  * what it comes down to (you, or AI's work), with Don't wait in its ⋯.
  */
 export function UpNext({
@@ -21,6 +22,7 @@ export function UpNext({
   onOpen,
   where,
   menuClass,
+  pausedAll,
 }: {
   upNext: QueueItem[]
   waiting: QueueItem[]
@@ -28,6 +30,8 @@ export function UpNext({
   /** which note it's in */
   where: (t: QueueItem) => ReactNode
   menuClass?: string
+  /** "Pause all" is on: the to-dos let through all the same (aiIds) */
+  pausedAll?: { through: string[] } | null
 }) {
   // the one being dragged and where it would go (its index once taken out); then the order shown until the server has it
   const [drag, setDrag] = useState<{ ref: string; to: number } | null>(null)
@@ -73,6 +77,12 @@ export function UpNext({
       failed(e)
     }
     void refreshAiQueue()
+  }
+
+  const letThrough = async (t: QueueItem, on: boolean) => {
+    await postQueue('through', { noteId: t.noteId, aiId: t.aiId, through: on }).catch(failed)
+    void refreshAiQueue()
+    if (on) setTimeout(() => void refreshAiQueue(), 4_000)
   }
 
   const startAnyway = async (t: QueueItem) => {
@@ -163,6 +173,7 @@ export function UpNext({
                   <PriorityMark priority={t.priority} size={14} silent={Boolean(t.priority)} />
                   {t.priority && priorityName(t.priority)}
                 </span>
+                {pausedAll?.through.includes(t.aiId) && <span className="wjob-tag">Runs during the pause</span>}
                 {t.ask && <span className="wjob-tag">Question only</span>}
                 {t.yourAi && <span className="wjob-tag">Your AI</span>}
                 {t.model && !t.yourAi && <span className="wjob-tag">{/^[a-z]+$/.test(t.model) ? t.model[0].toUpperCase() + t.model.slice(1) : t.model}</span>}
@@ -177,6 +188,8 @@ export function UpNext({
                 priority={t.priority}
                 menuClass={menuClass}
                 onPause={(on) => void pause(t, on)}
+                through={pausedAll ? pausedAll.through.includes(t.aiId) : undefined}
+                onThrough={(on) => void letThrough(t, on)}
                 onMove={(by) => void move(t, i + by)}
                 onTop={() => void move(t, 0)}
                 onPriority={(p) => void setPriority(t, p)}

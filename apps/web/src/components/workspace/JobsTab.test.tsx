@@ -274,3 +274,30 @@ describe('JobsTab (the Workspace’s jobs list)', () => {
     expect(host.querySelector('.ws-jobs-bar')?.textContent).toContain('paused after #1')
   })
 })
+
+describe('pause all AI to-dos', () => {
+  const q = (pausedAll: Queue['pausedAll']): Queue => ({
+    automations: { onReady: ['Claude'], running: [] },
+    items: [item('a2', 'Wire it', 'queued'), item('a3', 'Urgent', 'queued')],
+    projects: [{ id: 'p1', name: 'App', notes: ['note1'], next: ['note1:a2', 'note1:a3'], commitMode: 'main', runs: [] }],
+    pausedAll,
+  })
+  const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
+
+  it('offers to pause, and says so once paused, with what was let through', () => {
+    render(q(null))
+    expect(button('Pause all')).toBeTruthy()
+    act(() => root!.unmount())
+    host.remove()
+    render(q({ since: 1, through: ['a3'] }))
+    expect(button('Resume all')).toBeTruthy()
+    expect(host.querySelector('.queue-status')?.textContent).toContain('All AI to-dos are paused')
+    expect(button('Start now')?.disabled).toBe(false)
+    expect(texts('.wjob-tag')).toEqual(['Runs during the pause'])
+  })
+
+  it('has no button for a server that can’t', () => {
+    render(q(undefined))
+    expect(button('Pause all')).toBeUndefined()
+  })
+})

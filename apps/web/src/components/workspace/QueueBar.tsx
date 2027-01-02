@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
-import { Clock, Play } from 'lucide-react'
+import { Clock, Pause, Play } from 'lucide-react'
 
 /**
  * The top of an AI list (Tasks › AI and the Workspace's Jobs): how it's going on a line of its own, and under it its
- * two buttons, Start now and the way to what you saved for later. Both lists show the same one.
+ * buttons: Start now, Pause all, and the way to what you saved for later. Both lists show the same one.
  */
 export function QueueBar({
   className,
@@ -11,6 +11,7 @@ export function QueueBar({
   status,
   statusTitle,
   start,
+  pause,
   saved,
   onSaved,
 }: {
@@ -20,6 +21,8 @@ export function QueueBar({
   status: ReactNode
   statusTitle?: string
   start: { label: string; count?: number; title: string; disabled: boolean; onClick: () => void }
+  /** Pause all / Resume all (none: an older server can't) */
+  pause?: { paused: boolean; onToggle: () => void }
   /** how many are saved for later (none: no button) */
   saved: number
   onSaved: () => void
@@ -35,6 +38,16 @@ export function QueueBar({
           <Play size={14} aria-hidden /> {start.label}
           {Boolean(start.count) && <span className="queue-n"> {start.count}</span>}
         </button>
+        {pause && (
+          <button
+            type="button"
+            className={`queue-btn${pause.paused ? ' main' : ''}`}
+            onClick={pause.onToggle}
+            title={pause.paused ? 'Go on with every to-do for AI' : 'Nodaro starts no more to-dos for AI, in any project, until you resume. One that’s running finishes.'}
+          >
+            {pause.paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />} {pause.paused ? 'Resume all' : 'Pause all'}
+          </button>
+        )}
         {saved > 0 && (
           <button type="button" className="queue-btn later-jump" onClick={onSaved} title="Go to what you saved for later, further down">
             <Clock size={14} aria-hidden /> Saved for later <span className="queue-n">{saved}</span>

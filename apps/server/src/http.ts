@@ -12,7 +12,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { presentationRelay } from './presentationRelay'
 import { WebSocketServer } from 'ws'
-import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf, chapterDeckTitle, chapterQuizTitle, noteQuizzes, type QuizQuestion } from '@nodaro/core'
+import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, YOUR_AI, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf, chapterDeckTitle, chapterQuizTitle, noteQuizzes, type QuizQuestion } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { setTimeZone } from './timeZone'
@@ -69,6 +69,7 @@ import { AutoCommit } from './autoCommit'
 import { ReviewChanges, type ReviewComment } from './reviewChanges'
 import { GithubWatch } from './githubWatch'
 import { AutomationError, Automations, DEFAULT_PROMPT, engineEnv, type Automation, type Engine } from './automations'
+import { pauseAllOf, setLetThrough } from './aiPauseAll'
 import { EngineChecks, enginesOf } from './engines'
 import { CLAUDE_CODE, Models3d, aboutOf } from './models3d'
 import { PictureBusyError, Pictures } from './pictures'
@@ -1049,7 +1050,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       /* no body: an older app */
     }
     const started = await automations.tick(Date.now(), again)
-    json(res, 200, { started, running: automations.busyOnReady() })
+    json(res, 200, { started, running: automations.busyOnReady(), ...(pauseAllOf(store) ? { paused: true } : {}) })
   })
   // how much of the Claude plan is used, now (a tiny Haiku call: Claude Code says only along with an answer)
   route('POST', '/api/automations/limits', async (req, res, _p, url) => {
@@ -2709,7 +2710,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     // …nor those that wait for your go-ahead before an AI does them
     const goAhead = mine.flatMap(({ noteId, title, folder, go }) => (go ? [{ noteId, title, folder, aiId: go.id, text: itemLabel(go.text) }] : []))
     const notHanded = mine.filter((t) => t.ai === 'list' && !t.go).map(({ noteId, title, folder, i, text }) => ({ noteId, title, folder, i, text }))
-    json(res, 200, { items, notHanded, goAhead, planQuestions: automations.planQuestions(allowed, stillOpen), automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
+    json(res, 200, { items, notHanded, goAhead, pausedAll: pauseAllOf(store), planQuestions: automations.planQuestions(allowed, stillOpen), automations: { onReady: autos.map((a) => a.name), running: autos.filter((a) => a.running).map((a) => a.name) }, projects: projectJobs })
   })
   // where a to-do is now (a link to it names the note it was in; it may have been moved or put away since)
   route('GET', '/api/items/where', (_req, res, _p, url) => {
@@ -2820,6 +2821,32 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     })
     // only starts what's due anyway (like Start now's check): no unlock needed
     if (!b.pause) void automations.tick().catch(() => {})
+    json(res, 200, { ok: true })
+  })
+  // every to-do for AI, paused or going on again (aiPauseAll.ts); only starts what would start by itself: no unlock
+  route('POST', '/api/ai-queue/pause-all', async (req, res) => {
+    const b = await readJson<{ paused?: boolean }>(req)
+    automations.pauseAll(Boolean(b.paused))
+    if (!b.paused) {
+      yourAi?.queueWaiting()
+      void automations.tick().catch(() => {})
+    }
+    json(res, 200, { ok: true })
+  })
+  // one to-do let through while all are paused ("Run during the pause"), or held with the rest again
+  route('POST', '/api/ai-queue/through', async (req, res, _p, url) => {
+    const b = await readJson<{ noteId?: string; aiId?: string; through?: boolean }>(req)
+    queueNote(url, b.noteId, b.aiId)
+    const doc = sync.getDoc(noteDocName(b.noteId!))
+    const task = doc && findAiTasks(doc).find((t) => t.id === b.aiId)
+    if (!task) throw new HttpError(409, 'That to-do is gone.')
+    if (task.for === YOUR_AI) {
+      setLetThrough(store, b.aiId!, Boolean(b.through))
+      if (b.through) yourAi?.queueWaiting()
+    } else {
+      automations.letThrough(b.noteId!, b.aiId!, Boolean(b.through))
+      if (b.through) void automations.tick().catch(() => {})
+    }
     json(res, 200, { ok: true })
   })
   // what holds other to-dos up, settled from the list ("Held up by you"). The one holding them up: 'tick' it, 'hand' it to AI,

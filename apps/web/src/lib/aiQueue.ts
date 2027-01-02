@@ -109,9 +109,22 @@ export interface Queue {
   /** plans with questions you haven't answered, while AI still has to-dos of theirs to do (older servers don't send it) */
   planQuestions?: PlanAsks[]
   automations: { onReady: string[]; running: string[] }
+  /** "Pause all" is on, with the to-dos (aiIds) let through all the same; null: it isn't. Older servers don't send it. */
+  pausedAll?: { since: number; through: string[] } | null
   /** per workspace project: the notes its AI work can come from, the order its runs take their to-dos ("noteId:aiId"), and its runs (newest first) */
   projects?: { id: string; name: string; notes: string[]; next: string[]; pausedAt?: string | null; limitUntil?: number | null; /** it's your own cap that holds them back, not the plan */ capped?: boolean; spareWait?: { count: number; from: number | null } | null; stopped?: { at: number; reason: string } | null; runs: QueueRun[]; commitMode: string | null }[]
 }
+
+/** Pause every to-do for AI, or resume them all. Throws when the server won't. */
+export async function pauseAll(paused: boolean): Promise<void> {
+  await postQueue('pause-all', { paused })
+  await refreshAiQueue()
+  // (what starts again claims its to-do a moment later)
+  if (!paused) setTimeout(() => void refreshAiQueue(), 4_000)
+}
+
+/** What the queue says while everything is paused. */
+export const PAUSED_ALL = 'All AI to-dos are paused. One that’s running finishes; to let one go ahead, use its ⋯ › Run during the pause.'
 
 /** A to-do as the server names it. */
 export const refOf = (t: { noteId: string; aiId: string }) => `${t.noteId}:${t.aiId}`
@@ -231,7 +244,7 @@ export function queuePlace(aiId: string): number | null {
 }
 
 /** Change something in the queue on the server (…/priority, /pause, /reorder, /handled, /later, /unblock). */
-export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reorder' | 'handled' | 'later' | 'unblock', body: unknown): Promise<T> {
+export async function postQueue<T = unknown>(what: 'priority' | 'pause' | 'reorder' | 'handled' | 'later' | 'unblock' | 'pause-all' | 'through', body: unknown): Promise<T> {
   const r = await fetch(apiUrl(`/api/ai-queue/${what}?unlocked=${encodeURIComponent(unlockedKey())}`), { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `the server said ${r.status}`)
   return (await r.json()) as T
