@@ -117,3 +117,22 @@ it('shows the remaining to-do in a batch and keeps the finished one in the run',
   act(() => root.unmount())
   host.remove()
 })
+
+it('turns switching at a plan limit on from the card, without opening the editor', async () => {
+  const base = { projectId: 'p1', prompt: 'x', onReady: true, everyMinutes: null, permission: 'edit', enabled: true, lastRun: null, running: false, session: 's' }
+  api.mockResolvedValue({ automations: [{ ...base, id: 'a1', name: 'Claude', todosGoTo: null }, { ...base, id: 'a2', name: 'Codex', engine: 'codex', todosGoTo: 'Claude' }], runs: [], projects: [], defaultPrompt: 'x' })
+  wapi.mockReset()
+  wapi.mockResolvedValue({})
+  localStorage.clear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
+  const switches = [...host.querySelectorAll('label.ws-check')]
+  // only on the one that takes the to-dos: its setting is the one that counts
+  expect(switches.map((l) => l.textContent?.trim())).toEqual(['Switch to Codex by itself at my plan limit or cap'])
+  await act(async () => switches[0].querySelector('input')!.click())
+  expect(wapi).toHaveBeenCalledWith('PATCH', '/api/automations/a1', { switchAtLimit: true })
+  act(() => root.unmount())
+  host.remove()
+})

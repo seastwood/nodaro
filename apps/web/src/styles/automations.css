@@ -69,6 +69,18 @@
   color: #8fd19e;
   font-size: 12px;
 }
+.ws-auto-item .ws-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 6px 0;
+  font-size: 12px;
+}
+.ws-auto-item .ws-check input {
+  flex: none;
+  width: auto;
+  margin: 1px 0 0;
+}
 .ws-auto-actions {
   display: flex;
   gap: 6px;

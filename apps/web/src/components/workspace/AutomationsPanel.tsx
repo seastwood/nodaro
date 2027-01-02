@@ -287,7 +287,8 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
       <div className="ws-side-body">
         <p className="ws-tree-note">Claude (or Codex), run on {own?.computer ?? 'the server'} by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
         {error && <p className="ws-tree-note">❌ {error}</p>}
-        {mine.some((a) => a.engine === 'codex') && codexSetup}
+        {/* also the one to switch to: not signed in, the switch would do nothing */}
+        {mine.some((a) => a.engine === 'codex' || (a.enabled && a.switchAtLimit && !a.todosGoTo)) && codexSetup}
         {data && ((!mine.length && own?.ai !== 'codex') || mine.some((a) => a.engine !== 'codex')) && <PlanLimits agent="claude" project={project} limits={limits} runs={data.usage ? [] : data.runs} cap={data.caps?.claude} onChecked={() => void load()} />}
         {data?.caps && mine.some((a) => a.engine === 'codex') && own?.codex?.loggedIn && own.codex.method !== 'api_key' && <PlanLimits key={`codex ${own.where}`} agent="codex" project={project} limits={own.codexLimits} runs={[]} cap={data.caps.codex} onChecked={() => void load()} />}
         {data?.usage && <UsageCard project={project} usage={data.usage} />}
@@ -322,6 +323,17 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
               {a.enabled && !a.running && a.capTrouble ? <p className="ws-auto-brief">⏸ {a.capTrouble}. Run now starts it anyway.</p> : null}
               {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}. {a.switchAtLimit ? 'Nodaro will check again and use Claude if it has room.' : 'Tap Run now once it resets.'}</p> : null}
               {a.enabled && !a.running && a.creditOut ? <p className="ws-auto-brief">{data!.engines?.find((e) => e.id === a.engine)?.kind === 'anthropic' ? `⏸ Its API key was out of credit or at its monthly limit ${ago(a.creditOut)}: add credit or raise the limit, then tap Run now` : `⏸ Its provider was out of credit ${ago(a.creditOut)}: add some, then tap Run now`}</p> : null}
+              {/* on the card, not only under Edit: at a limit nothing else takes over (a stand-in waits until this one is off) */}
+              {a.enabled && !a.todosGoTo && (!a.engine || a.engine === 'claude' || a.engine === 'codex') && (
+                <>
+                  <label className="ws-check">
+                    <input type="checkbox" checked={a.switchAtLimit ?? false} onChange={(e) => void act(wapi('PATCH', `/api/automations/${a.id}`, { switchAtLimit: e.target.checked }))} />
+                    Switch to {a.engine === 'codex' ? 'Claude' : 'Codex'} by itself at my plan limit or cap
+                  </label>
+                  {/* (said folded too: the box can be ticked there) */}
+                  <p className="hint">Sends notes and code to {a.engine === 'codex' ? 'Anthropic' : 'OpenAI'}.{open ? ` Needs ${a.engine === 'codex' ? 'Claude signed in with a Claude plan' : 'Codex signed in with a ChatGPT plan'} (not an API key) on ${own?.computer ?? 'the server'}. No second automation or “Take the to-dos” needed.` : ''}</p>
+                </>
+              )}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
               {open && (
               <p>
