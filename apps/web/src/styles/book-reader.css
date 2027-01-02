@@ -947,3 +947,24 @@ body:has(.book-act) .ask-chat-pill {
   max-width: 100%;
   padding-right: 6px;
 }
+
+.book-act:has(.word-lookup) {
+  max-height: 65%;
+  overflow-y: auto;
+}
+.word-lookup {
+  flex: 1 0 100%;
+  order: 1;
+  min-width: 0;
+  padding: 8px;
+  box-sizing: border-box;
+  border-top: 1px solid var(--page-line);
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+.word-lookup p {
+  white-space: pre-wrap;
+}
+.word-lookup button {
+  color: var(--page-link);
+}

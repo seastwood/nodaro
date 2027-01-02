@@ -1,3 +1,4 @@
+import { Dictionaries, DictionaryError } from './dictionaries'
 import crypto from 'node:crypto'
 import { PROMPTS, listPrompts, setPrompt } from './prompts'
 import { fixTranscripts } from './transcriptFix'
@@ -1116,6 +1117,32 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   route('DELETE', '/api/agent-keys/([a-f0-9]{8,32})', (_req, res, [id]) => {
     if (!agentKeys.remove(id)) throw new HttpError(409, 'Switch the key off first')
     json(res, 200, agentKeysPayload())
+  })
+
+  const dictionaries = new Dictionaries(config.dataDir)
+  let importingDictionary = false
+  route('GET', '/api/dictionaries', (_req, res) => json(res, 200, dictionaries.list()))
+  route('DELETE', '/api/dictionaries/([a-f0-9]{24})', (_req, res, [id]) => {
+    dictionaries.remove(id)
+    json(res, 200, dictionaries.list())
+  })
+  route('POST', '/api/dictionaries', async (req, res) => {
+    if (importingDictionary) throw new HttpError(409, 'Another dictionary is being added.')
+    importingDictionary = true
+    try {
+      await dictionaries.install(await readBody(req, Math.min(config.maxUploadBytes, 160 * 1024 ** 2)))
+      json(res, 201, dictionaries.list())
+    } catch (err) {
+      if (err instanceof DictionaryError) throw new HttpError(400, err.message)
+      throw err
+    } finally {
+      importingDictionary = false
+    }
+  })
+  route('POST', '/api/dictionaries/lookup', async (req, res) => {
+    const word = (await readJson<{ word?: string }>(req))?.word
+    if (typeof word !== 'string' || !word.trim() || word.length > 256) throw new HttpError(400, 'Select a word or short phrase.')
+    json(res, 200, dictionaries.lookup(word))
   })
 
   // --- Attachments (images, audio, files) ---------------------------------

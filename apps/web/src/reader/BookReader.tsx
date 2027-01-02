@@ -59,6 +59,7 @@ import type { Book, Place, SearchHit, TocItem, View } from './foliate/view.js'
 import { collapse, compare } from './foliate/epubcfi.js'
 import { PageInk, PassageInk, samePages, tapInPage, useInkHistory } from './bookInk'
 import { saveWord } from '../lib/words'
+import { WordLookup } from './WordLookup'
 import { bareWord } from '../lib/wordText'
 import { drawMark, inBookOrder, passageText, sentenceOf, sharedText, type MarkLook, type Quote } from './highlights'
 import { infoOf, openBookFile, plain } from './openBook'
@@ -1521,7 +1522,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
   const cardsOn = useFeature('flashcards')
   const refOf = (chapter?: { id: number; label: string }): BookRef => ({ key: key!, title: book!.title, attachmentId, name, ...(chapter ? { chapter } : {}) })
   const chapterHere = place?.tocItem?.id !== undefined ? { id: place.tocItem.id, label: place.tocItem.label?.trim() || 'This chapter' } : null
-  const ask = (chapter?: { id: number; label: string }, words?: string) => {
+  const ask = (chapter?: { id: number; label: string }, words?: string, translate = false) => {
     if (!key || !book) return
     if (!book.words) return showToast('There’s no text in this book to ask about')
     if (noAi) return showToast(noAi)
@@ -1530,7 +1531,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
     letGo()
     // (a question holds 1000 characters: a long passage is found by its start)
     const q = words?.replace(/\s+/g, ' ').replace(/[“”]/g, '"').trim() ?? ''
-    askAboutBook(noteId, noteOf(noteId)?.title || book.title, refOf(chapter), q ? `Explain this passage: “${q.length > 600 ? `${q.slice(0, 600).replace(/\s+\S*$/, '')}…` : q}”` : undefined)
+    askAboutBook(noteId, noteOf(noteId)?.title || book.title, refOf(chapter), q ? `${translate ? `Translate this into ${navigator.language}` : 'Explain this passage'}: “${q.length > 600 ? `${q.slice(0, 600).replace(/\s+\S*$/, '')}…` : q}”` : undefined)
   }
   /** cards from the selected words, or the highlight that was tapped: in a deck in this book's note */
   const cardsFromPassage = () => {
@@ -1911,6 +1912,8 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
       {drawing && !inking && <div className="book-ink-shield" onClick={() => !palm() && stopDrawing()} />}
       {picked && (
         <PassageBox
+          localOnly={isEncryptedNote(noteId)}
+          word={isWord(picked.text) ? bareWord(picked.text) : undefined}
           key={picked.id ?? 'selection'}
           top={picked.top}
           mark={open}
@@ -1932,7 +1935,7 @@ export function BookReader({ noteId, doc, attachmentId, name, secondary, readOnl
           onNote={(note) => open && change(open.id, { note })}
           onDraw={readOnly ? undefined : drawAbout}
           ink={open && passageOpen && (drawingOf(doc, open) || activeInk === passageOpen) ? <PassageInk key={l.page} doc={doc} drawingId={passageOpen} editable={!readOnly} /> : null}
-          onAsk={book?.words && !noAi && chatOn ? () => ask(undefined, picked.text) : undefined}
+          onAsk={book?.words && !noAi && chatOn ? (translate) => ask(undefined, picked.text, translate) : undefined}
           onCards={cardsOn && !readOnly ? cardsFromPassage : undefined}
           onWord={cardsOn && !readOnly && isWord(picked.text) ? keepWord : undefined}
           onAloud={canRead ? readAloud : undefined}
@@ -2121,6 +2124,8 @@ const SLOW_S = 40
 
 /** For selected words, or a highlight that was tapped: its colour, its note, and copying it. */
 function PassageBox({
+  localOnly,
+  word,
   top,
   mark,
   startOnNote,
@@ -2157,7 +2162,9 @@ function PassageBox({
   /** its drawing */
   ink: ReactNode
   /** none: your AI can't read this book (an encrypted folder) */
-  onAsk?: () => void
+  onAsk?: (translate?: boolean) => void
+  localOnly: boolean
+  word?: string
   onCards?: () => void
   /** none: more than a word or a phrase is selected */
   onWord?: () => void
@@ -2247,6 +2254,7 @@ function PassageBox({
             <Layers size={16} /> Cards
           </button>
         )}
+        {word && <WordLookup localOnly={localOnly} key={word} word={word} translate={onAsk ? () => (keep(), onAsk(true)) : undefined} />}
         {onWord && (
           <button type="button" className="word" onClick={() => (keep(), onWord())} title="Save it to your words to remember, with its sentence and what it means">
             <BookA size={16} /> Save word

@@ -48,6 +48,7 @@ const BackupsSection = lazy(() => import('./BackupsSection').then((m) => ({ defa
 const SharingSection = lazy(() => import('./SharingSection').then((m) => ({ default: m.SharingSection })))
 const OffsiteSection = lazy(() => import('./OffsiteSection').then((m) => ({ default: m.OffsiteSection })))
 const NewspaperSection = lazy(() => import('./NewspaperSection').then((m) => ({ default: m.NewspaperSection })))
+const DictionarySection = lazy(() => import('./DictionarySection'))
 const KoreaderSection = lazy(() => import('./KoreaderSection').then((m) => ({ default: m.KoreaderSection })))
 const LibrarySection = lazy(() => import('./LibrarySection').then((m) => ({ default: m.LibrarySection })))
 const CalibreSection = lazy(() => import('./CalibreSection').then((m) => ({ default: m.CalibreSection })))
@@ -608,6 +609,10 @@ export function SettingsDialog({ onClose, tab: initial, section }: { onClose: ()
               <section>
                 <h3>Newspaper</h3>
                 <NewspaperSection key={`newspaper${key}`} />
+              </section>
+              <section>
+                <h3>Dictionaries</h3>
+                <DictionarySection key={`dictionary${key}`} />
               </section>
               <section>
                 <h3>KOReader</h3>
