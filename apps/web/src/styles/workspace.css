@@ -74,7 +74,13 @@
 }
 .ws-project {
   max-width: 45vw;
+  /* a long name is cut short in a narrow panel, not the buttons after it */
+  min-width: 64px;
+  text-overflow: ellipsis;
   font-weight: 600;
+}
+.ws-top > :is(button, .ws-menu-wrap) {
+  flex: none;
 }
 .ws-dir {
   color: var(--ws-soft);

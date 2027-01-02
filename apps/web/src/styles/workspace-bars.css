@@ -21,8 +21,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  max-width: min(380px, 40%);
+  /* cut short, but never past its dot and terminal icon */
+  min-width: 52px;
+  max-width: 380px;
   flex: 0 1 auto;
   padding: 3px 9px;
   border-radius: var(--radius-pill);
@@ -31,6 +32,40 @@
   color: inherit;
   font-size: 12px;
   line-height: 1.3;
+}
+.ws-run-chip > :not(.ws-run-chip-text) {
+  flex: none;
+}
+/* the chips give up room before the project's name; several in a narrow panel scroll sideways */
+.ws-run-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* always one chip and its to-do button */
+  min-width: 86px;
+  flex: 0 4 auto;
+  overflow-x: auto;
+  /* shows only when they don't all fit, so a plain mouse can reach the rest */
+  scrollbar-width: thin;
+}
+/* the focus ring goes inside: the scrolling box would cut it off outside */
+.ws-run-chips button:focus-visible {
+  outline-offset: -2px;
+}
+.ws-run-chips > button.icon {
+  flex: none;
+}
+/* the narrowest docked panel: no room for the to-do button beside the chip (the Jobs tab has it) */
+.ws-overlay > .ws-top {
+  container: ws-top / inline-size;
+}
+@container ws-top (max-width: 400px) {
+  .ws-run-chips {
+    min-width: 52px;
+  }
+  .ws-run-chips > button.icon {
+    display: none;
+  }
 }
 .ws-overlay .ws-run-chip:disabled {
   opacity: 1;

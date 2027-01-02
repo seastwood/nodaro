@@ -701,7 +701,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
         </select>
         {project && <ProjectWhere project={project} info={info} />}
         <span className="ws-grow" />
-        {!phone && runChips}
+        {!phone && (waitingHere || runsHere.length > 0) && <span className="ws-run-chips">{runChips}</span>}
         {sideToggle && sidePlace === 'right' && sideToggle}
         {project && (
           <div className="ws-menu-wrap">
