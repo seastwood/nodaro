@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { getContent, noteDocName } from '@nodaro/core'
+import { findAiTasks, followUpOf, getContent, noteDocName } from '@nodaro/core'
 import { ADOPTED, Automations } from '../src/automations'
-import { AutoCommit, loadSnapshot, saveSnapshot, type Snapshot } from '../src/autoCommit'
+import { AutoCommit, pushProblem, stuck, loadSnapshot, saveSnapshot, type CommitResult, type Snapshot } from '../src/autoCommit'
 
 const snap = (files: [string, string][]): Snapshot => ({ head: 'abc', branch: 'main', ci: true, origin: '', files: new Map(files) })
 
@@ -209,5 +209,97 @@ describe('the “not committed” line under the to-do', () => {
     expect(text).toContain('👉 For you:')
     expect(text).toContain('not committed – git doesn’t know who you are yet. Commit its changes from Workspace › Git')
     expect(item.getAttribute('aiNeeds')).toContain('not committed')
+  })
+})
+
+describe('a commit that couldn’t be pushed', () => {
+  const broken = { hash: 'abc1234567', branch: 'main', pushed: false, url: null, pr: null, files: ['a.ts'], skipped: [], carried: [], named: [], left: [], say: [], waiting: [], broken: true, problem: 'it doesn’t pass typecheck (src/a.ts(1,1): error TS2307: Cannot find module).' } as CommitResult
+
+  /** a finished to-do in a real note, committed by a real AutoCommit whose afterRun gives `c` */
+  function real(c: () => CommitResult | null) {
+    const m = make()
+    const doc = new Y.Doc()
+    const item = new Y.XmlElement('taskItem')
+    item.setAttribute('aiId', 'task01')
+    const list = new Y.XmlElement('taskList')
+    list.insert(0, [item])
+    getContent(doc).insert(0, [list])
+    const finish = () => {
+      const p = new Y.XmlElement('paragraph')
+      p.insert(0, [new Y.XmlText('✅ Claude – site: Did it.')])
+      item.push([p])
+      item.setAttribute('aiStatus', 'done')
+      item.setAttribute('aiNeeds', 'Try the quiz')
+    }
+    const sync = { getDoc: (n: string) => (n === noteDocName('note1') ? doc : null), noteMeta: () => new Map(), change: async (_n: string, f: (d: Y.Doc) => void) => doc.transact(() => f(doc)) }
+    const ac = new AutoCommit({ store: { getSetting: (k: string) => m.settings.get(k) ?? null, setSetting: (k: string, v: unknown) => m.settings.set(k, v) } as never, sync: sync as never })
+    ac.snapshot = async () => m.out.snapshot
+    ac.afterRun = async () => c()
+    ;(m.a as unknown as { ctx: { commits: unknown } }).ctx.commits = ac
+    const run = () => (finish(), m.a.run(m.auto.id, 'ready', [{ ref: 'note1:task01', text: 'Quiz' }]))
+    return { ...m, run, task: () => findAiTasks(doc)[0] }
+  }
+
+  it('goes back to AI by itself, twice at most, and only then to you', async () => {
+    const { run, task } = real(() => ({ ...broken }))
+    for (let i = 0; i < 2; i++) {
+      const r = await run()
+      expect(r.output).toContain('Ready for AI again')
+      expect(task().status).toBe('ready')
+      expect(task().needs).toBeNull()
+      const said = followUpOf(task().el)!
+      expect(said).toContain('commit abc1234 on main: it doesn’t pass typecheck (src/a.ts')
+      // what was over to you before isn't lost
+      expect(said).toContain('if it still holds: Try the quiz')
+    }
+    await run()
+    expect(task().status).toBe('done')
+    expect(task().needs).toContain('commit abc1234 is held back')
+  })
+
+  it('starts again also when the session itself ended badly after finishing it', async () => {
+    const { a, auto, run, task } = real(() => ({ ...broken }))
+    a.readyItems = () => (task().status === 'ready' ? [{ ref: 'note1:task01', text: 'Quiz' }] : []) as never
+    ;(a as unknown as { ctx: { ssh: unknown } }).ctx.ssh = { exec: async () => ({ code: 1, stdout: '→ Edit a.ts\n✗ It broke', stderr: '' }) }
+    await run()
+    expect(task().status).toBe('ready')
+    expect((a as unknown as { seen: Map<string, Set<string>> }).seen.get(auto.projectId)?.has('note1:task01')).toBe(false)
+  })
+
+  it('a to-do reopened meanwhile isn’t handed back; the others with the same commit say what’s left', async () => {
+    const { a } = real(() => null)
+    const said: string[] = []
+    const ac = (a as unknown as { ctx: { commits: AutoCommit } }).ctx.commits
+    ac.handBack = async () => false
+    ac.sayLeft = async (ref) => void said.push(ref)
+    const back = await (a as unknown as { handBack: (...x: unknown[]) => Promise<string | null> }).handBack({ id: 'p1' }, { output: '' }, ['note1:task01', 'note1:task02'], [broken])
+    expect(back).toBeNull()
+    expect(said).toEqual(['note1:task02'])
+  })
+
+  it('counts afresh once a commit went through', async () => {
+    let c: CommitResult = { ...broken }
+    const { run, task, settings } = real(() => c)
+    await run()
+    c = { ...broken, broken: undefined, pushed: true, problem: null }
+    await run()
+    expect(task()).toMatchObject({ status: 'done', needs: 'Try the quiz' })
+    expect(settings.get('commitFixes')).toEqual({})
+  })
+
+  it('is over to you right away when no automation takes the project’s to-dos', async () => {
+    const { a, auto, run, task } = real(() => ({ ...broken }))
+    a.update(auto.id, { onReady: false, everyMinutes: 60 } as never)
+    await run()
+    expect(task().status).toBe('done')
+    expect(task().needs).toContain('held back')
+  })
+
+  it('goes to AI for a clash, not for a sign-in', () => {
+    const c = { pushed: false, pr: null }
+    expect(stuck({ ...c, problem: pushProblem('! [rejected] main -> main (fetch first)', true) })).toBe(true)
+    expect(stuck({ ...c, problem: pushProblem('fatal: Authentication failed', true) })).toBe(false)
+    expect(stuck({ ...c, problem: pushProblem('', false) })).toBe(false)
+    expect(stuck({ ...c, pushed: true, problem: null })).toBe(false)
   })
 })

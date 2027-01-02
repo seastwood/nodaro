@@ -183,6 +183,16 @@ describe('reviewing what an AI to-do changed', () => {
     expect(task('task01').needs).toBe('Try the app')
   })
 
+  it('a held-back commit that got pushed after all is no longer over to you, also under a new hash', async () => {
+    const { dir, review, task, run } = setup('heldback')
+    const c = await run('task01', 'a.txt', 'one')
+    setAiAttrs(task('task01').el, { needs: `Reply below to have AI fix it, and don’t push it yourself: commit ${c.hash.slice(0, 7)} is held back, as it would break the project. · Try the app` })
+    git(dir, 'commit', '-q', '--amend', '--no-edit', '--date=2020-01-01T00:00:00')
+    git(dir, 'push', '-q')
+    await review.refreshPushes([{ noteId: 'note01', aiId: 'task01', commits: allCommitsOf(task('task01').el) }])
+    expect(task('task01').needs).toBe('Try the app')
+  })
+
   it('follows a rewritten commit and ignores a matching hash on a different origin', async () => {
     const { dir, review, task, run } = setup('rewriteQueue')
     await run('task01', 'a.txt', 'one')

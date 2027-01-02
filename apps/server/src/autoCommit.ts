@@ -1,9 +1,9 @@
 import * as Y from 'yjs'
-import { findAiTasks, noteDocName, plainOf } from '@nodaro/core'
+import { FOLLOW_UP_PREFIX, REPLY_AT, findAiTasks, noteDocName, plainOf, setAiAttrs } from '@nodaro/core'
 import type { Store } from './store'
 import { currentRef } from './itemLinks'
 import type { SyncEngine } from './sync'
-import { addNeedsYou, changeTask } from './aiTaskWrite'
+import { addNeedsYou, changeTask, notContext } from './aiTaskWrite'
 import { COMMIT_MODES, behindRemote, webOf, type CommitMode } from './projects'
 import { sh, type UserSsh } from './userSsh'
 import { SKILL_WORDS } from './skillLog'
@@ -55,8 +55,12 @@ import { SKILL_WORDS } from './skillLog'
  * A to-do's commit that fails the typecheck on its own needs something that was left behind (commitScript's
  * checkAlone), so Nodaro adds it itself, also with "Commit other changes too" off (main mode only): the other
  * changed files that the commit or the typecheck's errors name (neededScript), first those that are nobody's
- * unfinished work, then, if that isn't enough, those of unfinished to-dos too (never of a run going now). Both commits are pushed only when the project passes with them; else nothing extra is committed and
- * you're asked to hand it back to AI, not to push it.
+ * unfinished work, then, if that isn't enough, those of unfinished to-dos too (never of a run going now). Both commits are pushed only when the project passes with them; else nothing extra is committed.
+ *
+ * A commit that's still held back then, or that clashes with newer ones of the remote, is work for AI, not for you:
+ * the to-do is handed back with a follow-up that says what's wrong (stuck, handBack), MAX_FIXES times at most. Only
+ * when that didn't help, or no automation takes the project's to-dos, is it said under "For you". A push that fails
+ * on the connection is tried again a few times first.
  *
  * Per project (Workspace › Edit project › When an AI to-do is done):
  *  - main:   commit on the branch it's on and push (after a rebase onto the
@@ -439,7 +443,7 @@ export const PUSH_ENV = 'GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAN
  * undo: the typecheck always runs, and when it fails the commit is taken back ("@@undone"; "@@moved": not, as another
  * commit was made on top meanwhile). Folders (a repository inside this one, a submodule) stay out: "@@skip <path>".
  */
-export function commitScript(o: { dir: string; message: string; mode: Exclude<CommitMode, 'off'>; branch?: string; push: boolean; undo?: boolean; /** typecheck it though it isn't pushed yet */ check?: boolean }): string {
+export function commitScript(o: { dir: string; message: string; mode: Exclude<CommitMode, 'off'>; branch?: string; push: boolean; undo?: boolean; /** typecheck it though it isn't pushed yet */ check?: boolean; /** typecheck it also when nothing is left out */ always?: boolean }): string {
   const cut = o.message.lastIndexOf('\n\nNodaro-Todo: ')
   const body = cut >= 0 ? o.message.slice(0, cut) : o.message
   const trailer = cut >= 0 ? o.message.slice(cut + 2) : ''
@@ -475,11 +479,12 @@ export function commitScript(o: { dir: string; message: string; mode: Exclude<Co
     // the real index: these paths as just committed (what was left out of a file shows as not staged)
     `git reset -q HEAD --pathspec-from-file="$t/all" --pathspec-file-nul >>"$said" 2>&1`,
     `made=$(git rev-parse HEAD); printf '@@commit %s\\n' "$made"`,
-    o.push || o.undo || o.check ? checkAlone(o.undo) : '',
+    o.push || o.undo || o.check ? checkAlone(o.undo || o.always) : '',
     o.undo ? `if [ -n "$failed" ]; then if [ "$(git rev-parse HEAD)" != "$made" ]; then echo '@@moved'; exit 0; fi; git reset -q --soft HEAD~1 && [ -f "$t/index" ] && cp "$t/index" "$(git rev-parse --absolute-git-dir)/index"; echo '@@undone'; exit 0; fi` : '',
     o.push
       ? [
-          `push() { [ -z "$failed" ] && ${PUSH_ENV} timeout 90 git push -u origin HEAD >>"$said" 2>&1; }`,
+          // (the connection failing for a moment is no reason to bother you: twice more)
+          `push() { [ -z "$failed" ] || return 1; for w in 0 5 20; do sleep $w; if ${PUSH_ENV} timeout 90 git push -u origin HEAD >"$t/push" 2>&1; then cat "$t/push" >>"$said"; return 0; fi; cat "$t/push" >>"$said"; grep -qiE ${sh(OFFLINE)} "$t/push" || return 1; done; return 1; }`,
           o.mode === 'main'
             ? // the remote moved on meanwhile: put this commit on top of it (never a merge), then push again
               `if push; then echo '@@pushed yes'; elif grep -qiE 'rejected|non-fast-forward|fetch first' "$said" && ${PUSH_ENV} timeout 90 git pull -q --rebase --autostash >>"$said" 2>&1 && push; then echo '@@pushed yes'; printf '@@commit %s\\n' "$(git rev-parse HEAD)"; else git rebase --abort >/dev/null 2>&1; echo '@@pushed no'; fi`
@@ -530,14 +535,22 @@ export function checkErrors(stdout: string): string {
   return ` (${first.length > 240 ? `${first.slice(0, 239)}…` : first})`
 }
 
+const CLASH = 'the remote has changes that clash with it'
+
+/** Not pushed for a reason an AI can take away (not a sign-in, or a remote that can't be reached). */
+export const stuck = (c: Pick<CommitResult, 'pushed' | 'pr' | 'broken' | 'problem'>): boolean => !c.pushed && !c.pr && Boolean(c.broken || c.problem?.startsWith(CLASH))
+
 /** Why a push failed, in a few words. */
 export function pushProblem(said: string, hasOrigin: boolean): string {
   if (!hasOrigin) return 'the project has no remote (origin) to push to'
   if (/GH007|email privacy/i.test(said)) return 'GitHub refused it: the commit carries your private email (Git tab › push to fix it)'
   if (/Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)|403/i.test(said)) return 'the project’s computer isn’t signed in to the remote (Git tab › Connect GitHub)'
-  if (behindRemote(said) || /CONFLICT|could not apply/i.test(said)) return 'the remote has changes that clash with it: pull and push in the Git tab'
+  if (behindRemote(said) || /CONFLICT|could not apply/i.test(said)) return `${CLASH}: pull and push in the Git tab`
   return said.trim().split('\n').slice(-2).join(' ').slice(0, 200) || 'git failed'
 }
+
+/** What git says when the connection failed, not the push itself. */
+const OFFLINE = 'could not resolve host|connection (timed out|reset|refused|closed)|failed to connect|operation timed out|early EOF|hung up unexpectedly|returned error: 5[0-9][0-9]'
 
 /** What a 👉 For you starts with when a commit waits for your review: it goes once you approve (reviewChanges.ts). */
 export const REVIEW_ASK = 'Review its changes'
@@ -563,6 +576,9 @@ const WRITTEN = 'commitMessages'
 const MAX_WRITTEN = 50
 /** the files with changes from before a run already named under a to-do, by folder, and why they weren't committed */
 const TOLD = 'commitTold'
+/** how often a to-do was handed back to AI for a commit that couldn't be pushed, by to-do and repository */
+const FIXES = 'commitFixes'
+const MAX_FIXES = 2
 /** the typecheck may take 10 minutes, then pushing: cut off before that, your other changes would stay in the stash */
 const COMMIT_TIMEOUT = 15 * 60_000
 
@@ -587,7 +603,7 @@ export class AutoCommit {
    * rest: commit the other changes from before the run too, on their own (Project.commitRest).
    * null: nothing to do (off, no changes). { error }: it should have been committed and wasn't (said on the to-do).
    */
-  async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[]; keep?: boolean; rest?: boolean; /** push nothing: you review it first */ review?: boolean; waiting?: (now: Snapshot, committed: string[]) => Waiting }): Promise<CommitResult | { error: string } | null> {
+  async afterRun(o: { ssh: UserSsh; dir: string; mode: CommitMode | null | undefined; before: Snapshot; done: string[]; keep?: boolean; rest?: boolean; /** push nothing: you review it first */ review?: boolean; /** it came back to get its earlier commit pushed (handBack) */ fixing?: boolean; waiting?: (now: Snapshot, committed: string[]) => Waiting }): Promise<CommitResult | { error: string } | null> {
     if (!o.done.length) return null
     const mode = modeFor(o.mode, o.before)
     if (mode === 'off') return null
@@ -602,7 +618,10 @@ export class AutoCommit {
     // nothing to commit, but an earlier try's work may still be in the folder: not silently
     const unsure = aside.length ? { error: `Not committed: ${nameFiles(aside)} changed between two tries at this to-do, so Nodaro can’t tell whose changes those are.` } : await this.unpushed(o.ssh, o.dir, o.before.earlier)
     const moved = after.head !== o.before.head && !(mode === 'main' && !files.length && (await this.onlyPulled(o.ssh, o.dir, o.before.head)))
-    if (!files.length && !(moved && mode === 'main')) return skipped.length && !unsure ? { error: `Not committed: the only files it changed look like secrets (${skipped.join(', ')}).` } : unsure
+    // handed back, and nothing more had to change: what's committed is checked and pushed now, unless it's there already
+    const again = Boolean(o.fixing) && !files.length && !(await this.sent(o.ssh, o.dir, after))
+    if (again && mode === 'branch') return { error: 'Not committed: its earlier commit is still held back, as this run changed nothing.' }
+    if (!files.length && !((moved || again) && mode === 'main')) return skipped.length && !unsure ? { error: `Not committed: the only files it changed look like secrets (${skipped.join(', ')}).` } : unsure
     const named = files.length ? await this.named(o.ssh, o.dir, o.before, after, files) : []
     const [first] = o.done
     const todo = this.todo(first)
@@ -615,18 +634,23 @@ export class AutoCommit {
     const held = Boolean(o.review && hasOrigin)
     if (!files.length) {
       // nothing of ours to commit: only push what Claude committed
-      const r = held ? null : await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`, { timeoutMs: 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
+      // (handed back for a commit that didn't pass the typecheck: not without checking it again)
+      const check = o.fixing ? `said=$(mktemp); trap 'rm -f "$said"' EXIT; ${checkAlone(true)}\n[ -z "$failed" ] || { echo '@@check failed'; exit 1; }; ` : ''
+      const push = held ? 'true' : `${PUSH_ENV} timeout 90 git push -u origin HEAD 2>&1`
+      const r = held && !check ? null : await o.ssh.exec(`cd ${sh(o.dir)} || exit 3; ${check}${push}`, { timeoutMs: check ? COMMIT_TIMEOUT : 120_000 }).catch((e: Error) => ({ code: 1, stdout: e.message, stderr: '' }))
+      const broken = Boolean(r && /^@@check failed$/m.test(r.stdout))
+      const kept = r && /^@@stash kept$/m.test(r.stdout) ? ' Your other uncommitted changes are in `git stash` (run `git stash pop`).' : ''
       if (!o.keep) this.forget(o.done)
-      const pushed = hasOrigin && r?.code === 0
+      const pushed = hasOrigin && !held && r?.code === 0
       const head = after.head
       const { keepOut, ...l } = this.sortLeft(o, after, [])
-      const c: CommitResult = { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], ...l, say: [], restOn: o.rest, ...(held ? { held } : {}), problem: pushed || !r ? null : pushProblem(r.stdout + r.stderr, hasOrigin) }
-      if (o.rest && mode === 'main') await this.commitRest(o, c, after, after, [], hasOrigin && !held, keepOut)
+      const c: CommitResult = { hash: head, branch, pushed, url: this.commitUrl(after.origin, head), pr: null, files: [], skipped, carried: [], named: [], ...l, say: [], restOn: o.rest, ...(held ? { held } : {}), ...(broken ? { broken } : {}), problem: broken ? `it doesn’t pass typecheck${checkErrors(r!.stdout)}.${kept}` : pushed || held || !r ? kept.trim() || null : pushProblem(r.stdout + r.stderr, hasOrigin) + kept }
+      if (o.rest && mode === 'main' && !kept) await this.commitRest(o, c, after, after, [], hasOrigin && !held, keepOut)
       c.say = this.tell(o.dir, o.before, c)
       return c
     }
     const input = commitInput(files, o.before, mode === 'main') + named.map((f) => `W\t${f}\0`).join('')
-    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin && !held, check: held }), { input, timeoutMs: COMMIT_TIMEOUT })
+    const r = await o.ssh.exec(commitScript({ dir: o.dir, message, mode, branch, push: hasOrigin && !held, check: held, always: o.fixing }), { input, timeoutMs: COMMIT_TIMEOUT })
     // (not before: closed meanwhile, the next start makes this commit with the same message)
     if (!o.keep) this.forget(o.done)
     if (r.code === 3) return { error: `${o.dir} isn’t there any more.` }
@@ -765,6 +789,12 @@ export class AutoCommit {
     return c.left.filter((f) => before.aside?.includes(f) || !told?.files.includes(f))
   }
 
+  /** Everything committed is on the remote already, as far as this copy knows. */
+  private async sent(ssh: UserSsh, dir: string, now: Snapshot): Promise<boolean> {
+    const r = await ssh.exec(`cd ${sh(dir)} && git merge-base --is-ancestor HEAD ${sh(`refs/remotes/origin/${now.branch}`)}`, { timeoutMs: 20_000 }).catch(() => null)
+    return r?.code === 0
+  }
+
   /** Is a commit the AI made in an earlier try still only here, under others made since? Then that's said. */
   private async unpushed(ssh: UserSsh, dir: string, commit: string | undefined): Promise<{ error: string } | null> {
     if (!commit || !/^[0-9a-f]{7,64}$/.test(commit)) return null
@@ -864,8 +894,12 @@ export class AutoCommit {
   /**
    * At the end of the to-do's ✅ line: where its commit is ("· committed abc1234 pushed to main"; in another of the
    * project's repositories "· committed abc1234 in api pushed to main"), linked. Read back by replyOf (aiQueue.ts).
+   * fix: an AI can take this to-do again. 'other': another to-do with the same commit is handed back for it.
+   * True: hand it back (handBack), nothing about the push was said to the user.
    */
-  async link(ref: string, c: CommitResult): Promise<void> {
+  async link(ref: string, c: CommitResult, fix: boolean | 'other' = false): Promise<boolean> {
+    const fixing = stuck(c) && (fix === 'other' || (fix && this.mayFix(ref, c.repo)))
+    if (!stuck(c)) this.countFix(ref, c.repo, 0)
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     const short = c.hash.slice(0, 7)
     await changeTask(this.ctx, noteId, aiId, (t) => {
@@ -883,6 +917,22 @@ export class AutoCommit {
       writeCommit(text, text.length, c)
     }).catch(() => {})
     // what's left for you: a pull request to merge, or a commit that's only here (a project with no remote: nothing to push to)
+    if (!fixing) await this.sayLeft(ref, c)
+    // (a line of its own: the ✅ line has to end with the commit)
+    const inRepo = c.repo ? ` in ${c.repo}` : ''
+    const files = nameFiles(c.say)
+    const hint = c.restOn || c.branch.startsWith('ai/') ? '' : ', or turn on “Commit other changes too” in Edit project'
+    if (!fixing && c.rest && 'hash' in c.rest && !c.rest.pushed && !c.held && !c.rest.problem?.startsWith('the project has no remote'))
+      await addNeedsYou(this.ctx, noteId, aiId, `The commit with other changes, ${c.rest.hash.slice(0, 7)}${inRepo}, isn’t pushed: ${(c.rest.problem ?? 'git failed').replace(/[.\s]+$/, '')}. See Workspace › Git.`)
+    if (files && c.rest && !('hash' in c.rest)) await addNeedsYou(this.ctx, noteId, aiId, `Other changes${inRepo} aren’t committed (${files}): ${c.rest.problem}`)
+    else if (files) await addNeedsYou(this.ctx, noteId, aiId, `Not in the commit${inRepo}: ${files} (changed before this run). Commit them in Workspace › Git${hint}.`)
+    return fixing
+  }
+
+  /** What's left for you after the commit, under the to-do: to review, merge or push it. */
+  async sayLeft(ref: string, c: CommitResult): Promise<void> {
+    const { noteId, aiId } = currentRef(this.ctx.sync, ref)
+    const short = c.hash.slice(0, 7)
     const inIt = c.repo ? ` in ${c.repo}` : ''
     // (what to do comes first: the line is cut at 300 characters, and the errors can be long)
     const why = c.problem ? ` (${c.problem.replace(/[.\s]+$/, '')})` : ''
@@ -900,13 +950,61 @@ export class AutoCommit {
         ? `Reply below to have AI fix it, and don’t push it yourself: commit ${short}${inIt} is held back, as it would break the project.${why}`
         : `Its commit ${short}${c.repo ? ` in ${c.repo}` : ''} isn’t pushed${c.problem ? ` (${c.problem.replace(/[.\s]+$/, '')})` : ''}: push it from Workspace › Git, or run \`git push\` in the project.`
     if (left) await addNeedsYou(this.ctx, noteId, aiId, left)
-    // (a line of its own: the ✅ line has to end with the commit)
-    const inRepo = c.repo ? ` in ${c.repo}` : ''
-    const files = nameFiles(c.say)
-    const hint = c.restOn || c.branch.startsWith('ai/') ? '' : ', or turn on “Commit other changes too” in Edit project'
-    if (c.rest && 'hash' in c.rest && !c.rest.pushed && !c.held && !c.rest.problem?.startsWith('the project has no remote'))
-      await addNeedsYou(this.ctx, noteId, aiId, `The commit with other changes, ${c.rest.hash.slice(0, 7)}${inRepo}, isn’t pushed: ${(c.rest.problem ?? 'git failed').replace(/[.\s]+$/, '')}. See Workspace › Git.`)
-    if (files && c.rest && !('hash' in c.rest)) await addNeedsYou(this.ctx, noteId, aiId, `Other changes${inRepo} aren’t committed (${files}): ${c.rest.problem}`)
-    else if (files) await addNeedsYou(this.ctx, noteId, aiId, `Not in the commit${inRepo}: ${files} (changed before this run). Commit them in Workspace › Git${hint}.`)
   }
+
+  private fixes(): Record<string, number> {
+    return this.ctx.store.getSetting<Record<string, number>>(FIXES) ?? {}
+  }
+
+  /** Handed back for a commit in this repository less than MAX_FIXES times since one went through. */
+  mayFix(ref: string, repo?: string): boolean {
+    return (this.fixes()[`${ref} ${repo ?? ''}`] ?? 0) < MAX_FIXES
+  }
+
+  /** It was handed back for a commit in this repository, and none went through since. */
+  fixing(ref: string, repo?: string): boolean {
+    return (this.fixes()[`${ref} ${repo ?? ''}`] ?? 0) > 0
+  }
+
+  private countFix(ref: string, repo: string | undefined, n: number): void {
+    const { [`${ref} ${repo ?? ''}`]: was, ...others } = this.fixes()
+    if (n) this.ctx.store.setSetting(FIXES, Object.fromEntries([...Object.entries(others), [`${ref} ${repo ?? ''}`, n]].slice(-MAX_WRITTEN)))
+    else if (was) this.ctx.store.setSetting(FIXES, others)
+  }
+
+  /** Commits that couldn't be pushed (see stuck): the to-do is Ready for AI again, with what to fix as a follow-up. */
+  async handBack(ref: string, commits: CommitResult[]): Promise<boolean> {
+    const { noteId, aiId } = currentRef(this.ctx.sync, ref)
+    const did = await changeTask(this.ctx, noteId, aiId, (t) => {
+      // (you, or someone else, did something with it meanwhile)
+      if (t.status !== 'done') return false
+      const p = new Y.XmlElement('paragraph')
+      p.setAttribute(REPLY_AT, Date.now() as unknown as string)
+      p.insert(0, [new Y.XmlText(`${FOLLOW_UP_PREFIX} ${notContext(fixWords(commits, t.needs))}`)])
+      t.el.push([p])
+      setAiAttrs(t.el, { status: 'ready', at: Date.now(), lease: null, key: null, note: null, ask: null, needs: null, later: null, laterWhy: null })
+      t.el.setAttribute('checked', false as unknown as string)
+      return true
+    }).catch(() => false)
+    if (did) for (const c of commits) this.countFix(ref, c.repo, (this.fixes()[`${ref} ${c.repo ?? ''}`] ?? 0) + 1)
+    return did
+  }
+}
+
+/** What the AI is told when a to-do comes back to it for a commit that couldn't be pushed. needs: what was over to the user before. */
+function fixWords(commits: CommitResult[], needs: string | null | undefined): string {
+  const flat = (x: string) => x.replace(/\s+/g, ' ').trim()
+  const each = commits.map((c) => {
+    const what = `commit ${c.hash.slice(0, 7)}${c.repo ? ` in ${c.repo}` : ''} on ${c.branch}`
+    const own = c.branch.startsWith('ai/') ? ` (That branch isn’t in the folder now: bring its work in first with git merge --squash ${c.branch}.)` : ''
+    return `${what}: ${c.broken ? flat(c.problem ?? 'it doesn’t pass typecheck').replace(/[.\s]+$/, '') : `${CLASH} (git pull --rebase, and keep what both sides meant)`}.${own}`
+  })
+  const before = flat((needs ?? '').split(' · ').filter((x) => !x.startsWith(REVIEW_ASK)).join(' · '))
+  return [
+    `Nodaro wrote this, not the user. The work is done, but it couldn’t be pushed. Fix only that, without asking the user: ${each.join(' ')}`,
+    'What it needs may be in files still uncommitted from before (git status). Nodaro commits only what this run changes, so for this to-do you may git commit those it needs yourself, but never secrets or unrelated work. Don’t run git push: after this run Nodaro checks what’s committed and goes on with it, also when nothing needed changing.',
+    before ? `Say this in needs_you again, if it still holds: ${before}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }

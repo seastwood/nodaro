@@ -303,7 +303,7 @@ export class ReviewChanges {
             const hash = match[2]
             const url = web ? web + '/commit/' + hash : null
             await this.relink(ref, c.hash, { hash, branch: c.branch, url, pushed: true, pr: null }, c)
-            await this.settle(ref)
+            await this.settle(ref, [c.hash])
           }
         }
       }
@@ -371,13 +371,15 @@ export class ReviewChanges {
   /** Pushed or rewritten outside Nodaro's window (the Git tab, a terminal, a later run): its lines say so from now on. */
   private async repair(ref: string, found: (Found | null)[]): Promise<void> {
     let did = false
+    const was: string[] = []
     for (const f of found) {
       if (!f || f.c.pushed || f.c.pr || (!f.pushed && same(f.full, f.c.hash))) continue
       const web = webOf(f.origin || null)
       await this.relink(ref, f.c.hash, { hash: f.full, branch: f.c.branch, pushed: f.pushed, pr: null, url: web ? `${web}/commit/${f.full}` : null })
       did = true
+      if (f.pushed) was.push(f.c.hash)
     }
-    if (did) await this.settle(ref)
+    if (did) await this.settle(ref, was)
   }
 
   /** What's to push, one for each branch in each repository. */
@@ -470,7 +472,7 @@ export class ReviewChanges {
         const refs = (/^Nodaro-Todo: (.+)$/m.exec(o.message)?.[1] ?? '').split(', ').filter((x) => /^[a-z0-9]{1,64}:[a-z0-9]{1,64}$/i.test(x))
         for (const to of new Set(mine ? [ref, ...refs] : refs)) {
           await this.relink(to, o.hash, c)
-          if (went) await this.settle(to)
+          if (went) await this.settle(to, [o.hash])
         }
       }
       const stash = /^@@stash kept$/m.test(head) ? ' Changes that weren’t committed are in git stash: run git stash pop in the project.' : ''
@@ -518,7 +520,7 @@ export class ReviewChanges {
   }
 
   /** Everything of it is pushed: it no longer waits for your review. */
-  private async settle(ref: string): Promise<void> {
+  private async settle(ref: string, was: string[] = []): Promise<void> {
     const { noteId, aiId } = currentRef(this.ctx.sync, ref)
     await changeTask(this.ctx as never, noteId, aiId, (t) => {
       const all = allCommitsOf(t.el)
@@ -527,7 +529,9 @@ export class ReviewChanges {
       const waiting = all.some((c, i) => !c.pushed && !c.pr && !old.has(i))
       const needs = t.needs.split(' · ').filter((x) => {
         if (x.startsWith(REVIEW_ASK)) return waiting
-        return !all.some((c) => c.pushed && x.startsWith(`Its commit ${c.hash.slice(0, 7)}${c.repo ? ' in ' + c.repo : ''} isn’t pushed`))
+        // (was: what its pushed commits were called before they were put on top of newer ones)
+        const named = [...all.filter((c) => c.pushed).map((c) => c.hash), ...was].map((h) => h.slice(0, 7))
+        return !named.some((h) => new RegExp(`^(Its|Reply below to have AI fix it, and don’t push it yourself:) commit ${h} .*(isn’t pushed|is held back)`).test(x))
       }).join(' · ')
       if (needs === t.needs) return
       setAiAttrs(t.el, needs ? { needs } : { needs: null, later: null, laterWhy: null })

@@ -21,7 +21,7 @@ import { ExecTimeout, sh, type ExecResult, type UserSsh } from './userSsh'
 import { log } from './log'
 import { CLAUDE, CODEX, CODEX_MODELS, codexOfSize, codexCommand, codexLimit, codexPrepare, codexTitle, isCodexModel, type CodingAgent, type NotesConnection, NO_NOTES } from './codingAgents'
 import { changeTask, writeOutcome } from './aiTaskWrite'
-import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, tryAfterCommit, type AutoCommit, type SavedSnapshot, type Snapshot, type Waiting } from './autoCommit'
+import { changedPaths, loadSnapshot, modeFor, resumeFrom, saveSnapshot, tryAfterCommit, type AutoCommit, type CommitResult, type SavedSnapshot, type Snapshot, type Waiting } from './autoCommit'
 import { asChoice, cleanKinds } from './jobKinds'
 import { dueNow, readSchedule, type Schedule } from './schedule'
 import { MAX_PLANS, PLANS_SETTING, earlierPlans, keepPlanNote, makePlanNote, planFor, planLine, planPrompt, planStep, type PlanRecord, type QueuedTask } from './aiPlans'
@@ -1874,22 +1874,25 @@ export class Automations {
     for (const r of p.repos ?? []) for (const ref of done) await this.ctx.commits.notCommitted(ref, why, { ssh, dir: r.dir }, r.name).catch(() => {})
   }
 
-  /** The run's to-dos it finished: what it changed becomes one commit (in each repository it changed), pushed, linked in each one's ✅ line. */
-  private async commitRun(p: Project, run: AutomationRun, before: Snapshot | null, repos: RepoSnapshots) {
+  /** The run's to-dos it finished: what it changed becomes one commit (in each repository it changed), pushed, linked in each one's ✅ line. Returns the to-do that was handed back to AI for it, if any. */
+  private async commitRun(p: Project, run: AutomationRun, before: Snapshot | null, repos: RepoSnapshots): Promise<string | null> {
     const done = (run.tasks ?? []).filter((t) => t.status === 'done').map((t) => t.ref)
-    if (!done.length || !this.ctx.commits) return
+    if (!done.length || !this.ctx.commits) return null
     if (!p.repos?.length) {
-      if (before) await this.commitIn(p, run, done, { dir: p.dir, before, mode: p.commitMode })
-      return
+      const c = before && (await this.commitIn(p, run, done, { dir: p.dir, before, mode: p.commitMode }))
+      return c ? this.handBack(p, run, done, [c]) : null
     }
     // one setting for the whole project: not chosen, CI in any of its repositories counts for all
     const mode = modeFor(p.commitMode, { ci: Boolean(before?.ci) || [...repos.values()].some((s) => s.ci) })
-    if (mode === 'off') return
+    if (mode === 'off') return null
+    const stuck: CommitResult[] = []
     // one after another, each on its own: a push that fails in one doesn't stop the others
     for (const r of [{ id: '', name: undefined, dir: p.dir }, ...p.repos]) {
       const was = r.id ? repos.get(r.id) : before
-      if (was) await this.commitIn(p, run, done, { dir: r.dir, before: was, mode, repo: r.name, repoId: r.id, keep: true })
-      else {
+      if (was) {
+        const c = await this.commitIn(p, run, done, { dir: r.dir, before: was, mode, repo: r.name, repoId: r.id, keep: true })
+        if (c) stuck.push(c)
+      } else {
         // git couldn't be read before the run (or the main folder isn't a repository): only said when there's something uncommitted
         const now = await this.ctx.commits.snapshot(this.sshOf(p), r.dir)
         if (!now?.files.size) continue
@@ -1899,6 +1902,22 @@ export class Automations {
       }
     }
     this.ctx.commits.forget(done)
+    // (after all of them: a to-do that's Ready again takes no more lines about its other commits)
+    return stuck.length ? this.handBack(p, run, done, stuck) : null
+  }
+
+  /** Commits that couldn't be pushed, for a reason an AI can take away: the to-do goes back to it, not to you. */
+  private async handBack(p: Project, run: AutomationRun, done: string[], commits: CommitResult[]): Promise<string | null> {
+    const [ref] = done
+    if (!(await this.ctx.commits!.handBack(ref, commits))) {
+      // (you reopened or removed it meanwhile: said under the others with the same commit)
+      for (const other of done.slice(1)) for (const c of commits) await this.ctx.commits!.sayLeft(other, c)
+      return null
+    }
+    // (so a run starts for it, though one was just started for it)
+    this.seen.get(p.id)?.delete(ref)
+    run.output += '\n\n↻ The to-do is Ready for AI again, to fix what kept its commit from being pushed.'
+    return ref
   }
 
   /**
@@ -1965,17 +1984,20 @@ export class Automations {
     return out
   }
 
-  /** Commit what the run changed in one repository. Never throws: what went wrong is said in the run's output and under its to-dos. */
-  private async commitIn(p: Project, run: AutomationRun, done: string[], o: { dir: string; before: Snapshot; mode: Project['commitMode']; repo?: string; repoId?: string; keep?: boolean }) {
+  /**
+   * Commit what the run changed in one repository. Never throws: what went wrong is said in the run's output and under
+   * its to-dos. Returns the commit when its first to-do is to be handed back to AI to get it pushed.
+   */
+  private async commitIn(p: Project, run: AutomationRun, done: string[], o: { dir: string; before: Snapshot; mode: Project['commitMode']; repo?: string; repoId?: string; keep?: boolean }): Promise<CommitResult | null> {
     const commits = this.ctx.commits!
     const inRepo = o.repo ? ` in ${o.repo}` : ''
     try {
-      const c = await commits.afterRun({ ssh: this.sshOf(p), dir: o.dir, mode: o.mode, before: o.before, done, ...(o.keep ? { keep: true } : {}), rest: p.commitRest === true, review: this.ctx.projects.get(p.id).reviewFirst === true, waiting: (now, committed) => this.waitingWork(p, o.repoId ?? '', done, o.before, now, committed) })
-      if (!c) return
+      const c = await commits.afterRun({ ssh: this.sshOf(p), dir: o.dir, mode: o.mode, before: o.before, done, ...(o.keep ? { keep: true } : {}), rest: p.commitRest === true, review: this.ctx.projects.get(p.id).reviewFirst === true, fixing: commits.fixing?.(done[0], o.repo) === true, waiting: (now, committed) => this.waitingWork(p, o.repoId ?? '', done, o.before, now, committed) })
+      if (!c) return null
       if ('error' in c) {
         run.output += `\n\n⚠ ${o.repo ? `${o.repo}: ` : ''}${c.error}`
         for (const ref of done) await commits.notCommitted(ref, c.error, null, o.repo).catch(() => {})
-        return
+        return null
       }
       const short = c.hash.slice(0, 7)
       const what = c.files.length ? `Committed ${short}${inRepo} (${c.files.length} file${c.files.length === 1 ? '' : 's'})` : `${run.agent?.startsWith('Codex') ? 'Codex' : 'Claude'} committed itself${inRepo} (${short})`
@@ -1986,10 +2008,16 @@ export class Automations {
       else if (c.rest) run.output += `\n⚠ Other changes in the project weren’t committed: ${c.rest.problem}`
       if (c.waiting.length) run.output += `\nLeft for the unfinished to-dos they belong to, committed when those are done: ${c.waiting.join(', ')}.`
       if (c.left.length) run.output += `\n⚠ Still not committed (changes from before the run): ${c.left.join(', ')}.`
-      for (const ref of done) await commits.link(ref, o.repo ? { ...c, repo: o.repo } : c)
+      const linked = o.repo ? { ...c, repo: o.repo } : c
+      // (only when an automation will take it: else it would just wait there)
+      const taken = this.list().some((a) => a.projectId === p.id && this.takesTodos(a))
+      const back = await commits.link(done[0], linked, taken)
+      for (const ref of done.slice(1)) await commits.link(ref, linked, back && 'other')
+      return back ? linked : null
     } catch (e) {
       run.output += `\n\n⚠ Couldn’t commit what it changed${inRepo}: ${(e as Error).message}`
       for (const ref of done) await commits.notCommitted(ref, `Couldn’t commit: ${(e as Error).message}`, null, o.repo).catch(() => {})
+      return null
     }
   }
 
@@ -3099,7 +3127,9 @@ export class Automations {
     // Not when the connection failed: Claude may still be at it)
     if (!run.ok && !stronger && (ended || timedOut)) await this.release(p, run)
     if (stronger) run.output += `\n\n↻ ${own || codex ? model : claudeName(model)} didn’t finish its to-do, so it’s tried once more on ${own || codex ? stronger : claudeName(stronger)}.`
-    if ((before || beforeRepos.size) && this.ctx.commits) await this.commitRun(p, run, before, beforeRepos)
+    /** the to-do that goes back to AI to get its commit pushed */
+    let back: string | null = null
+    if ((before || beforeRepos.size) && this.ctx.commits) back = await this.commitRun(p, run, before, beforeRepos)
     else if (noBefore) await this.cantCommit(p, run, noBefore)
     // (after the commit, which is of what its finished to-dos changed)
     await this.keepStart(p, run, before, beforeRepos, prior, Boolean(moved && worked)).catch((e: Error) => log.warn(`automation “${a.name}”: ${e.message}`))
@@ -3185,6 +3215,8 @@ export class Automations {
           if (untaken) this.trouble.set(a.projectId, { failed: 0, at: run.ended, reason: 'the last run ended without taking its to-do', held: [] })
           else if (was) this.trouble.set(a.projectId, { ...was, failed: 0, held: [] })
         }
+        // (it was finished, so how the session ended says nothing about it)
+        if (back && worked && !(signedOut || noCredits || badKey || broke || codexFull)) seen.delete(back)
         this.seen.set(a.projectId, seen)
         more = ready.filter((t) => !seen.has(t.ref) && !heldByPauseAll(this.ctx.store, t.ref.split(':')[1])).length
       } catch {

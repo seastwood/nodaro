@@ -430,6 +430,18 @@ describe('committing what an AI to-do changed', () => {
     expect(git(dir, 'status', '--porcelain')).toContain('?? helper.txt')
   })
 
+  it('pushes again when the connection failed for a moment', async () => {
+    const { dir, remote } = repo('flaky')
+    const before = (await commits.snapshot(local, dir))!
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'again\n')
+    // the first push can't reach the remote
+    const mark = path.join(tmp, 'flaky-once')
+    fs.writeFileSync(path.join(dir, '.git', 'hooks', 'pre-push'), `#!/bin/sh\n[ -f ${mark} ] && exit 0\ntouch ${mark}\necho 'ssh: Could not resolve hostname x; could not resolve host' >&2\nexit 1\n`, { mode: 0o755 })
+    const c = await commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'] })
+    expect(c).toMatchObject({ pushed: true, problem: null })
+    expect(git(remote, 'rev-parse', 'main')).toBe(git(dir, 'rev-parse', 'HEAD'))
+  }, 20_000)
+
   it('isn’t pushed when it doesn’t work even with the changes left uncommitted, and those stay', async () => {
     const { dir, remote } = repo('alone')
     // a project with a typecheck: it needs helper.secret.txt, and app.txt must say "uses helper"
@@ -467,6 +479,35 @@ describe('committing what an AI to-do changed', () => {
     expect(c2.pushed).toBe(true)
     expect(git(remote, 'rev-parse', 'main')).toBe(c2.hash)
     expect(fs.existsSync(path.join(dir, 'mine.txt'))).toBe(true)
+  })
+
+  it('handed back for a held-back commit: checked again and pushed when nothing more had to change, never when it still fails', async () => {
+    const { dir, remote } = repo('fixing')
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', scripts: { typecheck: 'test -f helper.txt || { echo "error: cannot find helper.txt"; exit 2; }' } }))
+    fs.mkdirSync(path.join(dir, 'node_modules'))
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n')
+    git(dir, 'add', 'package.json', '.gitignore')
+    git(dir, 'commit', '-q', '-m', 'needs helper')
+    const start = git(remote, 'rev-parse', 'main')
+    const again = async (o: object = {}) => {
+      const before = (await commits.snapshot(local, dir))!
+      return commits.afterRun({ ssh: local, dir, mode: 'main', before, done: ['n1:t1'], fixing: true, ...o })
+    }
+    // (in the folder but not committed: what's committed doesn't pass)
+    fs.writeFileSync(path.join(dir, 'helper.txt'), 'help\n')
+    expect(await again()).toMatchObject({ pushed: false, broken: true, problem: expect.stringContaining('cannot find helper.txt') })
+    expect(await again({ review: true })).toMatchObject({ pushed: false, held: true, broken: true })
+    expect(git(remote, 'rev-parse', 'main')).toBe(start)
+    expect(git(dir, 'status', '--porcelain')).toContain('?? helper.txt')
+    expect(await again({ mode: 'branch' })).toMatchObject({ error: expect.stringContaining('still held back') })
+    git(dir, 'add', 'helper.txt')
+    git(dir, 'commit', '-q', '-m', 'helper')
+    expect(await again({ review: true })).toMatchObject({ pushed: false, held: true, problem: null })
+    expect(git(remote, 'rev-parse', 'main')).toBe(start)
+    expect(await again()).toMatchObject({ pushed: true, problem: null })
+    expect(git(remote, 'rev-parse', 'main')).toBe(git(dir, 'rev-parse', 'HEAD'))
+    // it's there already: nothing to say
+    expect(await again()).toBeNull()
   })
 
   it('does nothing when off, with no CI, or when nothing changed', async () => {
