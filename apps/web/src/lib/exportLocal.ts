@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
-import { buildTree, extractNote, getContent, listFolders, listNotes, noteDocName, noteToMarkdown, type TreeNode } from '@nodaro/core'
+import { buildTree, extractNote, fieldsFor, noteFields, getContent, listFolders, listNotes, noteDocName, noteToMarkdown, type TreeNode } from '@nodaro/core'
+import { frontMatter } from '@nodaro/core/fields'
 import { metaDb } from './db'
 import { attachmentBlob } from './attachments'
 import { EXT, drawingPng, safeFileName, zipStored } from './noteBundle'
@@ -37,7 +38,8 @@ export async function exportAllLocal(onProgress?: (done: number, total: number) 
       walk(n.children, p)
     }
   }
-  walk(buildTree(listFolders(ws).filter((f) => !f.trashedAt)), ROOT)
+  const folders = listFolders(ws)
+  walk(buildTree(folders.filter((f) => !f.trashedAt)), ROOT)
 
   const db = await metaDb()
   const enc = new TextEncoder()
@@ -86,7 +88,7 @@ export async function exportAllLocal(onProgress?: (done: number, total: number) 
           files[id] = { path: name, name: known ?? '', type: blob.type }
         }
       }
-      const md = noteToMarkdown(doc, {
+      const md = frontMatter(fieldsFor(folders, note.folderId), noteFields(doc)) + noteToMarkdown(doc, {
         attachmentUrl: (id) => {
           const name = added.get(`file:${id}`)
           return name ? encodeURI(`${up}${name}`) : `missing:${id}`
