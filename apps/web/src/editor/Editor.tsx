@@ -64,6 +64,7 @@ import { jumpInUse, jumpKey, pageInUse, pageKey, setNoteInUse } from './noteJump
 import { Hashtags } from './hashtags'
 import { TitleEmoji } from './titleEmoji'
 import { Boxes, setBox } from './boxes'
+import { addSlideLayout, addSpeakerNotes, endSlide } from './slides'
 import { FieldsPlace } from './fieldsPlace'
 import { useFields } from '../lib/fields'
 import { CodeBlocks, insertDrawn } from './codeBlocks'
@@ -606,6 +607,9 @@ export function NoteEditor({ noteId, doc, folderId, onOpenNote, onFollowLink = o
       { id: 'checklist', label: 'Checklist', section: S, keywords: 'todo task list', run: () => c().toggleTaskList().run() },
       { id: 'link', label: 'Link to a note or to-do', section: S, keywords: '[[ reference another', run: () => openLinkPicker(null) },
       ...BOXES.map((b) => ({ id: `box-${b.kind}`, label: `Add ${b.label.toLowerCase()} box`, section: S, keywords: `coloured colored callout admonition ${b.kind === 'warning' ? 'caution danger' : b.kind === 'tip' ? 'hint' : b.kind === 'note' ? 'info' : ''}`, run: () => setBox(editor, b.kind) })),
+      { id: 'slide-end', label: 'End the slide here', section: S, keywords: 'slides divider line new slide break split presentation present powerpoint', run: () => endSlide(editor) },
+      { id: 'slide-layout', label: 'Slide layout', section: S, keywords: 'slides two columns picture beside text big words presentation present', run: () => addSlideLayout(editor) },
+      { id: 'slide-notes', label: 'Add speaker notes', section: S, keywords: 'slides presenter say presentation present talk lecture', run: () => addSpeakerNotes(editor) },
       // (not "Coloured box": the four are above)
       ...STYLES.filter((st) => st.key !== 'box').map((st) => ({ id: `style-${st.key}`, label: `Style: ${st.label.replace(/^[^A-Za-z0-9]+/, '')}`, section: S, run: () => applyStyle(editor, st.key) })),
       { id: 'history', label: 'Version history', section: S, keywords: 'restore earlier undo', run: () => setHistoryOpen(true) },

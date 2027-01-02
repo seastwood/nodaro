@@ -79,6 +79,44 @@ describe('share links', () => {
   })
 })
 
+describe('speaker notes', () => {
+  it('stay out of a shared note, with the pictures only they have', async () => {
+    const png = fs.readFileSync(path.join(__dirname, '../../web/public/icon-180.png'))
+    for (const id of ['talkpicseen1', 'talkpicnotes']) await fetch(`${base}/api/attachments/${id}`, { method: 'PUT', headers: { ...auth, 'Content-Type': 'image/png' }, body: new Uint8Array(png) })
+    await app.sync.change(WORKSPACE_DOC, (ws) => createNote(ws, { id: 'talknote0001', title: 'Talk' }))
+    const el = (name: string, ...inside: (Y.XmlElement | string)[]) => {
+      const e = new Y.XmlElement(name)
+      e.insert(0, inside.map((x) => (typeof x === 'string' ? new Y.XmlText(x) : x)))
+      return e
+    }
+    const p = (t: string) => el('paragraph', t)
+    const pic = (id: string) => {
+      const e = el('image')
+      e.setAttribute('attachmentId', id)
+      return e
+    }
+    await app.sync.change(noteDocName('talknote0001'), (doc) => {
+      getContent(doc).insert(0, [
+        p('Talk'),
+        el('blockquote', p('[!NOTES] hush'), p('secret one'), pic('talkpicnotes'), el('blockquote', p('[!NOTES]'), p('secret two'))),
+        el('bulletList', el('listItem', p('open item'), el('blockquote', p('[!NOTES]'), p('secret three')))),
+        el('blockquote', p('[!SLIDE] two columns'), p('open text')),
+        el('blockquote', p('[!SLIDE] big words')),
+        pic('talkpicseen1'),
+      ])
+    })
+    const made = await (await fetch(`${base}/api/notes/talknote0001/share`, { method: 'POST', headers: auth })).json()
+    const html = await (await fetch(base + made.path)).text()
+    expect(html).toContain('open item')
+    expect(html).toContain('open text')
+    expect(html).not.toMatch(/secret|hush|\[!|two columns|big words|talkpicnotes/)
+    expect((await fetch(`${base}${made.path}/a/talkpicseen1`)).status).toBe(200)
+    expect((await fetch(`${base}${made.path}/a/talkpicnotes`)).status).toBe(404)
+    // the note itself keeps them
+    expect(getContent(app.sync.getDoc(noteDocName('talknote0001'))!).toString()).toContain('secret three')
+  })
+})
+
 describe('a shared folder', () => {
   const para = (t: string) => {
     const p = new Y.XmlElement('paragraph')

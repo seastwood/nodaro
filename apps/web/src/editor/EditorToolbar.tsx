@@ -667,7 +667,7 @@ export function EditorToolbar({ editor, noteId, folderId, onOpenNote, onBack, on
                 <ChartGantt size={16} /> Timeline…
               </button>
             )}
-            <button onClick={() => (setMenu(null), openPresent('note', noteId))} title="This note as slides, over the whole screen: a new one at each heading, or at each divider">
+            <button onClick={() => (setMenu(null), openPresent('note', noteId))} title="This note as slides, over the whole screen: a new one at each heading, or where you end one: type / and “slide” in the note">
               <Presentation size={16} /> Present
             </button>
             <button onClick={() => updateNote(workspaceDoc, noteId, { pinned: !pinned })}>

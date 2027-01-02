@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import * as Y from 'yjs'
-import { boxMark, isoDate, WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@nodaro/core'
+import { boxMark, isSpeakerBox, isoDate, WORKSPACE_DOC, noteToMarkdown, listFolders, videoInfo, createFolder, createNote, extractNote, getContent, newId, noteDocName, updateFolder, updateNote } from '@nodaro/core'
 import type { Ai } from './ai'
 import type { Config } from './config'
 import type { Store } from './store'
@@ -637,7 +637,8 @@ function pageToMarkdown(main: El, conv: Conv): string {
   const boxKind = (el: El) => {
     const words = (el.getAttribute('class') ?? '').toLowerCase().split(/[\s_-]+/)
     if (!words.some((w) => /^(admonition|admonitionblock|alert|callout|notecard)$/.test(w)) && !/\bcustom-block\b/.test(el.getAttribute('class') ?? '')) return null
-    return words.map((w) => boxMark(`[!${w}]`)).find(Boolean) ?? null
+    // (a class called "notes" or "slide" isn't ours)
+    return words.map((w) => boxMark(`[!${w}]`)).find((b) => b && !isSpeakerBox(b.kind)) ?? null
   }
   /** Its title: what it starts with, when that's called a title (not one further on, or of a box or code block in it). */
   const boxTitle = (el: El): El | null => {

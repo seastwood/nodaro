@@ -2,10 +2,10 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import type * as Y from 'yjs'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { boxMark, getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, quizHtml, readCards, readNote, readQuestions, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas, type QuizQuestion } from '@nodaro/core'
+import { getContent, getDrawingHeight, getNotes, getStrokes, getTranscripts, quizHtml, readCards, readNote, readQuestions, strokeSvg, unionBounds, videoInfo, DRAWING_WIDTH, canvasSvg, isCanvas, isSpeakerBox, type QuizQuestion, type SlideLayout } from '@nodaro/core'
 import { attachmentBlob, attachmentUrl } from './attachments'
 import { codeHtml } from './codeDraw'
-import { cutSlides } from './slides'
+import { boxIn, columnSplit, cutSlides, layoutOf, PICTURES, slideHead } from './slides'
 import { getWorkspace, workspaceDoc } from './workspace'
 
 /**
@@ -131,9 +131,11 @@ async function node(n: JSONContent, doc: Y.Doc, media: Media): Promise<string> {
       return `<li class="${n.attrs?.checked ? 'done' : ''}"><span class="box">${n.attrs?.checked ? '☑' : '☐'}</span><div>${await inner()}</div></li>`
     case 'blockquote':
       {
+        const box = boxIn(n)
         const [line, ...rest] = n.content ?? []
-        const first = line?.type === 'paragraph' ? line.content?.[0] : undefined
-        const box = first?.type === 'text' && !first.marks?.length ? boxMark(first.text ?? '') : null
+        // (speaker notes and a slide's layout: not on paper or in a book, which others get to read)
+        if (box?.kind === 'slide') return await render(rest, doc, media)
+        if (box && isSpeakerBox(box.kind) && media !== 'screen') return ''
         if (!box) return `<blockquote>${await inner()}</blockquote>`
         const title = (await render(line.content, doc, media)).slice(box.length)
         return `<blockquote class="note-box box-${box.kind}"><p class="box-title">${box.label}${title ? `: ${title}` : ''}</p>${await render(rest, doc, media)}</blockquote>`
@@ -297,12 +299,37 @@ export async function noteSection(doc: Y.Doc, fallbackTitle: string, media: Medi
   return { title: title ? await render(title, doc, media) : esc(fallbackTitle), body: await render(rest, doc, media) }
 }
 
+/** A slide to show: its HTML, what to say with it (HTML too, '' for nothing), and how it's laid out. */
+export interface SlideHtml {
+  html: string
+  notes: string
+  layout: 'title' | Exclude<SlideLayout, 'auto'>
+}
+
 /** A note as slides to present: its title, then its parts (lib/slides.ts), as HTML. */
-export async function noteSlides(doc: Y.Doc, fallbackTitle: string): Promise<string[]> {
+export async function noteSlides(doc: Y.Doc, fallbackTitle: string): Promise<SlideHtml[]> {
+  const show = (nodes: JSONContent[]) => render(nodes, doc, 'screen')
   const { title, rest } = splitTitle(noteContent(doc))
   const { intro, slides } = cutSlides(rest)
-  const out = [`<h1 class="present-title">${title ? await render(title, doc, 'screen') : esc(fallbackTitle)}</h1>${await render(intro, doc, 'screen')}`]
-  for (const s of slides) out.push(await render(s, doc, 'screen'))
+  const out: SlideHtml[] = [{ html: `<h1 class="present-title">${title ? await show(title) : esc(fallbackTitle)}</h1>${await show(intro.nodes)}`, notes: await show(intro.notes), layout: 'title' }]
+  for (const s of slides) {
+    let layout = layoutOf(s)
+    const [head, body] = slideHead(s.nodes)
+    let html = ''
+    if (layout === 'beside') {
+      const isPicture = (n: JSONContent) => PICTURES.includes(n.type ?? '')
+      const pictures = await show(body.filter(isPicture))
+      const words = await show(body.filter((n) => !isPicture(n)))
+      const sides = isPicture(body[0] ?? {}) ? [pictures, words] : [words, pictures]
+      // (no picture, or an empty drawing: there's nothing to put beside it)
+      if (pictures && words) html = `${await show(head)}<div class="slide-sides">${sides.map((x) => `<div>${x}</div>`).join('')}</div>`
+      else layout = 'plain'
+    } else if (layout === 'columns') {
+      const at = columnSplit(body)
+      html = (await show(head)) + (at ? `<div class="slide-sides"><div>${await show(body.slice(0, at))}</div><div>${await show(body.slice(at))}</div></div>` : `<div class="slide-columns">${await show(body)}</div>`)
+    }
+    out.push({ html: html || (await show(s.nodes)), notes: await show(s.notes), layout })
+  }
   return out
 }
 

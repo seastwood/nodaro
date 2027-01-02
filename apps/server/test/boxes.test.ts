@@ -21,13 +21,14 @@ describe('coloured boxes', () => {
   })
 
   it('are boxes on a shared page, the mark left out', () => {
-    const html = sharePage('/s/x', 'T', noteFrom('T\n\n> [!WARNING] <b>Hot\n> x\n\n> [!TIP]\n> y\n\n> [!NOTES]\n> z\n\n- [ ] do'), 0).split('<div class="note">')[1]
+    const html = sharePage('/s/x', 'T', noteFrom('T\n\n> [!WARNING] <b>Hot\n> x\n\n> [!TIP]\n> y\n\n> [!QUOTE]\n> z\n\n> [!NOTES]\n> hush\n\n- [ ] do'), 0).split('<div class="note">')[1]
     expect(html).toContain('<blockquote class="note-box box-warning"><p class="box-title">Warning: ')
     expect(html).toContain('<blockquote class="note-box box-tip"><p class="box-title">Tip</p><p>y</p></blockquote>')
     // (a to-do's tick has the class "box")
     expect(sharePage('/s/x', 'T', noteFrom('T'), 0)).not.toMatch(/[\n}] *\.box[ ,>{]/)
     expect(html).not.toMatch(/\[!(WARNING|TIP)/)
-    expect(html).toMatch(/<blockquote><p>\[!NOTES\]/)
+    expect(html).toMatch(/<blockquote><p>\[!QUOTE\]/)
+    expect(html).not.toMatch(/NOTES|hush/)
   })
 
   it('are kept from manuals on the web', () => {

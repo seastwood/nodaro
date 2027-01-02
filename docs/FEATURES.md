@@ -182,7 +182,11 @@ It's built for one person's daily notes, and anyone can run it.
   book's note. Skipping or leafing through a chapter offers nothing. Needs an AI on your server and a book with a table of contents. In a book with
   fixed pages the quizzes are there, but aren't offered by themselves; not for books in an encrypted folder.
 - **Presenting.** *Present* in a note's *⋯* menu shows it as slides over the whole screen: the title first, then a new slide at each
-  heading, or, if the note has dividers, at each divider. Text is sized to fit. In the *⋯* menu of a folder read in order, it presents all its
+  heading, or, if the note has dividers, at each divider. To choose where a slide ends, type `/` and *End the slide here*. *Slide
+  layout* (also in `/`) sets one slide's look: top to bottom, picture beside text, two columns, big picture or big words; without it,
+  Nodaro picks by what's on the slide. *Speaker notes* are a box in the note for what you want to say: they're left out of slides,
+  shared pages, print and books. On a computer, the notes button (*S*) opens a second window only you look at, with your notes, this
+  slide and the next, and the time; move the slides to the other screen and press *F*. Text is sized to fit. In the *⋯* menu of a folder read in order, it presents all its
   notes, one after the other: a lecture in parts. Go on with the arrows, space, a clicker, a tap or swipe, or a game controller. There's a red dot to point
   with (*L*, or the controller's right stick), a pen to draw on the slide (*D*; it isn't kept), and a dark screen (*B*). *Esc* stops.
 - **Controller and keyboard.** Use an Xbox, PlayStation, Switch or 8BitDo controller: the D-pad or left

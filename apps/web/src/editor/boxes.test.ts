@@ -35,7 +35,7 @@ const q = (e: Editor, s: string) => e.view.dom.querySelector<HTMLElement>(s)
 
 describe('coloured boxes', () => {
   it('draws one over a quote that says so, and leaves the note alone', () => {
-    const content = [p('T'), quote(p('[!WARNING] Hot'), p('Wear gloves')), quote(p('[!NOTES]')), quote(p('said'))]
+    const content = [p('T'), quote(p('[!WARNING] Hot'), p('Wear gloves')), quote(p('[!QUOTE]')), quote(p('said'))]
     const e = note(content)
     expect(e.view.dom.querySelectorAll('.note-box').length).toBe(1)
     expect(q(e, '.box-warning .box-head .box-name')!.firstChild!.textContent).toBe('Warning:')

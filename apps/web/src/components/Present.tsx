@@ -1,26 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Eraser, MonitorOff, MousePointer2, PenLine, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ChevronLeft, ChevronRight, Eraser, Maximize, MonitorOff, MousePointer2, NotebookText, PenLine, X } from 'lucide-react'
 import { announce } from '../lib/announce'
 import { registerPad, type PadAction } from '../lib/controller'
 import { useFolderAccess } from '../lib/folderLock'
 import { topLayer } from '../lib/layers'
 import { closePresent, presenting } from '../lib/present'
-import { noteSlides } from '../lib/printNote'
+import { noteSlides, type SlideHtml } from '../lib/printNote'
+import { canOpenSpeakerWindow, openSpeakerWindow, type Point, type PresentCommand, type PresentState, type Tool } from '../lib/speaker'
 import { useReadingOrder } from '../lib/readOrder'
 import { withNote } from '../lib/readOrderExport'
 import { useStore } from '../lib/store'
+import { showToast } from '../lib/toast'
 import { useWorkspace } from '../lib/workspace'
 import { tap } from '../editor/nodeCommon'
+import { PresentSlide } from './PresentSlide'
+import { SpeakerView } from './SpeakerView'
 
 /**
  * A note as slides, over the whole screen (lib/slides.ts says where one ends); a folder read in order: its
  * notes one after the other. Arrows, space, a clicker (it sends Page Up and Page Down), a tap or swipe, or a
  * game controller go through them. A red dot to point with, and a pen: what's drawn goes when you close it.
+ * The speaker's own window (SpeakerView.tsx) has the notes, the next slide and the time: it's told what's on
+ * (PresentState) and sends what to do (PresentCommand), and knows nothing else of this.
  */
 
-type Point = { x: number; y: number }
-type Slide = { id: string; note: string; html: string }
-type Tool = 'dot' | 'pen' | null
+type Slide = SlideHtml & { id: string; note: string }
 
 export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
   const of = useStore(presenting, (s) => s.of)!
@@ -61,8 +66,8 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
     void (async () => {
       const all: Slide[] = []
       for (const n of notes) {
-        const its = await withNote(n.id, (doc) => noteSlides(doc, n.title || 'Untitled')).catch(() => ['<p class="muted">This note couldn’t be shown.</p>'])
-        all.push(...its.map((html, i) => ({ id: `${n.id}:${i}`, note: n.id, html })))
+        const its = await withNote(n.id, (doc) => noteSlides(doc, n.title || 'Untitled')).catch((): SlideHtml[] => [{ html: '<p class="muted">This note couldn’t be shown.</p>', notes: '', layout: 'plain' }])
+        all.push(...its.map((slide, i) => ({ ...slide, id: `${n.id}:${i}`, note: n.id })))
         if (off) return
         // (the first note's are there while the others come in)
         setMade([...all])
@@ -83,24 +88,56 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at, count > 0])
 
-  // a full slide gets smaller letters until it fits; one that's fuller still can be scrolled
-  const html = slides?.[at]?.html ?? ''
-  useLayoutEffect(() => {
-    const el = page.current
-    const box = el?.parentElement
-    if (!el || !box) return
-    const fit = () => {
-      let size = Math.max(20, Math.min(box.clientWidth / 26, box.clientHeight / 15))
-      const least = Math.max(14, size * 0.45)
-      el.style.fontSize = `${size}px`
-      while (el.scrollHeight > box.clientHeight && size > least) el.style.fontSize = `${(size = Math.max(least, size * 0.93))}px`
-      box.scrollTop = 0
+  /** the size of this window: the speaker's small copy of the slide is laid out just as large */
+  const [screen, setScreen] = useState({ w: innerWidth, h: innerHeight })
+  const [full, setFull] = useState(Boolean(document.fullscreenElement))
+  useEffect(() => {
+    const on = () => setScreen({ w: innerWidth, h: innerHeight })
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+
+  // the speaker's window; it goes when this does
+  const [speaker, setSpeaker] = useState<Window | null>(null)
+  const speakerRef = useRef<Window | null>(null)
+  /** a browser leaves the full screen when a window opens: that isn't the end of it */
+  const opening = useRef(0)
+  const started = useRef(Date.now())
+  /** when this window was last turned to */
+  const cameBack = useRef(0)
+  useEffect(() => {
+    const on = () => (cameBack.current = Date.now())
+    window.addEventListener('focus', on)
+    return () => window.removeEventListener('focus', on)
+  }, [])
+  const closeSpeaker = useCallback(() => {
+    const w = speakerRef.current
+    speakerRef.current = null
+    setSpeaker(null)
+    w?.close()
+  }, [])
+  const openSpeaker = () => {
+    if (speakerRef.current && !speakerRef.current.closed) return speakerRef.current.focus()
+    opening.current = Date.now()
+    const opened = openSpeakerWindow(name)
+    if (!opened) return showToast('Your browser blocked the window with your notes. Allow pop-ups for Nodaro, then try again.')
+    const w = opened.window
+    speakerRef.current = w
+    void opened.ready.then(() => {
+      if (speakerRef.current !== w || w.closed) return
+      w.addEventListener('pagehide', () => speakerRef.current === w && closeSpeaker())
+      w.addEventListener('keydown', (e) => latest.current.key(e) && e.preventDefault())
+      setSpeaker(w)
+    })
+  }
+  useEffect(() => {
+    window.addEventListener('pagehide', closeSpeaker)
+    return () => {
+      window.removeEventListener('pagehide', closeSpeaker)
+      closeSpeaker()
     }
-    fit()
-    const watch = new ResizeObserver(fit)
-    watch.observe(box)
-    return () => watch.disconnect()
-  }, [html])
+  }, [closeSpeaker])
+  const fullScreen = () => void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {})
 
   // the buttons go away while nothing moves
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -136,15 +173,26 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
     }
   }, [])
 
-  const undoInk = () => setInk((all) => ({ ...all, [here]: [] }))
-  const choose = (t: Tool) => {
-    setTool((cur) => (cur === t ? null : t))
-    setDot(null)
+  const send = (c: PresentCommand) => {
+    if (c.do === 'go') go(c.to)
+    else if (c.do === 'dark') setDark(c.on)
+    else if (c.do === 'tool') (setTool(c.tool), setDot(null))
+    else if (c.do === 'dot') setDot(c.at)
+    else if (c.do === 'draw')
+      setInk((all) => {
+        const lines = all[here] ?? []
+        return { ...all, [here]: c.start ? [...lines, [c.at]] : [...lines.slice(0, -1), [...(lines.at(-1) ?? []), c.at]] }
+      })
+    else if (c.do === 'wipe') setInk((all) => ({ ...all, [here]: [] }))
+    else closePresent()
   }
+  const undoInk = () => send({ do: 'wipe' })
+  const choose = (t: Tool) => send({ do: 'tool', tool: tool === t ? null : t })
   /** what a key does; false: nothing here */
   const key = (e: KeyboardEvent): boolean => {
     if (e.ctrlKey || e.metaKey || e.altKey) return false
-    const onButton = document.activeElement instanceof HTMLButtonElement && root.current?.contains(document.activeElement)
+    // (the key may be from the speaker's window)
+    const onButton = Boolean((e.target as Element | null)?.closest?.('.present button, .speaker button'))
     if ((e.key === ' ' || e.key === 'Enter') && onButton) return false
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(e.key)) go(at + (e.key === ' ' && e.shiftKey ? -1 : 1))
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(e.key)) go(at - 1)
@@ -154,6 +202,9 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
     else if (e.key === 'l') choose('dot')
     else if (e.key === 'd') choose('pen')
     else if (e.key === 'e') undoInk()
+    else if (e.key === 's' && canOpenSpeakerWindow()) openSpeaker()
+    // (only from this window: a browser fills the screen with the one the key was pressed in)
+    else if (e.key === 'f' && e.view === window && !document.fullscreenElement) fullScreen()
     else if (e.key === 'Escape') closePresent()
     // (a clicker's "start" button: the page mustn't load again)
     else return e.key === 'F5'
@@ -184,10 +235,12 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
       e.stopImmediatePropagation()
     }
     // Esc leaves full screen without the page hearing of the key: that's the end of it too
-    let full = Boolean(document.fullscreenElement)
+    // (not with the speaker's window open: the slides are moved to another screen first)
+    let was = Boolean(document.fullscreenElement)
     const onFull = () => {
-      if (document.fullscreenElement) full = true
-      else if (full) closePresent()
+      setFull(Boolean(document.fullscreenElement))
+      if (document.fullscreenElement) was = true
+      else if (was && !speakerRef.current && Date.now() - opening.current > 2000) closePresent()
     }
     window.addEventListener('keydown', onKey, true)
     document.addEventListener('fullscreenchange', onFull)
@@ -209,23 +262,19 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
   const onDown = (e: React.PointerEvent) => {
     wake()
     offBar.current = !(e.target as HTMLElement).closest('.present-bar')
+    // (a click on this window to come back from the speaker's: not one to go on)
+    if (speakerRef.current && Date.now() - cameBack.current < 400) return
     if (e.button || (e.target as HTMLElement).closest('.present-bar, a, button, audio, video')) return
     down.current = { x: e.clientX, y: e.clientY, scrolled: page.current?.parentElement?.scrollTop ?? 0, drawing: tool === 'pen' }
     if (tool === 'dot') setDot(where(e))
     if (tool !== 'pen') return
     e.currentTarget.setPointerCapture(e.pointerId)
-    const p = where(e)
-    setInk((all) => ({ ...all, [here]: [...(all[here] ?? []), [p]] }))
+    send({ do: 'draw', at: where(e), start: true })
   }
   const onMove = (e: React.PointerEvent) => {
     wake()
     if (tool === 'dot') setDot(where(e))
-    if (!down.current?.drawing) return
-    const p = where(e)
-    setInk((all) => {
-      const lines = all[here] ?? []
-      return { ...all, [here]: [...lines.slice(0, -1), [...(lines.at(-1) ?? []), p]] }
-    })
+    if (down.current?.drawing) send({ do: 'draw', at: where(e) })
   }
   const onUp = (e: React.PointerEvent) => {
     const from = down.current
@@ -243,6 +292,8 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
 
   if (gone) return null
   const lines = ink[here] ?? []
+  const slide = slides?.[at] ?? null
+  const state: PresentState = { name, at, count, slide, next: slides?.[at + 1] ?? null, screen, tool, dark, dot, ink: lines, started: started.current, full }
   return (
     <div
       ref={root}
@@ -266,18 +317,13 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
         if (to) (closePresent(), onOpenNote(to))
       }}
     >
-      <div className="present-slide">
-        {/* (made by lib/printNote: everything from the note is escaped there) */}
-        {slides === null ? <p className="muted">Getting the slides ready…</p> : count ? <div key={here} ref={page} className="rt-text present-page" dangerouslySetInnerHTML={{ __html: html }} /> : <p className="muted">There’s nothing here to show yet.</p>}
-      </div>
-      {lines.length > 0 && (
-        <svg className="present-ink" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>
-          {lines.map((l, i) => (
-            <polyline key={i} points={(l.length > 1 ? l : [l[0], { x: l[0].x + 0.0005, y: l[0].y }]).map((p) => `${p.x},${p.y}`).join(' ')} />
-          ))}
-        </svg>
+      {slide ? (
+        <PresentSlide key={here} ref={page} slide={slide} ink={lines} dot={tool === 'dot' ? dot : null} tall={screen.h > screen.w} />
+      ) : (
+        <div className="present-slide">
+          <p className="muted">{slides === null ? 'Getting the slides ready…' : 'There’s nothing here to show yet.'}</p>
+        </div>
       )}
-      {tool === 'dot' && dot && <i className="present-dot" style={{ left: `${dot.x * 100}%`, top: `${dot.y * 100}%` }} aria-hidden />}
       {dark && <div className="present-dark" role="img" aria-label="The screen is dark" />}
       <div className="present-bar" role="toolbar" aria-label="Presenting" onFocus={wake} onPointerDownCapture={() => (wake(), (offBar.current = false))}>
         <button className="icon" {...tap(() => go(at - 1))} disabled={at === 0} aria-label="Previous slide" title="Previous (←)">
@@ -303,10 +349,21 @@ export function Present({ onOpenNote }: { onOpenNote: (id: string) => void }) {
         <button className={`icon${dark ? ' on' : ''}`} {...tap(() => setDark(!dark))} aria-pressed={dark} aria-label="Dark screen" title="Dark screen (B)">
           <MonitorOff size={19} />
         </button>
+        {canOpenSpeakerWindow() && (
+          <button className={`icon${speaker ? ' on' : ''}`} {...tap(openSpeaker)} aria-label="Speaker notes" title="Your notes, the next slide and the time, in a window of their own (S)">
+            <NotebookText size={19} />
+          </button>
+        )}
+        {canOpenSpeakerWindow() && !full && document.fullscreenEnabled && (
+          <button className="icon" {...tap(fullScreen)} aria-label="Full screen" title="Full screen (F)">
+            <Maximize size={19} />
+          </button>
+        )}
         <button className="icon" {...tap(closePresent)} aria-label="Stop presenting" title="Stop (Esc)">
           <X size={20} />
         </button>
       </div>
+      {speaker && createPortal(<SpeakerView state={state} send={send} />, speaker.document.body)}
     </div>
   )
 }

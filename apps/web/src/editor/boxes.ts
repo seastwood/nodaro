@@ -2,7 +2,7 @@ import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection, type EditorState, type Selection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
-import { BOXES, boxMark, type BoxKind, type BoxMark } from '@nodaro/core'
+import { BOXES, boxFrom, boxLine, isSpeakerBox, SLIDE_LAYOUTS, type BoxKind, type BoxMark, type SlideLayout } from '@nodaro/core'
 
 /**
  * Coloured boxes in a note
@@ -10,14 +10,18 @@ import { BOXES, boxMark, type BoxKind, type BoxMark } from '@nodaro/core'
  *
  * A quote whose first line is "[!WARNING]" (see core's boxes.ts) is drawn as a box with its name on
  * top. Only decorations: the note keeps the quote and its line, which is hidden unless the cursor is
- * in it. A tap on the name changes the kind.
+ * in it. A tap on the name changes the kind. Speaker notes and a slide's layout (editor/slides.ts) are
+ * boxes too; the layout's whole line is the mark, and its name has the list of layouts.
  */
 
 /** The box this quote is; null: an ordinary quote (or another block). */
 export function boxHead(quote: PMNode): BoxMark | null {
   if (quote.type.name !== 'blockquote' || quote.firstChild?.type.name !== 'paragraph') return null
   const text = quote.firstChild.firstChild
-  return text?.isText && !text.marks.length ? boxMark(text.text ?? '') : null
+  if (!text?.isText) return null
+  let words = ''
+  for (let i = 0; i < quote.firstChild.childCount && quote.firstChild.child(i).isText; i++) words += quote.firstChild.child(i).text
+  return boxFrom(text.text ?? '', text.marks.length > 0, words)
 }
 
 /** The quote around the whole selection, the innermost one. */
@@ -33,7 +37,7 @@ export function boxAround(state: EditorState): BoxMark | null {
 }
 
 /** Makes the quote at `pos` a box of this kind (its title stays), or an ordinary quote (null). */
-function setKind(view: EditorView, pos: number, kind: BoxKind | null) {
+function setKind(view: EditorView, pos: number, kind: BoxKind | null, layout?: SlideLayout) {
   const quote = view.state.doc.nodeAt(pos)
   if (quote?.type.name !== 'blockquote') return false
   const { tr, schema } = view.state
@@ -41,8 +45,9 @@ function setKind(view: EditorView, pos: number, kind: BoxKind | null) {
   const line = quote.firstChild!
   if (kind && box) {
     const title = line.content.size > box.length
-    tr.insertText(`[!${kind.toUpperCase()}]${title ? ' ' : ''}`, pos + 2, pos + 2 + box.length)
-  } else if (kind) tr.insert(pos + 1, schema.nodes.paragraph.create(null, schema.text(`[!${kind.toUpperCase()}]`)))
+    tr.insertText(`${boxLine(kind, layout)}${title ? ' ' : ''}`, pos + 2, pos + 2 + box.length)
+  } else if (kind) tr.insert(pos + 1, schema.nodes.paragraph.create(null, schema.text(boxLine(kind))))
+  else if (box?.kind === 'slide' && quote.childCount === 1) tr.delete(pos, pos + quote.nodeSize)
   else if (box && line.content.size === box.length && quote.childCount > 1) tr.delete(pos + 1, pos + 1 + line.nodeSize)
   else if (box) tr.delete(pos + 2, pos + 2 + box.length)
   view.dispatch(tr)
@@ -64,7 +69,7 @@ export function setBox(editor: Editor, kind: BoxKind | null): boolean {
   }
   const { blockquote, paragraph } = state.schema.nodes
   const { $from, $to } = state.selection
-  const line = paragraph.create(null, state.schema.text(`[!${kind.toUpperCase()}]`))
+  const line = paragraph.create(null, state.schema.text(boxLine(kind)))
   let d = $from.blockRange($to)?.depth ?? 0
   // (several items of a list, rows of a table: all of it)
   while (d > 0 && /List$|^table(Row)?$/.test($from.node(d).type.name)) d--
@@ -103,14 +108,17 @@ function nameTag(view: EditorView, getPos: () => number | undefined, box: BoxMar
   tag.contentEditable = 'false'
   tag.textContent = box.label + (titled ? ':' : '')
   const select = tag.appendChild(document.createElement('select'))
-  select.setAttribute('aria-label', 'Kind of box')
-  for (const { kind, label } of BOXES) select.add(new Option(label, kind))
-  select.add(new Option('Plain quote', ''))
-  select.value = box.kind
+  const slide = box.kind === 'slide'
+  select.setAttribute('aria-label', slide ? 'Slide layout' : 'Kind of box')
+  for (const [value, label] of slide ? SLIDE_LAYOUTS.map((l) => [l.layout, l.label]) : [...BOXES.map((b) => [b.kind, b.label]), ['notes', 'Speaker notes']]) select.add(new Option(label, value))
+  select.add(new Option(slide ? 'Remove' : 'Plain quote', ''))
+  select.value = slide ? box.layout! : box.kind
   select.onchange = () => {
     const at = getPos()
     // (the tag is at the start of the first line, inside the quote)
-    if (at !== undefined && view.editable) setKind(view, at - 2, (select.value || null) as BoxKind | null)
+    if (at === undefined || !view.editable) return
+    if (slide && select.value) setKind(view, at - 2, 'slide', select.value as SlideLayout)
+    else setKind(view, at - 2, (select.value || null) as BoxKind | null)
   }
   return tag
 }
@@ -132,7 +140,7 @@ function decorate(doc: PMNode, { from, to }: Selection): State {
     const titled = end > start + box.length
     const open = from >= start && to <= end
     out.push(
-      Decoration.node(pos, pos + node.nodeSize, { class: `note-box box-${box.kind}` }),
+      Decoration.node(pos, pos + node.nodeSize, { class: `note-box box-${box.kind}${isSpeakerBox(box.kind) ? ' for-speaker' : ''}` }),
       Decoration.node(pos + 1, end + 1, { class: `box-head${open ? ' open' : ''}` }),
       Decoration.widget(start, (view, getPos) => nameTag(view, getPos, box, titled), { side: -1, ignoreSelection: true, key: `box:${box.label}:${titled}`, stopEvent: () => true }),
       Decoration.inline(start, start + box.length, { class: 'box-mark' }),
@@ -151,6 +159,17 @@ export const Boxes = Extension.create({
   addKeyboardShortcuts() {
     return {
       'Mod-Shift-b': () => Boolean(boxAround(this.editor.state)) && setBox(this.editor, null),
+      // a slide's layout is one line: on from it, not a line more in it
+      Enter: () => {
+        const { selection, tr, schema } = this.editor.state
+        const { $from, empty } = selection
+        if (!empty || $from.depth < 2 || $from.index(-1) !== 0 || boxHead($from.node(-1))?.kind !== 'slide') return false
+        const after = $from.after(-1)
+        if (!$from.node(-2).canReplaceWith($from.indexAfter(-2), $from.indexAfter(-2), schema.nodes.paragraph)) return false
+        tr.insert(after, schema.nodes.paragraph.create())
+        this.editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView())
+        return true
+      },
       // at the start of the title: an ordinary quote, rather than a broken "[!WARNING"
       Backspace: () => {
         const { selection } = this.editor.state

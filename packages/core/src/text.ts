@@ -2,7 +2,7 @@ import { noteFields } from './noteFields'
 import * as Y from 'yjs'
 import { getContent, getTranscripts } from './schema'
 import { readCards, cardImages } from './flashcards'
-import { boxWords } from './boxes'
+import { boxOf, boxWords, isSpeakerBox } from './boxes'
 import { readQuestions, shownChoices } from './quiz'
 
 /**
@@ -108,13 +108,16 @@ const AI_TAG_HASH = /#(?=ai-(?:context|skill))/giu
  */
 export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}): ExtractedNote {
   const lines: string[] = []
+  /** the lines only the one presenting sees: found by them, but never the note's first words (a shared folder shows those) */
+  const spoken = new Set<number>()
+  let forSpeaker = false
   const attachments: string[] = []
   const drawings: string[] = []
   const links = new Set<string>()
   /** text that's a link: a web page's own tags (#docker as a link to its tag page) aren't yours */
   const linked: string[] = []
   /** the files the note was made from, by name: found by them, but not the note's first words */
-  const originals: string[] = []
+  const originals: { name: string; spoken: boolean }[] = []
   const transcripts = getTranscripts(doc)
   let cur = ''
   /** the text colours in the current line ('' = none), until the title's line is found */
@@ -122,8 +125,9 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
   let titleColors: Set<string> | null = null
 
   const flush = () => {
+    if (forSpeaker) spoken.add(lines.length)
     lines.push(cur)
-    if (!titleColors && cur.trim()) titleColors = colors
+    if (!forSpeaker && !titleColors && cur.trim()) titleColors = colors
     colors = new Set()
     cur = ''
   }
@@ -139,13 +143,28 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
         box = null
         cur += code ? words.replaceAll('#', CODE_HASH) : words
         if (op.attributes?.link && !code) linked.push(op.insert)
-        if (!titleColors && op.insert.trim()) colors.add(String((op.attributes?.textStyle as { color?: unknown } | null | undefined)?.color ?? ''))
+        if (!titleColors && !forSpeaker && op.insert.trim()) colors.add(String((op.attributes?.textStyle as { color?: unknown } | null | undefined)?.color ?? ''))
       }
       return
     }
     if (node instanceof Y.XmlElement) {
       const name = node.nodeName
-      if (name === 'blockquote') box = boxWords(node)
+      if (name === 'blockquote') {
+        box = boxWords(node)
+        const kind = boxOf(node)?.kind
+        if (!forSpeaker && kind && isSpeakerBox(kind)) {
+          forSpeaker = true
+          node.toArray().forEach((child, i) => {
+            // (a slide mark is its first line only)
+            if (i === 1 && kind === 'slide') forSpeaker = false
+            walk(child as Y.XmlElement)
+          })
+          // (a file or a deck at its end is still on the line: not with what comes after)
+          if (cur) flush()
+          forSpeaker = false
+          return
+        }
+      }
       if (name === 'taskItem') cur += node.getAttribute('checked') === true || node.getAttribute('checked') === 'true' ? '[x] ' : '[ ] '
       if (name === 'hardBreak') {
         flush()
@@ -160,7 +179,7 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
           if (t) cur += t.replace(AI_TAG_HASH, CODE_HASH)
         }
         const alt = (node.getAttribute('alt') as string | undefined) ?? (node.getAttribute('name') as string | undefined)
-        if (alt && node.getAttribute('original')) originals.push(alt)
+        if (alt && node.getAttribute('original')) originals.push({ name: alt, spoken: forSpeaker })
         else if (alt) cur += (cur ? ' ' : '') + alt
       }
       if (name === 'picture') {
@@ -233,12 +252,16 @@ export function extractNote(doc: Y.Doc, extraText: Record<string, string> = {}):
 
   walk(getContent(doc))
   if (cur) flush()
-  lines.push(...originals)
+  for (const o of originals) {
+    if (o.spoken) spoken.add(lines.length)
+    lines.push(o.name)
+  }
 
   const tags = tagsOutsideLinks(lines.map((l) => l.trim()).join('\n'), linked)
   const nonEmpty = lines.map((l) => l.replaceAll(CODE_HASH, '#').trim()).filter(Boolean)
-  const title = (nonEmpty[0] ?? '').replace(/^\[[ x]\] /, '').slice(0, 200)
-  const snippet = nonEmpty
+  const shown = lines.flatMap((l, i) => (spoken.has(i) ? [] : [l.replaceAll(CODE_HASH, '#').trim()])).filter(Boolean)
+  const title = (shown[0] ?? '').replace(/^\[[ x]\] /, '').slice(0, 200)
+  const snippet = shown
     .slice(1)
     .map((l) => l.replace(/^\[[ x]\] /, ''))
     .join(' ')

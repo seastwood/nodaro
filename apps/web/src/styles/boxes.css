@@ -17,6 +17,20 @@
 .note-box.box-warning {
   --box: var(--tc-orange);
 }
+/* only for the one presenting: speaker notes, and a slide's layout on a line of its own */
+.note-box.for-speaker {
+  --box: var(--muted);
+}
+:is(.note-content, .rt-text) .note-box.box-slide {
+  padding-block: 2px;
+}
+.box-slide .box-name::after {
+  margin-left: 0.4em;
+  content: '▾';
+}
+.ProseMirror[contenteditable='false'] .box-slide .box-name::after {
+  content: none;
+}
 :is(.note-content, .rt-text) .note-box {
   margin: 0.6em 0;
   padding: 8px 14px;

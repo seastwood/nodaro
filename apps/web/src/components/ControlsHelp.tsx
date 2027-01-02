@@ -56,6 +56,7 @@ const KEYS: [string, [string, string][]][] = [
       ['← →', 'Previous and next slide (so do space, Page Up / Down and a clicker)'],
       ['L D E', 'Red dot to point with, draw, wipe the drawing'],
       ['B', 'Dark screen'],
+      ['S F', 'Your speaker notes in a second window, full screen'],
       ['Esc', 'Stop'],
     ],
   ],

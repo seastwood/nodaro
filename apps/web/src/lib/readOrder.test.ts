@@ -5,7 +5,7 @@ import { getContent } from '@nodaro/core'
 vi.mock('./attachments', () => ({ attachmentBlob: async () => null, attachmentUrl: async (id: string) => `blob:${id}` }))
 vi.mock('./workspace', async () => ({ workspaceDoc: new (await import('yjs')).Doc(), getWorkspace: () => ({ openNotes: [] }) }))
 const { lowerHeadings, sectionMarkdown } = await import('./sectionMarkdown')
-const { documentHtml, noteContent, noteSection, splitTitle } = await import('./printNote')
+const { documentHtml, noteContent, noteSection, noteSlides, splitTitle } = await import('./printNote')
 
 const el = (name: string, attrs: Record<string, unknown> = {}, ...inside: (Y.XmlElement | Y.XmlText)[]) => {
   const e = new Y.XmlElement(name)
@@ -30,6 +30,20 @@ describe('a note as a section', () => {
     expect(await noteSection(d, 'x', 'screen')).toEqual({ title: 'Chapter &amp; one', body: '<p><strong>Text</strong></p>' })
     expect(splitTitle(noteContent(doc(el('image', { attachmentId: 'a' }), el('paragraph', {}, words('Under it')))))).toMatchObject({ title: null, rest: [{ type: 'image' }, { type: 'paragraph' }] })
     expect(await noteSection(doc(), '<b>', 'screen')).toEqual({ title: '&lt;b&gt;', body: '' })
+  })
+
+  it('keeps speaker notes off paper and out of books, and off the slides they are for', async () => {
+    const said = el('blockquote', {}, el('paragraph', {}, words('[!NOTES]')), el('paragraph', {}, words('say <b>this</b>')))
+    const how = el('blockquote', {}, el('paragraph', {}, words('[!SLIDE] two columns')))
+    const d = doc(el('paragraph', {}, words('Talk')), el('heading', { level: 2 }, words('One')), how, el('paragraph', {}, words('shown')), said)
+    for (const media of ['paper', 'book'] as const) expect((await noteSection(d, 'x', media)).body).toBe('<h2>One</h2><p>shown</p>')
+    const read = (await noteSection(d, 'x', 'screen')).body
+    expect(read).toContain('Speaker notes')
+    expect(read).not.toContain('[!')
+    expect(await noteSlides(d, 'x')).toEqual([
+      { html: '<h1 class="present-title">Talk</h1>', notes: '', layout: 'title' },
+      { html: '<h2>One</h2><div class="slide-columns"><p>shown</p></div>', notes: '<p>say &lt;b&gt;this&lt;/b&gt;</p>', layout: 'columns' },
+    ])
   })
 
   it('lets nothing in a note become markup or script', async () => {

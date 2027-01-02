@@ -20,6 +20,7 @@ import { isQuizBlock, quizHtml, readQuestions,
   listFolders,
   noteArchived,
   boxOf,
+  isSpeakerBox,
 } from '@nodaro/core'
 import { codeText, drawnKey } from './drawnCode'
 import type { Store } from './store'
@@ -370,6 +371,40 @@ export class Shares {
   }
 }
 
+/**
+ * The note as others may see it: without its speaker notes and slide marks, and so without what's only
+ * in those (pictures, drawings, a recipe). Everything a link serves is read from this.
+ */
+export function sharedDoc(doc: Y.Doc): Y.Doc {
+  const marks = (d: Y.Doc) => {
+    const found: { quote: Y.XmlElement; whole: boolean }[] = []
+    const walk = (el: Y.XmlElement | Y.XmlFragment) => {
+      for (const c of el.toArray()) {
+        if (!(c instanceof Y.XmlElement)) continue
+        const kind = boxOf(c)?.kind
+        if (kind && isSpeakerBox(kind)) found.push({ quote: c, whole: kind === 'notes' || c.length < 2 })
+        if (kind !== 'notes') walk(c)
+      }
+    }
+    walk(getContent(d))
+    return found
+  }
+  if (!marks(doc).length) return doc
+  const copy = new Y.Doc()
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
+  copy.transact(() => {
+    // (the last one first: one inside another goes before what it's in)
+    for (const { quote, whole } of marks(copy).reverse()) {
+      if (!whole) quote.delete(0, 1)
+      else {
+        const parent = quote.parent as Y.XmlElement | Y.XmlFragment
+        parent.delete(parent.toArray().indexOf(quote), 1)
+      }
+    }
+  })
+  return copy
+}
+
 /** The shared note, if the link is live and the note isn't deleted or in the archive. */
 export function sharedNote(shares: Shares, sync: SyncEngine, id: string): { noteId: string; doc: Y.Doc; title: string; updatedAt: number } | null {
   const share = /^[A-Za-z0-9_-]{16,40}$/.test(id) ? shares.get(id) : null
@@ -379,8 +414,9 @@ export function sharedNote(shares: Shares, sync: SyncEngine, id: string): { note
   if (!meta) return null
   const note = readNote(meta)
   if (note.trashedAt || noteArchived(note, folderRules(listFolders(ws)))) return null
-  const doc = sync.getDoc(noteDocName(share.noteId))
-  if (!doc) return null
+  const own = sync.getDoc(noteDocName(share.noteId))
+  if (!own) return null
+  const doc = sharedDoc(own)
   return { noteId: share.noteId, doc, title: note.title || extractNote(doc).title || 'Note', updatedAt: note.updatedAt }
 }
 
@@ -500,6 +536,8 @@ export function sharePage(base: string, title: string, doc: Y.Doc, updatedAt: nu
         const box = boxOf(el)
         if (!box) return `<blockquote>${children(el)}</blockquote>`
         const [line, ...rest] = el.toArray() as Y.XmlElement[]
+        // (gone already from a `sharedDoc`; here too, so that no page can show them)
+        if (isSpeakerBox(box.kind)) return box.kind === 'slide' ? rest.map(block).join('') : ''
         const title = inline(line).slice(box.length)
         return `<blockquote class="note-box box-${box.kind}"><p class="box-title">${box.label}${title ? `: ${title}` : ''}</p>${rest.map(block).join('')}</blockquote>`
       }

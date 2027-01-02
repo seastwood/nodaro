@@ -108,8 +108,21 @@ trusted: diagrams are always shown as an `<img>`, and formulas are made without 
 
 A box is a `blockquote` whose first line is `[!WARNING]` (`core/boxes.ts`), drawn with decorations (`editor/boxes.ts`). The kind
 isn't an attribute: an app that doesn't know an attribute drops it from the synced note at its first edit, even of another
-line. Anything that shows a note's quotes asks `boxOf` / `boxMark` and leaves the mark out. A word that isn't known (`[!NOTES]`)
-leaves it an ordinary quote.
+line. Anything that shows a note's quotes asks `boxOf` / `boxMark` and leaves the mark out. A word that isn't known leaves
+it an ordinary quote.
+
+## Slides
+
+`lib/slides.ts` cuts a note into slides: at its dividers, or at its headings when it has none. That, and two marked quotes, is the whole
+format; anything that makes or reads slides (AI, PowerPoint) uses it. `> [!NOTES]` holds a slide's speaker notes. `> [!SLIDE] two columns`
+is its layout (`SLIDE_LAYOUTS` in `core/boxes.ts`; the line is the mark, blocks after it are ordinary ones), under the slide's heading.
+Both are `isSpeakerBox`: never on a slide, on paper or in a book (`printNote.ts`), nor in a note's title or preview (`extractNote`).
+Shared pages are made from `sharedDoc` (`shares.ts`), a copy without them, so a link can't reach what's only in the notes either:
+anything new that is shared must start from that copy.
+
+`Present.tsx` tells the speaker's window what's on (`PresentState`) and takes `PresentCommand`s from it (`lib/speaker.ts`), plain data
+both ways. The window is a React portal into an empty pop-up with the app's styles copied in. A browser leaves full screen when one
+opens, which mustn't end the presentation.
 
 ## Books
 

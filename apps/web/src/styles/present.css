@@ -9,6 +9,11 @@
   user-select: none;
   -webkit-user-select: none;
 }
+/* the screen a slide is on: in the speaker's window its small copy has the measures of the real one */
+.present {
+  --screen-w: 1vw;
+  --screen-h: 1vh;
+}
 /* (the part that scrolls needs it itself: it doesn't pass through one) */
 .present,
 .present-slide {
@@ -27,50 +32,120 @@
 }
 .present-slide {
   position: absolute;
-  inset: calc(4vh + env(safe-area-inset-top)) calc(6vw + env(safe-area-inset-right)) calc(9vh + env(safe-area-inset-bottom)) calc(6vw + env(safe-area-inset-left));
+  inset: calc(4 * var(--screen-h) + env(safe-area-inset-top)) calc(6 * var(--screen-w) + env(safe-area-inset-right)) calc(9 * var(--screen-h) + env(safe-area-inset-bottom)) calc(6 * var(--screen-w) + env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.present .present-page {
+.present-page.rt-text {
   width: 100%;
   margin: auto 0;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.present .present-page :is(h1, h2, h3, h4, h5, h6) {
+.present-page.rt-text :is(h1, h2, h3, h4, h5, h6) {
   margin: 0 0 0.5em;
   font-size: 1.5em;
   line-height: 1.2;
 }
-.present .present-page :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) {
+.present-page.rt-text :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) {
   font-size: 1.15em;
 }
-.present .present-page .present-title {
+.present-page.rt-text .present-title {
   font-size: 2.2em;
   text-align: center;
 }
-.present .present-page .present-title ~ p {
+.present-page.rt-text .present-title ~ p {
   text-align: center;
   color: var(--muted);
 }
-.present .present-page :is(p, ul, ol) {
+.present-page.rt-text :is(p, ul, ol) {
   margin-bottom: 0.5em;
 }
-.present .present-page :is(pre, table) {
+.present-page.rt-text :is(pre, table) {
   font-size: 0.8em;
 }
-.present .present-page figure img,
-.present .present-page figure.drawing svg,
-.present .present-page video {
-  max-height: 62vh;
+.present-page.rt-text figure img,
+.present-page.rt-text figure.drawing svg,
+.present-page.rt-text video {
+  max-height: calc(62 * var(--screen-h));
 }
-.present .present-page figure.image {
+.present-page.rt-text figure.image {
   margin-inline: auto;
 }
-.present .present-page figure.natural img {
+.present-page.rt-text figure.natural img {
   width: auto;
+}
+/* (room for the bullets: what scrolls cuts off what's beside it) */
+.present-page.rt-text :is(ul, ol):not(.tasks) {
+  padding-left: 1.6em;
+}
+
+/* how a slide is laid out (lib/slides.ts, layoutOf) */
+.present-page .slide-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5em;
+  align-items: center;
+}
+.present-page .slide-sides > div {
+  min-width: 0;
+}
+.present-page .slide-sides > div > :last-child {
+  margin-bottom: 0;
+}
+.present-page.layout-columns .slide-sides {
+  align-items: start;
+}
+.present-page .slide-columns {
+  columns: 2;
+  column-gap: 1.5em;
+}
+.present-page .slide-columns :is(li, figure, pre, table, blockquote) {
+  break-inside: avoid;
+}
+/* (also one made small in the note) */
+.present-page:is(.layout-beside, .layout-picture) figure.image {
+  width: fit-content !important;
+}
+.present-page.rt-text:is(.layout-beside, .layout-picture) figure.image img {
+  width: auto;
+  max-width: 100%;
+}
+.present-page.rt-text .slide-sides :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.15em;
+}
+.tall .present-page .slide-sides {
+  grid-template-columns: 1fr;
+}
+.tall .present-page .slide-columns {
+  columns: 1;
+}
+.present-page.rt-text.layout-picture :is(figure img, figure.drawing svg, video) {
+  display: block;
+  max-height: calc(64 * var(--screen-h));
+  margin-inline: auto;
+}
+.present-page.rt-text.layout-picture > :only-child :is(img, svg) {
+  max-height: calc(82 * var(--screen-h));
+}
+.present-page.layout-picture :is(h1, h2, h3, h4, h5, h6) {
+  text-align: center;
+}
+.present-page.rt-text.layout-words {
+  font-weight: 600;
+  text-align: center;
+}
+.present-page.rt-text.layout-words > :is(h1, h2, h3, h4, h5, h6):first-child,
+.present-page.rt-text.layout-words > p {
+  font-size: 2em;
+  line-height: 1.25;
+}
+.present-page.layout-words :is(ul, ol) {
+  width: fit-content;
+  margin-inline: auto;
+  text-align: start;
 }
 .present-ink {
   position: absolute;
@@ -142,5 +217,134 @@
 @media (max-width: 420px) {
   .present-bar .icon {
     min-width: 36px;
+  }
+}
+
+/* the speaker's own window (components/SpeakerView.tsx) */
+.speaker {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px 20px;
+  padding: 12px 20px 20px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+.speaker-top {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.speaker-top strong {
+  font-size: 24px;
+}
+.speaker-top .hint {
+  flex: 1;
+  min-width: 200px;
+  margin: 0;
+}
+.speaker-slides {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.speaker-slides > h2,
+.speaker-notes-head h2 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.speaker-screen {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  touch-action: none;
+}
+.speaker-screen.next {
+  width: 42%;
+}
+.speaker-screen.dark::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, black 70%, transparent);
+  color: white;
+  content: 'The screen is dark';
+}
+.speaker-scaled {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.speaker-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.speaker-buttons button,
+.speaker-notes-head button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+.speaker-buttons button.on {
+  border-color: currentcolor;
+  background: var(--active);
+  color: var(--accent-text);
+}
+.speaker-buttons button:disabled {
+  opacity: 0.45;
+}
+.speaker-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.speaker-notes-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.speaker-notes-head h2 {
+  flex: 1;
+}
+.speaker-notes-text {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+@media (max-width: 640px) {
+  .speaker {
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .speaker-screen.next {
+    display: none;
+  }
+  .speaker-slides .next-title {
+    display: none;
   }
 }

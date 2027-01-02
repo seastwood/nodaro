@@ -6,7 +6,7 @@ import type { Store } from './store'
 import type { SyncEngine } from './sync'
 import { drawnCode } from './drawnCode'
 import { COOK_SCRIPT, cookPage, recipeIn } from './shareCook'
-import { SHARE_HEADERS, type Shares, drawingSvg, esc, noteHas, pageShell, sharePage, sharedNote } from './shares'
+import { SHARE_HEADERS, type Shares, drawingSvg, esc, noteHas, pageShell, sharePage, sharedDoc, sharedNote } from './shares'
 
 /**
  * The share port
@@ -323,8 +323,9 @@ export async function serveShare(ctx: ShareContext, req: http.IncomingMessage, r
     return send(res, 200, folderPage(link, person.name, r, f[3]), head), true
   }
   const note = r.notes.get(f[4])
-  const doc = note ? ctx.sync.getDoc(noteDocName(note.id)) : null
-  if (!note || !doc) return gone(res, head), true
+  const own = note ? ctx.sync.getDoc(noteDocName(note.id)) : null
+  if (!note || !own) return gone(res, head), true
+  const doc = sharedDoc(own)
   const base = `/s/${link}/n/${note.id}`
   const title = note.title || extractNote(doc).title || 'Note'
   const recipe = recipeIn(doc)
