@@ -6,7 +6,7 @@ import path from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { Caller } from './devices'
 import { log } from './log'
-import { ERRORS_PATH, ERRORS_SCRIPT, framed, isPage, withErrors } from './previewErrors'
+import { ERRORS_PATH, ERRORS_SCRIPT, STORAGE_SCRIPT, framed, isPage, withCors, withErrors } from './previewErrors'
 import { isSecure } from './terminal'
 import type { UserSsh } from './userSsh'
 
@@ -33,6 +33,11 @@ import type { UserSsh } from './userSsh'
  *     outlive that (and answer for the next project): they aren't allowed.
  *   - A page in the app's frame tells the app its errors, by one script added to
  *     it (previewErrors.ts). It can post words to the app, as any page can, and no more.
+ *
+ * Plain files, where this port can't be reached (a domain that forwards only Nodaro's own), are played through
+ * Nodaro's address instead, under PLAY: every answer there is sandboxed by the browser (Content-Security-Policy),
+ * so the page is an origin of its own, with none of the app's storage or keys. Its address is the sign-in (no
+ * cookie), and ends with the unlock. Only files, never a port.
  */
 
 export type PreviewTarget =
@@ -70,6 +75,11 @@ const LAST = '__Host-nodaro-preview-last'
 const OWN = '/__nodaro/'
 /** said to the app by the page shown when the sign-in is over: it opens the preview again (PreviewTab.tsx) */
 export const CLOSED_MESSAGE = 'nodaro-preview:closed'
+/** plain files played through Nodaro's own address: /__play/<key>/… */
+export const PLAY = '/__play/'
+/** never allow-same-origin: that would hand the page the app's storage */
+const BOX = 'sandbox allow-scripts allow-forms allow-modals allow-pointer-lock'
+const PLAY_SCRIPT = '/__nodaro/page.js'
 
 const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
 /** answers' headers that would reach beyond this address (other ports and names of the host), or keep it out of the frame */
@@ -152,6 +162,8 @@ export function ownSetCookie(line: string): { line: string; name: string; path: 
 export class Previews {
   private tickets = new Map<string, { at: number; project: string; unlock: string; caller: Caller | undefined; to: string }>()
   private sessions = new Map<string, Session>()
+  /** plain files played through Nodaro's own address, by the key in it */
+  private plays = new Map<string, Session>()
   private timer: NodeJS.Timeout
   /** its port is open */
   listening = false
@@ -165,6 +177,7 @@ export class Previews {
   close() {
     clearInterval(this.timer)
     for (const k of [...this.sessions.keys()]) this.end(k)
+    for (const k of [...this.plays.keys()]) this.end(k, this.plays)
     this.tickets.clear()
   }
 
@@ -177,15 +190,57 @@ export class Previews {
     return `${OWN}open?ticket=${ticket}`
   }
 
-  private end(id: string) {
-    const s = this.sessions.get(id)
-    this.sessions.delete(id)
+  /** The path on Nodaro's own address that plays a project's plain files. Asked for by the unlocked app. */
+  here(o: { project: string; unlock: string; caller: Caller | undefined; to?: unknown }): string {
+    let key = [...this.plays].find(([, s]) => s.project === o.project && s.unlock === o.unlock && JSON.stringify(s.caller) === JSON.stringify(o.caller))?.[0]
+    if (key) this.plays.get(key)!.at = Date.now()
+    else {
+      key = crypto.randomBytes(32).toString('base64url')
+      this.plays.set(key, { project: o.project, unlock: o.unlock, caller: o.caller, at: Date.now(), checked: Date.now(), sockets: new Set() })
+    }
+    return PLAY + key + safePath(o.to)
+  }
+
+  /** A request under PLAY, on Nodaro's own server: everything answered here is sandboxed. */
+  async play(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    res.setHeader('Content-Security-Policy', BOX)
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    // to the browser the page is nobody's: its own modules and fetches are "another site's"
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    const m = /^\/__play\/([\w-]+)(\/[^?]*)?(\?.*)?$/.exec(req.url ?? '')
+    const s = m ? this.plays.get(m[1]) : undefined
+    if (!m || !s) return this.closed(res)
+    if (!this.good(s)) {
+      this.end(m[1], this.plays)
+      return this.closed(res)
+    }
+    const base = PLAY + m[1]
+    const pathname = m[2]
+    if (!pathname) return void res.writeHead(302, { Location: `${base}/${m[3] ?? ''}`, 'Cache-Control': 'no-store' }).end()
+    if (pathname === PLAY_SCRIPT) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' })
+      return void res.end(STORAGE_SCRIPT + ERRORS_SCRIPT)
+    }
+    let target: PreviewTarget | null
+    try {
+      target = await this.ctx.target(s.project)
+    } catch (e) {
+      return this.page(res, 503, 'The preview can’t be reached', (e as Error).message, 5)
+    }
+    if (target?.kind !== 'files') return this.page(res, 404, 'Nothing to show here', 'Only plain files play this way.')
+    return this.file(s, target, req, res, pathname, pathname + (m[3] ?? ''), base)
+  }
+
+  private end(id: string, from = this.sessions) {
+    const s = from.get(id)
+    from.delete(id)
     for (const x of s?.sockets ?? []) x.destroy()
   }
 
   /** Close what was opened with an unlock that's over. */
   sweep() {
-    for (const [k, s] of this.sessions) if (!this.good(s, true)) this.end(k)
+    for (const from of [this.sessions, this.plays]) for (const [k, s] of from) if (!this.good(s, true)) this.end(k, from)
   }
 
   private good(s: Session, look = false): boolean {
@@ -288,9 +343,11 @@ export class Previews {
   private page(res: http.ServerResponse, status: number, title: string, text: string, again = 0, script = '') {
     if (res.headersSent) return void res.destroy()
     const nonce = crypto.randomBytes(12).toString('base64')
+    // a sandbox already asked for (play) stays
+    const box = res.getHeader('Content-Security-Policy')
     res.writeHead(status, {
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'`,
+      'Content-Security-Policy': `${box ? `${String(box)}; ` : ''}default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'`,
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
@@ -458,8 +515,8 @@ export class Previews {
     client.pipe(sock)
   }
 
-  /** A file of the project's folder, for plain HTML. */
-  private async file(session: Session, t: Extract<PreviewTarget, { kind: 'files' }>, req: http.IncomingMessage, res: http.ServerResponse, pathname: string, raw: string) {
+  /** A file of the project's folder, for plain HTML. `base`: what its addresses start with, when played (PLAY). */
+  private async file(session: Session, t: Extract<PreviewTarget, { kind: 'files' }>, req: http.IncomingMessage, res: http.ServerResponse, pathname: string, raw: string, base = '') {
     const head = req.method === 'HEAD'
     if (req.method !== 'GET' && !head) return this.page(res, 405, 'Only files here', 'This preview shows plain files: nothing can be sent to it. A project that needs a server runs with a command.')
     const missing = () => this.page(res, 404, 'Not found', 'There’s no such file in the folder this preview shows.')
@@ -485,7 +542,7 @@ export class Previews {
       if (it?.dir) {
         if (!pathname.endsWith('/')) {
           const q = raw.indexOf('?')
-          res.writeHead(302, { Location: `/${parts.map(encodeURIComponent).join('/')}/${q < 0 ? '' : raw.slice(q)}`, 'Cache-Control': 'no-store' })
+          res.writeHead(302, { Location: `${base}/${parts.map(encodeURIComponent).join('/')}/${q < 0 ? '' : raw.slice(q)}`, 'Cache-Control': 'no-store' })
           return void res.end()
         }
         it = await real([...parts, 'index.html'])
@@ -502,7 +559,10 @@ export class Previews {
         ETag: etag,
       }
       // a page in the app's frame: with the script that tells its errors, so never "the same as you have"
-      const add = framed(req.method, req.headers) && isPage(200, { 'content-type': headers['Content-Type'] }) && !req.headers.range
+      // played, a page in a window of its own gets the script too: it needs its storage
+      // (browsers don't say what a request is for over plain http on a network address)
+      const shown = base ? req.method === 'GET' && /^(document|i?frame)?$/.test(String(req.headers['sec-fetch-dest'] ?? '')) : framed(req.method, req.headers)
+      const add = shown && isPage(200, { 'content-type': headers['Content-Type'] }) && !req.headers.range
       if (!add && req.headers['if-none-match'] === etag) return res.writeHead(304, headers), void res.end()
       let [start, end] = [0, it.size - 1]
       // sound and video are asked for in pieces (Safari plays nothing otherwise)
@@ -525,7 +585,8 @@ export class Previews {
       file.on('close', () => session.sockets.delete(file))
       res.on('close', () => file.destroy())
       res.writeHead(part ? 206 : 200, headers)
-      if (add) s.pipe(withErrors()).pipe(res)
+      if (add && base) s.pipe(withCors()).pipe(withErrors(base + PLAY_SCRIPT)).pipe(res)
+      else if (add) s.pipe(withErrors()).pipe(res)
       else s.pipe(res)
     } catch (e) {
       if (e instanceof URIError) return missing()

@@ -14,7 +14,31 @@ export const ERRORS_PATH = '/__nodaro/errors.js'
 /** said by the script (PreviewTab.tsx): a page started, or had an error */
 export const PAGE_MESSAGE = 'nodaro-preview:page'
 export const ERROR_MESSAGE = 'nodaro-preview:error'
-const TAG = `<script src="${ERRORS_PATH}"></script>`
+/**
+ * A sandboxed page (previewServer.ts, PLAY) has no storage: asking for localStorage throws, which stops many games.
+ * Each gets one that lasts as long as the page does.
+ */
+export const STORAGE_SCRIPT = `(function () {
+  ;['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { window[name].length } catch (e) {
+      var kept = new Map()
+      var store = {
+        getItem: function (k) { return kept.has(String(k)) ? kept.get(String(k)) : null },
+        setItem: function (k, v) { kept.set(String(k), String(v)) },
+        removeItem: function (k) { kept.delete(String(k)) },
+        clear: function () { kept.clear() },
+        key: function (i) { return Array.from(kept.keys())[i] ?? null },
+        get length() { return kept.size }
+      }
+      Object.defineProperty(window, name, { configurable: true, value: store })
+    }
+  })
+  // cookies throw too: none are kept
+  try { document.cookie } catch (e) {
+    Object.defineProperty(document, 'cookie', { configurable: true, get: function () { return '' }, set: function () {} })
+  }
+})();
+`
 
 /** Only in the app's own frame: not in a window of its own, nor in a frame inside the page. */
 export const ERRORS_SCRIPT = `(function () {
@@ -64,7 +88,8 @@ export function scriptAt(html: string, all: boolean): number | null {
 }
 
 /** Adds the script to a page on its way through; everything else stays as it is, byte for byte. */
-export function withErrors(): Transform {
+export function withErrors(src = ERRORS_PATH): Transform {
+  const TAG = `<script src="${src}"></script>`
   let start: Buffer | null = Buffer.alloc(0)
   const put = (b: Buffer, all: boolean): Buffer | null => {
     // (UTF-16: not for bytes put in between)
@@ -84,6 +109,27 @@ export function withErrors(): Transform {
     flush(done) {
       const out = start?.length ? put(start, true) : null
       done(null, out ?? undefined)
+    },
+  })
+}
+
+/** a script of the page's own folder, not yet asked for with CORS */
+const OWN_SCRIPT = /<script(?=\s)(?![^>]*\scrossorigin\b)(?=[^>]*\ssrc\s*=\s*(?!["']?(?:[a-z][a-z0-9+.-]*:|\/\/))["']?[^\s"'>])/gi
+
+/**
+ * For a sandboxed page (PLAY): its own scripts are "another site's" to the browser, which then tells their errors
+ * only as "Script error.". Asked for with CORS, they're told in full. Scripts from elsewhere are left as they are.
+ */
+export function withCors(): Transform {
+  const all: Buffer[] = []
+  return new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      all.push(chunk)
+      done()
+    },
+    flush(done) {
+      // (latin1: every byte stays as it was)
+      done(null, Buffer.from(Buffer.concat(all).toString('latin1').replace(OWN_SCRIPT, '<script crossorigin'), 'latin1'))
     },
   })
 }

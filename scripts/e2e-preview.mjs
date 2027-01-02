@@ -123,9 +123,9 @@ try {
   const context = await browser.newContext({ viewport: { width: 1300, height: 800 }, ignoreHTTPSErrors: true })
   p = await context.newPage()
   p.setDefaultTimeout(8000)
-  p.on('pageerror', (e) => e.message.includes('the cart is empty') || errors.push(e.stack || e.message))
+  p.on('pageerror', (e) => e.message.includes('the cart is empty') || e.message.includes('the barrel broke') || errors.push(e.stack || e.message))
   await p.addInitScript(([port, token]) => {
-    if (location.port !== String(port)) return
+    if (location.port !== String(port) || self.origin === 'null') return
     localStorage.setItem('nodaro.tourSeen', '1')
     localStorage.setItem('nodaro.workspaceShown', JSON.stringify({ v: false }))
     localStorage.setItem('nodaro.settings', JSON.stringify({ serverUrl: `https://127.0.0.1:${port}`, token }))
@@ -195,6 +195,40 @@ try {
   await p.keyboard.press('Enter')
   await until(async () => (await frame.locator('h1').textContent()) === 'Not found', 'nothing outside the folder')
   await shot('preview-files')
+
+  // the preview address isn't reached (a domain that forwards only Nodaro's): plain files still play, sandboxed
+  await context.route(`https://127.0.0.1:${PREVIEW}/**`, (r) => r.abort())
+  fs.writeFileSync(path.join(APP, 'public/game.html'), `<h1>Game</h1><p></p><script>
+const tried = []
+localStorage.setItem('muted', '1'); tried.push(localStorage.getItem('muted'))
+for (const f of [() => parent.document.title, () => document.cookie]) { try { tried.push(String(f())) } catch (e) { tried.push('blocked') } }
+fetch('https://127.0.0.1:${HTTPS}/api/export').then((r) => r.status, () => 'blocked').then((s) => { document.querySelector('p').textContent = [...tried, s, self.origin].join(' ') })
+</script>`)
+  await p.selectOption('.ws-project', `${ID}b`)
+  await p.reload()
+  await p.waitForSelector('.sync-online', { state: 'attached' })
+  if (!(await p.locator('.ws-overlay').isVisible())) await p.keyboard.press('Control+`')
+  if (await p.locator('.ws-overlay input[type=password]').isVisible()) {
+    await p.fill('.ws-overlay input[type=password]', PASSWORD)
+    await p.keyboard.press('Enter')
+  }
+  if (!(await p.locator('.ws-preview-bar').isVisible())) await p.click('.ws-tab-preview, .ws-tab button:has-text("Preview")')
+  await until(() => p.locator('.ws-preview-note:has-text("sealed off")').isVisible(), 'with no preview address, it says it plays through Nodaro’s')
+  await p.fill('.ws-preview-bar input', '/game.html')
+  await p.keyboard.press('Enter')
+  await until(async () => (await frame.locator('p').textContent()) === '1 blocked  401 null', 'and the page there has its own storage, and no way to the app or the notes')
+  await shot('preview-here')
+  fs.writeFileSync(path.join(APP, 'public/boom.js'), "setTimeout(() => { throw new TypeError('the barrel broke') })")
+  fs.writeFileSync(path.join(APP, 'public/boom.html'), '<h1>Boom</h1><script src="boom.js"></script>')
+  await p.fill('.ws-preview-bar input', '/boom.html')
+  await p.keyboard.press('Enter')
+  await until(async () => (await p.textContent('button[aria-label^="Send to AI"]')).includes('1 error'), 'an error in its own script is counted')
+  await p.click('button[aria-label^="Send to AI"]')
+  await until(async () => (await p.inputValue('.ws-preview-send textarea')).includes('TypeError: the barrel broke') && !(await p.inputValue('.ws-preview-send textarea')).includes('__play'), 'and told in full, without the key')
+  await p.keyboard.press('Escape')
+  await context.unroute(`https://127.0.0.1:${PREVIEW}/**`)
+  await p.selectOption('.ws-project', ID)
+  await until(async () => (await frame.locator('h1').textContent()) === 'Dev page', 'back in the first project it shows once more')
 
   // stop, and lock
   await p.selectOption('.ws-project', ID)

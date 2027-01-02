@@ -9,7 +9,7 @@ import WebSocket, { WebSocketServer } from 'ws'
 import { findAiTasks, noteDocName } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
-import { withErrors } from '../src/previewErrors'
+import { ERRORS_SCRIPT, STORAGE_SCRIPT, withErrors } from '../src/previewErrors'
 import { MAX_REPORT_CHARS } from '../src/previewReport'
 import { Previews, createPreviewServer, ownSetCookie, safePath, type PreviewTarget } from '../src/previewServer'
 import { hashPassword, terminalPaths } from '../src/terminal'
@@ -310,6 +310,68 @@ describe('plain HTML files', () => {
   })
 })
 
+describe('plain files played through Nodaro’s own address', () => {
+  let play: http.Server
+  let at: number
+  beforeAll(async () => {
+    play = http.createServer((req, res) => void previews.play(req, res))
+    await new Promise<void>((r) => play.listen(0, '127.0.0.1', () => r()))
+    at = (play.address() as AddressInfo).port
+  })
+  afterAll(() => void play.close())
+  const ask = (p: string, headers: http.OutgoingHttpHeaders = {}) =>
+    new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+      http
+        .get({ port: at, host: '127.0.0.1', path: p, headers }, (res) => {
+          let out = ''
+          res.on('data', (d) => (out += d)).on('end', () => resolve({ status: res.statusCode!, headers: res.headers, body: out }))
+        })
+        .on('error', reject)
+    })
+  const here = (project = 'site', to = '/') => previews.here({ project, unlock: 'unlock', caller: { kind: 'main' }, to })
+
+  it('sandboxes every answer, away from the app’s origin', async () => {
+    const base = here().replace(/\/$/, '')
+    expect(here('site', '/sub/')).toBe(`${base}/sub/`)
+    for (const [p, status] of [['/', 200], ['/sound.mp3', 200], ['/nope', 404], ['/.env', 404], ['/%2e%2e/outside.txt', 404], ['/__nodaro/page.js', 200], ['', 302], ['/sub', 302]] as const) {
+      const r = await ask(base + p)
+      expect(r.status, p).toBe(status)
+      expect(r.headers['content-security-policy'], p).toMatch(/^sandbox allow-scripts/)
+      expect(r.headers['content-security-policy']).not.toContain('allow-same-origin')
+      expect(r.headers['referrer-policy']).toBe('no-referrer')
+    }
+    expect((await ask(`${base}/sub`)).headers.location).toBe(`${base}/sub/`)
+    const page = await ask(`${base}/`, { 'Sec-Fetch-Dest': 'iframe' })
+    expect(page.body).toBe(`<script src="${base}/__nodaro/page.js"></script><h1>Home</h1>`)
+    expect(() => new Function(STORAGE_SCRIPT + ERRORS_SCRIPT)).not.toThrow()
+  })
+
+  it('lets the page load its own scripts and files, with its errors told in full', async () => {
+    fs.writeFileSync(path.join(dir, 'site/game.html'), '<script src="a.js"></script><script\ndefer src=b.js></script><script src="https://cdn.example.com/c.js"></script><script crossorigin src="d.js"></script><script>1</script>')
+    const url = here('site', '/game.html')
+    // no Sec-Fetch-Dest: as over plain http on a network address
+    const r = await ask(url)
+    expect(r.headers['access-control-allow-origin']).toBe('*')
+    expect(r.body).toContain('/__nodaro/page.js"></script><script crossorigin src="a.js">')
+    expect(r.body).toContain('<script crossorigin\ndefer src=b.js>')
+    expect(r.body).toContain('<script src="https://cdn.example.com/c.js">')
+    expect(r.body).toContain('<script crossorigin src="d.js"></script><script>1</script>')
+    expect((await ask(url, { 'Sec-Fetch-Dest': 'empty' })).body).not.toContain('page.js')
+  })
+
+  it('only with its key, while unlocked, and only files', async () => {
+    const url = here()
+    expect((await ask('/__play/made-up/')).status).toBe(401)
+    expect((await ask(here('dev'))).status).toBe(404)
+    alive = false
+    previews.sweep()
+    alive = true
+    const r = await ask(url)
+    expect(r.status).toBe(401)
+    expect(r.headers['content-security-policy']).toMatch(/^sandbox /)
+  })
+})
+
 describe('a page’s errors', () => {
   const TAG = '<script src="/__nodaro/errors.js"></script>'
   const frame = { 'Sec-Fetch-Dest': 'iframe' }
@@ -413,6 +475,11 @@ describe('previews in the app’s API', () => {
       expect((await call('PUT', '/api/preview-address', { address: bad }, u)).status, bad).toBe(400)
     expect((await call('PUT', '/api/preview-address', { address: 'https://preview.example.com/' }, u)).body).toMatchObject({ address: 'https://preview.example.com', addressSet: true })
     expect((await call('POST', '/api/projects/projectone1/preview', {}, u)).body.url).toMatch(/^https:\/\/preview\.example\.com\/__nodaro\//)
+    // plain files can be played on Nodaro's own address, sandboxed, without an address for previews
+    const played = await call('POST', '/api/projects/projectone1/preview', { to: '/x', here: true }, u)
+    expect(played.body.path).toMatch(/^\/__play\/[\w-]{43}\/x$/)
+    const served = await fetch(base + played.body.path)
+    expect(served.headers.get('content-security-policy')).toMatch(/^sandbox /)
     // set by hand to what this device reaches Nodaro at: refused when it's used
     expect((await call('POST', '/api/projects/projectone1/preview', {}, { ...u, 'X-Forwarded-Host': 'preview.example.com' })).status).toBe(409)
   })

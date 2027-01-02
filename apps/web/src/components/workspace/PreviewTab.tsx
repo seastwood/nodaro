@@ -30,6 +30,8 @@ const SIZE_KEY = 'nodaro.previewSize'
 /** what the frame may do. Not here: navigating the app (allow-top-navigation), or windows free of these rules */
 const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock'
 const ALLOW = 'fullscreen; autoplay; gamepad'
+/** plain files played through Nodaro's own address: without allow-same-origin, ever (the server says the same) */
+const PLAY_SANDBOX = 'allow-scripts allow-forms allow-modals allow-pointer-lock'
 /** the frame's sign-in is over (server: CLOSED_MESSAGE) */
 const CLOSED = 'nodaro-preview:closed'
 
@@ -52,7 +54,7 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
   const [busy, setBusy] = useState<'start' | 'stop' | 'pull' | null>(null)
   const [editing, setEditing] = useState(false)
   const [path, setPath] = useState('/')
-  const [frame, setFrame] = useState<{ url: string; n: number } | null>(null)
+  const [frame, setFrame] = useState<{ url: string; n: number; here: boolean } | null>(null)
   /** does this device reach the preview address? null: not asked yet */
   const [reach, setReach] = useState<boolean | null>(null)
   const [size, setSizeOnly] = useState<Size>(() => {
@@ -60,6 +62,8 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
     return v in SIZES ? v : 'fit'
   })
   const setSize = (v: Size) => (setSizeOnly(v), safeLocalSet(SIZE_KEY, { v }))
+  /** the note about playing here was read, or the address is being set instead */
+  const [hereNote, setHereNote] = useState<'shown' | 'hidden' | 'setup'>('shown')
   /** the port kept although its output names another */
   const [keptPort, setKeptPort] = useState<number | null>(null)
   const frameEl = useRef<HTMLIFrameElement | null>(null)
@@ -106,8 +110,15 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
     }
   }
 
+  // plain files play without the preview's address: where it isn't reached, they come through Nodaro's own, sandboxed
+  const here = files && reach === false && view!.preview.port !== 0
+
   /** a ticket's address: opens the preview once, within a minute */
   const ticket = async (to: string) => {
+    if (here) {
+      const { path } = await api<{ path: string }>(project.id, 'POST', 'preview', { to, here: true })
+      return new URL(path, settings.get().serverUrl || location.origin).href
+    }
     const { url } = await api<{ url: string }>(project.id, 'POST', 'preview', { to })
     if (ownOrigin(url)) throw new Error('The preview’s address is Nodaro’s own. Set another one below.')
     return url
@@ -116,7 +127,7 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
     opened.current = Date.now()
     try {
       const url = await ticket(to)
-      setFrame((f) => ({ url, n: (f?.n ?? 0) + 1 }))
+      setFrame((f) => ({ url, n: (f?.n ?? 0) + 1, here }))
     } catch (e) {
       setError((e as Error).message)
     }
@@ -141,7 +152,7 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
   const ask = async () => {
     setReach(null)
     try {
-      const r = await fetch(`${address}/__nodaro/ping`, { signal: AbortSignal.timeout(6000), cache: 'no-store', credentials: 'omit' })
+      const r = await fetch(`${address}/__nodaro/ping`, { signal: AbortSignal.timeout(files ? 3000 : 6000), cache: 'no-store', credentials: 'omit' })
       setReach(((await r.json()) as { nodaroPreview?: boolean }).nodaroPreview === true)
     } catch {
       setReach(false)
@@ -152,11 +163,15 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
     if (address && view?.preview.port) void ask()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, view?.preview.port, view?.preview.listening])
-  const ready = Boolean(run && status?.answering && reach)
+  const ready = Boolean(run && status?.answering && (reach || here))
   useEffect(() => {
     if (ready && visible && !frame && !editing) void open()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, visible, frame === null, editing])
+  // the preview's own address is reached after all: shown from there instead
+  useEffect(() => {
+    if (reach && frame?.here) setFrame(null)
+  }, [reach, frame])
   // it ended: its last words instead of a page that no longer answers
   const over = Boolean(run && !files && status && !running && status.state !== 'unknown')
   useEffect(() => {
@@ -166,8 +181,10 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
   useEffect(() => {
     setPageErrors(NO_ERRORS)
     if (!frame) return
-    // from the page in the frame, at the preview's own address, and nowhere else (not a site it went on to)
-    const from = new URL(frame.url).origin
+    // from the page in the frame, at the preview's own address, and nowhere else (not a site it went on to – though
+    // a sandboxed page, played here, can't be told from one: what's heard is shown before it's sent anyway)
+    // (a sandboxed page's origin is "null")
+    const from = frame.here ? 'null' : new URL(frame.url).origin
     const ok = atMost(20)
     const message = (e: MessageEvent) => {
       if (!frameEl.current || e.source !== frameEl.current.contentWindow || e.origin !== from || e.data === CLOSED || !ok()) return
@@ -257,7 +274,8 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
     }
   }
 
-  const report = () => reportText({ state, command: files ? '' : run.command, errors: pageErrors, log: files ? '' : status!.log, address: frame ? new URL(frame.url).origin : '' })
+  // (played here, its errors name addresses with the key in them: never in a to-do)
+  const report = () => reportText({ state, command: files ? '' : run.command, errors: pageErrors, log: files ? '' : status!.log, address: frame ? new URL(frame.url).origin : '' }).replace(/(https?:\/\/[^\s/]+)?\/__play\/[\w-]+/g, '')
   const wrong = pageErrors.list.length
 
   return (
@@ -351,7 +369,18 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
           <span>Previews are switched off on this server (NODARO_PREVIEW_PORT is 0). Running still works.</span>
         </p>
       ) : (
-        reach === false && <AddressHelp view={view} onAgain={() => void ask()} onSet={(preview) => (setFrame(null), setView({ ...view, preview }))} />
+        reach === false &&
+        (here && hereNote !== 'setup' ? (
+          hereNote === 'shown' && (
+            <p className="ws-preview-note">
+              <span>Playing through Nodaro’s own address, sealed off from your notes. What the page saves is forgotten when it reloads, and some games need previews set up.</span>
+              <button onClick={() => setHereNote('setup')}>Set up previews</button>
+              <button onClick={() => setHereNote('hidden')}>OK</button>
+            </p>
+          )
+        ) : (
+          <AddressHelp view={view} onAgain={() => void ask()} onSet={(preview) => (setFrame(null), setView({ ...view, preview }))} />
+        ))
       )}
       {frame ? (
         <div className={`ws-preview-stage${dims ? ' sized' : ''}`} ref={setStage}>
@@ -360,7 +389,7 @@ export function PreviewTab({ project, machines, visible, onTerminal, onOpenTodo 
             ref={frameEl}
             src={frame.url}
             title={`Preview of ${project.name}`}
-            sandbox={SANDBOX}
+            sandbox={frame.here ? PLAY_SANDBOX : SANDBOX}
             allow={ALLOW}
             referrerPolicy="no-referrer"
             style={dims ? { width: dims[0], height: dims[1], transform: `scale(${scale})` } : undefined}
@@ -393,7 +422,8 @@ function AddressHelp({ view, onAgain, onSet }: { view: RunView; onAgain: () => v
         {listening ? (
           <>
             This device can’t reach the preview’s address, <b>{address}</b>. If your browser warns about its certificate, <button type="button" className="text" onClick={() => openExternal(`${address}/__nodaro/ping`)}>open it once</button> and accept it. If a
-            firewall is in the way, allow port {port}. If you open Nodaro through a domain, give previews one of their own that leads to port {port}, and set it here.
+            firewall is in the way, allow port {port}. If you open Nodaro through a domain, give previews one of their own that leads to port {port}, and set it here. Typing that address into the browser yourself shows
+            “closed”: a preview opens only from this tab.
           </>
         ) : (
           <>The preview port ({port}) isn’t open on the server: another program may be using it. The server’s log says why.</>

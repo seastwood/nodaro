@@ -52,6 +52,25 @@ describe('the Preview tab', () => {
     expect(host.textContent).toContain('Running on the server, port 5173')
   })
 
+  it('plays plain files through Nodaro’s address, sandboxed, where the preview’s can’t be reached', async () => {
+    now = view({ run: { kind: 'files', command: '', port: null, where: null, dir: '', pull: false } })
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('timed out'))))
+    wapi.mockImplementation(async (method: string, path: string, body?: { here?: boolean }) => (path.endsWith('/preview') ? (body?.here ? { path: '/__play/k3y/' } : { url: ticketUrl }) : now))
+    await draw()
+    const f = host.querySelector('iframe')!
+    expect(f.src).toBe(`${location.origin}/__play/k3y/`)
+    expect(f.getAttribute('sandbox')).toContain('allow-scripts')
+    expect(f.getAttribute('sandbox')).not.toContain('allow-same-origin')
+    expect(host.textContent).toContain('sealed off from your notes')
+    expect(host.textContent).not.toContain('can’t reach')
+    // the preview's address works after all: it's shown from there
+    vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ nodaroPreview: true }) })))
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Set up previews')!.click())
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click())
+    for (let i = 0; i < 8; i++) await act(async () => await Promise.resolve())
+    expect(host.querySelector('iframe')!.src).toBe(ticketUrl)
+  })
+
   it('never frames Nodaro’s own address', async () => {
     now = view()
     ticketUrl = `${location.origin}/__nodaro/open?ticket=t`

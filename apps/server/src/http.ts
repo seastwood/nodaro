@@ -54,7 +54,7 @@ import { SshError, UserSsh, sh } from './userSsh'
 import { ProjectError, Projects } from './projects'
 import { RUN_TAB, Runs } from './runs'
 import { fileReport } from './previewReport'
-import { Previews } from './previewServer'
+import { PLAY, Previews } from './previewServer'
 import { MachineError, Machines } from './machines'
 import { GithubLogins } from './githubLogin'
 import { ClaudeSignIn } from './claudeSignIn'
@@ -617,10 +617,16 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     unlocked(req)
     if (!projects.get(id).run) throw new HttpError(409, 'Say how to run this project first.')
     if (!config.previewPort) throw new HttpError(409, 'Previews are switched off on the server (NODARO_PREVIEW_PORT is 0).')
-    const b = await readJson<{ to?: string }>(req)
+    const b = await readJson<{ to?: string; here?: boolean }>(req)
+    const ask = { project: id, unlock: String(req.headers['x-terminal-unlock'] ?? ''), caller: callers.get(req), to: b.to }
+    // the preview port isn't reached from there: plain files are played here instead, sandboxed
+    if (b.here) {
+      if (projects.get(id).run!.kind !== 'files') throw new HttpError(409, 'Only plain files can be shown without an address for previews.')
+      return json(res, 200, { path: previews.here(ask) })
+    }
     const base = previewBase(req)
     if (ownAddress(req, base)) throw new HttpError(409, `Previews need an address of their own, and ${base} is Nodaro’s: a page there could reach your notes.`)
-    json(res, 200, { url: base + previews.ticket({ project: id, unlock: String(req.headers['x-terminal-unlock'] ?? ''), caller: callers.get(req), to: b.to }) })
+    json(res, 200, { url: base + previews.ticket(ask) })
   })
   route('PUT', '/api/preview-address', async (req, res) => {
     unlocked(req)
@@ -3263,6 +3269,8 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       if (url.pathname.startsWith('/mcp') && (await serveMcp({ store, sync, keys: agentKeys, version: BUILD.commit ? `${VERSION}+${BUILD.commit.slice(0, 7)}` : VERSION, notifier, yourAi, updates, projectContext: (key, assigned) => projects.context(key, assigned), pictures, models3d, jobs, agentName: (keyId, ref) => automations.agentName(keyId, ref, url.searchParams.get('automation')), otherRun: (keyId, ref) => automations.otherRunOn(keyId, ref, url.searchParams.get('automation')), runTask: (keyId) => automations.taskOfRun(keyId, url.searchParams.get('automation')), models: (keyId) => automations.modelsForKey(keyId), usage: (key) => automations.usageFor(key), commitMessage: (ref, message) => commits.wrote(ref, message), computers: { of: (key) => projects.computersFor(key), run: (key, c, cmd, o) => projects.runOn(key, c, cmd, o) } }, req, res, url))) return
       // KOReader's progress sync, with a password of its own
       if (url.pathname.startsWith('/koreader/')) return await koreader.serve(req, res, url.pathname.slice('/koreader'.length), () => readBody(req, 64 * 1024), url.searchParams)
+      // plain files of a project, sandboxed: the address is the sign-in (previewServer.ts)
+      if (url.pathname.startsWith(PLAY)) return await previews.play(req, res)
       if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url)
       for (const [method, re, handler] of routes) {
         const m = re.exec(url.pathname)
