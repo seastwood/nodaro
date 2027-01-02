@@ -464,3 +464,49 @@ it('keeps quiz results private, expires them before retention changes and allows
   await manage({ action: 'stop', revision: extended.revision })
   expect((await manage({})).url).toBeUndefined()
 })
+
+it('gives a folder’s package to anyone with its link, until it is stopped, deleted or locked', async () => {
+  const { writeZip } = await import('../src/zip')
+  const folder = 'packfolder01'
+  await app.sync.change(WORKSPACE_DOC, (ws) => {
+    createFolder(ws, { id: folder, name: 'Course' })
+    createFolder(ws, { id: 'packfolder02', name: 'Week 1', parentId: folder })
+  })
+  const zip = (title: string, of = folder) =>
+    new Uint8Array(writeZip([{ name: 'nodaro-package.json', data: Buffer.from(JSON.stringify({ format: 'nodaro-package', version: 1, title, author: '<b>Pat</b>', description: '', made: 5, folders: [{ id: of, name: 'Course' }, { id: 'packfolder02', parent: of, name: 'Week 1' }], notes: [{ id: 'n1', folder: of, title: 'Secret title' }] })) }]))
+  const api = `${base}/api/folders/${folder}/package-link`
+  const put = (body: Uint8Array<ArrayBuffer>) => fetch(api, { method: 'PUT', headers: auth, body })
+  expect((await fetch(api, { method: 'PUT', body: zip('A') })).ok).toBe(false)
+  expect((await put(new Uint8Array(Buffer.from('not a zip')))).status).toBe(400)
+  expect((await put(zip('A', 'otherfolder1'))).status).toBe(400)
+  const { link } = await (await put(zip('A “course”'))).json()
+  const page = sharePort + new URL(link.url).pathname
+  const html = await (await fetch(page)).text()
+  expect(html).toContain('A “course”')
+  expect(html).toContain('&lt;b&gt;Pat')
+  expect(html).not.toContain('Secret title')
+  const got = await fetch(`${page}/download`)
+  expect([got.headers.get('content-type'), got.headers.get('content-disposition')!.startsWith('attachment')]).toEqual(['application/zip', true])
+  expect(new Uint8Array(await got.arrayBuffer())).toEqual(zip('A “course”'))
+  // a new version: the same link
+  expect((await (await put(zip('B'))).json()).link.url).toBe(link.url)
+  expect(await (await fetch(page)).text()).toContain('>📦 B<')
+  expect((await (await fetch(`${base}/api/shares`, { headers: auth })).json()).packages).toContainEqual(expect.objectContaining({ folder, title: 'B' }))
+  // deleted or locked: nothing, and it's back when the folder is
+  for (const shut of [{ trashedAt: 1 }, { lock: { salt: '0', hash: '0', iter: 1 } }]) {
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, folder, shut))
+    for (const u of [page, `${page}/download`]) expect((await fetch(u)).status).toBe(404)
+    await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, folder, { trashedAt: null, lock: null }))
+    expect((await fetch(page)).status).toBe(200)
+  }
+  // a folder in it that got a password closes it too, and it says so
+  await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, 'packfolder02', { lock: { salt: '0', hash: '0', iter: 1 } }))
+  expect((await fetch(`${page}/download`)).status).toBe(404)
+  expect((await (await fetch(api, { headers: auth })).json()).link).toMatchObject({ paused: true, title: 'B' })
+  await app.sync.change(WORKSPACE_DOC, (ws) => updateFolder(ws, 'packfolder02', { lock: null }))
+  expect((await fetch(`${page}/../packfolder01/download`)).status).toBe(404)
+  expect((await fetch(page, { method: 'POST' })).status).toBe(404)
+  await fetch(api, { method: 'DELETE', headers: auth })
+  expect((await fetch(`${page}/download`)).status).toBe(404)
+  expect(fs.readdirSync(path.join(dir, 'packages'))).toEqual([])
+})

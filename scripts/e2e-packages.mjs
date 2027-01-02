@@ -6,7 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
- * A folder made into a package, and the package imported on another Nodaro (with no server) and on the same one.
+ * A folder made into a package, and the package imported on another Nodaro (with no server) and on the same one;
+ * then a newer version on a link, put in the folder made from the first with its ticks kept.
  *
  *   npm run build && npm run e2e:packages [screenshot-dir]
  */
@@ -20,7 +21,7 @@ const URL_ = `http://127.0.0.1:${PORT}/`
 const up = () => fetch(URL_).then(() => true, () => false)
 if (await up()) throw new Error(`port ${PORT} is in use`)
 const server = spawn('node', [path.join(ROOT, 'apps/server/dist/index.js')], {
-  env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_HTTPS_PORT: String(PORT + 1), NODARO_SHARE_PORT: '0', NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
+  env: { ...process.env, NODARO_TOKEN: TOKEN, NODARO_DATA_DIR: DATA, NODARO_PORT: String(PORT), NODARO_HTTPS_PORT: String(PORT + 1), NODARO_SHARE_PORT: String(PORT + 2), NODARO_WEB_DIR: path.join(ROOT, 'apps/web/dist'), NODARO_BACKUP_INTERVAL_HOURS: '0' },
   stdio: 'ignore',
 })
 const errors = []
@@ -93,6 +94,7 @@ try {
   check(/folder “Nursing”/.test(await q.locator('.status', { hasText: 'Imported' }).textContent()), 'imported with no server, on a phone')
 
   // --- the same Nodaro: a copy, and the first stays
+  await p.locator('.sidebar').getByText('All Notes', { exact: true }).click()
   await importZip(p, zip)
   await p.waitForSelector('.package-dialog .package-title')
   await p.click('.package-dialog button:has-text("Cancel")')
@@ -105,6 +107,49 @@ try {
   const text = await p.textContent('.note-content')
   check(/four chambers/.test(text) && (await p.locator('.note-content strong', { hasText: 'four' }).count()) === 1, 'the copy has the note, with its formatting and table')
   check((await p.locator('.note-content input[type=checkbox]:checked').count()) === 0, 'my ticks didn’t go along')
+
+  // --- a newer version, on a link, put in the copy: its tick stays
+  await p.locator('.dialog button[aria-label="Close"]').first().click({ timeout: 1500 }).catch(() => undefined)
+  await p.locator('.note-content input[type=checkbox]').first().click()
+  await p.waitForSelector('.note-content input[type=checkbox]:checked')
+  await p.waitForTimeout(900)
+  const folders = p.locator('.sidebar').getByText('Nursing', { exact: true })
+  const openFrom = async (i) => {
+    await folders.nth(i).click()
+    await p.locator('.note-list, .list-pane, .list').first().getByText('Cardiac', { exact: true }).first().click()
+    await p.waitForSelector('.note-content table')
+    await p.waitForTimeout(500)
+    return (await p.locator('.note-content input[type=checkbox]:checked').count()) === 1
+  }
+  // (the folder it was made of is above the copy)
+  await openFrom(0)
+  await p.locator('.note-content p', { hasText: 'four' }).first().click()
+  await p.keyboard.press('End')
+  await p.keyboard.type(' It beats all day.')
+  await p.waitForTimeout(1200)
+  await p.click('.list-head button[aria-label="More"]')
+  await p.locator('button', { hasText: 'Make a package…' }).first().click()
+  await p.click('.package-dialog button:has-text("Make a link")')
+  const url = await p.locator('.package-link input').inputValue()
+  await p.screenshot({ path: path.join(SHOTS, 'package-link.png') })
+  check(new URL(url).port === String(PORT + 2), 'the package gets a link on the share port')
+  const visitor = await (await browser.newContext({ acceptDownloads: true })).newPage()
+  await visitor.goto(url)
+  await visitor.screenshot({ path: path.join(SHOTS, 'package-page.png') })
+  const [got] = await Promise.all([visitor.waitForEvent('download'), visitor.click('a[download]')])
+  const newer = path.join(DATA, 'newer.zip')
+  await got.saveAs(newer)
+  check(/^Nursing \(Nodaro package\)\.zip$/.test(got.suggestedFilename()), 'anyone with the link can download it')
+  await p.keyboard.press('Escape')
+  await importZip(p, newer)
+  await p.waitForSelector('.package-dialog .package-into')
+  await p.locator('.package-into', { hasText: '1 note gets the new text' }).waitFor()
+  await p.screenshot({ path: path.join(SHOTS, 'package-update.png') })
+  await p.click('.package-dialog button.primary')
+  await p.locator('.dialog, .toast, .status', { hasText: '“Nursing” is updated' }).first().waitFor()
+  await p.locator('.dialog button[aria-label="Close"]').first().click({ timeout: 1500 }).catch(() => undefined)
+  const ticked = await openFrom(1)
+  check(/It beats all day/.test(await p.textContent('.note-content')) && ticked, 'the copy has the new text, and its tick')
   check(!errors.length, `no errors on the page ${errors.join('\n')}`)
 } catch (e) {
   failed = e

@@ -16,6 +16,8 @@ export interface ImportOutcome {
   errors: string[]
   /** the folders made of Nodaro packages */
   packages?: string[]
+  /** what updating a folder with a newer package did, in words */
+  updated?: string[]
   /** a package was looked at and not imported */
   cancelled?: boolean
 }
@@ -50,8 +52,16 @@ export async function importFiles(all: File[], folderId: string | null = null): 
       if (packageIn(entries) === null) continue
       packed.add(f)
       const pack = await readPackage(entries)
-      if (!(await askToImport(pack, folderId))) {
+      const answer = await askToImport(pack, folderId)
+      if (!answer) {
         out.cancelled = true
+        continue
+      }
+      if (typeof answer === 'string') {
+        const { updateFromPackage, updateSummary } = await import('./packageUpdate')
+        const r = await updateFromPackage(pack, answer)
+        out.noteIds.push(...r.noteIds)
+        out.updated = [...(out.updated ?? []), updateSummary(r, 'done')]
         continue
       }
       const r = await importPackage(pack, folderId)
@@ -127,6 +137,7 @@ export function importSummary(r: ImportOutcome): string {
   return (
     [
       r.notes ? `✅ Imported ${r.notes} note${r.notes === 1 ? '' : 's'}${r.packages?.length ? `. The package is in the folder ${r.packages.map((p) => `“${p}”`).join(', ')}` : ''}.` : '',
+      ...(r.updated ?? []),
       r.skipped.length
         ? `⚠️ Kept as file${r.skipped.length === 1 ? '' : 's'} (couldn’t be read as a note): ${r.skipped.join(', ')}. ${isSyncConfigured() ? 'Installing LibreOffice on your Nodaro server lets it read older Office files and Pages, Numbers and Keynote.' : 'Reading documents (Word, PDF…) as notes needs a Nodaro server; Markdown and zips of it are read on this device.'}`
         : '',

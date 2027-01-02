@@ -239,7 +239,7 @@ function plain(v: unknown, depth: number): unknown {
   return out
 }
 
-interface Rules {
+export interface Rules {
   /** your progress goes along */
   progress: boolean
   /** a note's or tracker's id where this is going; null: not in the package */
@@ -247,12 +247,33 @@ interface Rules {
   tracker: (id: string) => string | null
   /** importing: what's one of a kind gets a new id */
   fresh: boolean
+  /** …made from this (the note's id here) and the id in the package, so an update finds the same deck again (packUpdate.ts) */
+  seed?: string
 }
 
 interface Seen {
   nodes: number
   text: number
   drawings: Set<string>
+  /** how many of each one-of-a-kind there were, by its id in the package */
+  own: Map<string, number>
+}
+
+/** A short code that stands for a text: the same each time, and different for another text. */
+export function codeOf(s: string): string {
+  const half = (seed: number) => {
+    let a = 0xdeadbeef ^ seed
+    let b = 0x41c6ce57 ^ seed
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i)
+      a = Math.imul(a ^ c, 2654435761)
+      b = Math.imul(b ^ c, 1597334677)
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(11, '0')
+  }
+  return half(0) + half(7919)
 }
 
 const wordsOf = (s: string): PackNode => ({ x: [[s]] })
@@ -287,7 +308,12 @@ function cleanBlock(t: string, raw: Obj, r: Rules, seen: Seen): PackNode | null 
       if (r.progress && raw.tries) a.tries = writeTries(readTries(raw.tries))
     }
   }
-  if (r.fresh && OWN_ID[t]) a[OWN_ID[t]] = newId()
+  if (r.fresh && OWN_ID[t]) {
+    const was = `${t}:${a[OWN_ID[t]] ?? ''}`
+    const nth = seen.own.get(was) ?? 0
+    seen.own.set(was, nth + 1)
+    a[OWN_ID[t]] = r.seed ? `p${codeOf(`${r.seed}:${was}:${nth}`)}` : newId()
+  }
   for (const k of ['drawingId']) if (isId(a[k])) seen.drawings.add(a[k] as string)
   return { t, ...(Object.keys(a).length ? { a } : {}) }
 }
@@ -363,7 +389,7 @@ function cleanStroke(v: unknown): Stroke | null {
 /** One note, checked: only what's known here comes out. Used on a note going into a package and on one coming out. */
 export function cleanNote(raw: unknown, r: Rules): PackNote {
   const o = obj(raw)
-  const seen: Seen = { nodes: 0, text: 0, drawings: new Set() }
+  const seen: Seen = { nodes: 0, text: 0, drawings: new Set(), own: new Map() }
   const out: PackNote = { content: cleanNodes(o.content, r, seen) }
   // a drawing's own ink, and its layers' and frames'; a book's only with your progress
   const ours = (drawing: string) => (drawing.startsWith(BOOK_INK) ? r.progress : seen.drawings.has(drawing))
@@ -437,8 +463,8 @@ export function cleanNote(raw: unknown, r: Rules): PackNote {
   return out
 }
 
-/** What's in a note's document, as it goes in a package. */
-export function packNote(doc: Y.Doc, opts: { progress: boolean; notes: ReadonlySet<string>; trackers: ReadonlySet<string> }): PackNote {
+/** What's in a note's document, not checked: as `cleanNote` takes it. */
+export function rawNote(doc: Y.Doc) {
   const read = (parent: Y.XmlFragment | Y.XmlElement): unknown[] =>
     parent.toArray().map((n) => {
       if (n instanceof Y.XmlText) return { x: (n.toDelta() as { insert: unknown; attributes?: Obj }[]).map((d) => [d.insert, d.attributes]) }
@@ -447,11 +473,21 @@ export function packNote(doc: Y.Doc, opts: { progress: boolean; notes: ReadonlyS
   const map = (field: string) => (doc.share.has(field) ? Object.fromEntries(doc.getMap(field).entries()) : {})
   const ink: Record<string, unknown> = {}
   for (const k of [...doc.share.keys()]) if (k.startsWith('ink:')) ink[k.slice(4)] = doc.getArray(k).toArray()
-  return cleanNote(
-    { content: read(doc.getXmlFragment(CONTENT_FIELD)), ink, drawings: map(DRAWINGS_FIELD), canvas: map(CANVAS_FIELD), transcripts: map(TRANSCRIPTS_FIELD), books: map(BOOKS_FIELD), bookmarks: map('bookmarks'), highlights: map('highlights'), scene: map(SCENE_FIELD), fields: map(FIELDS_FIELD) },
-    { progress: opts.progress, note: (n) => (opts.notes.has(n) ? n : null), tracker: (n) => (opts.trackers.has(n) ? n : null), fresh: false },
-  )
+  return { content: read(doc.getXmlFragment(CONTENT_FIELD)), ink, drawings: map(DRAWINGS_FIELD), canvas: map(CANVAS_FIELD), transcripts: map(TRANSCRIPTS_FIELD), books: map(BOOKS_FIELD), bookmarks: map('bookmarks'), highlights: map('highlights'), scene: map(SCENE_FIELD), fields: map(FIELDS_FIELD) }
 }
+
+/** What's in a note's document, as it goes in a package. */
+export function packNote(doc: Y.Doc, opts: { progress: boolean; notes: ReadonlySet<string>; trackers: ReadonlySet<string> }): PackNote {
+  return cleanNote(rawNote(doc), { progress: opts.progress, note: (n) => (opts.notes.has(n) ? n : null), tracker: (n) => (opts.trackers.has(n) ? n : null), fresh: false })
+}
+
+/** Of a mark's attributes, the ones a package can have (the editor adds others, like a link's target). */
+export const markAttrs = (mark: string, attrs: unknown): Obj => {
+  const kind = mark.split('--')[0]
+  return Object.hasOwn(MARKS, kind) ? pick(obj(attrs), MARKS[kind]) : obj(attrs)
+}
+/** The attribute that names a block that's one of a kind. */
+export const ownIdOf = (block: string): string | undefined => OWN_ID[block]
 
 // --- a note made from it -------------------------------------------------------------
 
@@ -479,22 +515,24 @@ export function withoutOrders(note: PackNote): { note: PackNote; hadOrders: bool
   return { note: had ? calm(note) : note, hadOrders: had }
 }
 
+/** One block (or words) of a package's note, to put in a document. */
+export function buildBlock(n: PackNode): Y.XmlElement | Y.XmlText {
+  if ('x' in n) {
+    const words = new Y.XmlText()
+    words.applyDelta(n.x.map(([insert, attributes]) => ({ insert, ...(attributes ? { attributes } : {}) })))
+    return words
+  }
+  const el = new Y.XmlElement(n.t)
+  for (const [k, v] of Object.entries(n.a ?? {})) el.setAttribute(k, v as string)
+  if (n.c?.length) el.insert(0, n.c.map(buildBlock))
+  return el
+}
+
 /** A package's note as a document, its files still under the package's own ids. */
 function toDoc(note: PackNote): Y.Doc {
   const doc = new Y.Doc()
-  const build = (n: PackNode): Y.XmlElement | Y.XmlText => {
-    if ('x' in n) {
-      const words = new Y.XmlText()
-      words.applyDelta(n.x.map(([insert, attributes]) => ({ insert, ...(attributes ? { attributes } : {}) })))
-      return words
-    }
-    const el = new Y.XmlElement(n.t)
-    for (const [k, v] of Object.entries(n.a ?? {})) el.setAttribute(k, v as string)
-    if (n.c?.length) el.insert(0, n.c.map(build))
-    return el
-  }
   doc.transact(() => {
-    doc.getXmlFragment(CONTENT_FIELD).insert(0, note.content.map(build))
+    doc.getXmlFragment(CONTENT_FIELD).insert(0, note.content.map(buildBlock))
     for (const [k, v] of Object.entries(note.ink ?? {})) doc.getArray(`ink:${k}`).insert(0, v)
     const maps = { [DRAWINGS_FIELD]: note.drawings, [CANVAS_FIELD]: note.canvas, [TRANSCRIPTS_FIELD]: note.transcripts, [BOOKS_FIELD]: note.books, bookmarks: note.bookmarks, highlights: note.highlights, [SCENE_FIELD]: note.scene, [FIELDS_FIELD]: note.fields }
     for (const [field, values] of Object.entries(maps)) for (const [k, v] of Object.entries(values ?? {})) doc.getMap(field).set(k, v)

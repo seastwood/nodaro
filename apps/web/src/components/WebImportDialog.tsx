@@ -717,7 +717,7 @@ function AutoTab({
       setBusy(true)
       const r = await importFiles(docs, folderId)
       setBusy(false)
-      if (!photos.length && r.noteIds.length === 1 && !r.skipped.length && !r.sealed.length && !r.errors.length) {
+      if (!photos.length && r.noteIds.length === 1 && !r.updated && !r.skipped.length && !r.sealed.length && !r.errors.length) {
         onOpen(r.noteIds[0])
         onClose()
         return
@@ -920,7 +920,7 @@ function DocumentsTab({ folderId, isPrivate, onClose, onOpen }: { folderId: stri
     const r = await importFiles(files, folderId)
     setBusy(false)
     // one note made, nothing to say: open it
-    if (r.noteIds.length === 1 && !r.skipped.length && !r.sealed.length && !r.errors.length) {
+    if (r.noteIds.length === 1 && !r.updated && !r.skipped.length && !r.sealed.length && !r.errors.length) {
       onOpen(r.noteIds[0])
       onClose()
       return

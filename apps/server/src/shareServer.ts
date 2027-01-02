@@ -1,4 +1,5 @@
 import { studentQuiz } from './quizLinks'
+import { packagePage, sendPackage } from './packageLinks'
 import fs from 'node:fs'
 import http from 'node:http'
 import * as Y from 'yjs'
@@ -19,6 +20,8 @@ import { SHARE_HEADERS, type Shares, drawingSvg, esc, noteHas, pageShell, shareP
  * the people you share with (on your network, over WireGuard, or through a
  * reverse proxy on a domain of its own), while the server's own port stays
  * yours alone.
+ *
+ * /s/quiz/<link> is a quiz to take (quizLinks.ts) and /s/package/<link> a package to download (packageLinks.ts).
  *
  * A person's link: /s/<link> lists what's shared with them (or opens their one shared folder),
  * /s/<link>/f/<folder> a folder,
@@ -254,6 +257,16 @@ export async function serveShare(ctx: ShareContext, req: http.IncomingMessage, r
   if (quiz) {
     const page = await studentQuiz(ctx, quiz[1], req)
     if (page) send(res, page.status, pageShell(page.title, page.html), head, page.status === 200 && req.method !== 'POST')
+    else gone(res, head)
+    return true
+  }
+  // a package to download
+  const pack = new RegExp(`^/s/package/${LINK}(/download)?$`).exec(path)
+  if (pack) {
+    if (req.method !== 'GET' && !head) return gone(res), true
+    if (pack[2]) return sendPackage(ctx, res, pack[1], head) || gone(res, head), true
+    const page = packagePage(ctx, pack[1])
+    if (page) send(res, 200, pageShell(page.title, page.html), head)
     else gone(res, head)
     return true
   }

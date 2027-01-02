@@ -26,3 +26,16 @@
   overflow-y: auto;
   white-space: pre-line;
 }
+/* its link, and the folders it can update */
+.package-link input {
+  width: 100%;
+}
+.package-into {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.package-into small {
+  display: block;
+}

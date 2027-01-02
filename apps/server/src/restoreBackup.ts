@@ -125,7 +125,7 @@ export function backupNotes(config: Config, sync: SyncEngine, name: string): Bac
 /** Copy a Y.Map's entries (folder / note metadata) into a new map. */
 function cloneMeta(m: Y.Map<unknown>): Y.Map<unknown> {
   const out = new Y.Map<unknown>()
-  m.forEach((v, k) => out.set(k, Array.isArray(v) ? [...v] : v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v))
+  m.forEach((v, k) => out.set(k, v instanceof Y.AbstractType ? v.clone() : Array.isArray(v) ? [...v] : v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v))
   return out
 }
 

@@ -703,6 +703,11 @@ export class SyncManager {
     }
   }
 
+  /** Has this document all the server has (opened, when it's encrypted), so it can be compared and written over? */
+  async upToDate(h: DocHandle): Promise<boolean> {
+    return (await this.inStep(h)) && (h.mode.kind !== 'sealed' || Boolean(await h.sealed?.caughtUp()))
+  }
+
   /** Has it all the pieces: online and in step with the server, or with no server? */
   private async inStep(h: DocHandle): Promise<boolean> {
     if (!isSyncConfigured()) return true

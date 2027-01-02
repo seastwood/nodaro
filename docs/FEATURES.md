@@ -356,6 +356,13 @@ It's built for one person's daily notes, and anyone can run it.
   with a password never. *Import* shows who made a package and what's in it first, then makes a new folder
   of it. A package can't change what you have, and nothing in its folder is
   context or a skill for your AI (move a note out of it for that).
+  *Make a link* in the same window keeps the package on your server, for anyone with the link to download; *Put this
+  version on the link* replaces it, and *Settings › Sharing & backups* lists and stops these links. There's no public list.
+  *Updating:* import a newer version and Nodaro offers to put it in the folder made from the older one. Notes you
+  didn't change get the new text, with your ticks, card schedules and quiz results kept; a note you did change stays,
+  with the new version beside it; what you deleted stays deleted, and what you added stays. Folders imported before
+  this came can't be updated: import the newer version as a new folder once. With a server, the device has to be in
+  step with it first; what another device wrote offline and hasn't sent yet can't be taken into account.
 - **Lessons and games in a note.** Type `/lesson` (or the toolbar's *˅ › Lesson or game*): a periodic table game, a brain
   to explore, or a web page of your own, as one `.html` file with everything in it. It starts when you tap it,
   in the note or full screen, works offline, and comes along in a package. It runs closed off: it can't see your

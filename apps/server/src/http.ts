@@ -1,4 +1,5 @@
 import { setupQuizLinks, manageQuiz, quizLinks } from './quizLinks'
+import { packageLink, packageLinks, putPackage, setupPackageLinks, stopPackage } from './packageLinks'
 import { Dictionaries, DictionaryError } from './dictionaries'
 import crypto from 'node:crypto'
 import { PROMPTS, listPrompts, setPrompt } from './prompts'
@@ -3091,6 +3092,18 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     if (response.error) throw new HttpError(400, response.error)
     json(res, 200, response)
   })
+  // a folder's package, to download (its own copy: see packageLinks.ts)
+  setupPackageLinks(store)
+  route('GET', `/api/folders/${ID}/package-link`, (req, res, [id]) => json(res, 200, { link: packageLink({ store, sync }, shareBase(req), id) }))
+  route('PUT', `/api/folders/${ID}/package-link`, async (req, res, [id]) => {
+    const wrong = putPackage({ store, sync }, id, await readBody(req, config.maxUploadBytes))
+    if (wrong) throw new HttpError(400, wrong)
+    json(res, 200, { link: packageLink({ store, sync }, shareBase(req), id) })
+  })
+  route('DELETE', `/api/folders/${ID}/package-link`, (_req, res, [id]) => {
+    stopPackage(store, id)
+    json(res, 200, { link: null })
+  })
   const shareJson = (req: http.IncomingMessage, r: ShareRow) => ({ ...r, url: `${shareBase(req)}/s/${r.id}` })
   const shareView = (req: http.IncomingMessage, noteId: string) => {
     const row = shares.forNote(noteId)
@@ -3115,6 +3128,7 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
   const personJson = (req: http.IncomingMessage, p: PersonRow) => ({ ...p, url: `${shareBase(req)}/s/${p.id}` })
   const sharesPayload = (req: http.IncomingMessage) => ({
     quizzes: quizLinks(store),
+    packages: packageLinks({ store, sync }, shareBase(req)),
     shares: shares.all().map((r) => shareJson(req, r)),
     people: shares.people().map((p) => personJson(req, p)),
     pools: shares.pools(),

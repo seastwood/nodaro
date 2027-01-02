@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => ({
   mode: null as null | (() => { kind: string; folder?: string; unlocked?: boolean }),
   server: false,
   state: 'offline',
+  inStep: true,
   provider: null as null | { isSynced: boolean },
   /** encrypted notes' details, as opened while unlocked */
   opened: new Map<string, object>(),
@@ -30,6 +31,7 @@ vi.mock('./sync', async () => {
         if (!fake.docs.has(name)) fake.docs.set(name, new Y.Doc())
         return { handle: { doc: fake.docs.get(name)!, loaded: Promise.resolve(), synced: true, mode: fake.mode?.() ?? { kind: 'plain' }, sealed: null }, close: () => {} }
       },
+      upToDate: async () => fake.inStep,
       modeFor: () => fake.mode?.() ?? { kind: 'plain' },
     },
   }
@@ -89,6 +91,7 @@ beforeEach(async () => {
   fake.opened.clear()
   fake.blobs.clear()
   fake.mode = null
+  fake.inStep = true
   fake.server = false
   fake.state = 'offline'
   fake.provider = null
@@ -260,6 +263,142 @@ describe('packages', () => {
     expect((await importFiles([new File([bad], 'b.zip')], null)).errors.join()).toMatch(/damaged/)
     expect(fetched.mock.calls.filter((c) => String(c[0]).includes('/api/import'))).toEqual([])
     expect(listNotes(fake.ws)).toHaveLength(before)
+  })
+  /** changes the note with this text, as the editor would */
+  const write = (id: string, text: string) => {
+    const p = new Y.XmlElement('paragraph')
+    p.insert(0, [new Y.XmlText(text)])
+    getContent(fake.docs.get(noteDocName(id))!).push([p])
+  }
+  /** the newest folder of this name, and its notes by their text */
+  const importedCourse = (top: string) => listFolders(fake.ws).find((f) => f.name === 'Course' && f.id !== top)!
+  const noteIn = (folder: string, text: string) => listNotes(fake.ws).filter((n) => n.folderId === folder && !n.trashedAt && contentOf(n.id).includes(`>${text}`))
+  const updating = (folder: string) => packageAsk.subscribe(() => {
+    const { ask } = packageAsk.get()
+    if (ask?.kind === 'import') ask.answer(folder)
+  })
+  const later = async (top: string) => {
+    await new Promise((r) => setTimeout(r, 2))
+    return packed(top)
+  }
+  it('updates what only the author changed, and never what you did', async () => {
+    const top = await course()
+    const stop = answering(true)
+    await importFiles([(await packed(top)).file], null)
+    stop()
+    const mine = importedCourse(top)
+    const [one] = noteIn(mine.id, 'One')
+    const [two] = noteIn(mine.id, 'Two')
+    const [pic] = noteFileIds(fake.docs.get(noteDocName(one.id))!)
+    write(two.id, 'my own words')
+    const blobs = fake.blobs.size
+
+    // the author: both notes get more, and there's a new one between
+    write(noteIn(top, 'One')[0].id, 'More on one')
+    write(noteIn(top, 'Two')[0].id, 'More on two')
+    const fresh = await noteFromMarkdown('Three', 'Three.md', top)
+    const order = listNotes(fake.ws).filter((n) => n.folderId === top && n.id !== fresh).map((n) => n.order).sort()
+    updateNote(fake.ws, fresh, { order: `${order[0]}V` })
+    const p = await later(top)
+    const go = updating(mine.id)
+    const r = await importFiles([p.file], null)
+    expect(r.errors).toEqual([])
+    expect(r.updated!.join()).toMatch(/1 note got the new text.*1 new note.*1 note you changed stays/)
+    expect(contentOf(one.id)).toContain('More on one')
+    expect(noteFileIds(fake.docs.get(noteDocName(one.id))!)).toEqual([pic])
+    expect(fake.blobs.size).toBe(blobs)
+    expect(contentOf(two.id)).toContain('my own words')
+    expect(contentOf(two.id)).not.toContain('More on two')
+    const beside = noteIn(mine.id, 'Two').find((n) => n.id !== two.id)!
+    expect(contentOf(beside.id)).toMatch(/\(new version\).*More on two/)
+    const shown = () => listNotes(fake.ws).filter((n) => n.folderId === mine.id).sort((a, b) => (a.order < b.order ? -1 : 1)).map((n) => n.id)
+    expect(shown().indexOf(beside.id)).toBe(shown().indexOf(two.id) + 1)
+    expect(shown()[1]).toBe(noteIn(mine.id, 'Three')[0].id)
+
+    // the same one again changes nothing
+    const before = JSON.stringify(getNotes(fake.ws).toJSON())
+    await importFiles([p.file], null)
+    expect(JSON.stringify(getNotes(fake.ws).toJSON())).toBe(before)
+
+    // not in step with the server: nothing is written over
+    fake.inStep = false
+    write(noteIn(top, 'One')[0].id, 'Later on one')
+    const behind = await later(top)
+    expect((await importFiles([behind.file], null)).errors.join()).toMatch(/in step/)
+    expect(contentOf(one.id)).not.toContain('Later on one')
+    fake.inStep = true
+
+    // next: the one beside yours goes on, what you deleted stays deleted, what the author took out stays
+    updateNote(fake.ws, one.id, { trashedAt: 1 })
+    write(noteIn(top, 'One')[0].id, 'Even more on one')
+    write(noteIn(top, 'Two')[0].id, 'Even more on two')
+    updateNote(fake.ws, fresh, { trashedAt: 1 })
+    const count = listNotes(fake.ws).length
+    const last = await later(top)
+    const again = await importFiles([last.file], null)
+    expect(again.errors).toEqual([])
+    expect(listNotes(fake.ws)).toHaveLength(count)
+    expect(contentOf(beside.id)).toContain('Even more on two')
+    expect(contentOf(two.id)).not.toContain('more on two')
+    expect(contentOf(one.id)).not.toContain('Even more')
+    expect(noteIn(mine.id, 'Three')).toHaveLength(1)
+    // put back, it can have the new text after all
+    updateNote(fake.ws, one.id, { trashedAt: null })
+    await importFiles([last.file], null)
+    go()
+    expect(contentOf(one.id)).toContain('Even more')
+  })
+  it('makes a new read-only folder read-only, and says when only fields are new', async () => {
+    const top = await course()
+    const stop = answering(true)
+    await importFiles([(await packed(top)).file], null)
+    stop()
+    const mine = importedCourse(top)
+    const week = createFolder(fake.ws, { name: 'Week 2', parentId: top })
+    updateFolder(fake.ws, week, { readOnly: true })
+    await noteFromMarkdown('Later', 'Later.md', week)
+    updateFolder(fake.ws, top, { fields: [{ id: 'f1', name: 'Hours', kind: 'number' }] })
+    const go = updating(mine.id)
+    const r = await importFiles([(await later(top)).file], null)
+    go()
+    expect(r.updated!.join()).toMatch(/1 new note; 2 folders or trackers/)
+    expect(listFolders(fake.ws).find((f) => f.parentId === mine.id && f.name === 'Week 2')).toMatchObject({ readOnly: true, fromPackage: true })
+    expect(listFolders(fake.ws).find((f) => f.id === mine.id)!.fields.map((f) => f.name)).toEqual(['Hours'])
+  })
+  it('doesn’t go back to an older version, or into another package’s folder', async () => {
+    const top = await course()
+    const old = await packed(top)
+    const stop = answering(true)
+    await importFiles([(await later(top)).file], null)
+    stop()
+    let go = updating(importedCourse(top).id)
+    expect((await importFiles([old.file], null)).errors.join()).toMatch(/older version/)
+    go()
+    go = updating(top)
+    expect((await importFiles([old.file], null)).errors.join()).toMatch(/wasn’t made from/)
+    go()
+  })
+  it('updates in an encrypted folder with nothing readable, and not while it is locked', async () => {
+    const top = await course()
+    await unlock()
+    const before = new Set([...listNotes(fake.ws).map((n) => n.id), ...fake.blobs.keys()])
+    const stop = answering(true)
+    await importFiles([(await packed(top)).file], vault)
+    stop()
+    const mine = importedCourse(top)
+    const one = listNotes(fake.ws).find((n) => n.folderId === mine.id && contentOf(n.id).includes('>One'))!
+    write(noteIn(top, 'One')[0].id, 'Hush hush')
+    const p = await later(top)
+    clearFolderKeys()
+    const go = updating(mine.id)
+    expect((await importFiles([p.file], null)).updated!.join()).toMatch(/can’t be updated now/)
+    expect(contentOf(one.id)).not.toContain('Hush')
+    await unlock()
+    await importFiles([p.file], null)
+    go()
+    expect(contentOf(one.id)).toContain('Hush')
+    expect(listNotes(fake.ws).filter((n) => !before.has(n.id)).every((n) => n.title === 'Encrypted note')).toBe(true)
+    expect([...fake.blobs.values()].filter((b) => !before.has(b.id)).every((b) => b.blob.type === SEALED_FILE_MIME)).toBe(true)
   })
   it('is sealed in an encrypted folder', async () => {
     const p = await packed(await course())

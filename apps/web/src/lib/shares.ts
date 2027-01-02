@@ -1,5 +1,5 @@
 import { api } from './api'
-import { isSyncConfigured } from './settings'
+import { apiUrl, authHeaders, isSyncConfigured } from './settings'
 import { Store, useStore } from './store'
 
 /**
@@ -39,7 +39,23 @@ export interface SharePool {
   members: string[]
 }
 
+/** A folder's package, on a link to download it. */
+export interface PackageLink {
+  id: string
+  folder: string
+  title: string
+  author: string
+  description: string
+  notes: number
+  size: number
+  made: number
+  url: string
+  /** it shows nothing now: a folder in it was locked or deleted, or the server hasn't the package any more */
+  paused: boolean
+}
+
 interface SharesState {
+  packages?: PackageLink[]
   quizzes?: { id: string; note: string; deck: string }[]
   /** single notes' own links */
   shares: ShareLink[]
@@ -104,6 +120,23 @@ export async function deletePool(id: string): Promise<void> {
 /** Put a folder or note in a pool, or take it out. */
 export async function setPoolItem(pool: string, item: ShareItem, shared: boolean): Promise<void> {
   take(await api<Payload>('PUT', `/api/share-pools/${pool}/items`, { ...item, shared }))
+}
+
+export const packageLinkOf = async (folder: string) => (await api<{ link: PackageLink | null }>('GET', `/api/folders/${folder}/package-link`)).link
+
+/** Put a package on its folder's link, the same one each time. */
+export async function putPackageLink(folder: string, zip: Blob): Promise<PackageLink> {
+  const res = await fetch(apiUrl(`/api/folders/${folder}/package-link`), { method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/zip' }, body: zip })
+  const body = (await res.json().catch(() => ({}))) as { link?: PackageLink; error?: string }
+  if (!res.ok || !body.link) throw new Error(res.status === 413 ? 'This package is too big for your server. Send the file yourself instead.' : res.status === 404 ? 'Your server needs an update before it can keep packages.' : (body.error ?? `Server error ${res.status}`))
+  void refreshShares()
+  return body.link
+}
+
+/** The link stops working at once, and the server's copy is removed. */
+export async function stopPackageLink(folder: string): Promise<void> {
+  await api('DELETE', `/api/folders/${folder}/package-link`)
+  void refreshShares()
 }
 
 /** A single note's own link, stopped. */

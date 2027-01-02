@@ -50,6 +50,7 @@ import {
   type PackNoteInfo,
   type PackTracker,
 } from '@nodaro/core/packages'
+import { PackFrom, noteMark } from '@nodaro/core/pack-update'
 import { attachmentBlob } from './attachments'
 import { metaDb } from './db'
 import { openFolder } from './folderFold'
@@ -66,7 +67,8 @@ import { sync } from './sync'
  * each note and the files in `files/`. What goes in and what's taken out is checked in core's packages.ts: a
  * package may come from anyone. It's made and read on this device, so it works with no server.
  *
- * Importing always makes new notes, in a new folder: two imports are two copies, and nothing you have changes.
+ * Importing makes new notes, in a new folder: two imports are two copies, and nothing you have changes. The folder
+ * remembers what came from where, so a newer version can be put in it instead (packageUpdate.ts).
  */
 
 export interface PackageOptions {
@@ -220,7 +222,9 @@ function gather(note: PackNote, trackers: Set<string>, files: Map<string, string
 /** A package that was read and checked, ready to import once. */
 export interface ReadPackage {
   manifest: PackManifest
-  notes: { info: PackNoteInfo; id: string; note: PackNote }[]
+  notes: { info: PackNoteInfo; id: string; note: PackNote; theirs: string }[]
+  /** a note as it is in the zip, not checked yet */
+  raw: (id: string) => Promise<unknown>
   counts: PackCounts
   /** how many notes had a tag that gives your AI instructions: that's switched off */
   hadOrders: number
@@ -253,26 +257,66 @@ export async function readPackage(entries: Map<string, Blob>): Promise<ReadPacka
   const trackers = new Map(manifest.trackers.map((t) => [t.id, newId()]))
   const notes: ReadPackage['notes'] = []
   let hadOrders = 0
+  const raw = async (id: string): Promise<unknown> => JSON.parse(await entries.get(`${at}notes/${id}.json`)!.text())
   for (const info of manifest.notes) {
     const blob = entries.get(`${at}notes/${info.id}.json`)
     if (!blob) throw new Error(`That package is damaged: “${info.title || 'a note'}” is missing from it.`)
     if (blob.size > MAX_NOTE) throw new Error(`“${info.title || 'A note'}” in that package is too big to read.`)
-    let raw: unknown
+    let read: unknown
     try {
-      raw = JSON.parse(await blob.text())
+      read = await raw(info.id)
     } catch {
       throw new Error(`That package is damaged: “${info.title || 'a note'}” can’t be read.`)
     }
-    const { note, hadOrders: had } = withoutOrders(cleanNote(raw, { progress: true, note: (id) => ids.get(id) ?? null, tracker: (id) => trackers.get(id) ?? null, fresh: true }))
+    const { note, hadOrders: had } = withoutOrders(cleanNote(read, { progress: true, note: (id) => ids.get(id) ?? null, tracker: (id) => trackers.get(id) ?? null, fresh: true, seed: ids.get(info.id)! }))
     if (had) hadOrders++
-    notes.push({ info, id: ids.get(info.id)!, note })
+    notes.push({ info, id: ids.get(info.id)!, note, theirs: markInPackage(read, manifest) })
   }
   const files = new Map<string, Blob>()
   for (const [id, f] of Object.entries(manifest.files)) {
     const blob = entries.get(`${at}${f.path}`)
     if (blob) files.set(id, blob)
   }
-  return { manifest, notes, counts: countPack(notes.map((n) => n.note)), hadOrders, files, trackers }
+  return { manifest, notes, counts: countPack(notes.map((n) => n.note)), hadOrders, files, trackers, raw }
+}
+
+/** The mark of a note as the package has it: the same for everyone who imports it, and with or without the author's progress. */
+function markInPackage(raw: unknown, m: PackManifest): string {
+  const notes = new Set(m.notes.map((n) => n.id))
+  const trackers = new Set(m.trackers.map((t) => t.id))
+  return noteMark(cleanNote(raw, { progress: false, note: (id) => (notes.has(id) ? id : null), tracker: (id) => (trackers.has(id) ? id : null), fresh: false }))
+}
+
+/** A package's folder, made here. */
+export function addPackFolder(ws: Y.Doc, f: PackFolder, parentId: string | null): string {
+  const id = createFolder(ws, { name: f.name, parentId, kind: f.kind })
+  // (its order is the one things were shown in)
+  updateFolder(ws, id, {
+    // (each of them: one moved elsewhere is still someone else's)
+    fromPackage: true,
+    ...(f.color ? { color: f.color } : {}),
+    ...(f.icon ? { icon: f.icon } : {}),
+    ...(f.ordered ? { ordered: true } : {}),
+    ...(f.words ? { words: f.words } : {}),
+    ...(f.video ? { video: f.video } : {}),
+    ...(f.book ? { book: f.book } : {}),
+    ...(f.fields ? { fields: f.fields } : {}),
+  })
+  return id
+}
+
+/** A package's tracker, made here under this id. */
+export function addPackTracker(ws: Y.Doc, t: PackTracker, as: string) {
+  const id = createTracker(ws, { id: as, name: t.name, fields: t.fields, description: t.description, category: t.category })
+  updateTracker(ws, id, { graph: t.graph })
+  const m = getTrackers(ws).get(id)!
+  ws.transact(() => {
+    const sets = m.get('sets') as Y.Map<unknown>
+    for (const s of t.sets ?? []) sets.set(newId(), s)
+    const done = m.get('done') as Y.Map<unknown>
+    for (const d of t.done ?? []) done.set(d, Date.now())
+    for (const [d, text] of Object.entries(t.notes ?? {})) setDayNote(ws, id, d, text)
+  })
 }
 
 /** Import a package that was read, into a folder (null: at the top level). Returns its new folder and notes. */
@@ -295,37 +339,23 @@ export async function importPackage(pack: ReadPackage, into: string | null): Pro
   const folders = new Map<string, string>()
   const noteIds: string[] = []
   try {
-    for (const f of manifest.folders) {
-      const id = createFolder(ws, { name: f.name, parentId: f.parent ? folders.get(f.parent)! : into, kind: f.kind })
-      folders.set(f.id, id)
-      // (its order is the one things were shown in: see below)
-      updateFolder(ws, id, {
-        // (each of them: one moved elsewhere is still someone else's)
-        fromPackage: true,
-        ...(f.color ? { color: f.color } : {}),
-        ...(f.icon ? { icon: f.icon } : {}),
-        ...(f.ordered ? { ordered: true } : {}),
-        ...(f.words ? { words: f.words } : {}),
-        ...(f.video ? { video: f.video } : {}),
-        ...(f.book ? { book: f.book } : {}),
-        ...(f.fields ? { fields: f.fields } : {}),
-      })
-    }
-    for (const t of manifest.trackers) {
-      const id = createTracker(ws, { id: pack.trackers.get(t.id)!, name: t.name, fields: t.fields, description: t.description, category: t.category })
-      updateTracker(ws, id, { graph: t.graph })
-      const m = getTrackers(ws).get(id)!
-      ws.transact(() => {
-        const sets = m.get('sets') as Y.Map<unknown>
-        for (const s of t.sets ?? []) sets.set(newId(), s)
-        const done = m.get('done') as Y.Map<unknown>
-        for (const d of t.done ?? []) done.set(d, Date.now())
-        for (const [d, text] of Object.entries(t.notes ?? {})) setDayNote(ws, id, d, text)
-      })
-    }
+    for (const f of manifest.folders) folders.set(f.id, addPackFolder(ws, f, f.parent ? folders.get(f.parent)! : into))
+    for (const t of manifest.trackers) addPackTracker(ws, t, pack.trackers.get(t.id)!)
+    // what came from where, for when there's a newer version
+    const from = PackFrom.start(ws, folders.get(manifest.folders[0].id)!, manifest.folders[0].id)
+    ws.transact(() => {
+      for (const f of manifest.folders) from.set('folders', f.id, { id: folders.get(f.id)!, name: f.name })
+      for (const [t, id] of pack.trackers) from.set('trackers', t, id)
+      for (const [f, id] of files) from.set('files', f, id)
+    })
     const orders = new Map([...folders.keys()].map((f) => [f, generateNKeysBetween(null, null, pack.notes.filter((n) => n.info.folder === f).length)]))
-    for (const { info, id, note } of pack.notes) {
-      await fillNewNote({ folderId: folders.get(info.folder)!, title: info.title, place, id, file: info.file }, (content) => Y.applyUpdate(content.doc!, unpackNote(note, files)))
+    for (const { info, id, note, theirs } of pack.notes) {
+      let mine = ''
+      await fillNewNote({ folderId: folders.get(info.folder)!, title: info.title, place, id, file: info.file }, (content) => {
+        Y.applyUpdate(content.doc!, unpackNote(note, files))
+        mine = noteMark(content.doc!)
+      })
+      from.set('notes', info.id, { id, theirs, mine })
       noteIds.push(id)
       updateNote(ws, id, {
         order: orders.get(info.folder)!.shift()!,
@@ -334,6 +364,7 @@ export async function importPackage(pack: ReadPackage, into: string | null): Pro
         ...(info.words ? { words: info.words } : {}),
       })
     }
+    from.made = manifest.made
     // (last: nothing can be put in a read-only folder)
     for (const f of manifest.folders) if (f.readOnly) updateFolder(ws, folders.get(f.id)!, { readOnly: true })
   } catch (e) {

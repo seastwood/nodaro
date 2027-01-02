@@ -135,6 +135,21 @@ nothing else. In the iOS app WebKit hands every frame the way to native code and
 (`SceneDelegate.swift`) lets only the app's own page through, and lessons don't start in an app without it. Where the app's own address forbids scripts in a page (the demo website's policy), a lesson says it can't run.
 `e2e:lessons` tries the ways out, in Chromium and, with `WEBKIT_PATH`, Safari's engine. The ready-made ones are in `src/lessons/`.
 
+## Packages and their updates
+
+A package is plain checked JSON (`core/packages.ts`). Its id is the id of the folder it was made of, so a newer
+version of it is known without anything kept at the author's. The folder an import makes has a map `pack` in the
+workspace: for each note of the package, the note here, a mark of the package's note and a mark of the note as it was
+made here (`core/packUpdate.ts`); also its folders, trackers and files. A mark is a short code of everything in a note
+except progress. Updating (`web/lib/packageUpdate.ts`) compares both: only the author's mark differs → the text is
+written over with your progress carried in; yours differs too → the author's goes beside it. Changing how `noteMark`
+works makes every imported note look changed by hand, so leave it as it is, and a new kind of progress kept in a
+block's attributes has to be left out of it. Decks and the like get ids made from the note's id and the package's, so
+an update finds them again. A file's id is
+in the mark, so encrypting an imported folder (its files get new ids) makes its notes with files look changed: they get
+the new version beside them. Links (`server/packageLinks.ts`): the zip is kept in the data folder's `packages/`, which
+backups leave out; a link without its file is shown as paused until the package is put on it again.
+
 ## Fields of a folder's notes
 
 A folder's `fields` (in the workspace) say which ones its notes have, and its subfolders' (`core/noteFields.ts`, `fieldsFor`).

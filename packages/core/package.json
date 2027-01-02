@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./packages": "./src/packages.ts",
+    "./pack-update": "./src/packUpdate.ts",
     "./words": "./src/words.ts",
     "./fields": "./src/fields.ts",
     "./draw": "./src/draw.ts"

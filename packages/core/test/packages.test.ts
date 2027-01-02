@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
 import { createFolder, extractNote, folderRules, getContent, getStrokes, getTranscripts, listFolders, noteFileIds, readCards, updateFolder } from '../src'
+import { PackFrom, noteMark, withProgress, writeOver } from '../src/packUpdate'
 import { BadPackage, cleanNote, countPack, packFileIds, packNote, readManifest, unpackNote, withoutOrders, type PackNote } from '../src/packages'
 
 const el = (name: string, attrs: Record<string, unknown> = {}, kids: (Y.XmlElement | Y.XmlText | string)[] = []) => {
@@ -172,3 +173,104 @@ describe('packages', () => {
     for (const bad of ['{', '[]', '{}', JSON.stringify({ ...good, version: 2 }), JSON.stringify({ ...good, folders: [] })]) expect(() => readManifest(bad)).toThrow(BadPackage)
   })
 })
+
+describe('a newer version of a package', () => {
+  const task = (text: string, a: Record<string, unknown> = {}, ...more: Y.XmlElement[]) => el('taskItem', a, [el('paragraph', {}, [text, ...more])])
+  const deck = (cards: object[], a: Record<string, unknown> = {}) => el('flashcards', { deckId: 'deck1', title: 'Deck', cards: JSON.stringify(cards), ...a })
+  const take = (d: Y.Doc, seed = 'here00001') => cleanNote(JSON.parse(JSON.stringify(pack(d))), { progress: true, note: () => null, tracker: () => null, fresh: true, seed })
+  const here = (note: PackNote) => {
+    const d = new Y.Doc()
+    Y.applyUpdate(d, unpackNote(note, new Map()))
+    return d
+  }
+  const first = (d: Y.Doc, name: string) => {
+    const all: Y.XmlElement[] = []
+    const walk = (n: Y.XmlFragment | Y.XmlElement) => n.toArray().forEach((c) => c instanceof Y.XmlElement && (c.nodeName === name && all.push(c), walk(c)))
+    walk(getContent(d))
+    return all
+  }
+
+  it('has the same mark whatever progress was made, and another once it is changed', () => {
+    const build = () => docOf(el('paragraph', {}, ['Hi']), el('taskList', {}, [task('read'), task('swim', {}, el('dueDate', { id: 'd1', date: '2027-01-01', repeat: { every: 1, unit: 'day' } }))]), deck([{ id: 'c1', front: 'Q', back: 'A' }]), el('flashcards', { deckId: 'quiz1', cards: '[]', quiz: JSON.stringify([{ id: 'q1', q: 'Why?', answer: 'So' }]) }))
+    const d = build()
+    const was = noteMark(d)
+    const [read, swim] = first(d, 'taskItem')
+    read.setAttribute('checked', true as never)
+    read.setAttribute('aiId', 'x1')
+    read.setAttribute('indent', null as never)
+    first(swim.doc!, 'dueDate')[0].setAttribute('date', '2027-01-02')
+    first(d, 'flashcards')[0].setAttribute('cards', JSON.stringify([{ id: 'c1', front: 'Q', back: 'A', box: 2, due: 99 }]))
+    first(d, 'flashcards')[1].setAttribute('tries', '[{"at":1,"answers":{"q1":{"said":["So"]}}}]')
+    getContent(d).push([new Y.XmlElement('paragraph')])
+    getTranscripts(d).set('att:x', 'read by the server')
+    expect(noteMark(d)).toBe(was)
+    for (const change of [
+      (x: Y.Doc) => getContent(x).push([el('paragraph', {}, ['mine'])]),
+      (x: Y.Doc) => first(x, 'taskItem')[0].setAttribute('aiStatus', 'ready'),
+      (x: Y.Doc) => first(x, 'flashcards')[0].setAttribute('cards', JSON.stringify([{ id: 'c1', front: 'Q', back: 'A' }, { id: 'c2', front: 'my own', back: '' }])),
+      (x: Y.Doc) => getStrokes(x, 'draw9').push([stroke]),
+      (x: Y.Doc) => x.getMap('fields').set('price', 3),
+    ]) {
+      const x = build()
+      change(x)
+      expect(noteMark(x)).not.toBe(was)
+    }
+  })
+
+  it('makes the same deck for the same note, and another for another note', () => {
+    const d = docOf(deck([]), deck([]))
+    const ids = (n: PackNote) => n.content.map((b) => ('t' in b ? b.a!.deckId : ''))
+    expect(ids(take(d))).toEqual(ids(take(d)))
+    expect(new Set([...ids(take(d)), ...ids(take(d, 'here00002'))]).size).toBe(4)
+  })
+
+  it('brings ticks, schedules, tries and moved dates into the new text', () => {
+    const due = (date: string) => el('dueDate', { id: 'd1', date, repeat: { every: 1, unit: 'day' } })
+    const quiz = (q: string) => el('flashcards', { deckId: 'quiz1', cards: '[]', quiz: JSON.stringify([{ id: 'q1', q, answer: 'So' }]) })
+    const mine = here(take(docOf(el('taskList', {}, [task('read chapter one'), task('read chapter two'), task('run daily', {}, due('2027-01-01'))]), deck([{ id: 'c1', front: 'Old words', back: 'A' }, { id: 'c2', front: 'Same', back: 'B' }]), quiz('Why?'))))
+    const [one, , run] = first(mine, 'taskItem')
+    one.setAttribute('checked', true as never)
+    one.setAttribute('aiId', 'linked1')
+    first(run.doc!, 'dueDate')[0].setAttribute('date', '2027-01-05')
+    const [d1, q1] = first(mine, 'flashcards')
+    d1.setAttribute('cards', JSON.stringify(readCards(d1.getAttribute('cards')).map((c) => ({ ...c, box: 3, due: 77 }))))
+    q1.setAttribute('tries', '[{"id":"t1","at":5,"answers":{"q1":{"said":["So"],"mark":1}}}]')
+    const mark = noteMark(mine)
+
+    const next = take(docOf(el('paragraph', {}, ['New start']), el('taskList', {}, [task('warm up'), task('read chapter one'), task('read chapter two, twice'), task('run daily', {}, due('2026-12-30'))]), deck([{ id: 'c1', front: 'New words', back: 'A' }, { id: 'c3', front: 'Extra', back: 'C' }]), quiz('Why not?')))
+    writeOver(mine, withProgress(next, mine), new Map())
+    expect(noteMark(mine)).not.toBe(mark)
+    expect(noteMark(mine)).toBe(noteMark(here(next)))
+    expect(first(mine, 'taskItem').map((t) => [extractText(t), t.getAttribute('checked')])).toEqual([['warm up', false], ['read chapter one', true], ['read chapter two, twice', false], ['run daily', false]])
+    expect(first(mine, 'taskItem')[1].getAttribute('aiId')).toBe('linked1')
+    expect(first(mine, 'dueDate')[0].getAttribute('date')).toBe('2027-01-05')
+    const [d2, q2] = first(mine, 'flashcards')
+    expect(readCards(d2.getAttribute('cards')).map((c) => [c.front, c.box, c.due])).toEqual([['New words', 3, 77], ['Extra', undefined, undefined]])
+    expect([String(q2.getAttribute('quiz')).includes('Why not?'), String(q2.getAttribute('tries')).includes('"at":5')]).toEqual([true, true])
+  })
+
+  it('keeps the schedule of a card moved to another deck, and takes a repeating date the author moved on', () => {
+    const due = (date: string) => el('taskList', {}, [task('quiz', {}, el('dueDate', { id: 'd1', date, repeat: { every: 1, unit: 'week' } }))])
+    const card = (id: string, more = {}) => ({ id, front: id, back: 'A', ...more })
+    const mine = here(take(docOf(deck([card('c1'), card('c2')]), due('2027-01-05'))))
+    first(mine, 'flashcards')[0].setAttribute('cards', JSON.stringify([card('c1', { box: 3, due: 77 }), card('c2', { box: 2, due: 66 })]))
+    const next = take(docOf(deck([card('c1')]), el('flashcards', { deckId: 'deck9', cards: JSON.stringify([card('c2')]) }), due('2027-01-12')))
+    writeOver(mine, withProgress(next, mine), new Map())
+    expect(first(mine, 'flashcards').map((d) => readCards(d.getAttribute('cards')).map((c) => [c.id, c.due]))).toEqual([[['c1', 77]], [['c2', 66]]])
+    expect(first(mine, 'dueDate')[0].getAttribute('date')).toBe('2027-01-12')
+  })
+
+  it('remembers what came from where in the folder', () => {
+    const ws = new Y.Doc()
+    const f = createFolder(ws, { name: 'Course' })
+    expect(PackFrom.of(ws, f)).toBeNull()
+    const from = PackFrom.start(ws, f, 'theirs01')
+    from.set('notes', 'n1', { id: 'a', theirs: 'x', mine: 'y' })
+    from.made = 5
+    const copy = new Y.Doc()
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(ws))
+    const read = PackFrom.of(copy, f)!
+    expect([read.id, read.made, read.get('notes', 'n1')]).toEqual(['theirs01', 5, { id: 'a', theirs: 'x', mine: 'y' }])
+  })
+})
+const extractText = (e: Y.XmlElement): string => e.toArray().map((c) => (c instanceof Y.XmlText ? c.toString() : extractText(c as Y.XmlElement))).join('')

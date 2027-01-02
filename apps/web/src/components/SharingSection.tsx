@@ -12,6 +12,7 @@ import {
   refreshShares,
   renamePool,
   setPoolItem,
+  stopPackageLink,
   stopPerson,
   stopShare,
   updatePerson,
@@ -30,6 +31,7 @@ const QuizLink = lazy(() => import('../editor/QuizLink'))
 
 export function SharingSection() {
   const quizzes = useShares((s) => s.quizzes)
+  const packages = useShares((s) => s.packages)
   const shares = useShares((s) => s.shares)
   const people = useShares((s) => s.people)
   const pools = useShares((s) => s.pools)
@@ -81,6 +83,23 @@ export function SharingSection() {
           <strong>{noteName(q.note)} · {q.id.slice(-6)}</strong>
           <Suspense fallback={null}><QuizLink note={q.note} deck={q.deck} /></Suspense>
         </div>)}
+      </>}
+
+      {!!packages?.length && <>
+        <h3>Package links</h3>
+        <p className="hint">Anyone with one of these can download that package. Put a newer version on a link from the folder’s ⋯ › Make a package…</p>
+        {packages.map((p) => (
+          <div key={p.id} className="row">
+            <strong>{p.title}</strong>
+            <span className="share-seen">{folderName(p.folder)}{p.paused ? ' · shows nothing now' : ''}</span>
+            <button onClick={() => copy(p.id, p.url)}>
+              {copied === p.id ? <Check size={14} /> : <Copy size={14} />} {copied === p.id ? 'Copied' : 'Copy link'}
+            </button>
+            <button disabled={busy} onClick={() => confirm(`Stop the link to “${p.title}”? It stops working at once. People who downloaded it keep their copy.`) && void run(() => stopPackageLink(p.folder))}>
+              <Trash2 size={14} /> Stop
+            </button>
+          </div>
+        ))}
       </>}
 
       <h3>People</h3>
