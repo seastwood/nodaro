@@ -1,10 +1,11 @@
 // AI to-dos (aiTask.tsx): what the pills and the menu share – who it's by, what it waits for, its pill's label.
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { AI_ATTRS, YOUR_AI, awaitsGo, parseAfter, savedForLater, takenOn, type AiStatus } from "@nodaro/core";
+import { AI_ATTRS, DONE_BY_YOU, YOUR_AI, awaitsGo, parseAfter, savedForLater, takenOn, type AiStatus } from "@nodaro/core";
 import { aiQueueStore, isForYou, type QueueWhy } from "../lib/aiQueue";
 
+/** The AI that worked on it (one you marked done yourself has none to name). */
 export const by = (a: Record<string, unknown>) =>
-  (a.aiBy as string | null) ?? "AI";
+  a.aiBy === DONE_BY_YOU ? "AI" : ((a.aiBy as string | null) ?? "AI");
 
 /** What an item waits for, among the to-dos of its own note (one in another note can't be seen from here). */
 export interface Waits {

@@ -594,6 +594,16 @@ export function findAiTasks(doc: Y.Doc, now = Date.now()): AiTask[] {
   return out
 }
 
+/** `aiBy` of one you marked done yourself: its pill reads "Done · you". */
+export const DONE_BY_YOU = 'you'
+
+/**
+ * "Mark as done" on an AI to-do in any state: nothing more is asked of you or of AI. It's ticked as well (a repeating one
+ * moves on to its next date instead, and loses its AI state), and what was said under it stays.
+ */
+export const doneByYou = (at = Date.now()) =>
+  ({ status: 'done', by: DONE_BY_YOU, at, lease: null, key: null, note: null, ask: null, needs: null, later: null, laterWhy: null }) satisfies Partial<Record<keyof typeof AI_ATTRS, string | number | null>>
+
 /** Set (or clear, with null) task attributes on an item. */
 export function setAiAttrs(el: Y.XmlElement, patch: Partial<Record<keyof typeof AI_ATTRS, string | number | null>>) {
   for (const [k, v] of Object.entries(patch) as [keyof typeof AI_ATTRS, string | number | null][]) {

@@ -12,7 +12,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { presentationRelay } from './presentationRelay'
 import { WebSocketServer } from 'ws'
-import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, YOUR_AI, canSaveForLater, findAiTasks, taskNodes, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf, chapterDeckTitle, chapterQuizTitle, noteQuizzes, type QuizQuestion } from '@nodaro/core'
+import { isoDate, AI_ATTRS, MAX_LATER_WHY, WORKSPACE_DOC, YOUR_AI, canSaveForLater, findAiTasks, taskNodes, doneByYou, fullRef, setAiAttrs, completeDue, isBoardColumn, isDay, projectColumns, projectsOf, reorderQueue, createNote, getContent, folderRules, noteReadOnly, getFolders, getNotes, noteGroup, itemLabel, readFolder, readNote, noteDocName, noteToMarkdown, getStrokes, extractNote, restoreNoteContent, listFolders, linkAddress, readAiModel, readCards, cardSource, readModelName, type Flashcard, isCanvas, encryptedFolderOf, chapterDeckTitle, chapterQuizTitle, noteQuizzes, type QuizQuestion } from '@nodaro/core'
 import type { Config } from './config'
 import type { Store } from './store'
 import { setTimeZone } from './timeZone'
@@ -2852,10 +2852,11 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
     json(res, 200, { ok: true })
   })
   // what holds other to-dos up, settled from the list ("Held up by you"). The one holding them up: 'tick' it, 'hand' it to AI,
-  // or 'skip' it (nothing waits for it any more). A waiting one: 'start' (it no longer waits for anything)
+  // or 'skip' it (nothing waits for it any more). A waiting one: 'start' (it no longer waits for anything).
+  // 'done': you mark an AI to-do done yourself, whatever it was doing (a question you won't answer, say)
   route('POST', '/api/ai-queue/unblock', async (req, res, _p, url) => {
     const b = await readJson<{ noteId?: string; aiId?: string; how?: string }>(req)
-    if (!['tick', 'hand', 'skip', 'start'].includes(b.how ?? '')) throw new HttpError(400, 'how is tick, hand, skip or start')
+    if (!['tick', 'hand', 'skip', 'start', 'done'].includes(b.how ?? '')) throw new HttpError(400, 'how is tick, hand, skip, start or done')
     const { noteId, aiId, how } = b as { noteId: string; aiId: string; how: string }
     const gone = () => new HttpError(409, 'that to-do has changed')
     const seen = unlockedFilter(sync, scopeFromQuery(url.searchParams).unlocked)
@@ -2903,11 +2904,24 @@ export function createHttpServer(config: Config, store: Store, sync: SyncEngine,
       if (!seen(noteId)) throw new HttpError(404, 'no such note')
       if (!writable(noteId)) throw new HttpError(403, 'that note is read only')
       // a repeating one goes to its next date instead of being ticked, and is open again: done this once is enough for what waits
-      const doc = how === 'tick' ? sync.getDoc(noteDocName(noteId)) : null
+      const doc = how === 'tick' || how === 'done' ? sync.getDoc(noteDocName(noteId)) : null
       const now = doc ? taskNodes(doc).find((x) => x.id === aiId) : undefined
-      const repeats = Boolean(now && !now.done && (now.status === null || now.status === 'dropped') && repeatingDue(now.el))
-      if (repeats && !(await skip(`${noteId}:${aiId}`))) throw new HttpError(409, 'what waits for it is in a note that can’t be changed')
+      const repeats = Boolean(now && !now.done && (how === 'done' || now.status === null || now.status === 'dropped') && repeatingDue(now.el))
+      // ('done' is said of any to-do, also one nothing waits for)
+      if (repeats && !(await skip(`${noteId}:${aiId}`)) && how === 'tick') throw new HttpError(409, 'what waits for it is in a note that can’t be changed')
       const ok = await change(noteId, aiId, (t, doc) => {
+        if (how === 'done') {
+          // (ticked by hand, a question still asks: only its tick is settled then)
+          if (t.status === 'done') setAiAttrs(t.el, { needs: null, later: null, laterWhy: null })
+          else if (t.status !== null) setAiAttrs(t.el, doneByYou())
+          const due = t.done ? null : repeatingDue(t.el)
+          if (due) {
+            // on to its next date, open again and no longer AI's
+            completeDue(doc, due)
+            setAiAttrs(t.el, { status: null, by: null, at: null })
+          } else t.el.setAttribute('checked', true as unknown as string)
+          return true
+        }
         if (t.done) return how !== 'start'
         if (how === 'start') {
           setAiAttrs(t.el, { after: null })

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, Undo2 } from 'lucide-react'
 import { JobRow } from './JobRow'
-import { heldUp, refOf, savedAsk, saveForLater, type QueueItem } from '../../lib/aiQueue'
+import { heldUp, refOf, refreshAfterChange, savedAsk, saveForLater, type QueueItem } from '../../lib/aiQueue'
 import { safeLocalGet, safeLocalSet, useStore } from '../../lib/store'
 import { scrollerOf } from '../../lib/keyboardGlide'
 import { showToast } from '../../lib/toast'
+import { markDone } from '../../lib/markDone'
 
 const OPEN = 'later-open'
 
@@ -65,6 +66,11 @@ export function SavedForLater({ place, items, all, onOpen, where, onHandled }: {
                     <button onClick={() => void saveForLater(t, null).catch((e) => showToast(`Couldn’t bring it back: ${(e as Error).message}`))} title="Waiting on you again">
                       <Undo2 size={14} /> Bring back
                     </button>
+                    {t.state === 'question' && (
+                      <button onClick={() => void markDone(t, 'done').catch((e) => showToast(`Couldn’t mark it done: ${(e as Error).message}`)).then(refreshAfterChange)} title="Nothing to answer: checks it off">
+                        <Check size={14} /> Mark done
+                      </button>
+                    )}
                     {t.state === 'needs' && (
                       <button onClick={() => onHandled(t)} title="You’ve done what it needed">
                         <Check size={14} /> Mark handled

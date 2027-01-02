@@ -123,6 +123,11 @@ export function HeldUp({ held, halted = [], onOpen }: { held: Held[]; halted?: H
                     <MessageCircle size={14} /> Answer
                   </button>
                 )}
+                {seen && kind === 'question' && (
+                  <button disabled={off} onClick={() => void act(key, () => markDone(w, 'done'))} title="Nothing to answer: checks it off, and what waits for it goes on">
+                    <Check size={14} /> Mark done
+                  </button>
+                )}
                 {seen && (kind === 'todo' || kind === 'dropped') && (
                   <>
                     <button className="main" disabled={off} onClick={fix('hand', 'Ready for AI')} title="Mark it Ready for AI: what waits for it goes on once it’s done">

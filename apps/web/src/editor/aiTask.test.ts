@@ -14,10 +14,11 @@ vi.mock('../lib/putAway', () => ({ putAwayFinished: vi.fn(), countFinished: () =
 import { createNote } from '@nodaro/core'
 import { AiTaskItem } from './aiTask'
 import { goToItem } from './AiPillMenu'
-import { cleared, followUp, patchItem } from './aiActions'
+import { cleared, followUp, markedDone, patchItem } from './aiActions'
 import { addressesIn } from './aiReplies'
 import { ReplyTime, fullWhen, whenLabel } from './replyTime'
 import { SectionFold } from './sectionFold'
+import { DueDate } from './dueDate'
 import { workspaceDoc } from '../lib/workspace'
 
 /** A stand-in for the note-link chip (noteLink.tsx needs the workspace). */
@@ -189,6 +190,28 @@ describe('a finished to-do that leaves you something to do', () => {
     expect(classes('Run the update')).toEqual(['ai-reply theirs', 'ai-reply theirs needs open', 'reply'])
     expect(classes(null)).toEqual(['ai-reply theirs', 'ai-reply theirs needs handled open'])
     editor.destroy()
+  })
+})
+
+describe('marking an AI to-do done yourself', () => {
+  const ASKS = { aiId: 'aim', aiStatus: 'question', aiBy: 'Claude', checked: false }
+
+  it('ticks it and says you did, whatever it was waiting on', () => {
+    make([{ type: 'taskList', content: [aiItem('Choose', ASKS, ['❓ Which one?'])] }])
+    patchItem(editor!, 'aim', markedDone(editor!, 'aim'))
+    expect(editor!.state.doc.firstChild!.firstChild!.attrs).toMatchObject({ checked: true, aiStatus: 'done', aiBy: 'you', aiId: 'aim', aiNeeds: null })
+    expect(editor!.state.doc.textContent).toContain('Which one?')
+  })
+
+  it('a repeating one is no longer AI’s, to move on to its next date', () => {
+    const due = { type: 'dueDate', attrs: { date: '2027-01-02', repeat: 'weekly' } }
+    const item = { type: 'taskItem', attrs: ASKS, content: [p('Water ', [due])] }
+    const element = document.createElement('div')
+    editor = new Editor({ element, extensions: [StarterKit.configure({ undoRedo: false }), TaskList, AiTaskItem.configure({ nested: true }), DueDate], content: { type: 'doc', content: [{ type: 'taskList', content: [item] }] } })
+    patchItem(editor, 'aim', markedDone(editor, 'aim'))
+    const node = editor.state.doc.firstChild!.firstChild!
+    expect(node.attrs).toMatchObject({ checked: false, aiStatus: null, aiBy: null, aiId: 'aim' })
+    expect(node.firstChild!.lastChild!.attrs.date).not.toBe('2027-01-02')
   })
 })
 

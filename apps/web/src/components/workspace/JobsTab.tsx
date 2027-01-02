@@ -9,6 +9,7 @@ import { HeldUp } from './HeldUp'
 import { SavedForLater } from './SavedForLater'
 import { SaveLaterDialog } from '../SaveLaterDialog'
 import { showActionToast, showToast } from '../../lib/toast'
+import { markDone } from '../../lib/markDone'
 import { dropFromQueue, heldUp, postQueue, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, upNextOf, pauseAll, PAUSED_ALL, useAiQueue, waitsOnYou, type QueueItem, type QueueRun, planAsks } from '../../lib/aiQueue'
 import { useRunningAutomations } from '../../lib/jobs'
 import { startNow } from '../../lib/aiStart'
@@ -110,6 +111,12 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
   const handled = async (t: QueueItem) => {
     dropFromQueue(t.noteId, t.aiId)
     await postQueue('handled', { noteId: t.noteId, aiId: t.aiId }).catch(() => {})
+    void refreshAiQueue()
+  }
+  // a question you won't answer: its to-do is checked off
+  const finish = async (t: QueueItem) => {
+    dropFromQueue(t.noteId, t.aiId)
+    await markDone(t, 'done').catch((e: Error) => showToast(`Couldn’t mark it done: ${e.message}`))
     void refreshAiQueue()
   }
   const open = (t: QueueItem) => void openItem(t.noteId, t.aiId, { open: onOpenNote })
@@ -251,6 +258,11 @@ export function JobsTab({ project, onWatch, onOpenNote }: { project: string; onW
                 }
                 action={
                   <>
+                    {t.state === 'question' && (
+                      <button className="icon" title="Mark done: nothing to answer" aria-label="Mark done" onClick={(e) => (e.stopPropagation(), void finish(t))}>
+                        <Check size={16} />
+                      </button>
+                    )}
                     {t.state === 'needs' && (
                       <button className="icon" title="Mark it handled: you’ve done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
                         <Check size={16} />

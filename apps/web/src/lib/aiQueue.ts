@@ -227,8 +227,8 @@ export function waitingOnYou(q: Queue, project?: string | null): number {
   return asked.size + held + haltedQueues(q, project).length + planAsks(q, project).length
 }
 
-/** Settle what holds others up: 'tick' it, 'hand' it to AI, 'skip' it (nothing waits for it any more); or 'start' a waiting one without waiting. */
-export const unblock = (t: { noteId: string; aiId: string }, how: 'tick' | 'hand' | 'skip' | 'start') => postQueue('unblock', { noteId: t.noteId, aiId: t.aiId, how })
+/** Settle what holds others up: 'tick' it, 'hand' it to AI, 'skip' it (nothing waits for it any more); or 'start' a waiting one without waiting. 'done': mark an AI's to-do done yourself. */
+export const unblock = (t: { noteId: string; aiId: string }, how: 'tick' | 'hand' | 'skip' | 'start' | 'done') => postQueue('unblock', { noteId: t.noteId, aiId: t.aiId, how })
 
 let placesFor: Queue | null = null
 let places = new Map<string, number>()

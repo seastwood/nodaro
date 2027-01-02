@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as Y from 'yjs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { WORKSPACE_DOC, setAiAttrs, setLinkAddress, createFolder, createNote, moveNote, updateFolder, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
+import { taskNodes, findAiTasks, WORKSPACE_DOC, setAiAttrs, setLinkAddress, createFolder, createNote, moveNote, updateFolder, extractTasks, getContent, getNotes, noteDocName, readNote, updateNote } from '@nodaro/core'
 import { loadConfig } from '../src/config'
 import { createApp, type App } from '../src/app'
 import { lastSlot, oneLine, tidySummary } from '../src/digest'
@@ -419,6 +419,27 @@ describe('AI queue', () => {
       waitloopc: ['ready:waitloopb'],
       waitlast1: 'queued',
     })
+    // marked done yourself: a question and one an AI is on too, and what waited for them goes on
+    expect(await unblock(id, 'waitask1', 'done')).toBe(200)
+    expect(await unblock(id, 'waitwork1', 'done')).toBe(200)
+    expect(await look()).toMatchObject({ waitask1: 'done', waitwork1: 'done', waitbuild1: 'queued' })
+    const marked = findAiTasks(app.sync.getDoc(noteDocName(id))!).find((t) => t.id === 'waitask1')
+    expect(marked).toMatchObject({ status: 'done', by: 'you', checked: true })
+    // a repeating one moves to its next date instead, and is AI's no more
+    await app.sync.change(noteDocName(id), (doc) => {
+      const weekly = ai('Water', { aiStatus: 'question', aiId: 'waitrep01' })
+      const due = new Y.XmlElement('dueDate')
+      due.setAttribute('date', '2027-01-02')
+      due.setAttribute('repeat', 'weekly')
+      due.setAttribute('id', 'waterdue1')
+      const list = new Y.XmlElement('taskList')
+      list.insert(0, [weekly])
+      getContent(doc).push([list])
+      ;(weekly.get(0) as Y.XmlElement).push([due])
+    })
+    expect(await unblock(id, 'waitrep01', 'done')).toBe(200)
+    const water = taskNodes(app.sync.getDoc(noteDocName(id))!).find((t) => t.id === 'waitrep01')!
+    expect(water).toMatchObject({ status: null, done: false })
     await app.sync.change(WORKSPACE_DOC, (ws) => [id, other, locked].forEach((n) => updateNote(ws, n, { trashedAt: now })))
   })
 

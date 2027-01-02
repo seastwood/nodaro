@@ -6,6 +6,7 @@ import { startNow } from '../lib/aiStart'
 import { watchAiWork } from '../lib/terminal'
 import { pauseAll, PAUSED_ALL, dropFromQueue, haltedQueues, heldUp, planAsks, postQueue, queueGroups, refOf, refreshAiQueue, saveForLater, showSavedForLater, unfoldSaved, useAiQueue, type QueueItem, type QueueState } from '../lib/aiQueue'
 import { showActionToast } from '../lib/toast'
+import { markDone } from '../lib/markDone'
 import { CommitBadge } from './CommitBadge'
 import { PriorityMark } from './PriorityMark'
 import { JobRow } from './workspace/JobRow'
@@ -75,6 +76,17 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
       await postQueue('handled', { noteId: t.noteId, aiId: t.aiId })
     } catch (e) {
       setError(`Couldn’t mark it handled: ${(e as Error).message}`)
+    }
+    void load()
+  }
+
+  // a question you won't answer, or a go-ahead you won't give: its to-do is checked off
+  const finish = async (t: { noteId: string; aiId: string }) => {
+    dropFromQueue(t.noteId, t.aiId)
+    try {
+      await markDone(t, 'done')
+    } catch (e) {
+      setError(`Couldn’t mark it done: ${(e as Error).message}`)
     }
     void load()
   }
@@ -158,6 +170,11 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
               action={
                 forYou ? (
                   <>
+                    {t.state === 'question' && (
+                      <button className="icon" title="Mark done: nothing to answer" aria-label="Mark done" onClick={(e) => (e.stopPropagation(), void finish(t))}>
+                        <Check size={16} />
+                      </button>
+                    )}
                     {t.state === 'needs' && (
                       <button className="icon" title="Mark it handled: you've done what it needed" aria-label="Mark it handled" onClick={(e) => (e.stopPropagation(), void handled(t))}>
                         <Check size={16} />
@@ -236,9 +253,14 @@ export function AiQueue({ activeNoteId, onOpen }: { activeNoteId: string | null;
                 onOpen={() => void openItem(t.noteId, t.aiId, { open: onOpen })}
                 meta={where(t)}
                 foot={
-                  <button className="main" disabled={going === refOf(t)} title="Hand it to AI to do (Ready for AI)" onClick={() => void doIt(t)}>
-                    <Play size={14} /> Do it
-                  </button>
+                  <>
+                    <button className="main" disabled={going === refOf(t)} title="Hand it to AI to do (Ready for AI)" onClick={() => void doIt(t)}>
+                      <Play size={14} /> Do it
+                    </button>
+                    <button disabled={going === refOf(t)} title="Nothing to do: checks it off" onClick={() => void finish(t)}>
+                      <Check size={14} /> Mark done
+                    </button>
+                  </>
                 }
               />
             ))}

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import * as Y from 'yjs'
-import { findAiTasks, newId, noteDocName, taskNodes, type AiTask, type NoteData } from '@nodaro/core'
+import { AI_ATTRS, DONE_BY_YOU, findAiTasks, newId, noteDocName, taskNodes, type AiTask, type NoteData } from '@nodaro/core'
 import { appendTaskItem, newTaskItem, notContext, refreshMeta, writeOutcome } from './aiTaskWrite'
 import { AutomationError } from './automations'
 import { CODEX, CODEX_KEPT_CHECK, codexAnswer, codexAnswerCommand, codexLacksModel, codexLimit, codexOfSize, codexSignInProblem } from './codingAgents'
@@ -701,7 +701,8 @@ export class GithubWatch {
     const doc = note && !note.trashedAt ? this.ctx.sync.getDoc(noteDocName(noteId)) : null
     const t = doc ? taskNodes(doc).find((x) => x.id === aiId) : undefined
     if (!t) return null
-    const fixed = t.status === 'done'
+    // ("Mark as done" is you saying no, as ticking it off is)
+    const fixed = t.status === 'done' && (t.el.getAttribute(AI_ATTRS.by) as unknown) !== DONE_BY_YOU
     // (ticking it off by hand doesn't say when: now, then)
     return { open: !t.done && t.status !== 'dropped', withAi: !t.done && (t.status === 'ready' || t.status === 'working') && Date.now() - (t.at ?? 0) < HOLD_MAX, fixed, closed: fixed ? (t.at ?? 0) : Date.now() }
   }

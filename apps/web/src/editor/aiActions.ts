@@ -1,7 +1,7 @@
 // AI to-dos (aiTask.tsx): what the pill menu and the box do to the item – hand it to AI, answer, follow up, order it.
 import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { isDecision, AI_ATTRS, ASK_PREFIX, FOLLOW_UP_PREFIX, MESSAGE_PREFIX, REPLY_AT, YOUR_AI, newId } from '@nodaro/core'
+import { isDecision, AI_ATTRS, ASK_PREFIX, FOLLOW_UP_PREFIX, MESSAGE_PREFIX, REPLY_AT, YOUR_AI, doneByYou, newId } from '@nodaro/core'
 import { api } from '../lib/api'
 import { showToast } from '../lib/toast'
 export { startNow } from '../lib/aiStart'
@@ -44,6 +44,28 @@ export const readyAgain = (attrs: Record<string, unknown>) => ({
   aiLaterWhy: null,
   checked: false,
 })
+
+/** "Mark as done": ticked and done by you; a repeating one is only ticked (which moves it on, dueDate.tsx) and is AI's no more. */
+export function markedDone(editor: Editor, aiId: string): Record<string, unknown> {
+  const repeats = repeatsItem(editor, aiId)
+  const attrs = Object.fromEntries(Object.entries(doneByYou()).map(([k, v]) => [AI_ATTRS[k as keyof typeof AI_ATTRS], repeats ? null : v]))
+  return { ...attrs, checked: true }
+}
+
+/** Does this to-do have a repeating date of its own? */
+export function repeatsItem(editor: Editor, aiId: string): boolean {
+  let repeats = false
+  editor.state.doc.descendants((n) => {
+    if (n.type.name !== 'taskItem' || n.attrs.aiId !== aiId) return true
+    // (its own date, not one of a to-do inside it)
+    n.descendants((c) => {
+      if (c.type.name === 'dueDate' && c.attrs.repeat) repeats = true
+      return !['taskList', 'bulletList', 'orderedList'].includes(c.type.name)
+    })
+    return false
+  })
+  return repeats
+}
 
 /** A line's text, with its note links kept as links (a dialog shows them tappable; textContent drops them). */
 export type LinePart = string | { noteId: string; title: string; label: string; find: string; item: string }

@@ -6,12 +6,12 @@ import { showToast } from './toast'
 
 /**
  * "Mark done" on a to-do others wait for (Held up by you, a waiting to-do's menu). The server checks it off; a repeating
- * one moves on to its next date instead, and the message says so.
+ * one moves on to its next date instead, and the message says so. `how` 'done': an AI's to-do, in whatever state.
  */
-export async function markDone(t: { noteId: string; aiId: string }) {
+export async function markDone(t: { noteId: string; aiId: string }, how: 'tick' | 'done' = 'tick') {
   // (looked at first: once the server has moved it, the date is the next one already)
   const next = await nextDate(t.noteId, t.aiId).catch(() => null)
-  await unblock(t, 'tick')
+  await unblock(t, how)
   showToast(next ? `Marked done – it repeats, next: ${formatDue(next)}` : 'Marked done')
 }
 

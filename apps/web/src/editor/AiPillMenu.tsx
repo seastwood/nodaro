@@ -88,6 +88,8 @@ import {
   patchItem,
   cleared,
   readyAgain,
+  markedDone,
+  repeatsItem,
   askedOf,
   questionOf,
   replyOf,
@@ -714,6 +716,31 @@ export function AiPillMenu({
                   again
                 </button>
               </>
+            )}
+            {editable && status !== "done" && (
+              <button
+                onClick={() => {
+                  // a repeating one others wait for: the server moves it on, which also lets them go
+                  if (
+                    repeatsItem(editor, open.aiId) &&
+                    waitedOn(editor.state.doc, knownItems(editor.state.doc)).has(open.aiId) &&
+                    isSyncConfigured() &&
+                    sync.modeFor(noteDocName(noteId)).kind === "plain"
+                  ) {
+                    close();
+                    void markDone({ noteId, aiId: open.aiId }, "done")
+                      .catch((e: Error) => showToast(`Couldn’t do that: ${e.message}`))
+                      .then(refreshAfterChange);
+                  } else act(markedDone(editor, open.aiId));
+                }}
+                title={
+                  l.cls === "working"
+                    ? "Checks it off now. The AI working on it can’t report on it after this, and what it changed may not be committed"
+                    : "Nothing more needed: checks it off, without answering or asking AI again"
+                }
+              >
+                <Check size={16} /> Mark as done
+              </button>
             )}
             {status === "working" &&
               l.cls === "working" &&
