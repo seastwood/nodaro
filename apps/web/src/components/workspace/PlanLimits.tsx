@@ -37,7 +37,7 @@ export const resets = (t: number) => {
 
 const creditsText = (c: NonNullable<CodexLimits['credits']>) => (c.unlimited ? 'unlimited' : c.has ? (c.balance ? `${c.balance} left` : 'some left') : 'none')
 
-export function PlanLimits({ agent, project, limits, runs, cap, onChecked }: { agent: 'claude' | 'codex'; project: string; limits: ClaudeLimits | CodexLimits | null | undefined; runs: AutomationRun[]; cap?: UsageCap; onChecked: () => void }) {
+export function PlanLimits({ agent, project, limits, runs, cap, readOnly, onChecked }: { agent: 'claude' | 'codex'; project: string; limits: ClaudeLimits | CodexLimits | null | undefined; runs: AutomationRun[]; cap?: UsageCap; /** the caps are only shown (as marks on the bars), not changed */ readOnly?: boolean; onChecked: () => void }) {
   const codex = agent === 'codex'
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -115,7 +115,7 @@ export function PlanLimits({ agent, project, limits, runs, cap, onChecked }: { a
           Automations this week: {week.length} run{week.length > 1 ? 's' : ''}, {tokens(sum)} tokens.
         </small>
       )}
-      {cap && (
+      {cap && !readOnly && (
         <div className="ws-limits-cap">
           <span>Automations stop at</span>
           {choose('fiveHour', '5 hours:')}

@@ -62,11 +62,9 @@ function Choice({ label, value, engines, codexModels, onChange }: { label: strin
   )
 }
 
-export function WhoDoesWhat({ project, kinds, rest, engines, codexModels, onChanged }: {
+export function WhoDoesWhat({ project, kinds, engines, codexModels, onChanged }: {
   project: string
   kinds: JobKind[]
-  /** who does everything else, in words */
-  rest: string
   engines: EngineChoice[]
   codexModels: string[]
   onChanged: () => void
@@ -89,16 +87,10 @@ export function WhoDoesWhat({ project, kinds, rest, engines, codexModels, onChan
     <div className="ws-auto-item ws-jobs-kinds">
       <div className="ws-auto-head">
         <Users size={14} />
-        <strong>Who does what</strong>
+        <strong>Kinds of job with their own AI</strong>
       </div>
-      <p className="hint">Give a kind of job its own AI and model, then choose the kind in a to-do’s menu. That AI receives the notes and code it works on.</p>
+      <p className="hint">Give a kind of job its own AI and model, then choose the kind in a to-do’s menu. That AI receives the notes and code it works on. Every other to-do goes as above.</p>
       <ul>
-        <li>
-          <span>
-            <b>Everything else</b>
-            <small>{rest}</small>
-          </span>
-        </li>
         {kinds.map((k) => (
           <li key={k.id}>
             <span title={k.about}>

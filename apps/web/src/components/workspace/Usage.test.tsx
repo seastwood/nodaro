@@ -30,7 +30,7 @@ async function show() {
   document.body.append(host)
   const root = createRoot(host)
   await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
-  const button = (t: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)!
+  const button = (t: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)!
   const click = (t: string) => act(async () => button(t).click())
   return { host, click, done: () => (act(() => root.unmount()), host.remove()) }
 }
@@ -55,15 +55,15 @@ it('sets up an automation on a Claude API key, with what a run may cost', async 
   const { host, click, done } = await show()
   await act(async () => host.querySelector<HTMLElement>('.ws-auto-fold')!.click())
   await click('Edit')
-  const which = [...host.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'cl'))!
+  const which = [...document.body.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'cl'))!
   await act(async () => {
     which.value = 'cl'
     which.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  expect(host.querySelector('[aria-label="Which Claude model"]')!.textContent).toContain('My key’s own model')
-  expect(host.querySelector('.ws-may-choose')).not.toBeNull()
-  expect(host.textContent).toContain('monthly limit of $10.00')
-  const budget = host.querySelector<HTMLInputElement>('input[type=number]')!
+  expect(document.body.querySelector('[aria-label="Which Claude model"]')!.textContent).toContain('My key’s own model')
+  expect(document.body.querySelector('.ws-may-choose')).not.toBeNull()
+  expect(document.body.textContent).toContain('monthly limit of $10.00')
+  const budget = document.body.querySelector<HTMLInputElement>('input[type=number]')!
   expect(budget.value).toBe('5')
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(budget, '2.5')

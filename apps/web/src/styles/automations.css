@@ -502,3 +502,94 @@
   padding: 8px 0 0;
   overflow: visible;
 }
+
+/* the settings page (workspace/AutomationsPage.tsx): laid out like Settings, over the workspace, in the app's own
+   theme, so what came from the dark side panel takes its colours from it */
+.settings-page.dialog.auto-page {
+  z-index: 195;
+  --ws-text: var(--text);
+  --ws-soft: var(--muted);
+  --ws-line: var(--line);
+  --ws-border: var(--line);
+  --ws-input: var(--bg);
+  --ws-deep: var(--fill-soft);
+}
+.auto-page .ws-auto-item,
+.auto-page .ws-limits {
+  margin: 12px 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+.auto-page .ws-auto-item.off {
+  opacity: 0.65;
+}
+.auto-page .ws-auto-head > strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.auto-page :is(.ws-auto-actions, .ws-auto-head, .ws-quick, .ws-limits-head, .ws-models, .ws-claude, .ws-claude-line) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  color: var(--text);
+}
+.auto-page :is(.ws-auto-actions, .ws-auto-head, .ws-limits-head) button:is(.icon, .text) {
+  padding: 7px;
+  background: none;
+}
+.auto-page :is(.ws-auto-actions, .ws-claude) button.primary,
+.auto-page .ws-claude .primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.auto-page .ws-auto-item p {
+  font-size: 14px;
+}
+.auto-page .ws-auto-item p.hint {
+  font-size: 13px;
+}
+.auto-page .ws-auto-item .ws-check {
+  flex-direction: row;
+  align-items: flex-start;
+  color: var(--text);
+  font-size: 14px;
+}
+.auto-page .ws-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.auto-page .ws-auto-note {
+  text-decoration: underline;
+  color: inherit;
+}
+.auto-page .ws-auto-edit {
+  overflow: visible;
+  padding: 0;
+}
+.auto-page .ws-jobs-kinds li {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.auto-page .ws-jobs-kinds li > span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-2);
+  align-items: baseline;
+}
+.auto-page .ws-jobs-kinds .ws-auto-edit {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 560px) {
+  .auto-page .ws-jobs-kinds li > span {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

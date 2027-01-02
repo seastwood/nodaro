@@ -551,6 +551,7 @@ export function Workspace({ hidden, coming = false, docked = false, onDock, plac
     ) : which === 'auto' ? (
       <AutomationsPanel
         project={project.id}
+        hidden={hidden}
         onWatch={openWatched}
         onOpenNote={openNote}
       />

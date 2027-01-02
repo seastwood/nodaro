@@ -1,15 +1,16 @@
 import { TaskStats } from './TaskStats'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useRunningAutomations } from '../../lib/jobs'
 import { openItem } from '../../lib/itemJump'
 import { useWorkspace } from '../../lib/workspace'
-import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, SquareTerminal, Trash2, Zap } from 'lucide-react'
+import { ChevronDown, ChevronRight, Pencil, Play, Plus, RotateCw, Settings, SquareTerminal, Trash2, Zap } from 'lucide-react'
 import { api } from '../../lib/api'
 import { wapi } from '../../lib/workspaceApi'
 import { ClaudeSetup, type ClaudeHere } from './ClaudeSignIn'
 import { PlanLimits, resets, type ClaudeLimits, type CodexLimits, type UsageCaps } from './PlanLimits'
 import type { JobKind, ListedModel } from '@nodaro/core'
 import { WhoDoesWhat, choiceName } from './WhoDoesWhat'
+import { AutomationsPage, type AutomationsTab } from './AutomationsPage'
 import { CodexModels, EngineModels } from './EngineModels'
 import { GithubWatch, type GithubWatchView } from './GithubWatch'
 import { UsageCard, tokens, type Usage } from './Usage'
@@ -225,9 +226,14 @@ export const ago = (t: number) => {
 /** a run's size, short: fresh tokens in (what counts most), out, and turns */
 export const usageLine = (u: RunUsage) => `${tokens(u.input + u.cacheWrite)} in · ${tokens(u.output)} out${u.cacheRead ? ` · ${tokens(u.cacheRead)} cached` : ''}${u.turns ? ` · ${u.turns} turns` : ''}${u.model ? ` · ${u.model.replace(/^claude-/, '')}` : ''}${u.price === undefined ? '' : u.price === null ? ' · cost not known' : u.price > 0 && u.price < 0.01 ? ' · under $0.01' : ` · about $${u.price.toFixed(2)}`}`
 
-export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: string; onWatch: (session: string) => void; onOpenNote: (id: string) => void }) {
+export function AutomationsPanel({ project, hidden, onWatch, onOpenNote }: { project: string; /** the workspace is put away: its settings page goes with it (and comes back with it) */ hidden?: boolean; onWatch: (session: string) => void; onOpenNote: (id: string) => void }) {
   const [data, setData] = useState<AutomationList | null>(null)
   const [editing, setEditing] = useState<Partial<Automation> | null>(null)
+  /** the settings page, and which part of it (null: closed) */
+  const [page, setPage] = useState<AutomationsTab | null>(null)
+  /** change or make an automation, on the settings page */
+  const edit = (a: Partial<Automation>) => (setEditing(a), setPage('autos'))
+  const closePage = useCallback(() => (setEditing(null), setPage(null)), [])
   const [error, setError] = useState<string | null>(null)
   const [stats, setStats] = useState<string | null>(null)
   const [history, setHistory] = useState<string | null>(null)
@@ -275,7 +281,132 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
 
   /** Codex on the computer this project runs on: installed and signed in, or the steps to do so */
   const codexSetup = own?.where ? <ClaudeSetup key={own.where} agent="codex" where={own.where} name={own.computer ?? 'the server'} claude={own.codex ?? null} onChanged={() => void load()} /> : null
-  if (editing) return <Editor value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} codexModels={data?.codexModels} codexListed={data?.codexListed} setup={codexSetup} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
+  /** the one that takes the Ready for AI to-dos */
+  const taker = mine.find((a) => a.enabled && a.onReady && !a.todosGoTo)
+  const takers = mine.filter((a) => a.enabled && a.onReady)
+  const takerEngine = taker?.engine || 'claude'
+  /** who does a to-do that has no kind of job, in words */
+  const rest = (() => {
+    if (!taker) return 'No automation is switched on to take them'
+    const model = takerEngine === 'claude' ? (taker.model ?? '') : takerEngine === 'codex' ? (taker.codexModel ?? '') : (taker.engineModel ?? '')
+    return `${choiceName({ engine: takerEngine, model }, data?.engines ?? [])}, by “${taker.name}”${taker.switchAtLimit ? `; at its limit: ${takerEngine === 'codex' ? 'Claude' : 'Codex'}` : ''}`
+  })()
+  const kinds = own?.kinds && mine.some((a) => a.onReady) ? own.kinds : null
+
+  /** what's used of each plan; the caps are changed on the settings page only */
+  const planLimits = (change: boolean) => (
+    <>
+      {data && ((!mine.length && own?.ai !== 'codex') || mine.some((a) => a.engine !== 'codex')) && <PlanLimits agent="claude" project={project} limits={limits} runs={data.usage ? [] : data.runs} cap={data.caps?.claude} readOnly={!change} onChecked={() => void load()} />}
+      {data?.caps && mine.some((a) => a.engine === 'codex') && own?.codex?.loggedIn && own.codex.method !== 'api_key' && <PlanLimits key={`codex ${own.where}`} agent="codex" project={project} limits={own.codexLimits} runs={[]} cap={data.caps.codex} readOnly={!change} onChecked={() => void load()} />}
+    </>
+  )
+  // also the one to switch to: not signed in, the switch would do nothing
+  const needsCodex = own?.kinds?.some((k) => k.first.engine === 'codex' || k.backup?.engine === 'codex') || mine.some((a) => a.engine === 'codex' || (a.enabled && a.switchAtLimit && !a.todosGoTo))
+
+  /** when it runs, what it may do, and on what */
+  const summary = (a: Automation) => {
+    const whenText = a.onReady && a.todosGoTo ? [`Stands in for “${a.todosGoTo}”: takes Ready for AI to-dos only while that one is off`, when({ onReady: false, everyMinutes: a.everyMinutes })].filter(Boolean).join(', and ') : when(a)
+    const engine = data!.engines?.find((e) => e.id === a.engine)
+    const on =
+      a.engine === 'codex'
+        ? ` · on Codex${a.codexModel ? ` (${a.codexModel})` : ''}${a.codexEffort ? ` · ${EFFORTS[a.codexEffort].split(' – ')[0].toLowerCase()} effort` : ''}`
+        : a.engine && a.engine !== 'claude'
+          ? ` · on ${engine?.name ?? 'an AI that’s gone'}${a.engineModel ? ` (${a.engineModel})` : ''}${engine?.kind === 'anthropic' ? `${a.model ? ` (${modelName(a.model)})` : ''} · at most $${(a.runBudget ?? RUN_BUDGET).toFixed(2)} a run` : ''}`
+          : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`
+    return `${whenText} · ${PERMISSIONS[a.permission].label}${on}${a.review && a.permission !== 'notes' ? ' · reviews before it commits' : ''}${a.lowOnSpare && a.onReady && a.engine !== 'codex' ? ' · low priority on spare limit' : ''}`
+  }
+  const onSwitch = (a: Automation) => (
+    <label className="switch" title={a.enabled ? 'On: switch off' : 'Off: switch on'}>
+      <input type="checkbox" checked={a.enabled} onChange={(e) => void act(wapi('PATCH', `/api/automations/${a.id}`, { enabled: e.target.checked }))} />
+      <span />
+    </label>
+  )
+  const add = (
+    <div className="ws-quick">
+      <button onClick={() => edit({ projectId: project, engine: own?.ai ?? 'claude', onReady: true, everyMinutes: null, permission: 'edit', pull: true, enabled: true })}>
+        <Plus size={14} /> {mine.length ? 'Another automation' : 'Work on Ready for AI to-dos by itself'}
+      </button>
+      {data && !mine.some((a) => a.name === AUDIT.name) && (
+        <button onClick={() => edit({ ...AUDIT, projectId: project, engine: own?.ai ?? 'claude' })} title="AI reads through the project once a week and files what it finds as to-dos. It changes nothing itself">
+          <Plus size={14} /> Audit the project every week
+        </button>
+      )}
+    </div>
+  )
+
+  const pageBody = () => {
+    if (page === 'who')
+      return (
+        <>
+          <div className="ws-auto-item">
+            <div className="ws-auto-head">
+              <strong>Your Ready for AI to-dos</strong>
+            </div>
+            {takers.length ? (
+              <>
+                <label className="auto-taker">
+                  Taken by
+                  <select value={taker?.id ?? ''} onChange={(e) => void act(wapi('PATCH', `/api/automations/${e.target.value}`, { first: true }))}>
+                    {takers.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>{rest}</p>
+                {taker && (takerEngine === 'claude' || takerEngine === 'codex') && (
+                  <>
+                    <label className="ws-check">
+                      <input type="checkbox" checked={taker.switchAtLimit ?? false} onChange={(e) => void act(wapi('PATCH', `/api/automations/${taker.id}`, { switchAtLimit: e.target.checked }))} />
+                      <span>Switch to {takerEngine === 'codex' ? 'Claude' : 'Codex'} by itself at my plan limit or cap</span>
+                    </label>
+                    <p className="hint">
+                      Sends notes and code to {takerEngine === 'codex' ? 'Anthropic' : 'OpenAI'}. Needs {takerEngine === 'codex' ? 'Claude signed in with a Claude plan' : 'Codex signed in with a ChatGPT plan'} (not an API key) on {own?.computer ?? 'the server'}.
+                    </p>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <p>No automation is switched on to take them.</p>
+                <div className="ws-auto-actions">
+                  <button onClick={() => setPage('autos')}>Set one up</button>
+                </div>
+              </>
+            )}
+          </div>
+          {needsCodex && codexSetup}
+          {kinds && <WhoDoesWhat key={project} project={project} kinds={kinds} engines={data!.engines ?? []} codexModels={data!.codexModels ?? []} onChanged={() => void load()} />}
+        </>
+      )
+    if (page === 'autos') {
+      if (editing)
+        return <Editor key={editing.id ?? editing.name ?? 'new'} value={editing} defaultPrompt={data?.defaultPrompt ?? ''} engines={data?.engines ?? []} codexModels={data?.codexModels} codexListed={data?.codexListed} setup={codexSetup} onCancel={() => setEditing(null)} onSaved={() => (setEditing(null), void load())} />
+      return (
+        <>
+          {mine.map((a) => (
+            <div key={a.id} className={`ws-auto-item${a.enabled ? '' : ' off'}`}>
+              <div className="ws-auto-head">
+                {onSwitch(a)}
+                <strong>{a.name}</strong>
+                <button onClick={() => setEditing(a)}>
+                  <Pencil size={13} /> Edit
+                </button>
+                <button className="icon" onClick={() => confirm(`Delete “${a.name}”?`) && void act(wapi('DELETE', `/api/automations/${a.id}`))} aria-label={`Delete ${a.name}`}>
+                  <Trash2 size={13} />
+                </button>
+              </div>
+              <p>{summary(a)}</p>
+            </div>
+          ))}
+          {add}
+        </>
+      )
+    }
+    if (page === 'limits') return data?.caps ? planLimits(true) : <p className="hint">This server can’t set limits yet: update it.</p>
+    return own?.github ? <GithubWatch project={project} ai={own.ai} watch={own.github} works={mine.some((a) => a.enabled && a.onReady)} onChanged={() => void load()} onOpenNote={(id) => (closePage(), onOpenNote(id))} /> : null
+  }
 
   return (
     <div className="ws-auto">
@@ -290,10 +421,28 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
       <div className="ws-side-body">
         <p className="ws-tree-note">Claude (or Codex), run on {own?.computer ?? 'the server'} by itself in this project. It runs only when there’s something to do, in a terminal of its own you can watch, and your devices are told when it finishes.</p>
         {error && <p className="ws-tree-note">❌ {error}</p>}
-        {/* also the one to switch to: not signed in, the switch would do nothing */}
-        {own?.kinds?.some((k) => k.first.engine === 'codex' || k.backup?.engine === 'codex') || mine.some((a) => a.engine === 'codex' || (a.enabled && a.switchAtLimit && !a.todosGoTo)) && codexSetup}
-        {data && ((!mine.length && own?.ai !== 'codex') || mine.some((a) => a.engine !== 'codex')) && <PlanLimits agent="claude" project={project} limits={limits} runs={data.usage ? [] : data.runs} cap={data.caps?.claude} onChecked={() => void load()} />}
-        {data?.caps && mine.some((a) => a.engine === 'codex') && own?.codex?.loggedIn && own.codex.method !== 'api_key' && <PlanLimits key={`codex ${own.where}`} agent="codex" project={project} limits={own.codexLimits} runs={[]} cap={data.caps.codex} onChecked={() => void load()} />}
+        {data && (
+          <div className="ws-auto-item">
+            <div className="ws-auto-head">
+              <strong>Who does what</strong>
+            </div>
+            {kinds && (
+              <p>
+                {rest}
+                {kinds.length ? ` · ${kinds.length} kind${kinds.length > 1 ? 's' : ''} of job with ${kinds.length > 1 ? 'their' : 'its'} own AI` : ''}
+              </p>
+            )}
+            <div className="ws-auto-actions">
+              <button onClick={() => setPage('who')} title="Who does what, automations, usage limits and GitHub">
+                <Settings size={13} /> Set up
+              </button>
+            </div>
+            {own?.github?.error && (own.github.issues || own.github.runs) && <p>⚠ GitHub: {own.github.error}</p>}
+          </div>
+        )}
+        {/* (on the settings page while that's open: one sign-in, and one look at the limits, at a time) */}
+        {!page && needsCodex && codexSetup}
+        {!page && planLimits(false)}
         {data?.usage && <UsageCard project={project} usage={data.usage} />}
         {mine.map((a) => {
           const saved = data!.runs.filter((r) => r.automationId === a.id)
@@ -301,16 +450,12 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
           const now = runs.find((r) => r.ok === null)
           const active = now?.tasks?.filter((t) => t.status === undefined || t.status === 'working')
           const phase = now?.tasks?.some((t) => t.status === 'ready') ? 'Waiting to start' : 'Finishing up'
-          const whenText = a.onReady && a.todosGoTo ? [`Stands in for “${a.todosGoTo}”: takes Ready for AI to-dos only while that one is off`, when({ onReady: false, everyMinutes: a.everyMinutes })].filter(Boolean).join(', and ') : when(a)
           const takesTodos = a.onReady && !a.todosGoTo && a.enabled && mine.some((x) => x.id !== a.id && x.onReady)
           const open = opened.includes(a.id)
           return (
             <div key={a.id} className={`ws-auto-item${a.enabled ? '' : ' off'}`}>
               <div className="ws-auto-head">
-                <label className="switch" title={a.enabled ? 'On: switch off' : 'Off: switch on'}>
-                  <input type="checkbox" checked={a.enabled} onChange={(e) => void act(wapi('PATCH', `/api/automations/${a.id}`, { enabled: e.target.checked }))} />
-                  <span />
-                </label>
+                {onSwitch(a)}
                 <button className="ws-auto-fold" onClick={() => toggle(a.id)} aria-expanded={open} title={open ? 'Fold it' : 'Show all: what it does, its buttons and its last runs'}>
                   <strong>{a.name}</strong>
                   {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -326,26 +471,12 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
               {a.enabled && !a.running && a.capTrouble ? <p className="ws-auto-brief">⏸ {a.capTrouble}. Run now starts it anyway.</p> : null}
               {a.enabled && !a.running && a.codexFull ? <p className="ws-auto-brief">⏸ ChatGPT limit reached {ago(a.codexFull)}. {a.switchAtLimit ? 'Nodaro will check again and use Claude if it has room.' : 'Tap Run now once it resets.'}</p> : null}
               {a.enabled && !a.running && a.creditOut ? <p className="ws-auto-brief">{data!.engines?.find((e) => e.id === a.engine)?.kind === 'anthropic' ? `⏸ Its API key was out of credit or at its monthly limit ${ago(a.creditOut)}: add credit or raise the limit, then tap Run now` : `⏸ Its provider was out of credit ${ago(a.creditOut)}: add some, then tap Run now`}</p> : null}
-              {/* on the card, not only under Edit: at a limit nothing else takes over (a stand-in waits until this one is off) */}
-              {a.enabled && !a.todosGoTo && (!a.engine || a.engine === 'claude' || a.engine === 'codex') && (
-                <>
-                  <label className="ws-check">
-                    <input type="checkbox" checked={a.switchAtLimit ?? false} onChange={(e) => void act(wapi('PATCH', `/api/automations/${a.id}`, { switchAtLimit: e.target.checked }))} />
-                    Switch to {a.engine === 'codex' ? 'Claude' : 'Codex'} by itself at my plan limit or cap
-                  </label>
-                  {/* (said folded too: the box can be ticked there) */}
-                  <p className="hint">Sends notes and code to {a.engine === 'codex' ? 'Anthropic' : 'OpenAI'}.{open ? ` Needs ${a.engine === 'codex' ? 'Claude signed in with a Claude plan' : 'Codex signed in with a ChatGPT plan'} (not an API key) on ${own?.computer ?? 'the server'}. No second automation or “Take the to-dos” needed.` : ''}</p>
-                </>
-              )}
               {open && takesTodos && <p className="ws-auto-role">Takes this project’s Ready for AI to-dos. Only one automation works on a to-do: the others stand in while this one is off.</p>}
               {open && (
-              <p>
-                {whenText} · {PERMISSIONS[a.permission].label}
-                {a.engine === 'codex' ? ` · on Codex${a.codexModel ? ` (${a.codexModel})` : ''}${a.codexEffort ? ` · ${EFFORTS[a.codexEffort].split(' – ')[0].toLowerCase()} effort` : ''}` : a.engine && a.engine !== 'claude' ? ` · on ${data!.engines?.find((e) => e.id === a.engine)?.name ?? 'an AI that’s gone'}${a.engineModel ? ` (${a.engineModel})` : ''}${data!.engines?.find((e) => e.id === a.engine)?.kind === 'anthropic' ? `${a.model ? ` (${modelName(a.model)})` : ''} · at most $${(a.runBudget ?? RUN_BUDGET).toFixed(2)} a run` : ''}` : `${a.model ? ` · ${a.model[0].toUpperCase()}${a.model.slice(1)}` : ''}${a.effort ? ` · ${EFFORTS[a.effort].split(' – ')[0].toLowerCase()} effort` : ''}`}
-                {a.review && a.permission !== 'notes' ? ' · reviews before it commits' : ''}
-                {a.lowOnSpare && a.onReady && a.engine !== 'codex' ? ' · low priority on spare limit' : ''}
-                {a.running ? '' : a.lastRun ? ` · last ran ${ago(a.lastRun)}` : ''}
-              </p>
+                <p>
+                  {summary(a)}
+                  {a.running ? '' : a.lastRun ? ` · last ran ${ago(a.lastRun)}` : ''}
+                </p>
               )}
               {a.running && (
                 <p className="ws-auto-now">
@@ -379,16 +510,8 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
                     <SquareTerminal size={13} /> {a.running ? 'Watch' : 'Its terminal'}
                   </button>
                 )}
-                <button onClick={() => setEditing(a)}>
+                <button onClick={() => edit(a)}>
                   <Pencil size={13} /> Edit
-                </button>
-                {a.onReady && a.todosGoTo && a.enabled && (
-                  <button onClick={() => void act(wapi('PATCH', `/api/automations/${a.id}`, { first: true }))} title={`This one takes the Ready for AI to-dos from now on; “${a.todosGoTo}” stands in`}>
-                    <Zap size={13} /> Take the to-dos
-                  </button>
-                )}
-                <button className="icon" onClick={() => confirm(`Delete “${a.name}”?`) && void act(wapi('DELETE', `/api/automations/${a.id}`))} aria-label="Delete">
-                  <Trash2 size={13} />
                 </button>
               </div>
               )}
@@ -421,35 +544,14 @@ export function AutomationsPanel({ project, onWatch, onOpenNote }: { project: st
             </div>
           )
         })}
-        {own?.kinds && mine.some((a) => a.onReady) && (
-          <WhoDoesWhat
-            key={project}
-            project={project}
-            kinds={own.kinds}
-            rest={(() => {
-              const taker = mine.find((a) => a.enabled && a.onReady && !a.todosGoTo)
-              if (!taker) return 'No automation is switched on to take them'
-              const engine = taker.engine || 'claude'
-              const model = engine === 'claude' ? (taker.model ?? '') : engine === 'codex' ? (taker.codexModel ?? '') : (taker.engineModel ?? '')
-              return `${choiceName({ engine, model }, data!.engines ?? [])}, by “${taker.name}”${taker.switchAtLimit ? `; at its limit: ${engine === 'codex' ? 'Claude' : 'Codex'}` : ''}`
-            })()}
-            engines={data!.engines ?? []}
-            codexModels={data!.codexModels ?? []}
-            onChanged={() => void load()}
-          />
-        )}
-        <div className="ws-quick">
-          <button onClick={() => setEditing({ projectId: project, engine: own?.ai ?? 'claude', onReady: true, everyMinutes: null, permission: 'edit', pull: true, enabled: true })}>
-            <Plus size={14} /> {mine.length ? 'Another automation' : 'Work on Ready for AI to-dos by itself'}
-          </button>
-          {data && !mine.some((a) => a.name === AUDIT.name) && (
-            <button onClick={() => setEditing({ ...AUDIT, projectId: project, engine: own?.ai ?? 'claude' })} title="AI reads through the project once a week and files what it finds as to-dos. It changes nothing itself">
-              <Plus size={14} /> Audit the project every week
-            </button>
-          )}
-        </div>
-        {own?.github && <GithubWatch key={project} project={project} ai={own.ai} watch={own.github} works={mine.some((a) => a.enabled && a.onReady)} onChanged={() => void load()} onOpenNote={onOpenNote} />}
+        {data && !mine.length && add}
       </div>
+      {page && !hidden && (
+        <AutomationsPage name={own?.name ?? ''} tab={page} github={Boolean(own?.github)} editing={editing !== null} onTab={(t) => (setEditing(null), setPage(t))} onClose={closePage}>
+          {error && <p className="ws-tree-note">❌ {error}</p>}
+          {data ? pageBody() : <p className="hint">Loading…</p>}
+        </AutomationsPage>
+      )}
     </div>
   )
 }

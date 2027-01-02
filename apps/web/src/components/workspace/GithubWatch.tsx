@@ -48,7 +48,7 @@ export function GithubWatch({ project, ai, watch, works, onChanged, onOpenNote }
       {watch.issues && box('autoIssues', 'Start on valid ones from people who can push', 'without asking. Issues by anyone else always ask.')}
       {box('runs', 'Watch for failed workflow runs', 'on the main branch. Each becomes a to-do with the end of its log.')}
       {watch.runs && box('autoRuns', 'Fix them without asking', 'GitHub runs the failed jobs again first, in case it was chance. After two tries that didn’t help, it asks you.')}
-      {on && !works && <p>No automation here takes Ready for AI to-dos, so nothing starts by itself yet: add one above.</p>}
+      {on && !works && <p>No automation here takes Ready for AI to-dos, so nothing starts by itself yet: add one under Automations.</p>}
       {on && (
         <p>
           {watch.checkedAt ? `Last looked ${new Date(watch.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. ` : ''}

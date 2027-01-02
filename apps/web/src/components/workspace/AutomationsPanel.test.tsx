@@ -20,20 +20,20 @@ it('chooses which models Claude may pick from, always leaving one', async () => 
   document.body.append(host)
   const root = createRoot(host)
   await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
-  const button = (t: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)!
-  await act(async () => host.querySelector<HTMLElement>('.ws-auto-fold')!.click())
+  const button = (t: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === t)!
+  await act(async () => document.body.querySelector<HTMLElement>('.ws-auto-fold')!.click())
   await act(async () => button('Edit').click())
-  const box = (name: string) => [...host.querySelectorAll('.ws-may-choose label')].find((l) => l.textContent === name)!.querySelector('input')!
+  const box = (name: string) => [...document.body.querySelectorAll('.ws-may-choose label')].find((l) => l.textContent === name)!.querySelector('input')!
   expect(['Fable', 'Opus', 'Sonnet', 'Haiku'].every((m) => box(m).checked)).toBe(true)
   await act(async () => box('Fable').click())
   // it's also the automation's own model: that one isn't changed for you
-  expect(host.querySelector('.ws-may-choose small')!.textContent).toContain('Fable is still the model chosen below')
+  expect(document.body.querySelector('.ws-may-choose small')!.textContent).toContain('Fable is still the model chosen below')
   await act(async () => box('Opus').click())
   await act(async () => box('Sonnet').click())
   expect(box('Haiku').disabled).toBe(true)
   await act(async () => box('Sonnet').click())
   await act(async () => box('Opus').click())
-  if (process.env.FORM_HTML) (await import('node:fs')).writeFileSync(process.env.FORM_HTML, host.innerHTML)
+  if (process.env.FORM_HTML) (await import('node:fs')).writeFileSync(process.env.FORM_HTML, document.body.innerHTML)
   await act(async () => button('Save').click())
   expect(wapi).toHaveBeenCalledWith('PATCH', '/api/automations/a1', expect.objectContaining({ skipModels: ['fable'] }))
   act(() => root.unmount())
@@ -51,29 +51,30 @@ it('makes a short list of another provider’s models, trying each first', async
   document.body.append(host)
   const root = createRoot(host)
   await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
-  const button = (t: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith(t))!
+  const button = (t: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith(t))!
   const pick = async (el: HTMLSelectElement, v: string) =>
     act(async () => {
       el.value = v
       el.dispatchEvent(new Event('change', { bubbles: true }))
     })
-  if (!host.querySelector('.ws-auto-actions')) await act(async () => host.querySelector<HTMLElement>('.ws-auto-fold')!.click())
+  const fold = document.body.querySelector<HTMLElement>('.ws-auto-fold')!
+  if (fold.getAttribute('aria-expanded') !== 'true') await act(async () => fold.click())
   await act(async () => button('Edit').click())
-  const which = [...host.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'or'))!
+  const which = [...document.body.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'or'))!
   expect(which.textContent).toContain('costs money per run')
   await pick(which, 'or')
-  expect(host.querySelector('.ws-models')!.textContent).toContain('are sent to OpenRouter')
+  expect(document.body.querySelector('.ws-models')!.textContent).toContain('are sent to OpenRouter')
   await act(async () => button('Add a model').click())
   // one that can't call tools isn't offered
-  expect(host.querySelector('.model-list')!.textContent).toContain('128k context')
-  expect(host.querySelector('.model-list')!.textContent).not.toContain('q/chat')
+  expect(document.body.querySelector('.model-list')!.textContent).toContain('128k context')
+  expect(document.body.querySelector('.model-list')!.textContent).not.toContain('q/chat')
   await act(async () => button('q/coder').click())
-  expect(host.querySelector('[role=alert]')!.textContent).toContain('in words')
+  expect(document.body.querySelector('[role=alert]')!.textContent).toContain('in words')
   answer = { ok: true, message: '' }
   await act(async () => button('Add a model').click())
   await act(async () => button('q/coder').click())
-  await pick(host.querySelector<HTMLSelectElement>('[aria-label="How strong q/coder is"]')!, 'strong')
-  if (process.env.MODELS_HTML) (await import('node:fs')).writeFileSync(process.env.MODELS_HTML, host.innerHTML)
+  await pick(document.body.querySelector<HTMLSelectElement>('[aria-label="How strong q/coder is"]')!, 'strong')
+  if (process.env.MODELS_HTML) (await import('node:fs')).writeFileSync(process.env.MODELS_HTML, document.body.innerHTML)
   await act(async () => button('Save').click())
   expect(wapi).toHaveBeenLastCalledWith('PATCH', '/api/automations/a1', expect.objectContaining({ engine: 'or', models: [{ id: 'q/coder', size: 'strong' }] }))
   act(() => root.unmount())
@@ -118,7 +119,7 @@ it('shows the remaining to-do in a batch and keeps the finished one in the run',
   host.remove()
 })
 
-it('turns switching at a plan limit on from the card, without opening the editor', async () => {
+it('turns switching at a plan limit on from the settings page, and chooses who takes the to-dos', async () => {
   const base = { projectId: 'p1', prompt: 'x', onReady: true, everyMinutes: null, permission: 'edit', enabled: true, lastRun: null, running: false, session: 's' }
   api.mockResolvedValue({ automations: [{ ...base, id: 'a1', name: 'Claude', todosGoTo: null }, { ...base, id: 'a2', name: 'Codex', engine: 'codex', todosGoTo: 'Claude' }], runs: [], projects: [], defaultPrompt: 'x' })
   wapi.mockReset()
@@ -128,11 +129,45 @@ it('turns switching at a plan limit on from the card, without opening the editor
   document.body.append(host)
   const root = createRoot(host)
   await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
-  const switches = [...host.querySelectorAll('label.ws-check')]
-  // only on the one that takes the to-dos: its setting is the one that counts
+  // the side panel holds no settings: they're on a page of their own
+  expect(host.querySelector('label.ws-check')).toBeNull()
+  await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Set up')!.click())
+  const page = document.body.querySelector('.auto-page')!
+  const switches = [...page.querySelectorAll('label.ws-check')]
+  // only for the one that takes the to-dos: its setting is the one that counts
   expect(switches.map((l) => l.textContent?.trim())).toEqual(['Switch to Codex by itself at my plan limit or cap'])
   await act(async () => switches[0].querySelector('input')!.click())
   expect(wapi).toHaveBeenCalledWith('PATCH', '/api/automations/a1', { switchAtLimit: true })
+  const who = page.querySelector<HTMLSelectElement>('.auto-taker select')!
+  await act(async () => {
+    who.value = 'a2'
+    who.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(wapi).toHaveBeenCalledWith('PATCH', '/api/automations/a2', { first: true })
+  await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  expect(document.body.querySelector('.auto-page')).toBeNull()
+  act(() => root.unmount())
+  host.remove()
+})
+
+it('shows each card once, however often it looks again', async () => {
+  const auto = { id: 'a1', projectId: 'p1', name: 'Claude', prompt: 'x', onReady: true, everyMinutes: null, permission: 'edit', enabled: true, lastRun: null, running: false, session: 's' }
+  const github = { issues: false, autoIssues: false, runs: false, autoRuns: false, checkedAt: null, noteId: null, error: null }
+  api.mockImplementation(async () => ({ automations: [auto], runs: [], projects: [{ id: 'p1', name: 'Site', kinds: [], github }], defaultPrompt: 'x' }))
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => root.render(<AutomationsPanel project="p1" onWatch={() => {}} onOpenNote={() => {}} />))
+  const press = (label: string) => act(async () => [...document.body.querySelectorAll('button')].find((b) => (b.title === label || b.textContent?.trim() === label))!.click())
+  const count = (text: string) => [...document.body.querySelectorAll('strong')].filter((x) => x.textContent === text).length
+  for (let i = 0; i < 4; i++) await press('Look again')
+  expect(count('Who does what')).toBe(1)
+  await press('Who does what, automations, usage limits and GitHub')
+  for (let i = 0; i < 4; i++) await press('Look again')
+  expect(count('Kinds of job with their own AI')).toBe(1)
+  await press('GitHub')
+  for (let i = 0; i < 4; i++) await press('Look again')
+  expect(count('GitHub')).toBe(1)
   act(() => root.unmount())
   host.remove()
 })
